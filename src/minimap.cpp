@@ -7,6 +7,7 @@
 #include "world.h"                // World, g_world
 #include "player_physics.h"      // Player, g_player
 #include "modules_building.h"   // Module, g_modules, base_annex_contains, kDomeWallRadius
+#include "camera.h"            // g_camera.yaw (direcao do icone do jogador no mapa)
 #include "interiors.h"        // interior_at (o distrito nao revela mapa nem gera POI)
 #include "game_state.h"          // set_toast
 #include "font.h"                // draw_text
@@ -15,6 +16,7 @@
 #include "ui_hud.h"              // hud_right_panel_right_x/bottom_y (ancora o minimapa sem duplicar geometria)
 
 #include <algorithm>
+#include <string>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -45,7 +47,7 @@ void add_alert(const std::string& msg, float r, float g, float b, float duration
 // kDayLength agora vem de game_state.h (era uma copia local aqui).
 
 // Cooldown do scanner (tecla T, ver scan_for_points_of_interest() abaixo) - declarado aqui
-// (antes de update_fog_of_war) porque o decremento roda la, reaproveitando o unico ponto
+// (antes de update_map_tick) porque o decremento roda la, reaproveitando o unico ponto
 // de update incondicional 1x/frame que ja existia, em vez de criar outro.
 static float g_scan_cooldown = 0.0f;
 
@@ -60,7 +62,7 @@ int g_geo_debug_mode = 0;   // ver comentario em minimap.h - so' desenvolvimento
 //
 // Por que aqui e nao em objectives.cpp: os POIs NAO existem como lista depois de World::gen() - o
 // vetor poi_centers e local do bloco de geracao e morre com ele, e nao ha flag de "visitado" em
-// lugar nenhum. Sobram apenas os TILES. Este arquivo ja roda 1x por frame (update_fog_of_war) e ja
+// lugar nenhum. Sobram apenas os TILES. Este arquivo ja roda 1x por frame (update_map_tick) e ja
 // tem g_world, g_player, is_base_structure, base_annex_contains e interior_at - exatamente o
 // predicado triplo que scan_for_points_of_interest() usa pra distinguir POI da propria base. Colocar
 // a deteccao em objectives.cpp exigiria replicar todos esses externs.
@@ -68,7 +70,9 @@ static bool g_poi_found = false;
 
 bool poi_ever_found() { return g_poi_found; }
 void poi_discovery_load(bool found) { g_poi_found = found; }
-void reset_poi_discovery() { g_poi_found = false; }
+// Zera tambem o cooldown do scanner: sem isso, apertar T pouco antes de trocar de mundo deixava o
+// scanner "recarregando" no mundo novo, sem nenhuma razao visivel pro jogador.
+void reset_poi_discovery() { g_poi_found = false; g_scan_cooldown = 0.0f; }
 
 namespace {
 
@@ -105,7 +109,7 @@ void poi_discovery_tick() {
 
 } // namespace
 
-void update_fog_of_war(float dt) {
+void update_map_tick(float dt) {
     if (!g_world) return;
 
     if (g_scan_cooldown > 0.0f) g_scan_cooldown = std::max(0.0f, g_scan_cooldown - dt);
@@ -114,38 +118,46 @@ void update_fog_of_war(float dt) {
     // clareza: ela tem a propria exclusao do distrito, nao depende dessa.
     poi_discovery_tick();
 
-    // Dentro de uma sala do distrito de interiores o mapa NAO revela nada: o distrito e' "backstage"
-    // (fica a ~1200 tiles da base, ver interiors.h), e revelar aquele canto deixaria uma mancha
-    // explorada num lugar onde o jogador nunca esteve de verdade.
-    if (interior_at(g_player.pos.x, g_player.pos.y) >= 0) return;
+    // (Aqui havia um early-return quando o jogador estava numa sala do distrito de interiores, para
+    // nao revelar aquele canto do mapa. Sem nevoa nao ha nada para revelar, e retornar antes
+    // impediria o resto da funcao de rodar - hoje nao ha resto, mas amarrar um return a uma razao
+    // que deixou de existir e' como se perde tempo depois.)
 
-    int px = (int)g_player.pos.x;
-    int py = (int)g_player.pos.y;
-    int reveal_radius = 15;  // Raio de visao do jogador
+    // NEVOA REMOVIDA. Aqui ficava um laco que revelava um disco de raio 15 em volta do jogador,
+    // marcando g_minimap.explored, e os dois renderizadores de mapa pintavam de escuro tudo que
+    // nao estivesse marcado.
+    //
+    // Por que saiu: a revelacao inicial e' um disco de raio 20 na base, ou seja 0,027% do mundo, e
+    // um disco de raio 15 andando revela ~707 tiles. Cobrir 3072x1536 exigiria ~157 mil tiles de
+    // caminhada. Na pratica o mapa era uma tela preta, e o jogador nao tinha como escolher para
+    // onde ir - que e' justamente para o que serve um mapa neste jogo.
+    //
+    // O vetor g_minimap.explored deixa de ser lido por qualquer coisa (grep confirma: so' os dois
+    // gates de desenho o liam). Ele continua sendo gravado no save por ora, porque parar de gravar
+    // exige bump de formato e o leitor precisa continuar LENDO o bloco em saves antigos - o formato
+    // e' sequencial, e apenas pular a leitura tiraria o stream de sincronia. Isso entra junto do
+    // v13 dos slots, e ali o save encolhe 4,5 MiB (20%).
+    //
+    // ATENCAO: esta funcao NAO e' so' nevoa. Ela tambem decrementa o cooldown do scanner (acima) e
+    // roda poi_discovery_tick(), que e' o latch da missao de exploracao. Continua sendo chamada uma
+    // vez por frame; apagar a funcao quebraria a tecla T e uma missao.
 
-    bool changed = false;
-    for (int dy = -reveal_radius; dy <= reveal_radius; ++dy) {
-        for (int dx = -reveal_radius; dx <= reveal_radius; ++dx) {
-            int x = px + dx;
-            int y = py + dy;
-            if (g_world->in_bounds(x, y)) {
-                float dist = std::sqrt((float)(dx * dx + dy * dy));
-                if (dist <= (float)reveal_radius) {
-                    size_t idx = (size_t)y * (size_t)g_world->w + (size_t)x;
-                    if (g_minimap.explored[idx] < 255) {
-                        g_minimap.explored[idx] = 255;
-                        changed = true;
-                    }
-                }
-            }
-        }
-    }
-
-    if (changed) {
-        g_minimap.dirty_full = true;
+    // CHEGOU NO MARCADOR: remove sozinho.
+    // Pedido do jogador ("quando chegar no local marcado pode remover o ponto"). Fica aqui e nao no
+    // HUD porque o HUD e' desenho, nao dono de estado - e este tick ja roda 1x por frame com tudo o
+    // que a checagem precisa. 3 tiles: perto o bastante para ser inequivoco, e o facho de luz no
+    // mundo ja desvanece nos ultimos 3, entao os dois somem juntos em vez de piscar um contra o outro.
+    for (int i = (int)g_minimap.waypoints.size() - 1; i >= 0; --i) {
+        const MapWaypoint& wp = g_minimap.waypoints[i];
+        if (!wp.visible) continue;
+        float adx = (float)wp.x - g_player.pos.x;
+        float ady = (float)wp.y - g_player.pos.y;
+        if (adx * adx + ady * ady > 9.0f) continue;
+        std::string nome = wp.label.empty() ? std::string("Marcador") : wp.label;
+        g_minimap.waypoints.erase(g_minimap.waypoints.begin() + i);
+        set_toast(nome + " alcancado - marcador removido", 2.5f);
     }
 }
-
 // Scanner (tecla T, main.cpp) - segue exatamente o precedente de upgrade/reparo/refino
 // (tecla + checagem, sem item de inventario novo). Varredura circular avulsa (nao por
 // frame, custo desprezivel) ao redor do jogador procurando, em ordem de prioridade: (1)
@@ -281,9 +293,23 @@ void add_waypoint(int x, int y, const char* label) {
     wp.x = x;
     wp.y = y;
     // Cor aleatoria para cada waypoint
-    wp.r = 0.5f + 0.5f * ((float)(rand() % 100) / 100.0f);
-    wp.g = 0.3f + 0.4f * ((float)(rand() % 100) / 100.0f);
-    wp.b = 0.3f + 0.4f * ((float)(rand() % 100) / 100.0f);
+    // Paleta fixa de alto contraste, em vez de uma cor QUENTE ALEATORIA.
+    // A versao anterior sorteava r em [0.5,1.0] e g/b em [0.3,0.7] - ou seja, sempre um tom
+    // marrom/laranja, exatamente a familia de cor do terreno marciano sobre o qual o marcador e'
+    // desenhado. Com a nevoa removida e o mapa mostrando o mundo todo, o marcador simplesmente
+    // sumia no fundo. Estas cinco cores foram escolhidas para brigar com marrom, areia e gelo, e
+    // sao ciclicas para que marcadores vizinhos nunca saiam iguais.
+    static const float kPalette[5][3] = {
+        {1.00f, 0.85f, 0.15f},   // ambar
+        {0.35f, 0.95f, 1.00f},   // ciano
+        {1.00f, 0.35f, 0.85f},   // magenta
+        {0.45f, 1.00f, 0.45f},   // verde-limao
+        {1.00f, 0.55f, 0.20f},   // laranja forte
+    };
+    const float* col = kPalette[g_minimap.waypoints.size() % 5];
+    wp.r = col[0];
+    wp.g = col[1];
+    wp.b = col[2];
     wp.label = label ? label : "";
     wp.visible = true;
 
@@ -295,8 +321,44 @@ void add_waypoint(int x, int y, const char* label) {
 }
 
 // Remover waypoint mais proximo da posicao
+// Tolerancia de remocao em PIXELS DE TELA, convertida para tiles pelo zoom atual do mapa.
+//
+// Antes era `best_dist < waypoint_pick_radius * 3.0f`, ou seja 6,6 TILES fixos. Mas quem remove
+// mira com o mouse, em pixels - e no zoom 1.0 o mapa desenha o mundo inteiro em ~1180 px, isto e'
+// 0,37 px por tile. Os 6,6 tiles viravam 2,4 PIXELS de tolerancia: era preciso acertar o marcador
+// com precisao de 2 px para conseguir apaga-lo. Por isso "nao estou conseguindo remover os
+// marcadores". Com a conversao, a tolerancia e' sempre ~18 px na tela, em qualquer zoom.
+static float waypoint_pick_tolerance_tiles() {
+    if (!g_world) return g_map_cfg.waypoint_pick_radius * 3.0f;
+
+    float win_w = (float)GetScreenWidth();
+    float win_h = (float)GetScreenHeight();
+    float map_w = win_w - 100.0f;
+    float map_h = win_h - 150.0f;
+    float zoom = g_minimap.world_zoom;
+    if (map_w <= 0.0f || map_h <= 0.0f || zoom <= 0.0f) return g_map_cfg.waypoint_pick_radius * 3.0f;
+
+    float tiles_visible_x = (float)g_world->w / zoom;
+    float tiles_visible_y = (float)g_world->h / zoom;
+    float map_aspect = map_w / map_h;
+    float world_aspect = tiles_visible_x / tiles_visible_y;
+    if (map_aspect > world_aspect) tiles_visible_x = tiles_visible_y * map_aspect;
+    else                           tiles_visible_y = tiles_visible_x / map_aspect;
+
+    float px_per_tile = map_w / tiles_visible_x;
+    if (px_per_tile <= 1e-4f) return g_map_cfg.waypoint_pick_radius * 3.0f;
+
+    static constexpr float kPickPixels = 18.0f;
+    // Piso em 1 tile: no zoom maximo 18 px chegam a ser menos de 3 tiles, e exigir precisao
+    // sub-tile seria trocar um extremo pelo outro.
+    return std::max(1.0f, kPickPixels / px_per_tile);
+}
+
 void remove_nearest_waypoint(int x, int y) {
-    if (g_minimap.waypoints.empty()) return;
+    if (g_minimap.waypoints.empty()) {
+        set_toast("Nenhum marcador para remover", 1.5f);
+        return;
+    }
 
     float best_dist = 999999.0f;
     int best_idx = -1;
@@ -311,9 +373,13 @@ void remove_nearest_waypoint(int x, int y) {
         }
     }
 
-    if (best_idx >= 0 && best_dist < g_map_cfg.waypoint_pick_radius * 3.0f) {
+    if (best_idx >= 0 && best_dist < waypoint_pick_tolerance_tiles()) {
         g_minimap.waypoints.erase(g_minimap.waypoints.begin() + best_idx);
-        set_toast("Waypoint removido", 1.5f);
+        set_toast("Marcador removido", 1.5f);
+    } else {
+        // Antes esta falha era MUDA: apertar R longe de um marcador nao fazia nada e nao dizia
+        // nada, indistinguivel de "a tecla nao funciona".
+        set_toast("Aponte mais perto de um marcador (ou C para limpar todos)", 2.0f);
     }
 }
 
@@ -437,9 +503,23 @@ void render_minimap(int win_w, int win_h) {
     render_circle(map_cx, map_cy, map_radius + 2.0f, 0.22f, 0.30f, 0.38f, 0.92f, 36);
 
     // Calcular viewport do mapa (tiles visiveis)
-    int view_tiles = (int)(g_map_cfg.minimap_zoom * 64.0f);
+    // ALCANCE DO MINIMAPA: 128 tiles de lado (era 64).
+    //
+    // O jogador reportou que "o marcador demora muito para entrar no mini mapa": com 64 tiles de
+    // lado, um marcador so' aparecia como losango dentro do circulo quando estava a menos de 32
+    // tiles - antes disso so' havia a seta na borda. Dobrando o alcance, ele entra a 64 tiles, e
+    // da tempo de ver a aproximacao em vez de o icone brotar quase em cima do destino.
+    //
+    // Custo do dobro de alcance: 2,94 -> 1,47 px por tile. Fica mais grosso, mas com a nevoa
+    // removida o terreno ainda le (agua, gelo, areia sao manchas grandes) - e o minimapa e' para
+    // orientacao, nao para escolher tile. Quem precisa de detalhe abre o M.
+    //
+    // Nota: g_map_cfg.minimap_zoom multiplica isto, mas e' codigo morto - grep confirma que nunca
+    // e' escrito em lugar nenhum, entao vale sempre 1.0 (o "Zoom: 1.0x" desenhado no rodape do
+    // minimapa e, por isso, sempre 1.0). Nao removi porque o clamp abaixo depende dele.
+    int view_tiles = (int)(g_map_cfg.minimap_zoom * 128.0f);
     if (view_tiles < 16) view_tiles = 16;
-    if (view_tiles > 128) view_tiles = 128;
+    if (view_tiles > 192) view_tiles = 192;
 
     int start_x = (int)g_player.pos.x - view_tiles / 2;
     int start_y = (int)g_player.pos.y - view_tiles / 2;
@@ -469,13 +549,7 @@ void render_minimap(int win_w, int win_h) {
                 continue;
             }
 
-            // Verificar fog of war
-            size_t idx = (size_t)wy * (size_t)g_world->w + (size_t)wx;
-            if (idx >= g_minimap.explored.size() || g_minimap.explored[idx] == 0) {
-                // Nao explorado - escuro
-                render_quad(px, py, tile_px + 0.5f, tile_px + 0.5f, 0.08f, 0.08f, 0.1f, 1.0f);
-                continue;
-            }
+            // SEM NEVOA - ver a nota no mapa cheio e em update_map_tick().
 
             // Obter cor do tile
             float r, g, b;
@@ -515,7 +589,21 @@ void render_minimap(int win_w, int win_h) {
         float icon_size = 4.0f;
 
         // Triangulo indicando direcao do jogador
-        float facing_rad = g_player.rotation * (kPi / 180.0f);
+        // DIRECAO DO ICONE: yaw da CAMERA, nao g_player.rotation.
+        //
+        // Dois defeitos no mesmo lugar, e os dois somavam para o "nao vira conforme ele vira e fica
+        // dificil se orientar":
+        //   1. g_player.rotation e' a rotacao do CORPO, e ela so' muda quando ha input de movimento
+        //      (player_physics.cpp: `if (input.has_move) target_rotation = atan2(...)`). Girando so'
+        //      a camera, parado, o icone do mapa nao mexia - que e' justamente quando se olha o mapa
+        //      para se orientar.
+        //   2. A formula usa `-sin` e `-cos` para a ponta. A direcao de visao da camera e'
+        //      (-sin(yaw), -cos(yaw)) - a camera fica em +(sin,cos)*dist e olha PARA o jogador -
+        //      entao os sinais negativos estao certos PARA O YAW. Alimentada com a rotacao do corpo
+        //      (cuja direcao e' +(sin,cos)), a ponta saia invertida: no spawn, rotation 180 = norte,
+        //      e o icone desenhava apontando para BAIXO no mapa.
+        // Trocar a fonte do angulo corrige os dois de uma vez.
+        float facing_rad = g_camera.yaw * (kPi / 180.0f);
         float cos_f = std::cos(facing_rad);
         float sin_f = std::sin(facing_rad);
 
@@ -523,8 +611,9 @@ void render_minimap(int win_w, int win_h) {
         float p1x = player_px + sin_f * icon_size - cos_f * icon_size, p1y = player_py + cos_f * icon_size + sin_f * icon_size;
         float p2x = player_px + sin_f * icon_size + cos_f * icon_size, p2y = player_py + cos_f * icon_size - sin_f * icon_size;
 
+        render_circle(player_px, player_py, icon_size * 1.35f, 0.04f, 0.04f, 0.06f, 0.85f, 14);
         rlBegin(RL_TRIANGLES);
-        rlColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        rlColor4f(0.15f, 1.0f, 0.45f, 1.0f);   // mesma cor do mapa cheio
         rlVertex2f(p0x, p0y);
         rlVertex2f(p1x, p1y);
         rlVertex2f(p2x, p2y);
@@ -571,28 +660,75 @@ void render_minimap(int win_w, int win_h) {
         }
     }
 
-    // Renderizar waypoints no minimapa
-    for (const auto& wp : g_minimap.waypoints) {
-        int wp_rel_x = (int)wp.x - start_x;
-        int wp_rel_y = (int)wp.y - start_y;
+    // ---- MARCADORES NO MINIMAPA ----
+    // O minimapa mostra 64 tiles de lado. Um marcador cravado no mapa-mundi esta, quase sempre,
+    // MUITO fora dessa janela - entao o desenho anterior (um losango de 3 px, so' quando o
+    // waypoint caia dentro da janela) na pratica nunca aparecia. Era o "o marcador nao ta legal no
+    // minimapa e nao apareceu nada indicando o caminho".
+    //
+    // Agora ha dois casos. Dentro da janela: losango maior, com contorno escuro para ler sobre
+    // qualquer terreno, e um pulso. Fora da janela: uma seta grudada na BORDA circular, apontando
+    // na direcao do marcador - e' isso que transforma o minimapa em bussola em vez de so' um
+    // retrato do chao em volta.
+    //
+    // O ultimo marcador colocado e' o ATIVO: desenhado maior e mais brilhante. Nao precisa de campo
+    // novo em MapWaypoint (que e' serializado campo a campo e forcaria bump de formato) - "ativo" e'
+    // simplesmente o ultimo do vetor.
+    {
+        float center_wx = (float)start_x + (float)view_tiles * 0.5f;
+        float center_wy = (float)start_y + (float)view_tiles * 0.5f;
+        float map_radius = std::sqrt(map_radius2);
+        float pulse = 0.75f + 0.25f * std::sin(g_day_time * 4.0f);
 
-        if (wp_rel_x >= 0 && wp_rel_x < view_tiles && wp_rel_y >= 0 && wp_rel_y < view_tiles) {
-            float wp_px = map_x + ((float)wp_rel_x + 0.5f) * tile_px;
-            float wp_py = map_y + ((float)wp_rel_y + 0.5f) * tile_px;
+        for (int wi = 0; wi < (int)g_minimap.waypoints.size(); ++wi) {
+            const MapWaypoint& wp = g_minimap.waypoints[wi];
+            if (!wp.visible) continue;
+            bool active = (wi == (int)g_minimap.waypoints.size() - 1);
 
-            // Mesmo recorte circular - pula se cair fora da borda.
-            float wdx = wp_px - map_cx, wdy = wp_py - map_cy;
-            if (wdx * wdx + wdy * wdy > map_radius2) continue;
+            float dx_px = ((float)wp.x + 0.5f - center_wx) * tile_px;
+            float dy_px = ((float)wp.y + 0.5f - center_wy) * tile_px;
+            float d2 = dx_px * dx_px + dy_px * dy_px;
 
-            // Marcador de waypoint (losango)
-            float wp_size = 3.0f;
-            rlBegin(RL_QUADS);
-            rlColor4f(wp.r, wp.g, wp.b, 1.0f);
-            rlVertex2f(wp_px, wp_py - wp_size);
-            rlVertex2f(wp_px + wp_size, wp_py);
-            rlVertex2f(wp_px, wp_py + wp_size);
-            rlVertex2f(wp_px - wp_size, wp_py);
-            rlEnd();
+            float base = active ? 5.0f : 3.5f;
+            float a = active ? 1.0f : 0.80f;
+
+            if (d2 <= map_radius2) {
+                // --- dentro da janela: losango com contorno ---
+                float cx = map_cx + dx_px, cy = map_cy + dy_px;
+                float s = base * (active ? pulse + 0.25f : 1.0f);
+                rlBegin(RL_QUADS);
+                rlColor4f(0.05f, 0.05f, 0.07f, a);            // contorno
+                rlVertex2f(cx, cy - s - 1.5f);
+                rlVertex2f(cx + s + 1.5f, cy);
+                rlVertex2f(cx, cy + s + 1.5f);
+                rlVertex2f(cx - s - 1.5f, cy);
+                rlColor4f(wp.r, wp.g, wp.b, a);               // corpo
+                rlVertex2f(cx, cy - s);
+                rlVertex2f(cx + s, cy);
+                rlVertex2f(cx, cy + s);
+                rlVertex2f(cx - s, cy);
+                rlEnd();
+            } else {
+                // --- fora da janela: seta na borda, apontando para la ---
+                float len = std::sqrt(d2);
+                if (len < 1e-4f) continue;
+                float nx = dx_px / len, ny = dy_px / len;
+                float rim = map_radius - base - 2.0f;
+                float cx = map_cx + nx * rim, cy = map_cy + ny * rim;
+                float s = base * (active ? pulse + 0.25f : 1.0f);
+                // Ponta na direcao do marcador, base perpendicular.
+                float px2 = -ny, py2 = nx;
+                rlBegin(RL_TRIANGLES);
+                rlColor4f(0.05f, 0.05f, 0.07f, a);            // contorno
+                rlVertex2f(cx + nx * (s + 1.8f), cy + ny * (s + 1.8f));
+                rlVertex2f(cx + px2 * (s + 1.8f) - nx * s, cy + py2 * (s + 1.8f) - ny * s);
+                rlVertex2f(cx - px2 * (s + 1.8f) - nx * s, cy - py2 * (s + 1.8f) - ny * s);
+                rlColor4f(wp.r, wp.g, wp.b, a);               // corpo
+                rlVertex2f(cx + nx * s, cy + ny * s);
+                rlVertex2f(cx + px2 * s * 0.8f - nx * s * 0.7f, cy + py2 * s * 0.8f - ny * s * 0.7f);
+                rlVertex2f(cx - px2 * s * 0.8f - nx * s * 0.7f, cy - py2 * s * 0.8f - ny * s * 0.7f);
+                rlEnd();
+            }
         }
     }
 
@@ -731,12 +867,11 @@ void render_world_map(int win_w, int win_h) {
                 continue;
             }
 
-            // Fog of war
-            size_t idx = (size_t)world_y * (size_t)g_world->w + (size_t)world_x;
-            if (idx >= g_minimap.explored.size() || g_minimap.explored[idx] == 0) {
-                render_quad(px, py, tile_w, tile_h, 0.1f, 0.1f, 0.12f, 1.0f);
-                continue;
-            }
+            // SEM NEVOA: o mapa mostra o mundo inteiro desde o inicio (pedido do jogador - "o mapa
+            // nao precisa ficar mais todo oculto ... assim poderei achar regioes que quero ir").
+            // O gate de fog_of_war que ficava aqui pintava um quad escuro e dava `continue`, e como
+            // a revelacao era um disco de raio 15 em volta do jogador (0.027% do mundo no inicio),
+            // na pratica o mapa era uma tela preta. Ver a nota em update_map_tick().
 
             // Cor do tile
             float r, g, b;
@@ -824,26 +959,32 @@ void render_world_map(int win_w, int win_h) {
         world_to_map(g_player.pos.x, g_player.pos.y, player_mx, player_my);
 
         if (player_mx >= map_x && player_mx <= map_x + map_w && player_my >= map_y && player_my <= map_y + map_h) {
-            float icon_size = 8.0f;
-            float facing_rad = g_player.rotation * (kPi / 180.0f);
+            float icon_size = 11.0f;
+            float facing_rad = g_camera.yaw * (kPi / 180.0f);   // ver nota no minimapa de canto
             float cos_f = std::cos(facing_rad);
             float sin_f = std::sin(facing_rad);
+
+            // Disco escuro por baixo. O icone do jogador e' branco, e o ponto do mapa onde ele
+            // quase sempre esta e' o aglomerado AZUL CLARO da base - branco sobre azul claro
+            // sumia ("o identificador do personagem nao se destaca bem, quase nao acho ele").
+            // Um disco escuro atras garante contraste sobre qualquer coisa.
+            render_circle(player_mx, player_my, icon_size * 1.25f, 0.04f, 0.04f, 0.06f, 0.85f, 18);
+            render_circle(player_mx, player_my, icon_size * 1.25f + 1.5f, 0.15f, 0.95f, 0.45f, 0.55f, 18);
 
             float p0x = player_mx - sin_f * icon_size * 1.5f, p0y = player_my - cos_f * icon_size * 1.5f;
             float p1x = player_mx + sin_f * icon_size - cos_f * icon_size, p1y = player_my + cos_f * icon_size + sin_f * icon_size;
             float p2x = player_mx + sin_f * icon_size + cos_f * icon_size, p2y = player_my + cos_f * icon_size - sin_f * icon_size;
 
             rlBegin(RL_TRIANGLES);
-            rlColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+            rlColor4f(0.15f, 1.0f, 0.45f, 1.0f);   // verde-limao: nao existe no terreno nem na base
             rlVertex2f(p0x, p0y);
             rlVertex2f(p1x, p1y);
             rlVertex2f(p2x, p2y);
             rlEnd();
 
-            // Contorno (GL_LINE_LOOP -> RL_LINES + segmento de fechamento)
             rlSetLineWidth(2.0f);
             rlBegin(RL_LINES);
-            rlColor4f(0.0f, 0.0f, 0.0f, 0.9f);
+            rlColor4f(0.0f, 0.0f, 0.0f, 0.95f);
             rlVertex2f(p0x, p0y); rlVertex2f(p1x, p1y);
             rlVertex2f(p1x, p1y); rlVertex2f(p2x, p2y);
             rlVertex2f(p2x, p2y); rlVertex2f(p0x, p0y);
@@ -851,38 +992,51 @@ void render_world_map(int win_w, int win_h) {
         }
     }
 
-    // Waypoints
-    for (const auto& wp : g_minimap.waypoints) {
-        if (!wp.visible) continue;
+    // ---- MARCADORES NO MAPA CHEIO ----
+    // Anel escuro por baixo + losango na cor do marcador + nucleo claro. As tres camadas existem
+    // porque o mapa de fundo e' predominantemente marrom/areia: so' o losango colorido (como era
+    // antes) desaparecia contra o terreno. O rotulo ganha uma tarja escura pelo mesmo motivo.
+    // O ultimo marcador colocado e' o ATIVO - maior e pulsando - e e' ele que a seta do HUD e o
+    // facho de luz no mundo seguem.
+    {
+        float wpulse = 0.75f + 0.25f * std::sin(g_day_time * 4.0f);
+        for (int wi = 0; wi < (int)g_minimap.waypoints.size(); ++wi) {
+            const MapWaypoint& wp = g_minimap.waypoints[wi];
+            if (!wp.visible) continue;
+            bool active = (wi == (int)g_minimap.waypoints.size() - 1);
 
-        float wp_mx, wp_my;
-        world_to_map((float)wp.x + 0.5f, (float)wp.y + 0.5f, wp_mx, wp_my);
+            float wp_mx, wp_my;
+            world_to_map((float)wp.x + 0.5f, (float)wp.y + 0.5f, wp_mx, wp_my);
+            if (wp_mx < map_x || wp_mx > map_x + map_w || wp_my < map_y || wp_my > map_y + map_h) continue;
 
-        if (wp_mx >= map_x && wp_mx <= map_x + map_w && wp_my >= map_y && wp_my <= map_y + map_h) {
-            float wp_size = 6.0f;
+            float s = (active ? 8.0f * wpulse : 6.0f);
 
-            // Losango
             rlBegin(RL_QUADS);
+            // anel escuro
+            rlColor4f(0.04f, 0.04f, 0.06f, 0.85f);
+            rlVertex2f(wp_mx, wp_my - s - 2.5f);
+            rlVertex2f(wp_mx + s + 2.5f, wp_my);
+            rlVertex2f(wp_mx, wp_my + s + 2.5f);
+            rlVertex2f(wp_mx - s - 2.5f, wp_my);
+            // corpo na cor do marcador
             rlColor4f(wp.r, wp.g, wp.b, 1.0f);
-            rlVertex2f(wp_mx, wp_my - wp_size);
-            rlVertex2f(wp_mx + wp_size, wp_my);
-            rlVertex2f(wp_mx, wp_my + wp_size);
-            rlVertex2f(wp_mx - wp_size, wp_my);
+            rlVertex2f(wp_mx, wp_my - s);
+            rlVertex2f(wp_mx + s, wp_my);
+            rlVertex2f(wp_mx, wp_my + s);
+            rlVertex2f(wp_mx - s, wp_my);
+            // nucleo claro
+            rlColor4f(1.0f, 1.0f, 1.0f, active ? 0.95f : 0.75f);
+            rlVertex2f(wp_mx, wp_my - s * 0.40f);
+            rlVertex2f(wp_mx + s * 0.40f, wp_my);
+            rlVertex2f(wp_mx, wp_my + s * 0.40f);
+            rlVertex2f(wp_mx - s * 0.40f, wp_my);
             rlEnd();
 
-            // Contorno (GL_LINE_LOOP -> RL_LINES + segmento de fechamento)
-            rlSetLineWidth(1.5f);
-            rlBegin(RL_LINES);
-            rlColor4f(0.0f, 0.0f, 0.0f, 0.8f);
-            rlVertex2f(wp_mx, wp_my - wp_size); rlVertex2f(wp_mx + wp_size, wp_my);
-            rlVertex2f(wp_mx + wp_size, wp_my); rlVertex2f(wp_mx, wp_my + wp_size);
-            rlVertex2f(wp_mx, wp_my + wp_size); rlVertex2f(wp_mx - wp_size, wp_my);
-            rlVertex2f(wp_mx - wp_size, wp_my); rlVertex2f(wp_mx, wp_my - wp_size);
-            rlEnd();
-
-            // Label se houver
             if (!wp.label.empty()) {
-                draw_text(wp_mx + wp_size + 3.0f, wp_my + 4.0f, wp.label, wp.r, wp.g, wp.b, 0.9f);
+                float tw = estimate_text_w_px(wp.label);
+                float tx = wp_mx + s + 5.0f, ty = wp_my + 4.0f;
+                render_quad(tx - 3.0f, ty - 11.0f, tw + 6.0f, 15.0f, 0.04f, 0.04f, 0.06f, 0.70f);
+                draw_text(tx, ty, wp.label, 1.0f, 1.0f, 1.0f, 0.95f);
             }
         }
     }
@@ -903,7 +1057,7 @@ void render_world_map(int win_w, int win_h) {
 
     // Legenda na parte inferior
     float legend_y = map_y + map_h + 15.0f;
-    draw_text(map_x, legend_y, "Controles: WASD=Mover | Scroll=Zoom | Clique=Waypoint | R=Remover | C=Limpar | M/ESC=Fechar",
+    draw_text(map_x, legend_y, "Controles: WASD=Mover | Scroll=Zoom | Esq=Marcar | Dir=Remover | C=Limpar | M/ESC=Fechar",
               0.7f, 0.75f, 0.8f, 0.85f);
 
     // Info de posicao
@@ -927,7 +1081,7 @@ void render_world_map(int win_w, int win_h) {
 
     // Jogador
     legend_x += 90.0f;
-    render_quad(legend_x, legend_item_y, 12.0f, 12.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+    render_quad(legend_x, legend_item_y, 12.0f, 12.0f, 0.15f, 1.0f, 0.45f, 1.0f);
     draw_text(legend_x + 16.0f, legend_item_y + 10.0f, "Jogador", 0.7f, 0.75f, 0.8f, 0.9f);
 
     // Agua
@@ -940,10 +1094,18 @@ void render_world_map(int win_w, int win_h) {
     render_quad(legend_x, legend_item_y, 12.0f, 12.0f, 0.7f, 0.9f, 1.0f, 1.0f);
     draw_text(legend_x + 16.0f, legend_item_y + 10.0f, "Gelo", 0.7f, 0.75f, 0.8f, 0.9f);
 
-    // Inexplorado
+    // Marcador (waypoint) - substitui a legenda "Inexplorado", que deixou de existir junto da nevoa
     legend_x += 70.0f;
-    render_quad(legend_x, legend_item_y, 12.0f, 12.0f, 0.1f, 0.1f, 0.12f, 1.0f);
-    draw_text(legend_x + 16.0f, legend_item_y + 10.0f, "Inexplorado", 0.7f, 0.75f, 0.8f, 0.9f);
+    render_quad(legend_x, legend_item_y, 12.0f, 12.0f, 1.0f, 0.85f, 0.25f, 1.0f);
+    draw_text(legend_x + 16.0f, legend_item_y + 10.0f, "Marcador", 0.7f, 0.75f, 0.8f, 0.9f);
+
+    // Carvao - as "linhas pretas curvas" do mapa. Nao sao um artefato de desenho: sao FENDAS de
+    // carvao (world.cpp, ramo `fissure < 0.008f`), uma faixa fina de um campo de ruido, que por
+    // isso desenha linhas longas e sinuosas. Foram feitas assim de proposito, para o carvao ser
+    // reconhecivel no mapa - mas sem entrada na legenda ninguem tinha como saber o que eram.
+    legend_x += 78.0f;
+    render_quad(legend_x, legend_item_y, 12.0f, 12.0f, 0.2f, 0.2f, 0.2f, 1.0f);
+    draw_text(legend_x + 16.0f, legend_item_y + 10.0f, "Carvao", 0.7f, 0.75f, 0.8f, 0.9f);
 }
 
 // Ver comentario da declaracao em minimap.h. Repete o MESMO clamp de render_minimap - mantido
@@ -955,4 +1117,53 @@ float minimap_right_edge_x(int win_w, int win_h) {
     if (s > max_by_w) s = max_by_w;
     if (s > max_by_h) s = max_by_h;
     return 20.0f + s;
+}
+
+bool world_map_screen_to_tile(float screen_x, float screen_y, int& out_tile_x, int& out_tile_y) {
+    if (!g_world) return false;
+
+    float win_w = (float)GetScreenWidth();
+    float win_h = (float)GetScreenHeight();
+    float map_margin = 50.0f;
+    float map_w = win_w - map_margin * 2.0f;
+    float map_h = win_h - map_margin * 2.0f - 50.0f;   // espaco da legenda
+    float map_x = map_margin;
+    float map_y = map_margin;
+    if (map_w <= 0.0f || map_h <= 0.0f) return false;
+
+    if (screen_x < map_x || screen_x > map_x + map_w ||
+        screen_y < map_y || screen_y > map_y + map_h) return false;
+
+    float zoom = g_minimap.world_zoom;
+    if (zoom <= 0.0f) return false;
+
+    // MESMO fallback de render_world_map: com o pan em ~0 o mapa e' centrado no jogador. Sem isto
+    // o clique e o desenho discordam exatamente nesse caso.
+    float center_x = g_minimap.world_pan_x;
+    float center_y = g_minimap.world_pan_y;
+    if (std::fabs(center_x) < 0.1f && std::fabs(center_y) < 0.1f) {
+        center_x = g_player.pos.x;
+        center_y = g_player.pos.y;
+    }
+
+    float tiles_visible_x = (float)g_world->w / zoom;
+    float tiles_visible_y = (float)g_world->h / zoom;
+    float map_aspect = map_w / map_h;
+    float world_aspect = tiles_visible_x / tiles_visible_y;
+    if (map_aspect > world_aspect) tiles_visible_x = tiles_visible_y * map_aspect;
+    else                           tiles_visible_y = tiles_visible_x / map_aspect;
+
+    float start_world_x = center_x - tiles_visible_x * 0.5f;
+    float start_world_y = center_y - tiles_visible_y * 0.5f;
+    float px_per_tile_x = map_w / tiles_visible_x;
+    float px_per_tile_y = map_h / tiles_visible_y;
+
+    // floor, nao truncamento: start_world_* pode ser negativo perto da borda do mundo, e (int)
+    // trunca em direcao ao zero - o que fazia a coluna 0 ser coberta duas vezes.
+    float wx = start_world_x + (screen_x - map_x) / px_per_tile_x;
+    float wy = start_world_y + (screen_y - map_y) / px_per_tile_y;
+    out_tile_x = (int)std::floor(wx);
+    out_tile_y = (int)std::floor(wy);
+
+    return g_world->in_bounds(out_tile_x, out_tile_y);
 }

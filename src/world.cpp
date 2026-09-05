@@ -1051,12 +1051,25 @@ void World::gen() {
                 Block ore = pick_resource(gc);
                 if (ore != Block::Air && (int)th > sea_h + 1) {
                     set(x, y, ore);
-                } else if (fissure < 0.008f && (int)th > sea_h + 3) {
-                    // FENDAS ESCURAS: a segunda fonte de carvao, preservada por identidade visual
-                    // (pedido: "as manchas/fendas escuras devem ajudar o jogador a reconhecer a
-                    // presenca de carvao"). Fica FORA da tabela porque nao e' um campo de deposito -
-                    // e' uma feicao geometrica do relevo que ja existia no Passo 1 (fissure_cut).
-                    set(x, y, Block::Coal);
+                // FONTE DE CARVAO POR FENDA: REMOVIDA.
+                //
+                // Aqui havia um ramo `else if (fissure < X)` que semeava carvao ao longo de
+                // fissure = |perlin(...) - 0.5|. Isso e' a CURVA DE NIVEL de perlin == 0.5, e a
+                // curva de nivel de um campo suave e' matematicamente uma linha longa e continua -
+                // no mapa saiam tracos pretos sinuosos atravessando o mundo, que o jogador
+                // reportou como "padroes que nao parecem naturais". Estava certo: nao eram
+                // depositos, era o contorno de uma funcao desenhado no chao.
+                //
+                // Duas tentativas de salvar a ideia falharam, e o motivo vale registrar porque e'
+                // geometrico, nao de calibragem: cortar a faixa com um segundo ruido nao produz
+                // bolsoes, porque uma faixa de contorno ja e' FINA por construcao - o corte so' a
+                // parte em cacos. Medido: com ruido de alta frequencia, 22.553 jazidas de 2,9
+                // tiles; baixando a frequencia e alargando a faixa, ainda 14.314 jazidas com
+                // extensao media de 0,9 tile. Confete nos dois casos.
+                //
+                // O carvao agora vem SO' da tabela geologica (kRuleCoal em resource_geology.cpp),
+                // pelo mesmo caminho de ferro, cobre, cristal e metal - que produz depositos com
+                // corpo porque parte de um campo de blobs, nao de um contorno.
                 } else if (gc.volcanic > 0.28f && rock_n > 0.42f && (int)th > sea_h + 2) {
                     // BASALTO em volta das regioes vulcanicas. Antes basalto so' existia quando lava
                     // esfriava na agua; agora o entorno do vulcao tem crosta basaltica, que rende
@@ -1083,13 +1096,17 @@ void World::gen() {
             // fonte inicial isso travaria a campanha na missao 6 - ver get_module_cost e
             // get_unlock_requirement (inventory_crafting.cpp / modules_building.cpp), ajustados junto.
 
-            if (get(x, y) == get_ground(x, y)) {
-                float dry = 1.0f - moist_map[index_of(x, y)];
-                float tech = fbm(fx * 0.083f + 4200.0f, fy * 0.083f + 4200.0f, 2);
-                if (dry > 0.60f && tech > 0.93f) {
-                    set(x, y, Block::Components);
-                }
-            }
+            // COMPONENTES NAO SAO MINERIO. Aqui havia um espalhamento por limiar de ruido
+            // (`dry > 0.60 && tech > 0.93`) que semeava Block::Components pelo mundo inteiro, como
+            // se fosse um deposito geologico. Pecas manufaturadas nao se formam no solo, e o
+            // jogador reportou exatamente isso: "nao fazem sentido como material geologico e
+            // natural". O espalhamento saiu.
+            //
+            // Componentes continuam existindo e continuam necessarios (todo modulo pede de 5 a 40),
+            // mas agora vem de onde deveriam vir: FABRICADOS na Oficina (ver try_fabricate_components
+            // em modules_building.cpp) e recuperados dos destrocos dos POIs, que sao salvados de
+            // sondas acidentadas. Remover a fonte sem por outra travaria a campanha no Farol
+            // Terraformador - o mesmo cuidado que o comentario do Organico acima registra.
         }
     }
 
@@ -1506,6 +1523,10 @@ struct WaterFlowCell {
 // Lava a ser apagada: tile de lava encostado em agua.
 struct LavaQuenchCell {
     int x, z;
+    // Quantos tiles esta frente JA avancou dentro da agua. A lava so endurece quando este
+    // contador alcanca kLavaWaterPenetration - antes disso ela empurra a agua e avanca.
+    // Ver a nota longa no consumo da fila (update_water_flow).
+    int depth;
 };
 
 // Filas de espalhamento. Duplicatas sao inofensivas de proposito: cada tile e' REVALIDADO no momento
@@ -1677,6 +1698,13 @@ void fluid_compact(std::vector<T>& q, size_t& head) {
 constexpr int kWaterFrontMax = 192;
 constexpr int kLavaFrontMax  = 96;
 constexpr int kQuenchFrontMax = 64;
+
+// Quantos tiles de AGUA a lava invade antes de endurecer. Pedido do jogador: "a lava deve avancar
+// pelo menos 3 blocos de agua antes de esfriar". Antes era 0 na pratica - a lava endurecia no
+// instante do contato, entao a margem do lago era uma parede e nunca se via a lava entrar nela.
+// O contador e o que garante que isso TERMINA: sem ele, permitir lava em agua faria uma frente
+// atravessar um oceano inteiro.
+constexpr int kLavaWaterPenetration = 3;
 constexpr int kCoolRingMax   = 256;
 
 // Fila de espalhamento da LAVA. Mesma mecanica da agua, ritmo MUITO mais lento: lava e' espessa.
@@ -1723,14 +1751,14 @@ void lava_flow_enqueue(int x, int z, int16_t level, int16_t head, int16_t budget
 }
 
 // Enfileira a lava vizinha de (x,z) pra ser apagada.
-void lava_quench_enqueue_around(const World& world, int x, int z) {
+void lava_quench_enqueue_around(const World& world, int x, int z, int depth) {
     const int nx4[4] = {1, -1, 0, 0}, nz4[4] = {0, 0, 1, -1};
     for (int k = 0; k < 4; ++k) {
         int tx = x + nx4[k], tz = z + nz4[k];
         if (!world.in_bounds(tx, tz)) continue;
         if (world.get_ground(tx, tz) != Block::Lava) continue;
         if (g_lava_quench.size() >= kWaterFlowMaxQueue) return;
-        g_lava_quench.push_back({tx, tz});
+        g_lava_quench.push_back({tx, tz, depth});
     }
 }
 
@@ -1761,7 +1789,7 @@ void water_flood_from(World& world, int x, int y) {
     // O tile de gelo NAO e' convertido: a tampa continua sendo gelo (e mineravel, dando +25 de
     // agua), e so' o buraco vira agua - o que le exatamente como "o gelo derreteu onde eu cavei".
     if (water_is_source(world, x, y)) {
-        lava_quench_enqueue_around(world, x, y);
+        lava_quench_enqueue_around(world, x, y, 0);   // contato novo: orcamento de avanco cheio
         int16_t lvl = world.height_at(x, y);
         for (int k = 0; k < 4; ++k) {
             int tx = x + nx4b[k], tz = y + nz4b[k];
@@ -1798,6 +1826,36 @@ void lava_flood_from(World& world, int x, int y) {
     // continua com o que sobrou - senao cavar repetidamente perto da lava recarregaria o orcamento
     // a cada golpe e o limite nao limitaria nada.
     if (g_lava_flow.size() <= g_lava_head) g_lava_spill_left = kLavaSpillBudget;
+
+    // GELO VIZINHO DE LAVA: enfileira a lava pra REAGIR (derreter o gelo).
+    //
+    // Sem isto, lava encostada em gelo nao fazia absolutamente nada, e era o sintoma reportado
+    // ("a lava nao se espalha corretamente quando tiro blocos de gelo do lado dela"). A causa sao
+    // duas regras que se anulavam: lava_can_enter REJEITA gelo, dizendo que "quem reage e' o
+    // apagamento" - mas o apagamento so' olhava para Block::Water. Gelo nao era invadivel NEM
+    // reativo, entao a lava simplesmente parava.
+    //
+    // Piora com a mineracao: minerar gelo MANTEM o solo como Gelo (building_interaction.cpp
+    // preserva o material de solo pra permitir mineracao sequencial), so' baixa a cota. Ou seja
+    // cavar ao lado da lava criava um buraco que a lava tinha permissao de ignorar.
+    //
+    // A reacao correta e' derreter: o gelo vira agua, e dai a maquinaria que ja existe assume
+    // sozinha (a agua escorre, a lava avanca kLavaWaterPenetration tiles dentro dela e endurece).
+    {
+        bool ice_here = (world.get_ground(x, y) == Block::Ice);
+        for (int k = 0; k < 4; ++k) {
+            int tx = x + nx4[k], tz = y + nz4[k];
+            if (!world.in_bounds(tx, tz)) continue;
+            if (ice_here) {
+                // O tile semeado e' gelo: enfileira a LAVA vizinha dele.
+                if (world.get_ground(tx, tz) == Block::Lava) lava_quench_enqueue_around(world, x, y, 0);
+            } else if (world.get_ground(x, y) == Block::Lava &&
+                       world.get_ground(tx, tz) == Block::Ice) {
+                // O tile semeado e' lava com gelo ao lado: enfileira a propria lava.
+                lava_quench_enqueue_around(world, tx, tz, 0);
+            }
+        }
+    }
 
     if (world.get_ground(x, y) == Block::Lava) {
         int16_t lvl = world.height_at(x, y);
@@ -1868,15 +1926,89 @@ void update_water_flow(World& world, float dt) {
                 int16_t wlvl = 0;
                 int16_t lava_h = world.height_at(c.x, c.z);
                 const int nx4[4] = {1, -1, 0, 0}, nz4[4] = {0, 0, 1, -1};
-                for (int k = 0; k < 4 && !touches_water; ++k) {
+                int reach_x[4], reach_z[4];
+                int reach_n = 0;
+                // ---- O QUE ESFRIA A LAVA, E O QUE ELA PODE INVADIR ----
+                // Agua E GELO contam nos dois papeis. Sao dois alcances distintos, e a distincao
+                // importa porque as duas coisas tem sentidos opostos de altura:
+                //
+                //   chills (para ENDURECER): no nivel da lava ou ate 2 abaixo. E' a regra
+                //       assimetrica ja documentada acima - o que esta ACIMA despenca sobre a lava e
+                //       a apaga; o que esta bem abaixo nao a alcanca.
+                //   reach (para AVANCAR): no nivel da lava ou ABAIXO. Lava escorre para baixo,
+                //       entao o alcance de avanco e' o espelho do de apagamento. Usar o teste de
+                //       apagamento tambem para o avanco foi um erro medido: um buraco cavado no
+                //       gelo fica 4 unidades abaixo da lava, e a lava nao entrava no buraco que ela
+                //       mesma abriu.
+                //
+                // GELO E INVADIDO DIRETO, SEM VIRAR AGUA NO MEIO.
+                //
+                // A versao anterior derretia o gelo em agua e deixava a maquinaria de agua assumir.
+                // Parecia mais fisico e foi um bug grave: neste motor a agua NAO E' CONSERVADA -
+                // water_is_source devolve true para QUALQUER tile de agua, sem condicao, e o
+                // orcamento de espalhamento (kWaterSpillBudget, 1200 tiles) e' RECARREGADO toda vez
+                // que a fila esvazia. Entao cada tile de gelo derretido virava uma fonte infinita
+                // no alto da geleira, o espalhamento enchia a bacia inteira, e cada tile preenchido
+                // re-semeava a tempera com profundidade ZERO - o que zerava o contador de
+                // penetracao e fazia a lava avancar e derreter de novo. Realimentacao sem fim: o
+                // jogador reportou como "a agua se espalha como se a fonte dela fosse infinita".
+                //
+                // Invadir o gelo direto elimina a classe inteira do problema: nenhuma fonte de agua
+                // nova e' criada, nada re-semeia o contador, e o limite de kLavaWaterPenetration
+                // volta a valer igual para agua e para gelo.
+                for (int k = 0; k < 4; ++k) {
                     int tx = c.x + nx4[k], tz = c.z + nz4[k];
                     if (!world.in_bounds(tx, tz)) continue;
-                    if (world.get_ground(tx, tz) != Block::Water) continue;
+                    Block ng = world.get_ground(tx, tz);
+                    if (ng != Block::Water && ng != Block::Ice) continue;
                     int16_t h = world.height_at(tx, tz);
-                    if ((int)h < (int)lava_h - 2) continue;   // agua BEM abaixo: nao alcanca a lava
-                    touches_water = true;
-                    wlvl = h;
+                    if ((int)h >= (int)lava_h - 2) {
+                        if (!touches_water) { touches_water = true; wlvl = h; }
+                    }
+                    if ((int)h <= (int)lava_h + 2) {
+                        reach_x[reach_n] = tx;
+                        reach_z[reach_n] = tz;
+                        ++reach_n;
+                    }
                 }
+
+                // Nada alcancavel de nenhum dos dois jeitos: este tile nao tem o que fazer.
+                if (!touches_water && reach_n == 0) continue;
+                // ---- AVANCO DENTRO DE AGUA OU GELO, ANTES DE ENDURECER ----
+                // Pedido do jogador: "a lava deve avancar pelo menos 3 blocos de agua antes de
+                // esfriar". Antes deste ramo a lava endurecia no INSTANTE do contato, entao a
+                // margem do lago era uma parede invisivel: nunca se via a lava entrar nela, so' uma
+                // crosta aparecendo na linha de costa. E encostada em GELO ela nao fazia nada.
+                //
+                // A frente carrega um contador. Enquanto ele nao alcanca kLavaWaterPenetration, o
+                // tile de lava CONVERTE os vizinhos alcancaveis - agua ou gelo - em lava, e
+                // enfileira cada tile novo com depth + 1. Ao alcancar o limite, endurece (abaixo).
+                //
+                // O contador e' o que garante terminacao: sem ele uma frente atravessaria um oceano
+                // ou uma calota inteira. Com ele, cada contato rende exatamente
+                // kLavaWaterPenetration tiles de invasao e para.
+                //
+                // A cota do tile invadido e' PRESERVADA: lava entrando num lago fica na superficie
+                // dele, e entrando num buraco cavado no gelo fica no fundo do buraco. A agua nao
+                // volta por cima porque water_flow_is_liquid inclui Lava - a propagacao para em
+                // tile de lava.
+                if (c.depth < kLavaWaterPenetration && reach_n > 0) {
+                    for (int k = 0; k < reach_n; ++k) {
+                        if (g_lava_quench.size() >= kWaterFlowMaxQueue) break;
+                        world.set_ground(reach_x[k], reach_z[k], Block::Lava);
+                        world.set(reach_x[k], reach_z[k], Block::Lava);
+                        g_lava_quench.push_back({reach_x[k], reach_z[k], c.depth + 1});
+                        float sy = (float)world.height_at(reach_x[k], reach_z[k]) * kHeightScale;
+                        spawn_water_fx((float)reach_x[k], sy, (float)reach_z[k], true);
+                    }
+                    g_surface_dirty = true;
+                    play_steam_hiss_sound();
+                    quenched++;
+                    continue;
+                }
+
+                // Chegou aqui sem contato de apagamento (so tinha agua ABAIXO e o orcamento acabou):
+                // nao ha o que endurecer contra.
                 if (!touches_water) continue;
 
                 // ENDURECE EM BASALTO, na PROPRIA cota. Duas mudancas em relacao a versao anterior:
@@ -1916,7 +2048,7 @@ void update_water_flow(World& world, float dt) {
                 // recusa e a pedra fica visivel como praia. Se ficou ABAIXO (fundo de cratera), ela
                 // submerge - que e' o que a fisica manda e o que o jogador espera ver.
                 water_flood_from(world, c.x, c.z);
-                lava_quench_enqueue_around(world, c.x, c.z);
+                lava_quench_enqueue_around(world, c.x, c.z, c.depth);   // propaga o orcamento pela linha de contato
                 quenched++;
             }
             // Remove a geracao consumida; o que os tiles desta camada enfileiraram (esta depois de
@@ -2196,7 +2328,7 @@ void update_water_flow(World& world, float dt) {
 
         spawn_water_fx((float)c.x, (float)c.level * kHeightScale, (float)c.z, false);
         // Encheu encostando em lava? Entao a lava vai apagar.
-        lava_quench_enqueue_around(world, c.x, c.z);
+        lava_quench_enqueue_around(world, c.x, c.z, 0);   // lava recem-escorrida: contato novo
 
         // Continua pelos vizinhos que ainda estao abaixo da linha d'agua. Como World::gen nivela cada
         // bacia, o terreno em volta de um lago ja esta na cota dele ou acima - entao na pratica isto
@@ -2295,3 +2427,36 @@ void lava_cool_enqueue(World& world, int x, int z) {
     if (g_lava_cooling.size() - g_lava_cool_head >= kWaterFlowMaxQueue) return;
     g_lava_cooling.push_back({x, z});
 }
+
+// ============================================================================
+// RESET DE ESTADO DE FLUIDO AO TROCAR DE MUNDO
+// ============================================================================
+// Estas filas guardam COORDENADAS DE TILE (x, z, level) do mundo em que foram semeadas, e
+// update_water_flow()/update_lava_flow() as consomem incondicionalmente todo frame - inclusive
+// enquanto o menu principal esta aberto (main.cpp chama update_water_flow antes do early-return
+// do menu). Nenhum caminho de troca de mundo as limpava: nem Novo Jogo, nem carregar um save.
+//
+// Consequencia real: deixar agua escorrendo, voltar ao menu e entrar em OUTRO mundo fazia as
+// entradas pendentes serem aplicadas ao heightmap/ground do mundo NOVO, em coordenadas
+// arbitrarias - corrupcao silenciosa de terreno, sem nenhum sintoma que aponte pra causa.
+//
+// Vive aqui, e nao no chamador, porque estes globais nao sao declarados em world.h: expor nove
+// simbolos pra fora so' pra poder limpa-los seria trocar um footgun por outro.
+void reset_fluid_state() {
+    g_water_flow.clear();
+    g_water_head = 0;
+    g_water_flow_timer = 0.0f;
+
+    g_lava_flow.clear();
+    g_lava_head = 0;
+    g_lava_flow_timer = 0.0f;
+    g_lava_spill_left = 0;
+
+    g_lava_quench.clear();
+    g_lava_quench_timer = 0.0f;
+
+    // Efeitos visuais de agua/vapor tambem carregam posicao de mundo; expiram sozinhos por timer,
+    // mas apareceriam por alguns segundos flutuando sobre o mundo novo.
+    g_water_fx.clear();
+}
+

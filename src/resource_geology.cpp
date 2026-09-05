@@ -93,17 +93,18 @@ const ResourceRule kResourceRules[kResourceRuleCount] = {
       /*ridge*/ 0.40f, /*valley*/ 0.0f, /*slope*/ 0.0f, /*volcanic*/ 0.55f,
       /*anti*/ -1, 0.0f, /*min_suit*/ 0.25f },
 
-    // ---------------- COMPONENTES: pequenas ocorrencias em regiao SECA ----------------
-    // Preserva a ideia da condicao antiga (dry > 0.60 && tech > 0.93): regiao seca + campo
-    // tecnologico proprio e estreito. Sao restos tecnologicos preservados pela aridez, e por isso
-    // ficam junto da areia - a "regiao seca -> Areia + Componentes" pedida.
-    { Block::Components, "Componentes",
-      /*scale*/ 0.150f, /*offset*/ 4200.0f, /*oct*/ 2, /*gate*/ 0.812f,
-      /*alt */ 0.15f, 0.80f, 0.20f,
-      /*temp*/ 0.00f, 1.00f, 0.00f,
-      /*moist*/0.00f, 0.36f, 0.14f,   // SECO: umidade alta zera a ocorrencia
-      /*ridge*/ 0.0f, /*valley*/ 0.0f, /*slope*/ 0.0f, /*volcanic*/ 0.0f,
-      /*anti*/ -1, 0.0f, /*min_suit*/ 0.28f },
+    // COMPONENTES REMOVIDOS DA TABELA GEOLOGICA.
+    // Havia aqui uma regra que espalhava Block::Components como se fosse minerio, em regiao seca.
+    // Peca manufaturada nao se forma no solo, e o jogador reportou isso diretamente: "nao fazem
+    // sentido como material geologico e natural". Medido antes da remocao: 957 tiles de Componentes
+    // espalhados pelo mundo.
+    //
+    // A entrada era a ULTIMA do enum ResourceRuleIndex, entao remove-la nao desloca o indice de
+    // nenhuma outra regra - importante porque anti_index referencia regras por indice (a do Cobre
+    // usa kRuleIron). Confirmado que nenhuma regra apontava para kRuleComponents.
+    //
+    // Componentes continuam vindo do loot dos POIs (destrocos de sondas) e, principalmente, da
+    // fabricacao na Oficina - ver try_fabricate_components em modules_building.cpp.
 };
 
 float resource_field(const ResourceRule& r, float wx, float wy) {

@@ -205,6 +205,11 @@ void water_flood_from(World& world, int x, int y);
 // Consome a fila de espalhamento. Chamar 1x por frame.
 void update_water_flow(World& world, float dt);
 
+// Limpa TODA fila/timer de fluido (agua, lava, tempera, efeitos visuais). Chamar sempre que
+// g_world for substituido - as filas guardam coordenadas do mundo antigo. Ver a nota longa na
+// definicao em world.cpp.
+void reset_fluid_state();
+
 // Desenha os efeitos de agua/vapor pendentes (respingo ao encher um tile, baforadas de vapor ao apagar
 // lava). Chamar dentro da regiao 3D de render_world(), depois do terreno. Nao usa o vetor g_particles
 // de items_particles: ele e' atualizado mas NUNCA desenhado (sobra da era pre-3D), entao efeito jogado

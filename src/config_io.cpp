@@ -1,4 +1,5 @@
 #include "config_io.h"
+#include "user_paths.h"
 #include "game_state.h" // GameSettings, g_settings (reload_game_settings/save_game_settings)
 
 #include <algorithm>
@@ -64,27 +65,47 @@ bool parse_json_bool(const std::string& text, const char* key, bool& out_value) 
     return false;
 }
 
-// Busca de caminho + fallback de criacao: extraida da logica duplicada 6x no inicio de
-// cada reload_*_config original (candidatos relativos + escrita do default se ausente).
+// Resolucao de caminho de config. A ordem importa e cada degrau tem uma razao:
+//
+//   1. exe_dir()       - os configs distribuidos junto do jogo. E' o unico candidato que funciona
+//                        independente do diretorio de trabalho, e portanto o unico que funciona
+//                        quando a Steam (ou um atalho, ou um duplo-clique) lanca o exe com um CWD
+//                        que nao e' a pasta dele.
+//   2. user_data_dir() - override do jogador/desenvolvedor, num lugar sempre gravavel. Tambem e'
+//                        onde um default e' semeado quando nada e' encontrado.
+//   3. CWD e ..\, ..\..\, ..\..\ - conveniencia de desenvolvimento (exe em BuildAgent\, JSONs na
+//                        raiz do repo). Mantidos por ultimo, e numa instalacao real nunca sao
+//                        alcancados porque o degrau 1 acerta. Vale registrar o risco que eles
+//                        carregam: com CWD = steamapps\common\TerraForm\, "..\..\" aponta para
+//                        steamapps\ - um JSON solto ali seria carregado. Por isso ficam DEPOIS do
+//                        diretorio do exe, e nao antes, como era.
+//
+// Se nada e' encontrado o jogo cai nos defaults compilados (reload_config usa `Cfg cfg = Cfg{}`).
+// Isso acontecia em SILENCIO; agora fica no log, porque "o jogo esta com tuning diferente do
+// esperado" e' exatamente o tipo de sintoma que ninguem consegue diagnosticar sem essa linha.
 std::string find_or_seed_config_path(const char* filename, bool create_if_missing,
                                       const std::function<void(const std::string&)>& write_default) {
-    const std::string prefixes[] = {"", "..\\", "..\\..\\", "..\\..\\..\\"};
+    std::string candidates[6];
+    int n = 0;
+    if (!exe_dir().empty())       candidates[n++] = exe_dir() + filename;
+    if (!user_data_dir().empty()) candidates[n++] = user_data_dir() + filename;
+    candidates[n++] = std::string(filename);
+    candidates[n++] = std::string("..\\") + filename;
+    candidates[n++] = std::string("..\..\\") + filename;
+    candidates[n++] = std::string("..\..\..\\") + filename;
 
-    std::string chosen_path;
-    for (const std::string& prefix : prefixes) {
-        std::string candidate = prefix + filename;
-        if (file_exists(candidate)) {
-            chosen_path = candidate;
-            break;
-        }
+    for (int i = 0; i < n; ++i) {
+        if (file_exists(candidates[i])) return candidates[i];
     }
 
-    if (chosen_path.empty()) {
-        chosen_path = prefixes[0] + filename;
-        if (create_if_missing) write_default(chosen_path);
-    }
-
-    return chosen_path;
+    // Nada encontrado. O default vai para o diretorio do usuario, nunca para o diretorio de
+    // instalacao: em Program Files a escrita falha, e falhava sem avisar.
+    std::string seed_path = user_data_dir().empty() ? std::string(filename)
+                                                    : (user_data_dir() + filename);
+    log_line("config '%s' nao encontrado em nenhum caminho candidato; usando defaults compilados%s",
+             filename, create_if_missing ? " e semeando em user data" : "");
+    if (create_if_missing) write_default(seed_path);
+    return seed_path;
 }
 
 // ============= Physics config =============
@@ -847,11 +868,51 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     cfg.lighting_vignette_intensity = std::clamp(cfg.lighting_vignette_intensity, 0.0f, 0.6f);
 }
 
+// game_settings.json NAO passa por find_or_seed_config_path, ao contrario dos outros seis. A razao
+// e' que ele e' o unico config que o JOGADOR escreve: e' regravado a cada ajuste no menu de
+// Configuracoes. Se fosse resolvido pela cadeia generica, uma copia ao lado do exe ganharia do
+// diretorio do usuario e o jogo tentaria regravar dentro da pasta de instalacao - que em
+// Program Files nao e' gravavel, e a falha era engolida (`if (!f) return;`). Foi exatamente o bug
+// que o jogador reportou uma vez como "o jogo nao guarda minhas configuracoes".
+//
+// Entao o caminho canonico e' sempre user_data_dir(), com UMA migracao: se ainda nao existe la mas
+// existe numa das posicoes antigas (CWD ou ao lado do exe), o conteudo e' copiado para o novo lugar
+// - as preferencias de quem ja jogava nao se perdem.
+static std::string resolve_game_settings_path() {
+    std::string canonical = user_data_path("game_settings.json");
+    if (file_exists(canonical)) return canonical;
+
+    const std::string legacy[] = {std::string("game_settings.json"),
+                                  exe_dir().empty() ? std::string() : (exe_dir() + "game_settings.json")};
+    for (const std::string& old : legacy) {
+        if (old.empty() || !file_exists(old)) continue;
+        std::ifstream in(old);
+        if (!in) continue;
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::ofstream out(canonical, std::ios::trunc);
+        if (!out) break;
+        out << text;
+        log_line("game_settings.json migrado de '%s' para '%s'", old.c_str(), canonical.c_str());
+        break;
+    }
+    return canonical;
+}
+
 bool reload_game_settings(bool create_if_missing) {
-    return reload_config<GameSettings>("game_settings.json", g_settings, create_if_missing,
-                                        write_default_game_settings,
-                                        apply_game_settings_overrides,
-                                        &g_game_settings_path);
+    g_game_settings_path = resolve_game_settings_path();
+
+    GameSettings cfg = GameSettings{};
+    bool loaded = false;
+    std::ifstream f(g_game_settings_path);
+    if (f) {
+        std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        apply_game_settings_overrides(text, cfg);
+        loaded = true;
+    } else if (create_if_missing) {
+        write_default_game_settings(g_game_settings_path);
+    }
+    g_settings = cfg;
+    return loaded;
 }
 
 // Escreve o g_settings ATUAL (nao os padroes) - chamado sempre que o jogador muda algo no
@@ -860,7 +921,7 @@ bool reload_game_settings(bool create_if_missing) {
 void save_game_settings() {
     std::string path = g_game_settings_path.empty() ? "game_settings.json" : g_game_settings_path;
     std::ofstream f(path, std::ios::trunc);
-    if (!f) return;
+    if (!f) { log_line("FALHA ao gravar configuracoes em '%s'", path.c_str()); return; }
     f <<
 "{\n"
 "  \"ui_scale\": " << g_settings.ui_scale << ",\n"

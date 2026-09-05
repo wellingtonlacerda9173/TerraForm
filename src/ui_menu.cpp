@@ -15,6 +15,8 @@
 #include "lighting.h"
 #include "audio.h"
 #include "config_io.h"
+#include "world_slots.h"
+#include "version.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -180,7 +182,7 @@ void render_menus(int win_w, int win_h) {
             float btn_gap = 10.0f;
 
             // Logo/Titulo grande
-            std::string title = "TERRAFORMER";
+            std::string title = kGameName;                    // version.h: fonte unica do nome
             float title_w = estimate_text_w_px(title);
             // Sombra do titulo
             draw_text(win_w * 0.5f - title_w * 0.5f + 3.0f, win_h * 0.18f + 3.0f, title, 0.15f, 0.15f, 0.15f, 0.9f);
@@ -213,7 +215,7 @@ void render_menus(int win_w, int win_h) {
             }
 
             // Versao no canto
-            draw_text(10.0f, win_h - 20.0f, "TerraFormer v1.0", 0.5f, 0.5f, 0.55f, 0.7f);
+            draw_text(10.0f, win_h - 20.0f, kGameNameVersion, 0.5f, 0.5f, 0.55f, 0.7f);   // version.h
         }
     }
 
@@ -388,27 +390,13 @@ void render_menus(int win_w, int win_h) {
 // immediately, exactly as before); a final "return false;" was added after the last block
 // (g_state is Playing - update_game() should fall through to its own Playing-state code).
 //
-// kSavePath stays owned by main.cpp (not needed by anything else there per save_load.h's
-// comment) - this file needs it too now, so it gets its own local copy, same "own copy of a
-// compile-time literal" pattern as kDayLength/kColorPanelBorder above (kSavePath is a
-// `static const char*`, not mutable state, so a duplicate literal is safe/equivalent to an
-// extern here).
-static const char* kSavePath = "save_slot0.tf2d";
+// Caminho do save. Antes era o literal "save_slot0.tf2d" entregue cru a um ofstream, ou seja
+// relativo ao diretorio de TRABALHO do processo: abrir o jogo por um atalho com "Iniciar em"
+// diferente dava outro arquivo, e o mundo do jogador parecia ter desaparecido. Agora vem de
+// world_slot_path() (em %APPDATA%\TerraForm\saves\), que e' tambem o diretorio que a Steam Cloud
+// sincroniza. Uma funcao, e nao uma constante, porque o caminho depende do slot ativo.
+static std::string current_save_path() { return world_slot_path(1); }
 
-// Geracao de mundo e sincrona (sem threads/fatiamento) e o mapa agora e bem maior
-// (kWorldWidth/kWorldHeight, ver world.h) - o "new World(...)" abaixo pode levar alguns
-// segundos. Sem isso pareceria que o jogo travou ao clicar em Novo Jogo. So desenha
-// um frame com a mensagem antes da chamada bloqueante (nao e uma barra de progresso real,
-// a geracao em si nao e fatiavel sem reescrever World::gen() em etapas).
-static void draw_loading_screen(const char* message) {
-    int win_w = GetScreenWidth();
-    int win_h = GetScreenHeight();
-    BeginDrawing();
-    ClearBackground(Color{8, 10, 14, 255});
-    float text_w = estimate_text_w_px(message);
-    draw_text((float)win_w * 0.5f - text_w * 0.5f, (float)win_h * 0.5f - 8.0f, message, 0.80f, 0.86f, 0.98f, 1.0f);
-    EndDrawing();
-}
 
 bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
                         bool f5_pressed, bool f9_pressed, bool l_pressed, bool q_pressed) {
@@ -420,31 +408,10 @@ bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
             g_mouse_left_clicked = false;
             switch (g_menu_selection) {
                 case 0:  // Novo Jogo
-                    delete g_world;
-                    draw_loading_screen("Gerando mundo...");
-                    g_world = new World(kWorldWidth, kWorldHeight, (unsigned)(GetTime() * 1000000.0));
-                    spawn_player_new_game(*g_world);
-                    g_cam_pos = g_player.pos;
-                    g_day_time = kDayLength * 0.25f;
-                    g_modules.clear();
-                    g_particles.clear();
-                    g_shooting_stars.clear();
-                    g_construction_queue.clear();
-                    g_alerts.clear();
-                    // NAO limpar g_build_slots aqui: spawn_player_new_game() -> generate_base() ja
-                    // fez o clear() como PRIMEIRA instrucao (modules_building.cpp:91) e acabou de
-                    // encher o vetor com os 10 slots do anel. Limpar DEPOIS apagava todos eles (os
-                    // tiles Block::BuildSlot ficavam no mundo, orfaos) e o menu de construcao caia
-                    // no fallback de "criar slot automatico" varrendo y = g_base_y-1
-                    // (building_interaction.cpp) - por isso o 1o modulo nascia fora da cupula.
-                    g_collect_popups.clear();
-                    g_drops.clear();
-                    g_onboarding = OnboardingState();
-                    g_state = GameState::Playing;
-                    show_tip("WASD para mover, Espaco para pular, ESC para pausar/configuracoes", g_onboarding.shown_first_move);
+                    start_new_world(world_seed_now());
                     return true;
                 case 1:  // Carregar Jogo
-                    if (load_game(kSavePath)) {
+                    if (load_game(current_save_path().c_str())) {
                         set_toast("Jogo carregado!");
                         g_state = GameState::Playing;
                     } else {
@@ -462,33 +429,11 @@ bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
             return true;
         }
         if (enter_pressed) {
-            delete g_world;
-            draw_loading_screen("Gerando mundo...");
-            g_world = new World(kWorldWidth, kWorldHeight, (unsigned)(GetTime() * 1000000.0));
-            spawn_player_new_game(*g_world);  // This sets O2, water, etc. to 100%
-            g_cam_pos = g_player.pos;
-            g_day_time = kDayLength * 0.25f;  // Start at morning
-            g_modules.clear();
-            g_particles.clear();
-            g_shooting_stars.clear();
-            g_construction_queue.clear();
-            g_alerts.clear();
-            // NAO limpar g_build_slots aqui - ver comentario no outro caminho de Novo Jogo acima
-            // (generate_base() ja limpou e repopulou o vetor; limpar depois orfanava os 10 slots).
-            g_collect_popups.clear();
-            g_drops.clear();
-
-            // Reset onboarding para novo jogo
-            g_onboarding = OnboardingState();
-
-            g_state = GameState::Playing;
-
-            // Dica inicial de onboarding
-            show_tip("WASD para mover, Espaco para pular, ESC para pausar/configuracoes", g_onboarding.shown_first_move);
+            start_new_world(world_seed_now());
             return true;
         }
         if (l_pressed || f9_pressed) {
-            if (load_game(kSavePath)) {
+            if (load_game(current_save_path().c_str())) {
                 set_toast("Jogo carregado!");
                 g_state = GameState::Playing;
             } else {
@@ -508,11 +453,11 @@ bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
                     g_state = GameState::Playing;
                     return true;
                 case 1:  // Salvar Jogo
-                    if (save_game(kSavePath)) set_toast("Jogo salvo!");
+                    if (save_game(current_save_path().c_str())) set_toast("Jogo salvo!");
                     else set_toast("Falha ao salvar!");
                     return true;
                 case 2:  // Carregar Jogo
-                    if (load_game(kSavePath)) {
+                    if (load_game(current_save_path().c_str())) {
                         set_toast("Jogo carregado!");
                         g_state = GameState::Playing;
                     } else {
@@ -550,12 +495,12 @@ bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
             o_was_pressed = false;
         }
         if (f5_pressed) {
-            if (save_game(kSavePath)) set_toast("Jogo salvo!");
+            if (save_game(current_save_path().c_str())) set_toast("Jogo salvo!");
             else set_toast("Falha ao salvar!");
             return true;
         }
         if (f9_pressed) {
-            if (load_game(kSavePath)) {
+            if (load_game(current_save_path().c_str())) {
                 set_toast("Jogo carregado!");
                 g_state = GameState::Playing;
             } else {
@@ -676,19 +621,7 @@ bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
     if (g_state == GameState::Dead) {
         // Death screen - wait for Enter to start new game
         if (enter_pressed) {
-            delete g_world;
-            draw_loading_screen("Gerando mundo...");
-            g_world = new World(kWorldWidth, kWorldHeight, (unsigned)(GetTime() * 1000000.0));
-            spawn_player_new_game(*g_world);
-            g_cam_pos = g_player.pos;
-            g_day_time = kDayLength * 0.25f;
-            g_modules.clear();
-            g_particles.clear();
-            g_drops.clear();
-            g_construction_queue.clear();
-            g_alerts.clear();
-            // NAO limpar g_build_slots aqui - ver comentario no 1o caminho de Novo Jogo acima.
-            g_state = GameState::Playing;
+            start_new_world(world_seed_now());
             set_toast("Novo jogo!");
             return true;
         }

@@ -105,7 +105,12 @@ struct SkyConfig {
 struct CameraConfig {
     float spawn_distance = 4.2f;
     float spawn_pitch = 24.0f;
-    float spawn_yaw = 180.0f;
+    // 0 = camera ao SUL do jogador olhando pro NORTE. O spawn fica em g_base_y + 34
+    // (base_spawn_tile), ou seja 34 tiles ao sul da base, e a camera e' orbital:
+    // position = target + (sin(yaw), _, cos(yaw)) * dist. Com o 180 anterior o offset em z era
+    // -dist, a camera ficava ao norte do jogador e a visao apontava pro sul - o primeiro frame de
+    // um Novo Jogo mostrava deserto vazio com a base inteira atras da camera.
+    float spawn_yaw = 0.0f;
 
     float open_pitch = 26.0f;
     float semi_pitch = 50.0f;
@@ -318,9 +323,23 @@ struct MapConfig {
     float minimap_update_interval = 0.08f;
     float minimap_follow_lerp = 0.22f;
 
+    // Zoom do mapa-mundi. Os tres numeros vao juntos. O mundo tem 3072x1536 tiles e a area de
+    // desenho do mapa e' ~1180x570 px, entao no zoom 1.0 cabe o MUNDO INTEIRO, a ~0,37 px por tile.
+    // Com a nevoa removida isso vira uma visao geral util (da para reconhecer rios, lagos, geleiras
+    // e campos de areia); com a nevoa ligada era uma tela preta, e foi por isso que o jogador
+    // reportou "o zoom out esta demais pois esta muito longe" - o problema nao era o zoom, era nao
+    // haver nada desenhado.
+    //   min 1.0  = mundo inteiro na tela. Era 0.35, que mostrava uma area 3x MAIOR que o mundo:
+    //              88% dos quads desenhados eram o preenchimento cinza de "fora do mundo", e
+    //              afastar mais nao mostrava mais nada - so' custava mais.
+    //   default 1.0 = o mundo inteiro de uma vez. Com a nevoa removida essa e' a visao util pra
+    //              "achar regioes que quero ir"; antes era uma tela preta, e por isso parecia
+    //              "longe demais". Quem quer detalhe usa o scroll ate 16.0.
+    //   max 16.0 = ~200x96 tiles, ~5,9 px por tile: detalhe suficiente para cravar um marcador num
+    //              tile especifico. Era 4.0, que ainda dava 1,5 px por tile.
     float world_map_zoom = 1.0f;
-    float world_map_zoom_min = 0.35f;
-    float world_map_zoom_max = 4.0f;
+    float world_map_zoom_min = 1.0f;
+    float world_map_zoom_max = 16.0f;
     float world_map_pan_speed = 85.0f;
     float waypoint_pick_radius = 2.2f;
     int max_waypoints = 24;

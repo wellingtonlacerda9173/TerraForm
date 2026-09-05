@@ -1,7 +1,24 @@
 cmake_minimum_required(VERSION 3.16)
-project(TerraFormer2D LANGUAGES CXX)
+
+# TERRAFORMA. Uma so' identidade, e ela nasce aqui: o nome e o numero de versao deste project()
+# alimentam src/version.h (menu, titulo da janela) e src/version_rc.h (VERSIONINFO do executavel),
+# ambos gerados por configure_file mais abaixo. Antes disto o jogo tinha cinco grafias diferentes do
+# proprio nome espalhadas pelo codigo, e a principal ("TerraFormer 2D") dizia 2D num jogo 3D.
+project(TerraForma VERSION 0.9.0 LANGUAGES CXX)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Recursos do Windows (icone + metadados). Precisa da linguagem RC habilitada; fora do Windows o
+# arquivo .rc simplesmente nao entra na build.
+if(WIN32)
+  enable_language(RC)
+endif()
+
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/version.h.in
+               ${CMAKE_CURRENT_BINARY_DIR}/generated/version.h @ONLY)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/version_rc.h.in
+               ${CMAKE_CURRENT_SOURCE_DIR}/src/version_rc.h @ONLY)
 
 # raylib (modernizacao: substitui Win32 + OpenGL 1.x fixed-function - ver plano em
 # C:\Users\9173\.claude\plans\quero-refatorar-todo-o-serene-kazoo.md). Migracao completa:
@@ -20,7 +37,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(raylib)
 
-add_executable(terraformer WIN32
+add_executable(TerraForma WIN32
   src/main.cpp
   src/math_core.cpp
   src/noise.cpp
@@ -55,11 +72,20 @@ add_executable(terraformer WIN32
   src/interiors.cpp
   src/base_exterior.cpp
   src/module_models.cpp
+  src/world_slots.cpp
+  src/user_paths.cpp
   src/resource_geology.cpp
 )
 
+if(WIN32)
+  target_sources(TerraForma PRIVATE terraforma.rc)
+endif()
+
+# Header de versao gerado (src/version.h.in -> build/generated/version.h)
+target_include_directories(TerraForma PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
 if(MSVC)
-  target_compile_definitions(terraformer PRIVATE _CRT_SECURE_NO_WARNINGS)
+  target_compile_definitions(TerraForma PRIVATE _CRT_SECURE_NO_WARNINGS)
   # opengl32/gdi32/user32/kernel32 removed: raylib's own CMake target already provides these
   # as transitive/interface link dependencies (confirmed via an actual build in this session -
   # they appear in the real link command even without an explicit entry here). Keeping our own
@@ -71,17 +97,17 @@ if(MSVC)
   # MERGE upstream: a versao do upstream reintroduzia esses quatro libs explicitamente. Nao foi
   # aceita justamente por causa do LNK2005 acima - o erro e' reproduzivel e a remocao e' o
   # conserto. O que a versao do upstream tinha de novo e util era o ramo Linux, preservado abaixo.
-  target_link_libraries(terraformer PRIVATE raylib)
+  target_link_libraries(TerraForma PRIVATE raylib)
   # main() replaces WinMain now; these flags keep the console window from appearing on
   # Windows, matching the WIN32 keyword above on add_executable().
-  target_link_options(terraformer PRIVATE "/SUBSYSTEM:WINDOWS" "/ENTRY:mainCRTStartup")
+  target_link_options(TerraForma PRIVATE "/SUBSYSTEM:WINDOWS" "/ENTRY:mainCRTStartup")
 elseif(WIN32)
   # Windows sem MSVC (MinGW): tambem depende so' do alvo do raylib.
-  target_link_libraries(terraformer PRIVATE raylib)
+  target_link_libraries(TerraForma PRIVATE raylib)
 else()
   # Linux/Unix - vem do upstream. O lado deste branch so' tinha `raylib` aqui, o que nao basta
   # fora do Windows: sem GL/X11 o link falha em Linux.
-  target_link_libraries(terraformer PRIVATE raylib GL X11)
+  target_link_libraries(TerraForma PRIVATE raylib GL X11)
 endif()
 
-message(STATUS "Configured TerraFormer2D - raylib")
+message(STATUS "Configured ${PROJECT_NAME} ${PROJECT_VERSION} - raylib")

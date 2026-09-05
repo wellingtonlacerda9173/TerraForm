@@ -3,11 +3,15 @@
 #include "raylib_platform.h"
 #include "math_core.h"
 #include "world.h"
-#include "camera.h"
 #include "player_physics.h"
 #include "game_state.h"
 #include "config_types.h"
 #include "config_io.h"
+#include "user_paths.h"
+#include "world_slots.h"
+#include "camera.h"
+#include "version.h"
+
 #include "textures.h"
 #include "font.h"
 #include "audio.h"
@@ -30,6 +34,7 @@ extern Vec2 g_cam_pos;
 extern int g_mouse_x;
 extern int g_mouse_y;
 extern bool g_mouse_left_clicked;
+extern bool g_mouse_right_clicked;
 extern MiniMapRuntime g_minimap;
 extern MapConfig g_map_cfg;
 extern GameSettings g_settings;
@@ -117,6 +122,9 @@ static void process_input_events() {
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         g_mouse_left_clicked = true;
     }
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
+        g_mouse_right_clicked = true;
+    }
 }
 
 // ============= main() =============
@@ -125,7 +133,7 @@ int main() {
     // cria uma janela de tamanho fixo (diferente da janela Win32 original, que era
     // redimensionavel via WS_OVERLAPPEDWINDOW).
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
-    InitWindow(1280, 720, "TerraFormer 2D");
+    InitWindow(1280, 720, kGameName);   // nome vem de version.h (fonte unica)
     SetWindowMinSize(640, 360);
     // raylib por padrao trata ESC como "tecla de saida" (WindowShouldClose() vira true na
     // hora) - isso corria em paralelo com o nosso proprio tratamento de ESC (abrir o menu de
@@ -153,6 +161,12 @@ int main() {
     // "ao vivo" desses valores (g_camera.sensitivity, g_lighting.*, o estado interno de
     // audio.cpp) - reload_game_settings() so' preenche g_settings, nao empurra sozinho.
     reload_game_settings(true);
+
+    // Saves e settings agora vivem em %APPDATA%\TerraForm\ (ver user_paths.h). Antes ficavam no
+    // diretorio de trabalho do processo, entao quem ja jogava tem um "save_slot0.tf2d" em
+    // BuildAgent\ ou ao lado do exe - move para o mundo 1 antes de qualquer coisa ler slots.
+    migrate_legacy_save();
+    log_line("--- inicio de sessao --- dados do jogador em '%s'", user_data_dir().c_str());
     g_camera.sensitivity = g_settings.camera_sensitivity;
     g_lighting.enabled = g_settings.lighting_enabled;
     g_lighting.shadows_enabled = g_settings.lighting_shadows_enabled;
@@ -167,6 +181,7 @@ int main() {
     spawn_player_new_game(*g_world);
     g_cam_pos = g_player.pos;
     g_state = GameState::Menu;
+
 
     // Main loop - raylib's own GetFrameTime() replaces the old manual QueryPerformanceCounter
     // delta-time timing (idiomatic raylib, removes another chunk of Win32-specific code).

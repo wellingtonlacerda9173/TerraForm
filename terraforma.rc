@@ -1,0 +1,53 @@
+// Recursos do Windows: icone do executavel e metadados de versao.
+//
+// Sem este arquivo o exe nao tinha icone nenhum (aparecia com o icone generico do Windows no
+// Explorer, na barra de tarefas e na Steam) e a aba Propriedades -> Detalhes ficava VAZIA: nem
+// nome de produto, nem versao, nem direitos. Para uma build publicada isso le como software
+// improvisado, e alguns instaladores e antivirus tratam exe sem VERSIONINFO com mais suspeita.
+//
+// Os numeros de versao vem do CMake (project(... VERSION ...)) pelo mesmo caminho que src/version.h,
+// entao nao ha como o menu dizer uma coisa e as Propriedades dizerem outra.
+
+#include "src/version_rc.h"
+
+// ---- Icone ----
+// DOIS nomes para o MESMO icone, de proposito:
+//   GLFW_ICON  - a GLFW (que a raylib usa por baixo) procura exatamente este nome ao criar a
+//                janela; sem ele a janela e a barra de tarefas caem no icone generico do Windows,
+//                mesmo com o icone presente no exe.
+//   1          - id numerico, que e' o que o Explorer/Shell pega ao listar o arquivo.
+// Custa uma copia dos dados do icone (~50 KB) e evita depender de qual dos dois o sistema resolve
+// primeiro, que e' a classe de detalhe que so' aparece depois de empacotar.
+GLFW_ICON ICON "assets/icon.ico"
+1         ICON "assets/icon.ico"
+
+// ---- Metadados ----
+1 VERSIONINFO
+FILEVERSION     TERRAFORMA_VER_MAJOR, TERRAFORMA_VER_MINOR, TERRAFORMA_VER_PATCH, 0
+PRODUCTVERSION  TERRAFORMA_VER_MAJOR, TERRAFORMA_VER_MINOR, TERRAFORMA_VER_PATCH, 0
+FILEFLAGSMASK   0x3fL
+FILEFLAGS       0x0L
+FILEOS          0x40004L      // VOS_NT_WINDOWS32
+FILETYPE        0x1L          // VFT_APP
+FILESUBTYPE     0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        // 0416 = portugues (Brasil), 04b0 = Unicode
+        BLOCK "041604b0"
+        BEGIN
+            VALUE "CompanyName",      "Wellington Lacerda"
+            VALUE "FileDescription",  "TERRAFORMA - sobrevivencia e terraformacao em Marte"
+            VALUE "FileVersion",      TERRAFORMA_VER_STRING
+            VALUE "InternalName",     "TerraForma"
+            VALUE "LegalCopyright",   "Copyright (C) 2026 Wellington Lacerda"
+            VALUE "OriginalFilename", "TerraForma.exe"
+            VALUE "ProductName",      "TERRAFORMA"
+            VALUE "ProductVersion",   TERRAFORMA_VER_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x416, 1200
+    END
+END

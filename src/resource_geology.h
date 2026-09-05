@@ -79,7 +79,7 @@ enum ResourceRuleIndex {
     kRuleCopper,
     kRuleCrystal,
     kRuleMetal,
-    kRuleComponents,
+    // kRuleComponents removido junto da regra - ver a nota em resource_geology.cpp.
     kResourceRuleCount,
 };
 

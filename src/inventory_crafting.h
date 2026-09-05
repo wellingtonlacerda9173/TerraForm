@@ -62,6 +62,9 @@ CraftCost get_suit_repair_cost();
 // Block::RefinedAlloy. Da ao Metal seu 2o uso de verdade (o 1o sendo upgrade/reparo).
 CraftCost get_refine_cost();
 
+// Custo de um lote de Componentes fabricados na Oficina (ver try_fabricate_components).
+CraftCost get_components_cost();
+
 // Custo de fabricar a Pistola de Laser (tecla P, numa Oficina construida - ver
 // try_craft_laser_pistol() em modules_building.h). So se paga 1x - g_inventory[LaserPistol]
 // vira 1 (posse), nao um contador que soma. Item de tecnologia avancada: pesado em

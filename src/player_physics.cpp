@@ -281,7 +281,6 @@ void spawn_player_new_game(World& world) {
     spawn_player_at_base();
     
     g_player.hp = 100;
-    g_player.facing_dir = 2; // Olhando para sul
 
     // Starter kit - some resources to start building
     g_inventory.fill(0);
@@ -344,20 +343,8 @@ void spawn_player_new_game(World& world) {
     g_minimap.dirty_full = true;
     g_minimap.world_map_open = false;
     
-    // Revelar area inicial ao redor da base
-    int reveal_radius = 20;
-    for (int dy = -reveal_radius; dy <= reveal_radius; ++dy) {
-        for (int dx = -reveal_radius; dx <= reveal_radius; ++dx) {
-            int x = g_base_x + dx;
-            int y = g_base_y + dy;
-            if (world.in_bounds(x, y)) {
-                float dist = std::sqrt((float)(dx * dx + dy * dy));
-                if (dist <= (float)reveal_radius) {
-                    g_minimap.explored[(size_t)y * (size_t)world.w + (size_t)x] = 255;
-                }
-            }
-        }
-    }
+    // (A revelacao inicial de um disco de raio 20 em volta da base saiu junto da nevoa: o mapa
+    // agora mostra o mundo inteiro desde o inicio. Ver a nota em update_map_tick, minimap.cpp.)
 }
 
 // Colisao 3D - considera altura do jogador para permitir pular sobre blocos
@@ -536,6 +523,36 @@ static bool column_blocks_movement(const World& world, int tx, int tz, float foo
     if (obj != Block::Air) top_h += get_block_height(obj);
     top_h += (float)world.stack_height_at(tx, tz) * 1.0f;
     out_top = top_h;
+
+    // UMA COLUNA DE AGUA NAO BLOQUEIA MOVIMENTO HORIZONTAL.
+    //
+    // Restricao do motor: World guarda UMA altura por coluna, entao num tile de agua a altura da
+    // coluna E' A SUPERFICIE da agua - nao existe leito separado. Sem a excecao abaixo, o solver de
+    // colisao le cada tile de agua como uma coluna SOLIDA ate a superficie, e nadar fica impossivel:
+    // com o pe abaixo da superficie, TODOS os quatro vizinhos de agua bloqueiam ao mesmo tempo.
+    //
+    // Medido antes desta excecao, num lago plano de 81x81 tiles, andando 2 segundos com input
+    // constante para +x:
+    //     profundidade 0.00 -> 0.000 tiles     profundidade 0.60 -> 0.000 tiles
+    //     profundidade 0.05 -> 0.460 tiles     profundidade 1.00 -> 0.000 tiles
+    //     profundidade 0.30 -> 0.460 tiles     profundidade 1.80 -> 0.000 tiles
+    // Os 0.46 tiles das profundidades intermediarias nao eram natacao: era try_step_climb sendo
+    // acionado repetidamente pra "subir o degrau" da propria superficie da agua, o que rende ~9x
+    // menos que a velocidade de natacao pretendida (terrain_water_speed 0.42 x max_speed 4.8 =
+    // 2.0 tiles/s). Fundo o bastante e nem o degrau resolvia: paralisia total.
+    //
+    // A excecao vale em qualquer profundidade, e nao so' quando o jogador ja esta na agua, porque o
+    // caso inverso tambem estava errado: parado num buraco ao lado de um lago com a superficie ACIMA
+    // da cabeca, a coluna de agua virava uma parede invisivel - a "parede de agua" ja reportada.
+    // Bloqueio vertical NAO muda: quem cuida da superficie e' o teto da agua no passo de fisica, e
+    // sample_support_height continua deixando o jogador apoiado na superficie ao entrar pela margem.
+    //
+    // So' Agua. Gelo tambem e' ground-like e tambem tem a altura na superficie, mas gelo e' chao
+    // solido de verdade (calota de geleira) e TEM de bloquear.
+    if (world.get_ground(tx, tz) == Block::Water && world.stack_height_at(tx, tz) == 0 &&
+        (obj == Block::Air || obj == Block::Water)) {
+        return false;
+    }
 
     if (obj != Block::Air && !is_ground_like(obj)) {
         float block_bottom = terrain_h;
@@ -1124,6 +1141,23 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
             p.jetpack_active = true;
             p.jetpack_flame_anim += fixed_dt * 15.0f;
             g_physics.water_exit_thrust = true;
+        } else {
+            // RECARGA DENTRO DA AGUA. A recarga vivia SO' no ramo `else` (fora da agua), atras de um
+            // `else if (p.on_ground)` - entao estar na agua a impedia por completo, mesmo com o
+            // jogador parado e apoiado no fundo. Medido: 3 segundos parado num lago, com
+            // on_ground=sim e in_water=sim, davam combustivel 20.0 -> 20.0, enquanto os mesmos 3
+            // segundos em terra davam 20.0 -> 95.0.
+            //
+            // O efeito pratico era uma armadilha de mao unica: o proprio jetpack e' o que tira o
+            // jogador de um lago grande (ramo acima), e gastar combustivel pra entrar num lago
+            // deixava o tanque preso naquele valor - a 277 tiles da base, sem nenhuma forma de
+            // recuperar. Foi exatamente o que o jogador reportou: "a mochila nao ta se recuperando".
+            //
+            // Recarrega a METADE da taxa de terra firme: continua compensando ter de voltar pra
+            // terra, mas deixa de ser irrecuperavel. Nao abre voo infinito - o gate esta no `else`:
+            // enquanto o jogador SEGURA o pulo (o unico jeito de subir na agua) ele esta no ramo de
+            // cima, drenando. Recarrega apenas quando nao esta impulsionando.
+            p.jetpack_fuel = std::min(100.0f, p.jetpack_fuel + cfg.jetpack_fuel_regen * 0.5f * fixed_dt);
         }
 
         float swim_speed = cfg.jump_velocity * 0.7f;
@@ -1259,11 +1293,38 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
         p.vel.y = approach(p.vel.y, 0.0f, decel * fixed_dt);
     }
 
-    float friction = p.on_ground ? (cfg.ground_friction * terrain.friction_mult) : cfg.air_friction;
-    float speed = vec2_length(p.vel);
-    if (speed > 1e-5f) {
-        float damped = std::max(0.0f, speed - friction * fixed_dt);
-        p.vel = vec2_scale(p.vel, damped / speed);
+    // ATRITO E' FORCA DE PARADA, NAO DE FREIO CONTRA O PROPRIO ANDAR.
+    //
+    // Antes, este amortecimento rodava SEMPRE - inclusive enquanto o jogador acelerava rumo a
+    // velocidade-alvo. Como `accel_mult` e `friction_mult` do mesmo terreno ficam em lados OPOSTOS
+    // da mesma equacao, e nada garantia que a aceleracao vencesse, qualquer terreno com
+    // `ground_friction * friction_mult >= ground_acceleration * accel_mult` virava INTRANSITAVEL:
+    // o approach somava accel*dt e o atrito subtraia mais que isso, entao a velocidade nunca saia
+    // de zero. Nao era calibragem ruim, era impossibilidade por construcao.
+    //
+    // Medido (2s de input constante, distancia andada):
+    //     Terra/Neve/Pedra  accel 26.00  atrito 19.00  ->  7.767 tiles   ok
+    //     Gelo              accel 14.30  atrito  1.90  ->  8.981 tiles   ok
+    //     Areia             accel 20.80  atrito 24.70  ->  0.000 tiles   CONGELA
+    //     Agua              accel 11.70  atrito 32.30  ->  0.000 tiles   CONGELA
+    //     Lama              accel 16.90  atrito 37.05  ->  (mesma conta) CONGELA
+    // Tres dos seis tipos de terreno. O relato do jogador foi "nao to conseguindo andar na agua",
+    // mas areia tinha exatamente o mesmo defeito, esperando alguem pisar nela.
+    //
+    // O conserto e' estrutural: enquanto HA input de movimento, quem governa a velocidade e' o
+    // teto `max_speed * speed_mult` (o ramo de aceleracao acima) - e' esse o knob que significa
+    // "este terreno e' lento". Aplicar atrito por cima disso duplicava a mesma ideia e abria a
+    // possibilidade de o terreno ficar impassavel. Sem input, o atrito volta a valer integralmente,
+    // junto da desaceleracao - e ai `friction_mult` passa a ter um significado mais limpo do que
+    // antes: "quao rapido voce PARA". E' exatamente o que gelo (0.10, desliza) e lama (1.95, agarra)
+    // querem expressar.
+    if (!input.has_move) {
+        float friction = p.on_ground ? (cfg.ground_friction * terrain.friction_mult) : cfg.air_friction;
+        float speed = vec2_length(p.vel);
+        if (speed > 1e-5f) {
+            float damped = std::max(0.0f, speed - friction * fixed_dt);
+            p.vel = vec2_scale(p.vel, damped / speed);
+        }
     }
 
     if (p.on_ground && input.has_move && ground.normal.y < cfg.slope_limit_normal_y) {

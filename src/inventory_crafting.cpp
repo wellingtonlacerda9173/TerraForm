@@ -205,3 +205,18 @@ int module_cost_breakdown(Block module_type, ResourceReq* out, int max_out) {
     }
     return n;
 }
+
+// Custo de um lote de Componentes na Oficina. Existe porque o espalhamento de Block::Components
+// pelo mundo (um limiar de ruido em World::gen) foi removido: peca manufaturada nao e' deposito
+// geologico. Como TODO modulo pede componentes - de 5 no Painel Solar a 40 no Farol Terraformador -
+// tirar a fonte sem por outra travaria a campanha, entao a fonte virou fabricacao.
+//
+// Ferro e cobre, sem Metal: Metal ja e' o insumo do refino (get_refine_cost), e usar os dois nos
+// dois deixaria uma unica cadeia gargalada. Assim as duas producoes da Oficina competem por cobre
+// mas nao pelo mesmo recurso raro.
+CraftCost get_components_cost() {
+    CraftCost c{};
+    c.iron = 12;
+    c.copper = 10;
+    return c;
+}

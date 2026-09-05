@@ -1,4 +1,5 @@
 #include "save_load.h"
+#include "user_paths.h"
 
 #include "blocks.h"              // Block, kBlockTypeCount, is_ground_like
 #include "math_core.h"           // Vec2
@@ -82,9 +83,9 @@ static constexpr float kEnergyMax = 500.0f;
 static constexpr uint32_t kSaveVersion = 12;
 
 bool save_game(const char* path) {
-    if (!g_world) return false;
+    if (!g_world) { log_line("save cancelado: nenhum mundo carregado"); return false; }
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
-    if (!f) return false;
+    if (!f) { log_line("FALHA ao abrir save para escrita: '%s'", path); return false; }
 
     const char magic[4] = {'T', 'F', '3', 'D'};  // Atualizado para 3D
     uint32_t version = kSaveVersion;  // v11 - adds creature kills + wreck-discovery latch (missoes)
@@ -255,11 +256,23 @@ bool save_game(const char* path) {
     int32_t sea_level_v = g_world ? (int32_t)g_world->sea_level : 0;
     f.write((const char*)&sea_level_v, sizeof(sea_level_v));
 
-    return (bool)f;
+    // Fecho EXPLICITO antes de avaliar o estado do stream. O `return (bool)f` anterior era
+    // avaliado antes de o destrutor do ofstream fechar o arquivo, entao uma falha que so aparece
+    // no flush final (disco cheio, cota, rede) era reportada como SUCESSO - e o jogador recebia
+    // "Jogo salvo!" com um arquivo truncado.
+    f.flush();
+    f.close();
+    if (!f) {
+        log_line("FALHA ao gravar save '%s' (erro no flush/close - disco cheio ou sem cota?)", path);
+        return false;
+    }
+    return true;
 }
 
 bool load_game(const char* path) {
     std::ifstream f(path, std::ios::binary);
+    // Nao logar aqui: "arquivo ausente" e o caso NORMAL de um slot vazio, e um log por slot vazio
+    // a cada abertura de menu seria ruido. As falhas abaixo, sim, sao anomalias.
     if (!f) return false;
 
     char magic[4] = {};
@@ -267,7 +280,10 @@ bool load_game(const char* path) {
     // Aceitar tanto TF2D (versoes antigas) quanto TF3D (versao 4+)
     bool valid_magic = (magic[0] == 'T' && magic[1] == 'F' &&
                         (magic[2] == '2' || magic[2] == '3') && magic[3] == 'D');
-    if (!f || !valid_magic) return false;
+    if (!f || !valid_magic) {
+        log_line("save '%s' rejeitado: assinatura invalida (arquivo corrompido ou nao e um save)", path);
+        return false;
+    }
 
     uint32_t version = 0;
     uint32_t w = 0, h = 0, seed = 0;
@@ -275,7 +291,10 @@ bool load_game(const char* path) {
     f.read((char*)&w, sizeof(w));
     f.read((char*)&h, sizeof(h));
     f.read((char*)&seed, sizeof(seed));
-    if (!f || w == 0 || h == 0 || w > 4096 || h > 4096) return false;
+    if (!f || w == 0 || h == 0 || w > 4096 || h > 4096) {
+        log_line("save '%s' rejeitado: cabecalho invalido (versao %u, %ux%u)", path, version, w, h);
+        return false;
+    }
 
     Vec2 pos{}, vel{};
     int32_t hp = 100;
@@ -367,6 +386,12 @@ bool load_game(const char* path) {
             f.read((char*)&player_rotation, sizeof(player_rotation));
         }
     } else {
+        // Versao fora da faixa suportada. O caso pratico e' um save GRAVADO POR UMA VERSAO MAIS
+        // NOVA do jogo (ex. jogador voltou para uma build antiga, ou a Steam Cloud trouxe um save
+        // de outra maquina ja atualizada) - o jogador via so' "Falha ao carregar!", indistinguivel
+        // de arquivo corrompido.
+        log_line("save '%s' rejeitado: versao %u nao suportada (esta build le' ate %u)",
+                 path, version, kSaveVersion);
         return false;
     }
     if (!f) return false;

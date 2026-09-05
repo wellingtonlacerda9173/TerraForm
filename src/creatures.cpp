@@ -1254,6 +1254,10 @@ void reset_creature_state() {
     // Projeteis em voo tambem: sem isto um tiro disparado antes do Novo Jogo chegaria no jogador
     // novo, no mapa novo - o mesmo footgun de estado que nao e resetado.
     g_creature_projectiles.clear();
+    // Clarao de impacto e marca de queimado tambem guardam posicao de mundo: sem limpar, o mundo
+    // novo nasce com efeitos de tiros que aconteceram no mundo anterior.
+    g_impact_flashes.clear();
+    g_scorch_marks.clear();
 }
 
 void creature_stats_load(int kills) {

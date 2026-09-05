@@ -35,8 +35,8 @@
 #include "module_models.h"         // render_module_models (geometria propria de cada modulo)
 
 // ===========================
-// TerraFormer 2D (prototype)
-// Win32 + OpenGL (immediate mode)
+// TERRAFORMA - o nome e a versao vivem em src/version.h (gerado do project() do CMake).
+// (Antes: raylib 5.5 sobre rlgl - a nota "Win32 + OpenGL immediate mode" aqui era de antes da migracao.)
 // ===========================
 
 // ============= SISTEMA DE CORES CENTRALIZADO (UX) =============
@@ -189,6 +189,9 @@ int g_menu_selection = -1;      // -1=nenhum, 0=novo jogo, 1=carregar, 2=sair
 int g_mouse_x = 0;
 int g_mouse_y = 0;
 bool g_mouse_left_clicked = false;  // Flag para clique esquerdo (single frame)
+bool g_mouse_right_clicked = false; // Clique direito (single frame). Consumido pelo mapa-mundi
+                                   // para remover marcador; a colocacao de bloco em jogo usa
+                                   // IsMouseButtonDown direto, e o mapa retorna antes dela.
 
 // BuildSlotInfo struct + g_build_slots moved to modules_building.h/.cpp (verbatim) - this
 // is the items_particles/modules_building/inventory_crafting extraction stage.
@@ -228,8 +231,6 @@ std::string g_sky_config_path = "sky_config.json";
 static std::string g_camera_config_path = "camera_config.json";
 std::string g_mining_config_path = "mining_config.json";
 std::string g_player_visual_config_path = "player_visual.json";
-static std::string g_base_config_path = "base_config.json";
-static std::string g_map_config_path = "map_config.json";
 
 // struct World moved to world.h (see there for the type + its inline accessors); the
 // out-of-line World::gen() terrain generator, and the terraforming free functions that
@@ -334,6 +335,7 @@ static bool g_prev_r = false;
 static bool g_prev_c = false;
 static bool g_prev_f = false; // Reparar traje (ver g_suit_integrity) - R ja e "remover waypoint" so com o mapa aberto
 static bool g_prev_g = false; // Refinar na Oficina (ver try_refine_at_workshop())
+static bool g_prev_n = false; // Fabricar Componentes na Oficina (ver try_fabricate_components())
 static bool g_prev_t = false; // Scanner (ver scan_for_points_of_interest(), minimap.cpp)
 static bool g_prev_f4 = false; // Debug de distribuicao geologica no mapa (ver g_geo_debug_mode)
 static bool g_prev_p = false; // Fabricar Pistola de Laser (ver try_craft_laser_pistol())
@@ -425,6 +427,12 @@ static std::vector<FallingMeteor> g_meteors;
 // a cratera (agora raio ~10) num ponto arbitrario do mundo novo.
 void clear_falling_meteors() { g_meteors.clear(); }
 
+// Chamado por world_slots.cpp ao entrar num mundo. g_alert_cooldowns (definido mais abaixo neste
+// arquivo, junto de add_alert) suprime repeticao do MESMO texto de alerta por alguns segundos -
+// util dentro de uma partida, errado entre partidas: um aviso disparado pouco antes de trocar de
+// mundo continuava suprimido no mundo novo, e o jogador perdia a primeira ocorrencia dele.
+void clear_alert_cooldowns();
+
 // ModuleStatus enum + Module struct + g_modules moved to modules_building.h/.cpp
 // (verbatim) - same stage as above. modules_building.h (included above) supplies the
 // extern declarations this file relies on (world/minimap render, HUD, raycast placement/
@@ -473,7 +481,6 @@ bool g_surface_dirty = true;
 // this file) supplies the declarations this file relies on.
 
 // ============= Save/Load =============
-static const char* kSavePath = "save_slot0.tf2d";
 
 // rebuild_modules_from_world() moved to modules_building.h/.cpp (verbatim) - same stage
 // as generate_base() above. modules_building.h (included at the top of this file)
@@ -487,7 +494,7 @@ static const char* kSavePath = "save_slot0.tf2d";
 // this file relies on (place_player_near/find_spawn_x are unused outside that module,
 // so they are not declared here).
 
-// update_fog_of_war()/add_waypoint()/remove_nearest_waypoint()/clear_all_waypoints()/
+// update_map_tick()/add_waypoint()/remove_nearest_waypoint()/clear_all_waypoints()/
 // render_minimap()/render_world_map() (and the file-local get_minimap_color() helper)
 // moved to minimap.h/minimap.cpp (verbatim) - the minimap extraction stage. minimap.h
 // (included at the top of this file) supplies the declarations this file relies on.
@@ -632,6 +639,8 @@ static constexpr float kBaseIntegrityDecayRate = 0.5f;  // Per minute without wo
 // update_modules() (extracted from this file) now iterates it (cooldown countdown) from
 // another translation unit - same pattern as g_oxygen/g_water_res/etc. in textures.cpp.
 std::unordered_map<std::string, float> g_alert_cooldowns;
+void clear_alert_cooldowns() { g_alert_cooldowns.clear(); }
+
 
 // Lost "static": modules_building.cpp's start_construction()/update_modules() (extracted
 // from this file) now call it from another translation unit - same pattern as
@@ -2813,6 +2822,95 @@ void render_world(int win_w, int win_h) {
             rlEnableDepthMask();
         }
     }
+
+    // === FACHO DE LUZ NO MARCADOR DO MAPA ===
+    // A metade que faltava do pedido "aparece algo que ajuda o jogador a chegar no destino": a seta
+    // no HUD (ui_hud.cpp) diz a direcao, e este facho diz o LUGAR - da a aproximacao final, quando
+    // uma seta ja nao basta para saber em qual encosta exatamente o ponto esta.
+    //
+    // Mesmo idioma do farol da base logo acima (tiras verticais em gradiente + halo no chao,
+    // RL_QUADS com o par de vertices anterior em buffer), na cor do proprio marcador. Duas
+    // diferencas de proposito: e' mais alto, para aparecer acima do horizonte de terreno; e some
+    // quando o jogador CHEGA, em vez de aparecer quando ele se afasta - um pilar opaco em cima da
+    // cabeca so' atrapalharia.
+    //
+    // So' o marcador ATIVO (o ultimo colocado). Desenhar 24 fachos seria caro e ilegivel.
+    for (int wi = (int)g_minimap.waypoints.size() - 1; wi >= 0; --wi) {
+        const MapWaypoint& wp = g_minimap.waypoints[wi];
+        if (!wp.visible) continue;
+
+        float wx = (float)wp.x + 0.5f;
+        float wz = (float)wp.y + 0.5f;
+        float dxw = g_player.pos.x - (float)wp.x;
+        float dzw = g_player.pos.y - (float)wp.y;
+        float distw = std::sqrt(dxw * dxw + dzw * dzw);
+
+        // Corte por distancia: alem disso o facho nao ajuda e o mundo nem esta desenhado ali.
+        if (distw > 400.0f) break;
+        // Desvanece nos ultimos 6 tiles - chegou, nao precisa mais.
+        float near_fade = std::clamp((distw - 3.0f) / 6.0f, 0.0f, 1.0f);
+        if (near_fade <= 0.01f) break;
+
+        if (!g_world->in_bounds(wp.x, wp.y)) break;
+        float gh = (float)g_world->height_at(wp.x, wp.y) * kHeightScale;
+        float top = gh + 55.0f;
+
+        float pulse = 0.55f + 0.45f * std::sin(g_day_time * 2.2f);
+        float final_alpha = near_fade * (0.35f + 0.35f * pulse);
+
+        rlSetBlendMode(RL_BLEND_ADDITIVE);
+        rlSetTexture(0);
+        rlDisableDepthMask();
+
+        // Duas tiras cruzadas, para o facho ter volume de qualquer angulo.
+        for (int axis = 0; axis < 2; ++axis) {
+            rlBegin(RL_QUADS);
+            float p_lx = 0, p_ly = 0, p_lz = 0, p_rx = 0, p_ry = 0, p_rz = 0, p_a = 0;
+            bool have_prev = false;
+            for (int i = 0; i <= 20; ++i) {
+                float t = (float)i / 20.0f;
+                float y = gh + t * (top - gh);
+                float a = (1.0f - t * 0.85f) * final_alpha;
+                float wdt = 0.32f * (1.0f - t * 0.45f);
+                float lx, lz, rx2, rz2;
+                if (axis == 0) { lx = wx - wdt; lz = wz; rx2 = wx + wdt; rz2 = wz; }
+                else           { lx = wx; lz = wz - wdt; rx2 = wx;       rz2 = wz + wdt; }
+                if (have_prev) {
+                    rlColor4f(wp.r, wp.g, wp.b, p_a); rlVertex3f(p_lx, p_ly, p_lz);
+                    rlColor4f(wp.r, wp.g, wp.b, p_a); rlVertex3f(p_rx, p_ry, p_rz);
+                    rlColor4f(wp.r, wp.g, wp.b, a);   rlVertex3f(rx2, y, rz2);
+                    rlColor4f(wp.r, wp.g, wp.b, a);   rlVertex3f(lx, y, lz);
+                }
+                p_lx = lx; p_ly = y; p_lz = lz;
+                p_rx = rx2; p_ry = y; p_rz = rz2;
+                p_a = a;
+                have_prev = true;
+            }
+            rlEnd();
+        }
+
+        // Halo no chao, para marcar o tile exato na aproximacao final.
+        {
+            float halo_r = 1.6f + 0.5f * pulse;
+            float hy = gh + 0.06f;
+            rlBegin(RL_TRIANGLES);
+            for (int i = 0; i < 16; ++i) {
+                float a0 = (float)i * (2.0f * kPi / 16.0f);
+                float a1 = (float)(i + 1) * (2.0f * kPi / 16.0f);
+                rlColor4f(wp.r, wp.g, wp.b, final_alpha * 0.55f);
+                rlVertex3f(wx, hy, wz);
+                rlColor4f(wp.r, wp.g, wp.b, 0.0f);
+                rlVertex3f(wx + std::cos(a0) * halo_r, hy, wz + std::sin(a0) * halo_r);
+                rlColor4f(wp.r, wp.g, wp.b, 0.0f);
+                rlVertex3f(wx + std::cos(a1) * halo_r, hy, wz + std::sin(a1) * halo_r);
+            }
+            rlEnd();
+        }
+
+        rlEnableDepthMask();
+        rlSetBlendMode(RL_BLEND_ALPHA);
+        break;
+    }
     
     render_hud(win_w, win_h);
 
@@ -2821,13 +2919,17 @@ void render_world(int win_w, int win_h) {
     // projecao PERSPECTIVA ainda ativa - por isso a barra de vida "nao aparecia corretamente".
     render_creature_hud(win_w, win_h);
 
-    // DIAGNOSTICO TEMPORARIO (remover depois) - jogador reportou voo infinito + piscar do
-    // chao de novo mesmo apos o ajuste de smooth_passes/detail_weight. Mostra FPS real +
-    // raio de visao/paredes + quantas paredes foram desenhadas neste frame, pra medir de
-    // verdade em vez de ajustar terreno as cegas outra vez.
-    DrawText(TextFormat("[DEBUG] FPS:%d  view_r:%d  wall_r:%d  near_walls:%d  quality:%.2f  far_chunks:%d",
-                         GetFPS(), g_debug_view_radius, g_debug_wall_radius, g_debug_wall_draws, g_render_quality, g_debug_far_chunks_drawn),
-             10, win_h - 26, 18, YELLOW);
+    // Linha de diagnostico de desempenho: FPS real, raio de visao/paredes, paredes desenhadas
+    // neste frame e a escala adaptativa de qualidade. Foi o que identificou a causa raiz do
+    // "voo infinito"/piscar do chao (custo do laco de terreno em relevo acidentado), entao vale
+    // manter - mas atras do F3, nao sempre na tela. Antes ela era desenhada em TODO frame,
+    // inclusive no menu principal, e o jogador reportou a tela de abertura como bug: um texto
+    // amarelo de debug por cima de um plano de areia de instrumentacao esquecida.
+    if (g_debug) {
+        DrawText(TextFormat("[DEBUG] FPS:%d  view_r:%d  wall_r:%d  near_walls:%d  quality:%.2f  far_chunks:%d",
+                             GetFPS(), g_debug_view_radius, g_debug_wall_radius, g_debug_wall_draws, g_render_quality, g_debug_far_chunks_drawn),
+                 10, win_h - 26, 18, YELLOW);
+    }
 
     // Overlays - Menus estilo Minecraft (Paused/Menu/Dead/Settings). Extracted verbatim to
     // ui_menu.cpp's render_menus() - see ui_menu.h for details; the build menu (g_show_build_menu)
@@ -2891,6 +2993,7 @@ void render_world(int win_w, int win_h) {
 
     // Resetar clique do mouse no final do frame
     g_mouse_left_clicked = false;
+    g_mouse_right_clicked = false;
 
     // SwapBuffers(hdc) removed: win32_platform.cpp's main loop wraps this call in
     // BeginDrawing()/EndDrawing(), which handles the buffer swap now.
@@ -3155,7 +3258,7 @@ void update_game(float dt) {
     update_onboarding(dt);
     
     // Atualizar fog of war do minimapa
-    update_fog_of_war(dt);
+    update_map_tick(dt);
 
     // Espalhamento de agua: consome a fila semeada por water_flood_from() (ao cavar). Progressivo de
     // proposito - alguns tiles por tick - pra a agua ENTRAR no buraco visivelmente. Ver world.h.
@@ -3187,6 +3290,7 @@ void update_game(float dt) {
     bool c_key_pressed = key_pressed(KEY_C, g_prev_c);
     bool f_pressed = key_pressed(KEY_F, g_prev_f);
     bool g_pressed = key_pressed(KEY_G, g_prev_g);
+    bool n_pressed = key_pressed(KEY_N, g_prev_n);
     bool t_pressed = key_pressed(KEY_T, g_prev_t);
     bool p_pressed = key_pressed(KEY_P, g_prev_p);
     bool u_pressed = key_pressed(KEY_U, g_prev_u);
@@ -3200,7 +3304,7 @@ void update_game(float dt) {
             // Centralizar no jogador ao abrir
             g_minimap.world_pan_x = g_player.pos.x;
             g_minimap.world_pan_y = g_player.pos.y;
-            g_minimap.world_zoom = 1.0f;
+            g_minimap.world_zoom = g_map_cfg.world_map_zoom;
         }
     }
     
@@ -3223,54 +3327,41 @@ void update_game(float dt) {
         g_minimap.world_pan_x = std::clamp(g_minimap.world_pan_x, 0.0f, (float)g_world->w);
         g_minimap.world_pan_y = std::clamp(g_minimap.world_pan_y, 0.0f, (float)g_world->h);
 
-        // Clique para adicionar waypoint
+        // Clique para adicionar waypoint. A conversao tela->tile vive em minimap.cpp, junto do
+        // desenho do mapa - ver world_map_screen_to_tile(). Antes toda a geometria era re-derivada
+        // aqui, e as duas copias tinham divergido.
         if (g_mouse_left_clicked) {
-            // Converter posicao do mouse para coordenadas do mundo (raylib: sem HWND, o
-            // tamanho da janela vem direto de GetScreenWidth/Height)
-            int win_w = GetScreenWidth();
-            int win_h = GetScreenHeight();
-
-            float map_margin = 50.0f;
-            float map_w = (float)win_w - map_margin * 2.0f;
-            float map_h = (float)win_h - map_margin * 2.0f - 50.0f;
-            float map_x = map_margin;
-            float map_y = map_margin;
-            
-            // Verificar se clicou dentro do mapa
-            if (g_mouse_x >= map_x && g_mouse_x <= map_x + map_w &&
-                g_mouse_y >= map_y && g_mouse_y <= map_y + map_h) {
-                
-                float zoom = g_minimap.world_zoom;
-                float tiles_visible_x = (float)g_world->w / zoom;
-                float tiles_visible_y = (float)g_world->h / zoom;
-                
-                float map_aspect = map_w / map_h;
-                float world_aspect = tiles_visible_x / tiles_visible_y;
-                if (map_aspect > world_aspect) {
-                    tiles_visible_x = tiles_visible_y * map_aspect;
-                } else {
-                    tiles_visible_y = tiles_visible_x / map_aspect;
-                }
-                
-                float start_world_x = g_minimap.world_pan_x - tiles_visible_x * 0.5f;
-                float start_world_y = g_minimap.world_pan_y - tiles_visible_y * 0.5f;
-                
-                float px_per_tile_x = map_w / tiles_visible_x;
-                float px_per_tile_y = map_h / tiles_visible_y;
-                
-                int world_x = (int)(start_world_x + (g_mouse_x - map_x) / px_per_tile_x);
-                int world_y = (int)(start_world_y + (g_mouse_y - map_y) / px_per_tile_y);
-                
-                if (g_world->in_bounds(world_x, world_y)) {
-                    add_waypoint(world_x, world_y);
-                }
+            int world_x = 0, world_y = 0;
+            if (world_map_screen_to_tile(g_mouse_x, g_mouse_y, world_x, world_y)) {
+                add_waypoint(world_x, world_y);
             }
             g_mouse_left_clicked = false;
         }
+        // Clique DIREITO remove o marcador sob o cursor. Pedido do jogador ("para limpar poderia
+        // ser um clique com lado direito do mouse") - e e' de fato mais direto que a tecla R, que
+        // exigia tirar a mao do mouse. O R continua funcionando, apontando pro mesmo lugar.
+        //
+        // Nao conflita com a colocacao de bloco em jogo: essa le IsMouseButtonDown direto, e o
+        // bloco do mapa-mundi retorna antes dela (return no fim deste if).
+        if (g_mouse_right_clicked) {
+            int rmx = 0, rmy = 0;
+            if (world_map_screen_to_tile(g_mouse_x, g_mouse_y, rmx, rmy)) {
+                remove_nearest_waypoint(rmx, rmy);
+            }
+            g_mouse_right_clicked = false;
+        }
         
-        // R para remover waypoint mais proximo do centro da visao
+        // R remove o marcador mais proximo do cursor
         if (r_pressed) {
-            remove_nearest_waypoint((int)g_minimap.world_pan_x, (int)g_minimap.world_pan_y);
+            // Remove o marcador mais proximo do CURSOR, nao do centro da visao. A dica na tela diz
+            // "R=Remover", e apontar para o que se quer remover e' o que qualquer um espera - usar o
+            // centro do pan obrigava a arrastar o mapa ate centralizar no marcador antes de apagar.
+            int rx_tile = 0, ry_tile = 0;
+            if (world_map_screen_to_tile(g_mouse_x, g_mouse_y, rx_tile, ry_tile)) {
+                remove_nearest_waypoint(rx_tile, ry_tile);
+            } else {
+                remove_nearest_waypoint((int)g_minimap.world_pan_x, (int)g_minimap.world_pan_y);
+            }
         }
         
         // C para limpar todos os waypoints
@@ -3672,6 +3763,16 @@ void update_game(float dt) {
             try_refine_at_workshop(g_target_x, g_target_y);
         } else {
             set_toast("Mire numa Oficina construida e no alcance para refinar.", 1.5f);
+        }
+    }
+
+    // Fabricar Componentes (tecla N, ver try_fabricate_components()). Mesmo padrao do G acima e o
+    // mesmo raycast: Components deixou de ser gerado como minerio no mundo, entao esta e' a fonte.
+    if (n_pressed) {
+        if (g_has_target && g_target_in_range && g_world->get(g_target_x, g_target_y) == Block::Workshop) {
+            try_fabricate_components(g_target_x, g_target_y);
+        } else {
+            set_toast("Mire numa Oficina construida e no alcance para fabricar componentes.", 1.5f);
         }
     }
 

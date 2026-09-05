@@ -20,3 +20,7 @@ cmake_install.cmake
 *.vcxproj.user
 *.sln
 .vs/
+
+# Gerado pelo CMake a partir de src/version_rc.h.in (o .rc precisa dele ao lado do fonte, entao
+# ele e' gerado no diretorio de fonte e nao no de build - por isso entra aqui).
+/src/version_rc.h

@@ -142,6 +142,77 @@ static void draw_hud_panel(float x, float y, float w, float h, float accent_r, f
     render_quad(x + 4.0f, y + h - 2.0f, w - 8.0f, 2.0f, accent_r, accent_g, accent_b, 0.45f);
 }
 
+// ---- INDICADOR DE ALVO (distancia + seta) ----
+// Uma funcao para os DOIS consumidores: a base e o marcador do mapa. Antes existia so' o bloco da
+// base, inline dentro de render_hud; duplicar ~55 linhas para o marcador seria a mesma classe de bug
+// que este projeto ja documentou varias vezes (duas copias da mesma geometria fatalmente divergem).
+//
+// A seta e' RELATIVA A CAMERA, nao ao norte do mundo. A versao da base apontava em atan2 cru no
+// espaco do mundo e ignorava g_camera.yaw - ela so' "acertava" quando a camera estava virada para o
+// norte, e havia inclusive um `float angle` calculado e nunca usado ali. A matematica correta ja
+// existia no indicador de dano mais abaixo neste arquivo: projeta a direcao no plano da camera, e
+// entao "para cima" na caixa significa "em frente".
+static void draw_target_indicator(float x, float y, float bar_w,
+                                  float tgt_x, float tgt_y,
+                                  const char* prefix,
+                                  float ar, float ag, float ab,
+                                  const char* hotkey,
+                                  bool arrived, const char* arrived_text) {
+    float dir_x = tgt_x - g_player.pos.x;
+    float dir_y = tgt_y - g_player.pos.y;
+    float dist = std::sqrt(dir_x * dir_x + dir_y * dir_y);
+
+    render_quad(x, y, bar_w, 28.0f, 0.15f, 0.18f, 0.25f, 0.75f);
+
+    float alpha = (dist > 30.0f) ? 0.95f : 0.70f;
+    float tr = arrived ? 0.35f : (dist > 80.0f ? 0.95f : 0.65f);
+    float tg = arrived ? 0.85f : (dist > 80.0f ? 0.55f : 0.85f);
+    float tb = arrived ? 0.45f : 0.60f;
+
+    char text[64];
+    if (arrived && arrived_text) snprintf(text, sizeof(text), "%s", arrived_text);
+    else                          snprintf(text, sizeof(text), "%s: %.0fm", prefix, dist);
+    draw_text(x + 6.0f, y + 12.0f, text, tr, tg, tb, alpha);
+
+    if (!arrived && dist > 5.0f) {
+        // Projecao no plano da camera - mesma conta do indicador de dano.
+        float cam_yaw = g_camera.yaw * (kPi / 180.0f);
+        float fx = -std::sin(cam_yaw), fz = -std::cos(cam_yaw);   // frente da camera em XZ
+        float rxv = std::cos(cam_yaw), rzv = -std::sin(cam_yaw);   // direita
+        float nx = dir_x / dist, ny = dir_y / dist;
+        float along = nx * fx + ny * fz;
+        float side  = nx * rxv + ny * rzv;
+        float ang = std::atan2(side, along);   // 0 = em frente
+
+        float acx = x + bar_w - 35.0f;
+        float acy = y + 14.0f;
+        float asz = 11.0f;
+        float axd = std::sin(ang);        // direcao da seta na caixa
+        float ayd = -std::cos(ang);       // y de tela cresce para baixo
+
+        // Proporcao da seta: ponta a +asz, base a -0.75*asz, meia-largura 0.40*asz. A versao
+        // herdada do indicador da base usava base a -0.30*asz e meia-largura 0.50*asz - com a
+        // seta apontando para cima (unico caso que existia antes) isso funcionava, mas em
+        // qualquer direcao obliqua os dois vertices da base ficavam quase alinhados com a ponta
+        // e o triangulo lia como se apontasse para o LADO. Medido numa captura ampliada: lados
+        // de 13,9 px contra base de 10,0 px - largo demais para ter direcao legivel.
+        float bx2 = acx - axd * asz * 0.75f;
+        float by2 = acy - ayd * asz * 0.75f;
+        float perp_x = -ayd * asz * 0.40f;
+        float perp_y =  axd * asz * 0.40f;
+        float pulse = 0.7f + 0.3f * std::sin(g_day_time * 3.0f);
+
+        rlBegin(RL_TRIANGLES);
+        rlColor4f(ar * pulse, ag * pulse, ab * pulse, 0.95f);
+        rlVertex2f(acx + axd * asz, acy + ayd * asz);
+        rlVertex2f(bx2 + perp_x, by2 + perp_y);
+        rlVertex2f(bx2 - perp_x, by2 - perp_y);
+        rlEnd();
+    }
+
+    if (hotkey) draw_text(x + bar_w - 22.0f, y + 24.0f, hotkey, 0.55f, 0.75f, 0.95f, 0.70f);
+}
+
 void render_hud(int win_w, int win_h) {
     // === MUDAR PARA PROJECAO 2D PARA HUD ===
     // CRITICO (migracao raylib): rlgl NAO transforma vertices no momento de rlVertex3f() -
@@ -579,64 +650,29 @@ void render_hud(int win_w, int win_h) {
         ry0 += bar_gap;
         render_bar(rx0, ry0, bar_w, bar_h, g_terraform / 100.0f, 0.25f, 0.90f, 0.40f);
         draw_text(rx0 + 6.0f, ry0 + 11.0f, "Terraform " + std::to_string((int)g_terraform) + "%", 0.90f, 0.90f, 0.90f, 0.90f);
-        
-        // === BASE INDICATOR (com direcao 2D e seta) ===
+        // === INDICADOR DA BASE ===
         ry0 += bar_gap + 10.0f;
-        {
-            float dir_x = (float)g_base_x - g_player.pos.x;
-            float dir_y = (float)g_base_y - g_player.pos.y;
-            float dist_blocks = std::sqrt(dir_x * dir_x + dir_y * dir_y);
-            
-            // Fundo do indicador
-            render_quad(rx0, ry0, bar_w, 28.0f, 0.15f, 0.18f, 0.25f, 0.75f);
-            
-            // Cores baseadas na distancia
-            float dist_alpha = (dist_blocks > 30.0f) ? 0.95f : 0.70f;
-            float dist_r = (dist_blocks > 80.0f) ? 0.95f : (at_base ? 0.35f : 0.65f);
-            float dist_g = (dist_blocks > 80.0f) ? 0.55f : (at_base ? 0.85f : 0.85f);
-            float dist_b = at_base ? 0.45f : 0.60f;
-            
-            // Texto de distancia
-            char dist_str[64];
-            if (at_base) {
-                snprintf(dist_str, sizeof(dist_str), "BASE (Zona Segura)");
-            } else {
-                snprintf(dist_str, sizeof(dist_str), "Base: %.0fm", dist_blocks);
-            }
-            draw_text(rx0 + 6.0f, ry0 + 12.0f, dist_str, dist_r, dist_g, dist_b, dist_alpha);
-            
-            // Desenhar seta de direcao quando longe da base
-            if (!at_base && dist_blocks > 5.0f) {
-                float arrow_cx = rx0 + bar_w - 35.0f;
-                float arrow_cy = ry0 + 14.0f;
-                float angle = std::atan2(dir_y, dir_x);
-                float arrow_size = 10.0f;
-                
-                // Normalizar direcao
-                float nx = dir_x / dist_blocks;
-                float ny = dir_y / dist_blocks;
-                
-                // Ponta da seta
-                float tip_x = arrow_cx + nx * arrow_size;
-                float tip_y = arrow_cy + ny * arrow_size;
-                
-                // Base da seta (perpendicular)
-                float perp_x = -ny * arrow_size * 0.5f;
-                float perp_y = nx * arrow_size * 0.5f;
-                
-                // Cor pulsante para seta
-                float pulse = 0.7f + 0.3f * std::sin(g_day_time * 3.0f);
-                
-                rlBegin(RL_TRIANGLES);
-                rlColor4f(0.3f * pulse, 0.8f * pulse, 1.0f * pulse, 0.9f);
-                rlVertex2f(tip_x, tip_y);
-                rlVertex2f(arrow_cx - nx * arrow_size * 0.3f + perp_x, arrow_cy - ny * arrow_size * 0.3f + perp_y);
-                rlVertex2f(arrow_cx - nx * arrow_size * 0.3f - perp_x, arrow_cy - ny * arrow_size * 0.3f - perp_y);
-                rlEnd();
-            }
-            
-            // Tecla de atalho
-            draw_text(rx0 + bar_w - 22.0f, ry0 + 24.0f, "[H]", 0.55f, 0.75f, 0.95f, 0.70f);
+        draw_target_indicator(rx0, ry0, bar_w, (float)g_base_x, (float)g_base_y,
+                              "Base", 0.30f, 0.80f, 1.00f, "[H]",
+                              at_base, "BASE (Zona Segura)");
+
+        // === INDICADOR DO MARCADOR DO MAPA ===
+        // Aparece so' quando existe marcador. O ativo e' o ULTIMO colocado - sem campo novo em
+        // MapWaypoint, que e' serializado campo a campo e forcaria bump de formato do save.
+        // "Chegou" a 4 tiles: perto o bastante para o facho de luz (main.cpp) estar em cima do
+        // jogador, e ai a seta so' atrapalharia.
+        for (int wi = (int)g_minimap.waypoints.size() - 1; wi >= 0; --wi) {
+            const MapWaypoint& wp = g_minimap.waypoints[wi];
+            if (!wp.visible) continue;
+            float mdx = (float)wp.x - g_player.pos.x;
+            float mdy = (float)wp.y - g_player.pos.y;
+            bool arrived = (mdx * mdx + mdy * mdy) <= 16.0f;
+            ry0 += bar_gap + 10.0f;
+            draw_target_indicator(rx0, ry0, bar_w, (float)wp.x, (float)wp.y,
+                                  wp.label.empty() ? "Marcador" : wp.label.c_str(),
+                                  wp.r, wp.g, wp.b, nullptr,
+                                  arrived, "MARCADOR ALCANCADO");
+            break;
         }
         
         // === MINIMAPA ===
@@ -1036,6 +1072,65 @@ void render_hud(int win_w, int win_h) {
             snprintf(hb, sizeof(hb), "-%d", g_player_hit_amount);
             float hbw = estimate_text_w_px(hb);
             draw_text(ix - hbw * 0.5f, iy + 22.0f, hb, 1.0f, 0.45f, 0.38f, t * 0.95f);
+        }
+
+        // ---- BUSSOLA DE TELA PARA O MARCADOR ----
+        // A seta do painel direito diz a direcao, mas e' pequena e fica no canto: com o marcador
+        // longe, "esta muito ruim de achar e chegar nele". Este indicador fica no anel central do
+        // campo de visao, na direcao do marcador, com a distancia ao lado - basta girar ate ele
+        // subir para o topo e seguir reto.
+        //
+        // Some quando o marcador esta praticamente em frente E perto, porque ai o facho de luz no
+        // mundo ja resolve e um simbolo por cima dele so' atrapalha.
+        for (int wi = (int)g_minimap.waypoints.size() - 1; wi >= 0; --wi) {
+            const MapWaypoint& wp = g_minimap.waypoints[wi];
+            if (!wp.visible) continue;
+
+            float wdx = (float)wp.x - g_player.pos.x;
+            float wdz = (float)wp.y - g_player.pos.y;
+            float wdist = std::sqrt(wdx * wdx + wdz * wdz);
+            if (wdist < 6.0f) break;
+
+            // Mesma projecao camera-relativa do indicador de dano acima.
+            float cyaw = g_camera.yaw * (kPi / 180.0f);
+            float cfx = -std::sin(cyaw), cfz = -std::cos(cyaw);
+            float crx = std::cos(cyaw), crz = -std::sin(cyaw);
+            float nwx = wdx / wdist, nwz = wdz / wdist;
+            float w_along = nwx * cfx + nwz * cfz;
+            float w_side  = nwx * crx + nwz * crz;
+            float wang = std::atan2(w_side, w_along);
+
+            // Em frente e ja visivel: o facho basta.
+            if (std::fabs(wang) < 0.28f && wdist < 120.0f) break;
+
+            float ccx = win_w * 0.5f, ccy = win_h * 0.5f;
+            float wrad = std::min((float)win_w, (float)win_h) * 0.38f;
+            float wix = ccx + std::sin(wang) * wrad;
+            float wiy = ccy - std::cos(wang) * wrad;
+
+            float wpulse = 0.75f + 0.25f * std::sin(g_day_time * 3.5f);
+            float dirx = std::sin(wang), diry = -std::cos(wang);
+            float px3 = -diry, py3 = dirx;
+            float sz = 13.0f;
+
+            rlBegin(RL_TRIANGLES);
+            rlColor4f(0.03f, 0.03f, 0.05f, 0.85f);                 // contorno
+            rlVertex2f(wix + dirx * (sz + 2.5f), wiy + diry * (sz + 2.5f));
+            rlVertex2f(wix - dirx * sz * 0.8f + px3 * (sz * 0.62f), wiy - diry * sz * 0.8f + py3 * (sz * 0.62f));
+            rlVertex2f(wix - dirx * sz * 0.8f - px3 * (sz * 0.62f), wiy - diry * sz * 0.8f - py3 * (sz * 0.62f));
+            rlColor4f(wp.r * wpulse, wp.g * wpulse, wp.b * wpulse, 0.95f);   // corpo
+            rlVertex2f(wix + dirx * sz, wiy + diry * sz);
+            rlVertex2f(wix - dirx * sz * 0.7f + px3 * sz * 0.45f, wiy - diry * sz * 0.7f + py3 * sz * 0.45f);
+            rlVertex2f(wix - dirx * sz * 0.7f - px3 * sz * 0.45f, wiy - diry * sz * 0.7f - py3 * sz * 0.45f);
+            rlEnd();
+
+            char wbuf[48];
+            snprintf(wbuf, sizeof(wbuf), "%.0fm", wdist);
+            float wbw = estimate_text_w_px(wbuf);
+            float lx = wix - wbw * 0.5f, ly = wiy - diry * 20.0f + 5.0f;
+            render_quad(lx - 4.0f, ly - 12.0f, wbw + 8.0f, 16.0f, 0.03f, 0.03f, 0.05f, 0.65f);
+            draw_text(lx, ly, wbuf, wp.r, wp.g, wp.b, 0.98f);
+            break;
         }
 
         // Popups de coleta (feedback acima da hotbar)

@@ -92,6 +92,13 @@ void render_porthole_3d(Vec3 center, float wall_angle_rad, float glass_radius, f
 // Antes isso era um alcapao SEMPRE FECHADO, correto enquanto a colisao era uma barreira cilindrica
 // invisivel de 360 graus atravessada por teleporte de proximidade; com paredes de blocos e vaos
 // reais, uma porta desenhada fechada onde se atravessa a pe passou a ser a mentira.
+// ATENCAO: ESTA FUNCAO NAO E' CHAMADA POR NINGUEM (grep confirma: so' a definicao, esta
+// declaracao e comentarios). A cupula visivel da base hoje e' draw_drum() em base_exterior.cpp,
+// sobre volumes solidos de Block::BaseShell. O comentario ACIMA descreve a arquitetura ANTERIOR
+// (malha decorativa sem colisao + barreira cilindrica invisivel + teleporte na porta), que foi
+// removida. Mantida por nao custar nada no binario (/OPT:REF descarta o que nao e' referenciado)
+// e por ser um primitivo util se um domo desenhado voltar a ser necessario - mas nao trate os
+// comentarios dela como descricao do jogo atual.
 void render_geodesic_dome(Vec3 base_center, float radius, float r, float g, float b, float a,
                            int lat_seg = 8, int lon_seg = 16,
                            float door_facing_rad = 0.0f, float door_half_angle = 0.0f,

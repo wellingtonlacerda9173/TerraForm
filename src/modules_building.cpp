@@ -274,10 +274,11 @@ void generate_base(World& world) {
     }
 
     // === PLATAFORMA CIRCULAR DA BASE (3D) ===
-    // A base agora e centrada no domo geodesico decorativo (malha sem colisao, desenhada em
-    // main.cpp - ver render_geodesic_dome). So a plataforma solida por baixo precisa de
-    // blocos; o domo em si nao bloqueia passagem, entao nao precisa de vao fisico de porta
-    // aqui - o jogador ja anda livremente por baixo dele em qualquer direcao.
+    // NAO e' mais "um domo geodesico decorativo sem colisao". O exterior da base sao volumes
+    // SOLIDOS de Block::BaseShell estampados por base_exterior_stamp() logo abaixo, desenhados
+    // por render_base_exterior()/draw_drum() (base_exterior.cpp) - render_geodesic_dome() nao e'
+    // chamada por ninguem. A pista existe como piso: os tambores tem parede de verdade e vaos
+    // reais, entao o jogador NAO anda livremente por baixo deles em qualquer direcao.
     static constexpr float kPadRadius = 20.0f;
 
     // Levantar 1 unidade de heightmap (=> 0.25 no mundo) para dar volume na borda.
@@ -625,6 +626,51 @@ bool try_refine_at_workshop(int tx, int ty) {
         add_alert("Liga Refinada produzida! (+" + std::to_string(kRefineBatchSize) + ")", 0.3f, 1.0f, 0.5f);
         if (g_world) {
             spawn_block_particles(Block::Metal, tile_center(tx), tile_center(ty), g_world->h);
+        }
+        return true;
+    }
+    return false;
+}
+
+// ============= FABRICAR COMPONENTES NA OFICINA (tecla N) =============
+// Clone estrutural de try_refine_at_workshop logo acima: localizar a Oficina -> guarda de
+// cooldown -> guarda de danificada -> get_*_cost -> can_afford (alerta e RETURN, sem gastar) ->
+// spend_cost -> mutar inventario -> add_alert -> particulas.
+//
+// Existe porque Block::Components deixou de ser semeado pelo mundo (ver a nota em World::gen):
+// peca manufaturada nao e' minerio. Todo modulo pede componentes, entao a fonte tinha de existir
+// em algum lugar - e a Oficina e' onde ela faz sentido.
+//
+// Cooldown proprio, separado do refino: sao duas producoes distintas, e compartilhar o timer
+// faria fabricar componentes bloquear o refino sem nenhuma razao visivel pro jogador.
+static constexpr int kComponentsBatchSize = 8;
+static constexpr float kComponentsCooldownSeconds = 4.0f;
+static float g_components_cooldown = 0.0f;
+
+bool try_fabricate_components(int tx, int ty) {
+    if (g_components_cooldown > 0.0f) {
+        set_toast("Oficina recarregando...", 1.0f);
+        return false;
+    }
+    for (Module& m : g_modules) {
+        if (m.x != tx || m.y != ty || m.type != Block::Workshop) continue;
+        if (m.status == ModuleStatus::Damaged) {
+            add_alert("Oficina danificada - repare antes de fabricar!", 1.0f, 0.4f, 0.2f);
+            return false;
+        }
+
+        CraftCost cost = get_components_cost();
+        if (!can_afford(cost)) {
+            add_alert("Recursos insuficientes para fabricar componentes!", 1.0f, 0.3f, 0.3f);
+            return false;
+        }
+
+        spend_cost(cost);
+        g_inventory[(int)Block::Components] += kComponentsBatchSize;
+        g_components_cooldown = kComponentsCooldownSeconds;
+        add_alert("Componentes fabricados! (+" + std::to_string(kComponentsBatchSize) + ")", 0.3f, 1.0f, 0.5f);
+        if (g_world) {
+            spawn_block_particles(Block::Components, tile_center(tx), tile_center(ty), g_world->h);
         }
         return true;
     }
@@ -1101,6 +1147,7 @@ void update_modules(World& world, float dt) {
     // ou nao (so relevante quando o jogador aciona a acao, mas decrementa sempre por
     // simplicidade, mesmo padrao de outros timers deste arquivo).
     if (g_refine_cooldown > 0.0f) g_refine_cooldown = std::max(0.0f, g_refine_cooldown - dt);
+    if (g_components_cooldown > 0.0f) g_components_cooldown = std::max(0.0f, g_components_cooldown - dt);
 
     // ========== CO2 FACTORIES ==========
     // Release CO2 to warm the planet (costs -2 energy/min)
