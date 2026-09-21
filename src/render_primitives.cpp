@@ -866,6 +866,102 @@ void render_airlock_hatch_3d(Vec3 center, float wall_angle_rad, float radius, fl
 }
 
 // Ver comentario da declaracao em render_primitives.h.
+void render_chamfered_box_3d(Vec3 center, float sx, float sy, float sz, float yaw_rad,
+                             float r, float g, float b, float a) {
+    const float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
+    // Chanfro proporcional a menor meia-dimensao, com teto absoluto. Numa placa de 0.02 de
+    // espessura um chanfro proporcional as OUTRAS dimensoes comeria a placa inteira.
+    float c = 0.30f * std::min(hx, std::min(hy, hz));
+    if (c > 0.055f) c = 0.055f;
+    if (c <= 0.0005f) {   // peca fina demais para chanfrar: cai na caixa normal, sem custo extra
+        render_box_oriented_3d(center, sx, sy, sz, yaw_rad, r, g, b, a);
+        return;
+    }
+
+    float cr = r, cg = g, cb = b;
+    apply_frame_fog(center.x, center.y, center.z, cr, cg, cb);
+
+    const float cs = std::cos(yaw_rad), sn = std::sin(yaw_rad);
+    // Mesma base local de render_box_oriented_3d: frente = (sn, cos), direita = (cs, -sn).
+    auto W = [&](float lx, float ly, float lz) {
+        return Vec3{center.x + sn * lz + cs * lx, center.y + ly, center.z + cs * lz - sn * lx};
+    };
+
+    const float kTop = 1.00f, kSide = 0.72f, kDark = 0.52f;
+    // Sombreado por face, na mesma ordem de eixo: +X direita, -X esquerda, +Y topo, -Y fundo,
+    // +Z frente, -Z tras. As arestas recebem a MEDIA das duas faces que unem - e' isso que faz
+    // o chanfro ler como transicao suave em vez de uma terceira face solta.
+    const float fsh[6] = { kSide, kDark, kTop, kDark, kSide, kDark };
+
+    // Os 3 vertices de cada canto, um por face que ali se encontra.
+    auto PX = [&](float i, float j, float k) { return W(i * hx, j * (hy - c), k * (hz - c)); };
+    auto PY = [&](float i, float j, float k) { return W(i * (hx - c), j * hy, k * (hz - c)); };
+    auto PZ = [&](float i, float j, float k) { return W(i * (hx - c), j * (hy - c), k * hz); };
+
+    rlBegin(RL_QUADS);
+    auto quad = [&](const Vec3& p0, const Vec3& p1, const Vec3& p2, const Vec3& p3, float sh) {
+        rlColor4f(cr * sh, cg * sh, cb * sh, a);
+        rlVertex3f(p0.x, p0.y, p0.z); rlVertex3f(p1.x, p1.y, p1.z);
+        rlVertex3f(p2.x, p2.y, p2.z); rlVertex3f(p3.x, p3.y, p3.z);
+    };
+
+    // --- 6 faces principais, cada uma um quadrado recuado de c nas duas direcoes do plano ---
+    for (int axis = 0; axis < 3; ++axis) {
+        for (int sgn = 0; sgn < 2; ++sgn) {
+            const float s0 = (sgn == 0) ? 1.0f : -1.0f;
+            const float sh = fsh[axis * 2 + sgn];
+            Vec3 q[4];
+            for (int n = 0; n < 4; ++n) {
+                const float u = (n == 0 || n == 3) ? -1.0f : 1.0f;
+                const float v = (n < 2) ? -1.0f : 1.0f;
+                if (axis == 0)      q[n] = PX(s0, u, v);
+                else if (axis == 1) q[n] = PY(u, s0, v);
+                else                q[n] = PZ(u, v, s0);
+            }
+            quad(q[0], q[1], q[2], q[3], sh);
+        }
+    }
+
+    // --- 12 arestas chanfradas ---
+    // Cada aresta une duas faces e corre ao longo do terceiro eixo. Os 4 vertices sao os dois
+    // pontos de face nas duas pontas da aresta.
+    for (int pair = 0; pair < 3; ++pair) {
+        for (int sa = 0; sa < 2; ++sa) {
+            for (int sb = 0; sb < 2; ++sb) {
+                const float a0 = (sa == 0) ? 1.0f : -1.0f;
+                const float b0 = (sb == 0) ? 1.0f : -1.0f;
+                Vec3 e0, e1, e2, e3;
+                float sh;
+                if (pair == 0) {          // faces X e Y, aresta ao longo de Z
+                    e0 = PX(a0, b0,  1.0f); e1 = PY(a0, b0,  1.0f);
+                    e2 = PY(a0, b0, -1.0f); e3 = PX(a0, b0, -1.0f);
+                    sh = 0.5f * (fsh[a0 > 0 ? 0 : 1] + fsh[b0 > 0 ? 2 : 3]);
+                } else if (pair == 1) {   // faces X e Z, aresta ao longo de Y
+                    e0 = PX(a0,  1.0f, b0); e1 = PZ(a0,  1.0f, b0);
+                    e2 = PZ(a0, -1.0f, b0); e3 = PX(a0, -1.0f, b0);
+                    sh = 0.5f * (fsh[a0 > 0 ? 0 : 1] + fsh[b0 > 0 ? 4 : 5]);
+                } else {                  // faces Y e Z, aresta ao longo de X
+                    e0 = PY( 1.0f, a0, b0); e1 = PZ( 1.0f, a0, b0);
+                    e2 = PZ(-1.0f, a0, b0); e3 = PY(-1.0f, a0, b0);
+                    sh = 0.5f * (fsh[a0 > 0 ? 2 : 3] + fsh[b0 > 0 ? 4 : 5]);
+                }
+                quad(e0, e1, e2, e3, sh);
+            }
+        }
+    }
+
+    // --- 8 cantos, como quad de vertice repetido (ver a nota do header sobre nao trocar modo) ---
+    for (int i = 0; i < 8; ++i) {
+        const float ix = (i & 1) ? -1.0f : 1.0f;
+        const float iy = (i & 2) ? -1.0f : 1.0f;
+        const float iz = (i & 4) ? -1.0f : 1.0f;
+        const Vec3 px = PX(ix, iy, iz), py = PY(ix, iy, iz), pz = PZ(ix, iy, iz);
+        const float sh = (fsh[ix > 0 ? 0 : 1] + fsh[iy > 0 ? 2 : 3] + fsh[iz > 0 ? 4 : 5]) / 3.0f;
+        quad(px, py, pz, pz, sh);
+    }
+    rlEnd();
+}
+
 void render_box_oriented_3d(Vec3 center, float sx, float sy, float sz, float yaw_rad,
                             float r, float g, float b, float a) {
     float cs = std::cos(yaw_rad), sn = std::sin(yaw_rad);

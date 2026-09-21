@@ -20,10 +20,11 @@ cmake --build build
 
 O executável sai como `build/TerraForma.exe`.
 
-Para regenerar o ícone (`assets/icon.ico`, gerado proceduralmente como o resto da arte):
+Para regenerar o ícone (`assets/icon.ico`, gerado proceduralmente como o resto da arte —
+esfera raytraçada por pixel, com relevo em fBm 3D, oceanos, calotas e nuvens):
 
 ```bash
-powershell -ExecutionPolicy Bypass -File tools/make_icon.ps1
+python tools/make_icon.py
 ```
 
 ## Identidade

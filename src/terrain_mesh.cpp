@@ -241,7 +241,11 @@ void bake_tile(MeshBuild& mb, int tx, int tz, float rpy) {
     }
 
     constexpr float half = 0.5f;
-    UvRect uv_top = atlas_uv(gtex.top);
+    // tile_variant: quebra a repeticao do chao escolhendo uma das 4 artes do mesmo
+    // material por hash de (tx,tz). Tem de usar exatamente a mesma chamada que o laco
+    // proximo de main.cpp, senao a fronteira entre malha assada e desenho imediato
+    // mostraria duas artes diferentes no MESMO tile.
+    UvRect uv_top = atlas_uv(tile_variant(gtex.top, tx, tz));
 
     if (surface == Block::Water) {
         float water_y = base_y - 0.18f;

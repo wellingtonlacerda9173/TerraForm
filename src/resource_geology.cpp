@@ -38,7 +38,7 @@ const ResourceRule kResourceRules[kResourceRuleCount] = {
     // Campo proprio de deposito medio, puxado por ridge (cordilheira = rocha exposta). Fica
     // deliberadamente FORA das cotas mais altas: o topo congelado e' territorio de gelo/cristal.
     { Block::Iron, "Ferro",
-      /*scale*/ 0.105f, /*offset*/ 700.0f, /*oct*/ 3, /*gate*/ 0.788f,
+      /*scale*/ 0.034f, /*offset*/ 700.0f, /*oct*/ 3, /*gate*/ 0.788f,
       /*alt */ 0.30f, 0.82f, 0.20f,
       /*temp*/ 0.00f, 1.00f, 0.00f,
       /*moist*/0.00f, 1.00f, 0.00f,
@@ -50,7 +50,7 @@ const ResourceRule kResourceRules[kResourceRuleCount] = {
     // materia organica sepultada - bacia, nao pico. As fendas escuras (Passo 6) continuam como
     // fonte secundaria, preservando a identidade visual.
     { Block::Coal, "Carvao",
-      /*scale*/ 0.16f, /*offset*/ 200.0f, /*oct*/ 3, /*gate*/ 0.845f,
+      /*scale*/ 0.042f, /*offset*/ 200.0f, /*oct*/ 3, /*gate*/ 0.845f,
       /*alt */ 0.12f, 0.58f, 0.18f,
       /*temp*/ 0.00f, 1.00f, 0.00f,
       /*moist*/0.00f, 1.00f, 0.00f,
@@ -62,7 +62,7 @@ const ResourceRule kResourceRules[kResourceRuleCount] = {
     // onde o campo do ferro e' alto (anti_w). E' o que produz "regiao rica em ferro -> pouco
     // cobre" e vice-versa, em vez de os dois seguirem o mesmo relevo e sempre coexistirem.
     { Block::Copper, "Cobre",
-      /*scale*/ 0.088f, /*offset*/ 3100.0f, /*oct*/ 3, /*gate*/ 0.800f,
+      /*scale*/ 0.030f, /*offset*/ 3100.0f, /*oct*/ 3, /*gate*/ 0.800f,
       /*alt */ 0.24f, 0.74f, 0.22f,
       /*temp*/ 0.00f, 1.00f, 0.00f,
       /*moist*/0.00f, 1.00f, 0.00f,
@@ -86,7 +86,7 @@ const ResourceRule kResourceRules[kResourceRuleCount] = {
     // metal nativo perto de atividade geologica. Continua raro de proposito - a fonte confiavel
     // sao os 8 destrocos (2 Metal cada), que o Passo 7 preserva intactos.
     { Block::Metal, "Metal",
-      /*scale*/ 0.26f, /*offset*/ 1100.0f, /*oct*/ 2, /*gate*/ 0.845f,
+      /*scale*/ 0.055f, /*offset*/ 1100.0f, /*oct*/ 2, /*gate*/ 0.845f,
       /*alt */ 0.28f, 0.86f, 0.16f,
       /*temp*/ 0.00f, 1.00f, 0.00f,
       /*moist*/0.00f, 1.00f, 0.00f,

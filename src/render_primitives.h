@@ -138,6 +138,24 @@ void render_airlock_hatch_3d(Vec3 center, float wall_angle_rad, float radius, fl
 //             Player::rotation e do resto do corpo do personagem
 // Mesmas 3 sombras por face de render_cube_3d (topo claro, 2 lados medios, 2 escuros) e neblina
 // aplicada 1x no centro.
+// Caixa CHANFRADA: mesma assinatura, mesma silhueta e mesmo sombreado de tres niveis de
+// render_box_oriented_3d, mas com as quinas cortadas. E' uma troca direta no ponto de chamada.
+//
+// Por que isto existe: o personagem, a arma e os modelos dos modulos sao feitos de dezenas de
+// caixas de quina viva, e e' a quina viva que faz tudo ler como LEGO. Chanfrada, a mesma peca
+// ganha um realce fino na aresta e le como equipamento moldado, sem mexer em uma linha da
+// animacao - o chamador continua passando centro, dimensoes e yaw.
+//
+// Custo: 26 faces contra 6. Todas emitidas como RL_QUADS (as 8 triangulares vao como quad de
+// vertice repetido) - de proposito, para NAO trocar o modo de desenho do lote: uma troca de
+// modo abre entrada de draw nova e reseta a textura (rlgl.h:1477). Backface culling esta
+// desligado no renderizador (main.cpp), entao o sentido da volta dos vertices nao importa.
+//
+// O chanfro e' proporcional a MENOR dimensao da caixa e limitado por um teto absoluto: numa
+// placa fina, um chanfro proporcional as outras duas dimensoes comeria a espessura inteira.
+void render_chamfered_box_3d(Vec3 center, float sx, float sy, float sz, float yaw_rad,
+                             float r, float g, float b, float a = 1.0f);
+
 void render_box_oriented_3d(Vec3 center, float sx, float sy, float sz, float yaw_rad,
                             float r, float g, float b, float a = 1.0f);
 // ============= Per-frame fog parameters (raylib migration) =============

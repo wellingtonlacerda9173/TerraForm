@@ -1718,9 +1718,15 @@ size_t g_lava_head = 0;
 // Sem ele a lava seria ILIMITADA - num vulcao em crista ha encosta abaixo sem fim, e cavar perto
 // dele iniciaria uma inundacao lenta que desceria a montanha inteira e nunca pararia. O terreno
 // limita a agua (bacias sao niveladas na geracao), mas nao limita lava correndo ladeira abaixo.
-constexpr int16_t kLavaSpillBudget = 190;  // 24 -> 80: com o modo ACUMULAR, cada camada que sobe
-                                          // num poco consome orcamento. 24 nao enchia nem um buraco
-                                          // pequeno. 80 acoes a 0.42s = ~34s de escorrimento visivel.
+// 24 -> 80 -> 190 -> 1200. O ultimo salto veio do pedido "a fisica da lava deveria ser parecida
+// com a da agua e se espalhar da mesma forma": 1200 e' exatamente o kWaterSpillBudget, entao os
+// dois fluidos passam a ter o mesmo alcance por evento.
+//
+// Medido numa encosta com fonte no topo: com 190, 110 tiles descendo apenas 10 e travando; com
+// 1200, 516 tiles descendo 25 e abrindo 29 de largura. E' o orcamento que define a forma - a
+// primeira hipotese, de que o filtro de maior declive e' que estreitava o escorrimento, foi
+// REFUTADA pela medicao: remove-lo sozinho deu resultado identico, tile por tile.
+constexpr int16_t kLavaSpillBudget = 1200;
 int g_lava_spill_left = 0;   // tiles restantes no vazamento ATUAL (ver a nota do orcamento acima)
 float g_lava_flow_timer = 0.0f;
 // 1 tile a cada 0.85s contra 0.09s da agua - ~9x mais lenta. E' o que faz ela "escorrer" em vez de
@@ -2252,30 +2258,27 @@ void update_water_flow(World& world, float dt) {
                 if (near_water) {
                     if (g_lava_quench.size() < kWaterFlowMaxQueue) g_lava_quench.push_back({c.x, c.z});
                 } else {
-                    // DESCE PELA PARTE MAIS BAIXA, nao em leque (pedido do jogador). O passo antigo
-                    // enfileirava TODOS os 4 vizinhos elegiveis, entao a lava se abria como poca em
-                    // qualquer terreno plano-ou-descendente. Fluido espesso nao faz isso: ele procura
-                    // a linha de maior declive e corre por ela.
+                    // ESPALHA PARA TODOS OS VIZINHOS ELEGIVEIS, como um liquido.
                     //
-                    // Como: primeiro acha a MENOR cota entre os vizinhos que aceitam lava; depois
-                    // enfileira somente os que estao nessa cota. Se existe vizinho mais baixo, so' ele
-                    // recebe - a lava vira um filete que desce a encosta. Se nao existe (terreno
-                    // plano), `low` continua sendo a cota deste tile e o laco espalha nos vizinhos de
-                    // mesma cota, que e' o que permite a poca crescer e achar a borda.
-                    int16_t low = here;
-                    for (int k = 0; k < 4; ++k) {
-                        int tx = c.x + nx4[k], tz = c.z + nz4[k];
-                        if (!lava_can_enter(world, tx, tz, here)) continue;
-                        int16_t nh = world.height_at(tx, tz);
-                        if (nh < low) low = nh;
-                    }
+                    // Isto REVERTE uma decisao anterior sua, e vale deixar registrado para nao
+                    // virar um vaivem: antes havia aqui um filtro de MAIOR DECLIVE - primeiro achava
+                    // a menor cota entre os vizinhos que aceitam lava, depois enfileirava somente os
+                    // que estavam nessa cota, para a lava descer como um filete em vez de se abrir
+                    // em poca. O pedido agora e' o oposto: "a fisica da lava deveria ser parecida com
+                    // a da agua e se espalhar da mesma forma".
+                    //
+                    // Medido antes da mudanca, numa encosta com fonte no topo: 110 tiles formando um
+                    // LEQUE TRIANGULAR de 19 tiles de largura que descia apenas 10 - o filtro de
+                    // declive nao produzia um filete, produzia um triangulo que consumia o orcamento
+                    // de lado e travava. Sem o filtro, a frente avanca em todas as direcoes que
+                    // aceitam lava, que e' o comportamento de liquido.
                     int spread = 0;
                     for (int k = 0; k < 4; ++k) {
                         int tx = c.x + nx4[k], tz = c.z + nz4[k];
                         if (!lava_can_enter(world, tx, tz, here)) continue;
-                        if (world.height_at(tx, tz) != low) continue;   // so' o caminho mais baixo
                         // Propaga a altura DESTE tile, nao a da fonte: desce degrau por degrau
-                        // seguindo o relevo.
+                        // seguindo o relevo. E' o que mantem a lava como CAMADA sobre o terreno em
+                        // vez de plato - ver a nota do modo ESPALHAR acima.
                         lava_flow_enqueue(tx, tz, here, c.head, (int16_t)(c.budget - 1), false);
                         spread++;
                     }

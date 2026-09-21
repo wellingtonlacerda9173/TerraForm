@@ -426,6 +426,11 @@ static void get_minimap_color(int x, int y, float& r, float& g, float& b) {
     // cobre". Agora ferro e' cinza-marrom dessaturado e cobre e' laranja saturado.
     if (tile == Block::Iron) { r = 0.52f; g = 0.42f; b = 0.38f; return; }
     if (tile == Block::Copper) { r = 1.0f; g = 0.48f; b = 0.12f; return; }
+    // Metal e Organico faltavam nesta lista - eram desenhados com a cor do SOLO embaixo deles, ou
+    // seja, invisiveis no mapa. As cores acompanham as do mundo (block_color, textures.cpp): metal
+    // e' cinza-claro e organico e' o ciano-teal do liquen alienigena.
+    if (tile == Block::Metal)   { r = 0.78f; g = 0.82f; b = 0.88f; return; }
+    if (tile == Block::Organic) { r = 0.12f; g = 0.70f; b = 0.72f; return; }
 
     // Terreno
     switch (ground) {
@@ -456,6 +461,12 @@ static void get_minimap_color(int x, int y, float& r, float& g, float& b) {
         case Block::Dirt:
             r = 0.5f; g = 0.4f; b = 0.3f;
             break;
+        // Basalto NAO tinha caso e caia no `default` - a rampa de altura ESVERDEADA. Campos de
+        // basalto vulcanico apareciam verde-acinzentados no mapa enquanto no mundo sao quase
+        // pretos (block_color: 0.20/0.19/0.21). Aqui fica um cinza-quente escuro em vez do preto
+        // exato do carvao, para os dois nao se confundirem: carvao e' jazida pontual, basalto e'
+        // campo extenso em volta de vulcao.
+        case Block::Basalt: r = 0.28f; g = 0.25f; b = 0.26f; break;
         default:
             // Variar cor por altura para dar profundidade
             {

@@ -99,6 +99,23 @@ enum class Tile : int {
     ItemCoal,
     ItemCrystal,
     ItemPistol,
+
+    // ---- Variantes por instancia de tile ----
+    // O chao repetia: os dois caminhos de desenho pediam sempre atlas_uv(mesmo Tile), entao
+    // CADA tile de terra do mundo mostrava os mesmos 16x16 pixels, e a grade de 1 em 1 tile
+    // ficava obvia a media distancia. A unica variacao que existia era de COR (mistura de
+    // borda, inclinacao, lightmap) - nunca de UV.
+    //
+    // Estas sao a mesma rocha/terra/areia com outra semente de ruido: material identico,
+    // arranjo diferente. tile_variant() escolhe uma por hash da coordenada do tile, entao a
+    // escolha e' estavel (nao tremula entre frames) e igual nos dois caminhos de desenho
+    // (senao a fronteira entre a malha assada e o laco proximo piscaria).
+    //
+    // Acrescentadas NO FIM de proposito: ha aritmetica de indice sobre Water0..3, Crack1..8 e
+    // Lava0..3 (ver acima), que quebraria se qualquer coisa fosse inserida no meio.
+    DirtV1, DirtV2, DirtV3,
+    StoneV1, StoneV2, StoneV3,
+    SandV1, SandV2, SandV3,
 };
 
 struct UvRect {
@@ -120,6 +137,12 @@ constexpr int kAtlasSizePx = 256;
 // pixel-space raylib Rectangle with a negative height to reproduce the same v1->v0 sampling
 // direction - see render_quad_tex in render_primitives.cpp) read directly from here.
 UvRect atlas_uv(Tile t);
+
+// Escolhe a variante de arte de um tile de terreno pela posicao no mundo. Devolve `base`
+// inalterado para todo tile que nao tem variante (agua, lava, modulos, itens...), entao e'
+// seguro chamar em qualquer ponto onde um tile de terreno vira UV. Determinista: mesma
+// coordenada, mesma variante, sempre - os dois caminhos de desenho TEM de concordar.
+Tile tile_variant(Tile base, int tx, int tz);
 
 void init_texture_atlas();
 

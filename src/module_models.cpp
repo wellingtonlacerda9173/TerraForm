@@ -50,9 +50,11 @@ Vec3 P(const Ctx& c, float fwd, float up, float side) {
     return Vec3{ c.x + sn * fwd + cs * side, c.y + up, c.z + cs * fwd - sn * side };
 }
 
+// Uma troca de primitiva aqui cobre as 45 caixas dos 9 modelos de uma vez: este helper e' a
+// UNICA porta pelo qual elas passam. Chanfrada, a mesma peca deixa de ler como cubo de LEGO.
 void box(const Ctx& c, float fwd, float up, float side, float sx, float sy, float sz,
          float r, float g, float b, float a = 1.0f) {
-    render_box_oriented_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale),
+    render_chamfered_box_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale),
                            sx * c.scale, sy * c.scale, sz * c.scale, c.yaw,
                            r * c.sh.r, g * c.sh.g, b * c.sh.b, a);
 }

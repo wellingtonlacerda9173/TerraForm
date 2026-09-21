@@ -10,6 +10,7 @@
 #include "user_paths.h"
 #include "world_slots.h"
 #include "camera.h"
+#include "prop_meshes.h"
 #include "version.h"
 
 #include "textures.h"
@@ -144,6 +145,7 @@ int main() {
 
     // Atlas pixel-art (Minicraft/Minecraft-like) + fonte padrao da raylib.
     init_texture_atlas();
+    prop_meshes_init();   // depende do atlas: as UV dos props sao remapeadas para ele aqui
     init_font();
     init_game_audio();
 
@@ -182,7 +184,6 @@ int main() {
     g_cam_pos = g_player.pos;
     g_state = GameState::Menu;
 
-
     // Main loop - raylib's own GetFrameTime() replaces the old manual QueryPerformanceCounter
     // delta-time timing (idiomatic raylib, removes another chunk of Win32-specific code).
     while (!WindowShouldClose() && !g_quit) {
@@ -205,6 +206,7 @@ int main() {
     g_world = nullptr;
 
     terrain_mesh_shutdown();
+    prop_meshes_shutdown();
     shutdown_game_audio();
     CloseWindow();
     return 0;

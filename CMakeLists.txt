@@ -68,6 +68,7 @@ add_executable(TerraForma WIN32
   src/creatures.cpp
   src/audio.cpp
   src/terrain_mesh.cpp
+  src/prop_meshes.cpp
   src/base_interior.cpp
   src/interiors.cpp
   src/base_exterior.cpp

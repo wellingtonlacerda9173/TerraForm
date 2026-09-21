@@ -157,6 +157,27 @@ static uint32_t noise2_u32(int x, int y, uint32_t seed) {
 
 static uint8_t clamp_u8(int v) { return (uint8_t)std::clamp(v, 0, 255); }
 
+
+Tile tile_variant(Tile base, int tx, int tz) {
+    // Tabela: primeira coluna e' o proprio tile base, para a escolha 0 devolver a arte
+    // original - assim nenhuma regiao do mundo perde o visual que ja tinha.
+    static const Tile kVariants[3][4] = {
+        { Tile::Dirt,  Tile::DirtV1,  Tile::DirtV2,  Tile::DirtV3  },
+        { Tile::Stone, Tile::StoneV1, Tile::StoneV2, Tile::StoneV3 },
+        { Tile::Sand,  Tile::SandV1,  Tile::SandV2,  Tile::SandV3  },
+    };
+    int row = -1;
+    if (base == Tile::Dirt)       row = 0;
+    else if (base == Tile::Stone) row = 1;
+    else if (base == Tile::Sand)  row = 2;
+    if (row < 0) return base;   // agua, lava, modulos, itens: sem variante, sai intacto
+
+    // Semente propria (0x4Du), sem relacao com a semente do mundo: a variante e' decoracao,
+    // nao conteudo - dois mundos diferentes podem sortear igual sem prejuizo, e assim nada
+    // aqui depende de estado global que possa estar velho depois de trocar de mundo.
+    return kVariants[row][noise2_u32(tx, tz, 0x4Du) & 3u];
+}
+
 UvRect atlas_uv(Tile t) {
     int id = (int)t;
     int tx = id % kAtlasTilesPerRow;
@@ -281,6 +302,19 @@ static void tile_generate_all(std::vector<uint8_t>& atlas) {
     tile_noise_2layer(atlas, Tile::Dirt, c8(132, 88, 48), 16, 20, 0x20u);
     tile_noise_2layer(atlas, Tile::Stone, c8(110, 114, 120), 14, 16, 0x21u);
     tile_noise_2layer(atlas, Tile::Sand, c8(222, 194, 104), 12, 10, 0x22u);
+
+    // Variantes do mesmo material, so' trocando a semente do ruido: mesma cor base, mesma
+    // amplitude, arranjo diferente. Nao sao materiais novos - block_tex() continua devolvendo
+    // o tile base, e quem escolhe a variante e' tile_variant() no ponto de desenho.
+    tile_noise_2layer(atlas, Tile::DirtV1,  c8(132, 88, 48), 16, 20, 0xA3u);
+    tile_noise_2layer(atlas, Tile::DirtV2,  c8(132, 88, 48), 16, 20, 0x5Eu);
+    tile_noise_2layer(atlas, Tile::DirtV3,  c8(132, 88, 48), 16, 20, 0xC7u);
+    tile_noise_2layer(atlas, Tile::StoneV1, c8(110, 114, 120), 14, 16, 0xB4u);
+    tile_noise_2layer(atlas, Tile::StoneV2, c8(110, 114, 120), 14, 16, 0x6Fu);
+    tile_noise_2layer(atlas, Tile::StoneV3, c8(110, 114, 120), 14, 16, 0xD8u);
+    tile_noise_2layer(atlas, Tile::SandV1,  c8(222, 194, 104), 12, 10, 0xC5u);
+    tile_noise_2layer(atlas, Tile::SandV2,  c8(222, 194, 104), 12, 10, 0x71u);
+    tile_noise_2layer(atlas, Tile::SandV3,  c8(222, 194, 104), 12, 10, 0xE9u);
 
     // Agua (4 frames)
     for (int f = 0; f < 4; ++f) {
@@ -475,9 +509,44 @@ static void tile_generate_all(std::vector<uint8_t>& atlas) {
     tile_draw_rect(atlas, Tile::BaseFloor, 0, 0, 1, kAtlasTileSize, c8(96, 99, 105));
     tile_draw_rect(atlas, Tile::BaseFloor, 0, 7, kAtlasTileSize, 1, c8(114, 117, 124));
     tile_draw_rect(atlas, Tile::BaseFloor, 7, 0, 1, kAtlasTileSize, c8(114, 117, 124));
-    for (int y = 0; y < kAtlasTileSize; ++y) {
-        for (int x = 0; x < kAtlasTileSize; ++x) {
-            if (((x + y) & 7) == 0) tile_set_px(atlas, Tile::BaseFloor, x, y, c8(168, 171, 178));
+    // Chanfro das quatro placas, no lugar do escovado diagonal que estava aqui.
+    //
+    // O que estava aqui era `if (((x + y) & 7) == 0)`, e (x + y) mod 8 e' CONTINUO atraves da
+    // fronteira do tile: o tile tem 16 px e 16 % 8 == 0, entao a marca do ultimo pixel de um
+    // tile emenda exatamente na do primeiro pixel do vizinho. O resultado nao lia como
+    // escovado, lia como uma listra de 45 graus ininterrupta atravessando milhares de tiles -
+    // o "piso de tabuas" reportado. Qualquer padrao que dependa de (x + y) tem esse defeito,
+    // entao nao adianta so' trocar o & 7 por outro numero: 16 e' divisivel por 8, 4 e 2.
+    //
+    // O chanfro fecha DENTRO do tile: luz na aresta de cima/esquerda de cada placa, sombra na
+    // de baixo/direita. Le como chapa aparafusada em relevo, e como as juntas desenhadas
+    // acima ja sao as bordas das placas, o padrao termina na fronteira em vez de atravessa-la.
+    {
+        const int lo[2] = {1, 8};    // primeira linha/coluna logo depois de cada junta
+        const int hi[2] = {6, 15};   // ultima linha/coluna antes da junta seguinte
+        for (int p = 0; p < 2; ++p) {
+            for (int q = 0; q < 2; ++q) {
+                const int x0 = lo[q], x1 = hi[q];
+                const int y0 = lo[p], y1 = hi[p];
+                const int pw = x1 - x0 + 1, ph = y1 - y0 + 1;
+                tile_draw_rect(atlas, Tile::BaseFloor, x0, y0, pw, 1, c8(176, 179, 186));
+                tile_draw_rect(atlas, Tile::BaseFloor, x0, y0, 1, ph, c8(167, 170, 177));
+                tile_draw_rect(atlas, Tile::BaseFloor, x0, y1, pw, 1, c8(121, 124, 131));
+                tile_draw_rect(atlas, Tile::BaseFloor, x1, y0, 1, ph, c8(129, 132, 139));
+            }
+        }
+    }
+    // Escovado fino: riscos HORIZONTAIS curtos, em linhas e posicoes sorteadas por hash.
+    // Horizontal de proposito - sem componente vertical nao existe diagonal para emendar, e
+    // cada risco e' recortado ao tile. As juntas (linhas/colunas 0 e 7) ficam preservadas.
+    for (int y = 1; y < kAtlasTileSize; ++y) {
+        if (y == 7) continue;
+        if ((noise2_u32(y, 3, 0x5Bu) & 3u) != 0u) continue;
+        const int sx = 1 + (int)(noise2_u32(y, 7, 0x5Bu) % 9u);
+        const int len = 3 + (int)(noise2_u32(y, 11, 0x5Bu) % 5u);
+        for (int x = sx; x < sx + len && x < kAtlasTileSize; ++x) {
+            if (x == 7) continue;
+            tile_set_px(atlas, Tile::BaseFloor, x, y, c8(161, 164, 171));
         }
     }
     {

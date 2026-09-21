@@ -28,7 +28,8 @@
 #include "objectives.h"           // objectives_victory_celebration_remaining (player objectives feature)
 #include "creatures.h"            // update_creatures/render_creatures/try_craft_laser_pistol call site
 #include "audio.h"                // play_meteor_impact_sound
-#include "terrain_mesh.h"         // terrain_mesh_render_far/terrain_mesh_mark_dirty - cache de terreno distante
+#include "terrain_mesh.h"      // terrain_mesh_render_far/terrain_mesh_mark_dirty - cache de terreno distante
+#include "prop_meshes.h"       // prop_meshes_render - pedras decorativas de malha gerada
 #include "base_interior.h"        // render_base_interior (mobilia/plantas/teto das salas)
 #include "interiors.h"             // interiors_update/interior_at (exterior selado + interiores)
 #include "base_exterior.h"         // render_base_exterior (o modelo proprio do exterior)
@@ -353,6 +354,30 @@ static int g_debug_view_radius = 0;
 static int g_debug_wall_radius = 0;
 static int g_debug_wall_draws = 0;
 static int g_debug_far_chunks_drawn = 0;
+static int g_debug_props_drawn = 0;
+static int g_debug_ore_meshes = 0;
+
+// Raio das pedras decorativas, em tiles. Deliberadamente curto: cada pedra e' uma
+// draw call propria (nao entra no cache de chunk), entao o custo cresce com a AREA.
+// A 26 tiles e ~1 tile em 48 com pedra, sao ~44 instancias - abaixo de 1/10 das ~600
+// draw calls que este projeto ja mediu como problema no mapa-mundi.
+static constexpr int kPropDrawRadius = 26;
+
+// Raio da malha de minerio, em tiles. Alem dele o minerio volta a ser o cubo texturizado de
+// sempre. Nao e' o near_radius (60) do cache de terreno de proposito: o custo aqui escala com
+// a AREA, e a malha subiu de 20 para 80 triangulos quando as de 20 faces foram reprovadas a
+// olho (facetas do tamanho de um tile leem como gema de vidro, nao como rocha). 40 contra 60
+// devolve 56% da area, entao o quadruplo de triangulos por peca sai por menos que o dobro no
+// total. Usar raio proprio e' seguro aqui porque os dois lados da fronteira sao desenhados
+// pelo MESMO laco e sao mutuamente exclusivos - nao ha duas geometrias na mesma posicao,
+// que era o risco registrado em terrain_mesh.h.
+static constexpr int kOreMeshRadius = 32;
+static constexpr int kOreMeshRadius2 = kOreMeshRadius * kOreMeshRadius;
+// Dentro deste raio a rocha sai com 80 faces; entre ele e kOreMeshRadius, com 20. Medido num
+// campo de carvao denso (333 instancias): so' 80 faces custava 12,40 ms/frame contra 10,48 do
+// cubo original, ou seja a qualidade sairia mais cara que o que ela substituiu. Com os dois
+// niveis o grosso das instancias - que e' o anel de fora, por area - volta a ser barato.
+static constexpr int kOreMeshHiRadius2 = 13 * 13;
 
 // Escala adaptativa de raio de visao (0.40..1.0): o diagnostico acima confirmou a causa raiz
 // real do "voo infinito"/travamento reportado varias vezes nesta sessao - nao e' um bug de
@@ -906,6 +931,79 @@ static void render_cube_3d_tex(float x, float y, float z, float size, Tile top, 
 // ver memoria da sessao "rendering_vfx_lessons").
 
 // Renderizar plano texturizado (tile do atlas). Requer rlSetTexture(g_tex_atlas) ativo.
+// ============= SUPERFICIE DE AGUA =============
+//
+// Antes a agua era UM quad por tile, com os 4 vertices no mesmo y:
+//     water_y = base_y - 0.18 + 0.05*sin(t*2 + world_x*0.5 + world_z*0.3)
+// Ou seja, o tile inteiro subia e descia junto. Como tiles vizinhos tem world_x/world_z
+// diferentes, cada um estava numa fase diferente da onda e a superficie de um lago virava uma
+// escadinha de degraus de 1x1 - defeito visivel, nao so' falta de detalhe.
+//
+// Agora a onda e' avaliada POR VERTICE, na coordenada de mundo do vertice. Os vertices da
+// borda de um tile coincidem exatamente com os do vizinho, entao avaliam a mesma altura e a
+// superficie fica continua. O degrau some pela raiz, sem nenhum caso especial de costura.
+static float water_wave(float wx, float wz, float t) {
+    // Tres ondas de direcoes e periodos diferentes. Uma so' le como corrugado regular; tres
+    // fora de fase dao uma superficie que nao se repete visivelmente. Os comprimentos de onda
+    // sao longos (10 a 17 tiles) de proposito: com 3 subdivisoes por tile, uma onda curta
+    // ficaria subamostrada e voltaria a parecer serrilhado.
+    return 0.075f * std::sin(t * 1.70f + wx * 0.38f + wz * 0.24f)
+         + 0.042f * std::sin(t * 1.15f - wx * 0.26f + wz * 0.62f)
+         + 0.018f * std::sin(t * 2.60f + wx * 0.91f - wz * 0.44f);
+}
+
+// Retalho kWaterPatch x kWaterPatch por tile. 3 da 9 quads no lugar de 1 - o suficiente para a
+// onda ler como superficie curva, e pouco o bastante para a agua nao dominar o orcamento.
+static constexpr int kWaterPatch = 3;
+
+static void render_water_patch(float cx, float base_y, float cz, Tile tile,
+                               float tint_r, float tint_g, float tint_b, float a,
+                               float amp, float t) {
+    const UvRect uv = atlas_uv(tile);
+    const float x0 = cx - 0.5f, z0 = cz - 0.5f;
+    const float step = 1.0f / (float)kWaterPatch;
+    const float flat = base_y - 0.18f;
+
+    apply_frame_fog_local(cx, flat, cz, tint_r, tint_g, tint_b);
+
+    float hs[kWaterPatch + 1][kWaterPatch + 1];
+    float sh[kWaterPatch + 1][kWaterPatch + 1];
+    for (int j = 0; j <= kWaterPatch; ++j) {
+        for (int i = 0; i <= kWaterPatch; ++i) {
+            const float wx = x0 + (float)i * step;
+            const float wz = z0 + (float)j * step;
+            hs[j][i] = flat + amp * water_wave(wx, wz, t);
+            // Sombreado a partir da INCLINACAO da onda (diferenca finita com o vizinho a
+            // frente). Sem isto o retalho subdividido continuaria lendo como uma folha lisa,
+            // porque a cor seria a mesma em toda a superficie - e' o gradiente que da volume.
+            const float dx = water_wave(wx + 0.12f, wz, t) - water_wave(wx - 0.12f, wz, t);
+            const float dz = water_wave(wx, wz + 0.12f, t) - water_wave(wx, wz - 0.12f, t);
+            // Ganho alto de proposito: a diferenca finita de uma onda de amplitude 0.07 e
+            // periodo longo e' da ordem de 0.01, entao um ganho baixo dava +-5% de variacao e
+            // a superficie continuava lendo como folha lisa.
+            sh[j][i] = std::clamp(1.0f + (dx * 1.30f - dz * 0.95f) * amp * 45.0f, 0.70f, 1.36f);
+        }
+    }
+
+    rlBegin(RL_QUADS);
+    for (int j = 0; j < kWaterPatch; ++j) {
+        for (int i = 0; i < kWaterPatch; ++i) {
+            const float xa = x0 + (float)i * step,       xb = x0 + (float)(i + 1) * step;
+            const float za = z0 + (float)j * step,       zb = z0 + (float)(j + 1) * step;
+            const float ua = uv.u0 + (uv.u1 - uv.u0) * ((float)i * step);
+            const float ub = uv.u0 + (uv.u1 - uv.u0) * ((float)(i + 1) * step);
+            const float va = uv.v0 + (uv.v1 - uv.v0) * ((float)j * step);
+            const float vb = uv.v0 + (uv.v1 - uv.v0) * ((float)(j + 1) * step);
+            const float c00 = sh[j][i], c10 = sh[j][i + 1], c11 = sh[j + 1][i + 1], c01 = sh[j + 1][i];
+            rlColor4f(tint_r * c00, tint_g * c00, tint_b * c00, a); rlTexCoord2f(ua, va); rlVertex3f(xa, hs[j][i], za);
+            rlColor4f(tint_r * c10, tint_g * c10, tint_b * c10, a); rlTexCoord2f(ub, va); rlVertex3f(xb, hs[j][i + 1], za);
+            rlColor4f(tint_r * c11, tint_g * c11, tint_b * c11, a); rlTexCoord2f(ub, vb); rlVertex3f(xb, hs[j + 1][i + 1], zb);
+            rlColor4f(tint_r * c01, tint_g * c01, tint_b * c01, a); rlTexCoord2f(ua, vb); rlVertex3f(xa, hs[j + 1][i], zb);
+        }
+    }
+    rlEnd();
+}
+
 static void render_plane_3d_tex(float x, float y, float z, float size, Tile tile,
                                 float tint_r, float tint_g, float tint_b, float a = 1.0f) {
     float half = size * 0.5f;
@@ -1366,6 +1464,12 @@ void render_world(int win_w, int win_h) {
                         gtex.bottom = gtex.top;
                     }
 
+                    // Variante por instancia - DEPOIS dos ramos de agua/lava de proposito:
+                    // aqueles dois fazem aritmetica de indice sobre Water0..3/Lava0..3 e a
+                    // variante nao pode entrar no meio disso. tile_variant() devolve o tile
+                    // intacto para quem nao tem variante, entao os dois casos passam limpos.
+                    gtex.top = tile_variant(gtex.top, tx, tz);
+
                     float tint_r = 1.0f, tint_g = 1.0f, tint_b = 1.0f, a = 1.0f;
                     if (gtex.uses_tint || gtex.transparent) {
                         float cr, cg, cb, ca;
@@ -1463,16 +1567,29 @@ void render_world(int win_w, int win_h) {
                     }
 
                     if (surface == Block::Water) {
-                        float water_y = base_y - 0.18f + 0.05f * std::sin(g_day_time * 2.0f + world_x * 0.5f + world_z * 0.3f);
-
                         // O "sun glint" (flash aditivo branco em tiles aleatorios da agua) foi
                         // REMOVIDO a pedido do jogador. Ele piscava como manchas claras espalhadas
                         // pela superficie em vez de ler como reflexo do sol, e num lago grande a tela
-                        // ficava salpicada de retangulos creme. A ondulacao de water_y acima ja da
-                        // movimento a superficie.
+                        // ficava salpicada de retangulos creme.
 
-                        if (use_textures) render_plane_3d_tex(world_x, water_y, world_z, 1.0f, gtex.top, tint_r, tint_g, tint_b, a);
-                        else render_plane_3d(world_x, water_y, world_z, 1.0f, tint_r, tint_g, tint_b, 0.75f);
+                        // Amplitude da onda cai a ZERO antes do fim do retalho subdividido, e o
+                        // retalho so' existe enquanto ela e' > 0. Assim, a partir de ~40 tiles a
+                        // agua e' um quad chato em base_y - 0.18, que e' EXATAMENTE o que a malha
+                        // assada desenha (terrain_mesh.cpp) - a junção perto/longe nao tem costura
+                        // nem degrau, sem precisar de nenhum caso especial de fronteira.
+                        // Raio curto (a onda morre em 26 tiles) porque o custo escala com a
+                        // AREA de agua visivel: medido num lago grande, 40 tiles custavam
+                        // +3,0 ms/frame (10,3 -> 13,3) sobre o quad chato. A 26 tiles isso cai
+                        // para cerca de 40% disso, e a onda a 30+ tiles ja e' sub-pixel.
+                        const float wave_amp = 1.0f - smoothstep01(16.0f, 26.0f, std::sqrt((float)dist2));
+                        if (use_textures && wave_amp > 0.001f) {
+                            render_water_patch(world_x, base_y, world_z, gtex.top,
+                                               tint_r, tint_g, tint_b, a, wave_amp, g_day_time);
+                        } else {
+                            const float water_y = base_y - 0.18f;
+                            if (use_textures) render_plane_3d_tex(world_x, water_y, world_z, 1.0f, gtex.top, tint_r, tint_g, tint_b, a);
+                            else render_plane_3d(world_x, water_y, world_z, 1.0f, tint_r, tint_g, tint_b, 0.75f);
+                        }
                     } else {
                         float top_y = base_y + kTopEps;
                         if (use_textures) render_plane_3d_tex(world_x, top_y, world_z, 1.0f, gtex.top, tint_r, tint_g, tint_b, a);
@@ -1757,8 +1874,29 @@ void render_world(int win_w, int win_h) {
                         float water_y = base_y - 0.18f + 0.05f * std::sin(g_day_time * 2.0f + world_x * 0.5f + world_z * 0.3f);
                         if (use_textures) render_plane_3d_tex(world_x, water_y, world_z, 1.0f, tex.top, tint_r, tint_g, tint_b, a);
                         else render_plane_3d(world_x, water_y, world_z, 1.0f, tint_r, tint_g, tint_b, 0.75f);
+                    } else if (use_textures && ore_mesh_supported(obj) && dist2 <= kOreMeshRadius2) {
+                        // Minerio de perto: massa rochosa facetada em vez de cubo. Nao desenha
+                        // aqui - so' ENFILEIRA. O laco emite tudo em RL_QUADS, e um
+                        // rlBegin(RL_TRIANGLES) intercalado por tile abriria uma entrada de draw
+                        // nova E gravaria a textura padrao nela (rlgl.h:1477): centenas de draw
+                        // calls a mais por frame, e o terreno seguinte perdendo o atlas. A fila
+                        // e' drenada de uma vez so', depois do laco.
+                        //
+                        // A fronteira e' near_radius, a MESMA do cache de malha de terreno, em
+                        // vez de um raio novo: duas fronteiras proximas e desalinhadas ja causaram
+                        // z-fighting nesta base (ver terrain_mesh.h).
+                        ore_mesh_queue(obj, tx, tz, base_y, tint_r, tint_g, tint_b, a,
+                                       dist2 > kOreMeshHiRadius2);
                     } else {
-                        bool use_outline = is_module(obj) || (obj == Block::Crystal || obj == Block::Coal || obj == Block::Iron || obj == Block::Copper);
+                        // Contorno preto: NAO entra mais para minerio, em nenhuma distancia.
+                        //
+                        // Nao e' so' estetica. O contorno e' um rlBegin(RL_LINES) dentro de
+                        // render_cube_3d_tex, e toda troca de modo abre uma entrada de draw nova
+                        // (rlgl.h:1453-1477) - duas por cubo, ida e volta. Com minerio em ~3,6%
+                        // dos tiles e obj_radius chegando a 304, isso sao dezenas de milhares de
+                        // entradas de draw por frame, o suficiente para forcar dezenas de flushes
+                        // do lote. Os modulos continuam com contorno: sao poucas dezenas.
+                        bool use_outline = is_module(obj);
                         float center_y = base_y + 0.5f;
                         if (use_textures) render_cube_3d_tex(world_x, center_y, world_z, 1.0f, tex.top, tex.side, tex.bottom, tint_r, tint_g, tint_b, a, use_outline);
                         else render_cube_3d(world_x, center_y, world_z, 1.0f, tint_r, tint_g, tint_b, a, use_outline);
@@ -1872,7 +2010,21 @@ void render_world(int win_w, int win_h) {
     // a linha "rlSetTexture(g_tex_atlas)" no topo deste bloco) - so roda com use_textures,
     // mesma condicao do resto do loop acima.
     g_debug_far_chunks_drawn = use_textures ? terrain_mesh_render_far(player_tile_x, player_tile_z, near_radius, view_radius) : 0;
+
+    // Pedras decorativas (malhas geradas por tools/gen_props.py). Ficam AQUI, coladas no
+    // desenho da malha distante, de proposito: as duas usam DrawMesh, que troca o shader
+    // ativo, entao a linha de rlSetTexture logo abaixo conserta as duas de uma vez em vez de
+    // existir em dois lugares. Raio proprio, bem menor que view_radius - sao uma instancia
+    // (uma draw call) cada, entao o custo escala com a area e nao com o cache de chunk.
+    g_debug_props_drawn = use_textures ? prop_meshes_render(player_tile_x, player_tile_z, kPropDrawRadius) : 0;
+
     if (use_textures) rlSetTexture(g_tex_atlas); // DrawMesh troca o shader ativo - reafirma o atlas pro resto do frame
+
+    // Dreno da fila de minerio. Tem de ser DEPOIS da linha acima: antes dela o shader e a
+    // textura ainda sao os que o DrawMesh deixou. ore_mesh_flush() devolve o lote a RL_QUADS
+    // com o atlas ligado, entao nada depois daqui precisa saber que houve um passe de
+    // triangulos no meio.
+    g_debug_ore_meshes = use_textures ? ore_mesh_flush() : 0;
 
     // Drops coletaveis
     if (use_textures && !g_drops.empty()) {
@@ -2285,20 +2437,20 @@ void render_world(int win_w, int win_h) {
 
             // --- 1) Placa de encosto: fina e larga, colada nas costas. E' ela que faz a mochila
             //        parecer VESTIDA em vez de um bloco flutuando atras do torso. ---
-            render_box_oriented_3d(P(0.0f, 0.02f, -0.01f), 0.34f, 0.30f, 0.06f, yaw,
+            render_chamfered_box_3d(P(0.0f, 0.02f, -0.01f), 0.34f, 0.30f, 0.06f, yaw,
                                    0.62f, 0.63f, 0.66f, 1.0f);
 
             // --- 2) Chassi principal: ACHATADO (largo e raso), com uma tampa mais clara em cima. ---
             float body_r = active ? 0.86f : 0.80f;
             float body_g = active ? 0.83f : 0.81f;
             float body_b = active ? 0.79f : 0.84f;
-            render_box_oriented_3d(P(0.0f, 0.00f, 0.085f), 0.30f, 0.34f, 0.16f, yaw,
+            render_chamfered_box_3d(P(0.0f, 0.00f, 0.085f), 0.30f, 0.34f, 0.16f, yaw,
                                    body_r, body_g, body_b, 1.0f);
-            render_box_oriented_3d(P(0.0f, 0.185f, 0.085f), 0.32f, 0.04f, 0.18f, yaw,
+            render_chamfered_box_3d(P(0.0f, 0.185f, 0.085f), 0.32f, 0.04f, 0.18f, yaw,
                                    0.62f, 0.64f, 0.68f, 1.0f);
             // Grade de ventilacao: 3 ripas horizontais na face de tras.
             for (int k = 0; k < 3; ++k) {
-                render_box_oriented_3d(P(0.0f, 0.06f - (float)k * 0.055f, 0.17f),
+                render_chamfered_box_3d(P(0.0f, 0.06f - (float)k * 0.055f, 0.17f),
                                        0.20f, 0.022f, 0.02f, yaw, 0.34f, 0.35f, 0.38f, 1.0f);
             }
 
@@ -2308,23 +2460,23 @@ void render_world(int win_w, int win_h) {
                 Vec3 t = P(0.145f * sgn, 0.015f, 0.11f);
                 render_sphere_3d(t.x, t.y, t.z, 0.075f, 0.68f, 0.70f, 0.74f, 1.0f, 6, 9, 2.15f, 1.0f);
                 // Cinta de reforco.
-                render_box_oriented_3d({t.x, t.y, t.z}, 0.17f, 0.032f, 0.17f, yaw,
+                render_chamfered_box_3d({t.x, t.y, t.z}, 0.17f, 0.032f, 0.17f, yaw,
                                        0.26f, 0.27f, 0.30f, 1.0f);
                 // Valvula + saida.
-                render_box_oriented_3d({t.x, t.y + 0.165f, t.z}, 0.07f, 0.05f, 0.07f, yaw,
+                render_chamfered_box_3d({t.x, t.y + 0.165f, t.z}, 0.07f, 0.05f, 0.07f, yaw,
                                        0.34f, 0.36f, 0.40f, 1.0f);
-                render_box_oriented_3d({t.x, t.y + 0.20f, t.z}, 0.035f, 0.035f, 0.035f, yaw,
+                render_chamfered_box_3d({t.x, t.y + 0.20f, t.z}, 0.035f, 0.035f, 0.035f, yaw,
                                        0.72f, 0.60f, 0.24f, 1.0f);
             }
 
             // --- 4) Coletor: tubo horizontal ligando as valvulas dos 2 tanques. ---
-            render_box_oriented_3d(P(0.0f, 0.185f, 0.11f), 0.30f, 0.045f, 0.045f, yaw,
+            render_chamfered_box_3d(P(0.0f, 0.185f, 0.11f), 0.30f, 0.045f, 0.045f, yaw,
                                    0.40f, 0.42f, 0.46f, 1.0f);
 
             // --- 5) Aletas de dissipacao nas laterais: 2 de cada lado, finas e salientes. ---
             for (float sgn : {-1.0f, 1.0f}) {
                 for (int k = 0; k < 2; ++k) {
-                    render_box_oriented_3d(P(0.185f * sgn, 0.03f - (float)k * 0.09f, 0.075f),
+                    render_chamfered_box_3d(P(0.185f * sgn, 0.03f - (float)k * 0.09f, 0.075f),
                                            0.03f, 0.055f, 0.15f, yaw, 0.36f, 0.38f, 0.42f, 1.0f);
                 }
             }
@@ -2333,27 +2485,27 @@ void render_world(int win_w, int win_h) {
             //        anel interno escuro. E' a peca que mais vende "propulsor". ---
             for (float sgn : {-1.0f, 1.0f}) {
                 float side = 0.105f * sgn;
-                render_box_oriented_3d(P(side, -0.185f, 0.09f), 0.075f, 0.07f, 0.075f, yaw,
+                render_chamfered_box_3d(P(side, -0.185f, 0.09f), 0.075f, 0.07f, 0.075f, yaw,
                                        0.30f, 0.31f, 0.34f, 1.0f);
                 const float bw[3] = {0.085f, 0.105f, 0.125f};
                 for (int k = 0; k < 3; ++k) {
-                    render_box_oriented_3d(P(side, -0.225f - (float)k * 0.035f, 0.09f),
+                    render_chamfered_box_3d(P(side, -0.225f - (float)k * 0.035f, 0.09f),
                                            bw[k], 0.035f, bw[k], yaw,
                                            0.24f - (float)k * 0.03f, 0.25f - (float)k * 0.03f,
                                            0.28f - (float)k * 0.03f, 1.0f);
                 }
                 // Garganta: escura quando frio, incandescente quando ligado.
                 float th = active ? 1.0f : 0.0f;
-                render_box_oriented_3d(P(side, -0.30f, 0.09f), 0.075f, 0.022f, 0.075f, yaw,
+                render_chamfered_box_3d(P(side, -0.30f, 0.09f), 0.075f, 0.022f, 0.075f, yaw,
                                        lerp(0.10f, 1.00f, th), lerp(0.10f, 0.62f, th),
                                        lerp(0.12f, 0.22f, th), 1.0f);
             }
 
             // --- 7) Alcas: 2 tiras passando por cima dos ombros e descendo pro peito. ---
             for (float sgn : {-1.0f, 1.0f}) {
-                render_box_oriented_3d(P(0.115f * sgn, 0.145f, -0.06f), 0.05f, 0.05f, 0.20f, yaw,
+                render_chamfered_box_3d(P(0.115f * sgn, 0.145f, -0.06f), 0.05f, 0.05f, 0.20f, yaw,
                                        0.42f, 0.44f, 0.48f, 1.0f);
-                render_box_oriented_3d(P(0.115f * sgn, 0.02f, -0.24f), 0.045f, 0.28f, 0.05f, yaw,
+                render_chamfered_box_3d(P(0.115f * sgn, 0.02f, -0.24f), 0.045f, 0.28f, 0.05f, yaw,
                                        0.42f, 0.44f, 0.48f, 1.0f);
             }
 
@@ -2361,13 +2513,13 @@ void render_world(int win_w, int win_h) {
             //        trilho escuro. Le o estado real sem precisar olhar o HUD. ---
             {
                 const float rail_w = 0.16f;
-                render_box_oriented_3d(P(-0.02f, 0.115f, 0.175f), rail_w, 0.030f, 0.02f, yaw,
+                render_chamfered_box_3d(P(-0.02f, 0.115f, 0.175f), rail_w, 0.030f, 0.02f, yaw,
                                        0.10f, 0.11f, 0.12f, 1.0f);
                 float lit = std::max(0.012f, rail_w * fuel);
                 // Cresce a partir da ponta esquerda do trilho: centro desloca com o comprimento.
                 float cx2 = -0.02f - (rail_w - lit) * 0.5f;
                 bool low = fuel < 0.25f;
-                render_box_oriented_3d(P(cx2, 0.115f, 0.185f), lit, 0.022f, 0.02f, yaw,
+                render_chamfered_box_3d(P(cx2, 0.115f, 0.185f), lit, 0.022f, 0.02f, yaw,
                                        low ? 0.95f : 0.25f, low ? 0.45f : 0.90f, low ? 0.15f : 0.40f, 1.0f);
             }
 
@@ -2375,7 +2527,7 @@ void render_world(int win_w, int win_h) {
             {
                 bool fuel_ok = g_player.jetpack_fuel > 15.0f;
                 float pulse = fuel_ok ? 1.0f : (0.45f + 0.55f * std::sin(g_player.anim_frame * 9.0f));
-                render_box_oriented_3d(P(0.10f, 0.115f, 0.185f), 0.035f, 0.035f, 0.02f, yaw,
+                render_chamfered_box_3d(P(0.10f, 0.115f, 0.185f), 0.035f, 0.035f, 0.02f, yaw,
                                        fuel_ok ? 0.20f : 0.95f, fuel_ok ? 0.90f : 0.20f, 0.25f, pulse);
             }
 
@@ -2409,16 +2561,16 @@ void render_world(int win_w, int win_h) {
             };
             for (float sgn : {-1.0f, 1.0f}) {
                 // 1) sai da mochila pra fora
-                render_box_oriented_3d(HP(0.175f * sgn, 0.26f, -0.20f), 0.16f, 0.055f, 0.055f, hyaw,
+                render_chamfered_box_3d(HP(0.175f * sgn, 0.26f, -0.20f), 0.16f, 0.055f, 0.055f, hyaw,
                                        0.30f, 0.36f, 0.44f, 1.0f);
                 // 2) sobe rente ao flanco
-                render_box_oriented_3d(HP(0.235f * sgn, 0.33f, -0.06f), 0.055f, 0.055f, 0.30f, hyaw,
+                render_chamfered_box_3d(HP(0.235f * sgn, 0.33f, -0.06f), 0.055f, 0.055f, 0.30f, hyaw,
                                        0.32f, 0.38f, 0.46f, 1.0f);
                 // 3) entra no peito
-                render_box_oriented_3d(HP(0.16f * sgn, 0.33f, 0.115f), 0.20f, 0.05f, 0.05f, hyaw,
+                render_chamfered_box_3d(HP(0.16f * sgn, 0.33f, 0.115f), 0.20f, 0.05f, 0.05f, hyaw,
                                        0.30f, 0.36f, 0.44f, 1.0f);
                 // Conector no peito.
-                render_box_oriented_3d(HP(0.075f * sgn, 0.33f, 0.155f), 0.05f, 0.05f, 0.05f, hyaw,
+                render_chamfered_box_3d(HP(0.075f * sgn, 0.33f, 0.155f), 0.05f, 0.05f, 0.05f, hyaw,
                                        0.62f, 0.56f, 0.26f, 1.0f);
             }
         }
@@ -2496,16 +2648,16 @@ void render_world(int win_w, int win_h) {
             };
 
             // Cabo inclinado pra tras (2 blocos escalonados dao a leitura de empunhadura).
-            render_box_oriented_3d(G(0.015f, -0.055f, 0.0f), 0.065f, 0.115f, 0.075f, gyaw,
+            render_chamfered_box_3d(G(0.015f, -0.055f, 0.0f), 0.065f, 0.115f, 0.075f, gyaw,
                                    0.16f, 0.17f, 0.20f, 1.0f);
-            render_box_oriented_3d(G(-0.03f, -0.105f, 0.0f), 0.060f, 0.075f, 0.065f, gyaw,
+            render_chamfered_box_3d(G(-0.03f, -0.105f, 0.0f), 0.060f, 0.075f, 0.065f, gyaw,
                                    0.13f, 0.14f, 0.16f, 1.0f);
             // Guarda-mato sob o cabo.
-            render_box_oriented_3d(G(0.075f, -0.075f, 0.0f), 0.045f, 0.035f, 0.10f, gyaw,
+            render_chamfered_box_3d(G(0.075f, -0.075f, 0.0f), 0.045f, 0.035f, 0.10f, gyaw,
                                    0.20f, 0.21f, 0.24f, 1.0f);
 
             // Corpo/receptor: achatado e mais largo que alto.
-            render_box_oriented_3d(G(0.085f, 0.015f, 0.0f), 0.085f, 0.085f, 0.19f, gyaw,
+            render_chamfered_box_3d(G(0.085f, 0.015f, 0.0f), 0.085f, 0.085f, 0.19f, gyaw,
                                    0.26f, 0.28f, 0.32f, 1.0f);
             // Placa lateral clara de cada lado (contraste, senao a arma inteira le como um borrao).
             {
@@ -2514,7 +2666,7 @@ void render_world(int win_w, int win_h) {
                 if (mk3) { pr = 0.62f; pg = 0.88f; pb = 0.96f; }
                 if (legacy_trim) { pr = 0.86f; pg = 0.72f; pb = 0.30f; }
                 for (float sgn : {-1.0f, 1.0f}) {
-                    render_box_oriented_3d(G(0.085f, 0.015f, 0.046f * sgn), 0.012f, 0.055f, 0.13f, gyaw,
+                    render_chamfered_box_3d(G(0.085f, 0.015f, 0.046f * sgn), 0.012f, 0.055f, 0.13f, gyaw,
                                            pr, pg, pb, 1.0f);
                 }
             }
@@ -2522,64 +2674,64 @@ void render_world(int win_w, int win_h) {
             // Celula de energia atras do receptor: barra acesa que ENCURTA conforme o cooldown.
             {
                 float charge = 1.0f - clamp01(laser_cooldown_fraction());
-                render_box_oriented_3d(G(0.03f, 0.055f, 0.0f), 0.055f, 0.030f, 0.085f, gyaw,
+                render_chamfered_box_3d(G(0.03f, 0.055f, 0.0f), 0.055f, 0.030f, 0.085f, gyaw,
                                        0.10f, 0.11f, 0.13f, 1.0f);
                 float lit = std::max(0.008f, 0.085f * charge);
-                render_box_oriented_3d(G(0.03f - (0.085f - lit) * 0.5f, 0.058f, 0.0f),
+                render_chamfered_box_3d(G(0.03f - (0.085f - lit) * 0.5f, 0.058f, 0.0f),
                                        0.042f, 0.022f, lit, gyaw,
                                        0.30f, 0.92f, 1.0f, 1.0f);
             }
 
             // Mira em cima (base + 2 postes).
-            render_box_oriented_3d(G(0.10f, 0.062f, 0.0f), 0.035f, 0.020f, 0.11f, gyaw,
+            render_chamfered_box_3d(G(0.10f, 0.062f, 0.0f), 0.035f, 0.020f, 0.11f, gyaw,
                                    0.20f, 0.21f, 0.24f, 1.0f);
-            render_box_oriented_3d(G(0.055f, 0.088f, 0.0f), 0.030f, 0.038f, 0.020f, gyaw,
+            render_chamfered_box_3d(G(0.055f, 0.088f, 0.0f), 0.030f, 0.038f, 0.020f, gyaw,
                                    0.34f, 0.36f, 0.40f, 1.0f);
-            render_box_oriented_3d(G(0.155f, 0.082f, 0.0f), 0.026f, 0.028f, 0.020f, gyaw,
+            render_chamfered_box_3d(G(0.155f, 0.082f, 0.0f), 0.026f, 0.028f, 0.020f, gyaw,
                                    0.34f, 0.36f, 0.40f, 1.0f);
 
             // Cano: fino e COMPRIDO (era um cubo de 0.09), com 2 aneis de refrigeracao.
-            render_box_oriented_3d(G(0.245f, 0.020f, 0.0f), 0.050f, 0.050f, 0.17f, gyaw,
+            render_chamfered_box_3d(G(0.245f, 0.020f, 0.0f), 0.050f, 0.050f, 0.17f, gyaw,
                                    0.22f, 0.24f, 0.27f, 1.0f);
             for (float fw : {0.195f, 0.275f}) {
-                render_box_oriented_3d(G(fw, 0.020f, 0.0f), 0.072f, 0.072f, 0.022f, gyaw,
+                render_chamfered_box_3d(G(fw, 0.020f, 0.0f), 0.072f, 0.072f, 0.022f, gyaw,
                                        0.44f, 0.47f, 0.52f, 1.0f);
             }
             // ---- PECAS QUE SO' EXISTEM NOS NIVEIS ALTOS ----
             if (mk2) {
                 // Trilho superior sobre o receptor: silhueta mais tecnica sem alongar a arma.
-                render_box_oriented_3d(G(0.10f, 0.082f, 0.0f), 0.052f, 0.014f, 0.15f, gyaw,
+                render_chamfered_box_3d(G(0.10f, 0.082f, 0.0f), 0.052f, 0.014f, 0.15f, gyaw,
                                        0.30f, 0.33f, 0.38f, 1.0f);
             }
             if (mk3) {
                 // Segundo par de aneis de arrefecimento (a arma dissipa mais energia agora).
                 for (float fw : {0.225f, 0.305f}) {
-                    render_box_oriented_3d(G(fw, 0.020f, 0.0f), 0.066f, 0.066f, 0.016f, gyaw,
+                    render_chamfered_box_3d(G(fw, 0.020f, 0.0f), 0.066f, 0.066f, 0.016f, gyaw,
                                            0.58f, 0.62f, 0.68f, 1.0f);
                 }
                 // Capacitor sob o cano, com faixa acesa.
-                render_box_oriented_3d(G(0.215f, -0.032f, 0.0f), 0.048f, 0.036f, 0.13f, gyaw,
+                render_chamfered_box_3d(G(0.215f, -0.032f, 0.0f), 0.048f, 0.036f, 0.13f, gyaw,
                                        0.12f, 0.13f, 0.15f, 1.0f);
-                render_box_oriented_3d(G(0.215f, -0.030f, 0.0f), 0.030f, 0.020f, 0.10f, gyaw,
+                render_chamfered_box_3d(G(0.215f, -0.030f, 0.0f), 0.030f, 0.020f, 0.10f, gyaw,
                                        0.45f, 0.92f, 1.0f, 1.0f);
                 // Pulso de energia percorrendo o cano em direcao ao bocal - uma caixinha clara cujo
                 // `fwd` anda de 0.17 a 0.33 e reinicia. Usa anim_frame (o mesmo relogio do tip_glow),
                 // entao nao precisa de estado novo nem de timer proprio.
                 float pulse_t = std::fmod(g_player.anim_frame * 1.6f, 1.0f);
-                render_box_oriented_3d(G(0.17f + pulse_t * 0.16f, 0.020f, 0.0f),
+                render_chamfered_box_3d(G(0.17f + pulse_t * 0.16f, 0.020f, 0.0f),
                                        0.056f, 0.056f, 0.020f, gyaw,
                                        0.55f, 0.95f, 1.0f, 0.85f);
             }
 
             // Emissor: bocal escuro + nucleo pulsante, na PONTA (e' de onde o traco do tiro sai -
             // ver get_weapon_muzzle_pos em player_physics.cpp).
-            render_box_oriented_3d(G(0.345f, 0.020f, 0.0f), 0.062f, 0.062f, 0.040f, gyaw,
+            render_chamfered_box_3d(G(0.345f, 0.020f, 0.0f), 0.062f, 0.062f, 0.040f, gyaw,
                                    0.14f, 0.15f, 0.17f, 1.0f);
             float tip_glow = 0.65f + 0.35f * std::sin(g_player.anim_frame * 6.0f);
             // Nucleo maior e mais quente a cada nivel (o Mk III fica quase branco).
             float core_sz = mk3 ? 0.052f : (mk2 ? 0.046f : 0.040f);
             float core_r = mk3 ? 0.85f : (mk2 ? 0.55f : 0.35f);
-            render_box_oriented_3d(G(0.372f, 0.020f, 0.0f), core_sz, core_sz, 0.022f, gyaw,
+            render_chamfered_box_3d(G(0.372f, 0.020f, 0.0f), core_sz, core_sz, 0.022f, gyaw,
                                    core_r * tip_glow, 0.92f * tip_glow, 1.0f * tip_glow, 1.0f);
             // Halo do emissor - o que faz a arma ler como energia e nao como ferro.
             rlSetBlendMode(RL_BLEND_ADDITIVE);
@@ -2926,8 +3078,8 @@ void render_world(int win_w, int win_h) {
     // inclusive no menu principal, e o jogador reportou a tela de abertura como bug: um texto
     // amarelo de debug por cima de um plano de areia de instrumentacao esquecida.
     if (g_debug) {
-        DrawText(TextFormat("[DEBUG] FPS:%d  view_r:%d  wall_r:%d  near_walls:%d  quality:%.2f  far_chunks:%d",
-                             GetFPS(), g_debug_view_radius, g_debug_wall_radius, g_debug_wall_draws, g_render_quality, g_debug_far_chunks_drawn),
+        DrawText(TextFormat("[DEBUG] FPS:%d  view_r:%d  wall_r:%d  near_walls:%d  quality:%.2f  far_chunks:%d  props:%d  ore:%d",
+                             GetFPS(), g_debug_view_radius, g_debug_wall_radius, g_debug_wall_draws, g_render_quality, g_debug_far_chunks_drawn, g_debug_props_drawn, g_debug_ore_meshes),
                  10, win_h - 26, 18, YELLOW);
     }
 
