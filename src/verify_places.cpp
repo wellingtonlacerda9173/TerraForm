@@ -219,7 +219,7 @@ std::vector<Spot> nearest_patch(Block ground, size_t min_tiles) {
 }
 
 Viewpoint find_mountain_view(float wanted_heading, float tolerance) {
-    constexpr size_t kPeaksToTry = 400;
+    constexpr size_t kPeaksToTry = 2000;   // os 400 mais altos sao todos no meio da serra, sem chao plano
     std::vector<Spot> peaks = peaks_by_height();
     if (peaks.size() > kPeaksToTry) peaks.resize(kPeaksToTry);
 
@@ -227,14 +227,14 @@ Viewpoint find_mountain_view(float wanted_heading, float tolerance) {
     float best_skyline = 0.0f;
     for (const Spot peak : peaks) {
         if (has_lava_around(peak, 24)) continue;
-        for (float distance = 44.0f; distance <= 76.0f; distance += 8.0f) {
+        for (float distance = 44.0f; distance <= 92.0f; distance += 8.0f) {
             for (int i = 0; i < kHeadings; ++i) {
                 const float heading = 360.0f * (float)i / (float)kHeadings;
                 if (angle_difference(heading, wanted_heading) > tolerance) continue;
                 const Spot stand = offset(peak, heading, -distance);
                 if (!is_open_ground(stand, 4) || !can_see(eye_behind(stand, heading), peak)) continue;
                 const float height = skyline(stand, heading);
-                if (height <= best_skyline) continue;
+                if (height <= best_skyline || height > 0.34f) continue;   // acima disso a encosta tapa o ceu
                 best_skyline = height;
                 best = {stand, heading};
             }

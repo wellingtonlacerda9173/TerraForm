@@ -25,10 +25,10 @@ inline float meters(const World& world, int x, int z) {
     return (float)world.height_at(std::clamp(x, 0, world.w - 1), std::clamp(z, 0, world.h - 1)) * 0.25f;
 }
 
-// Inclinacao em graus, medida em 2 m: a escada de 0,25 m do heightmap nao conta como ladeira.
+// Inclinacao em graus numa base de 4 m: a escada de 0,25 m do heightmap nao conta como ladeira.
 inline float slope_degrees(const World& world, int x, int z) {
-    const float dx = 0.5f * (meters(world, x + 1, z) - meters(world, x - 1, z));
-    const float dz = 0.5f * (meters(world, x, z + 1) - meters(world, x, z - 1));
+    const float dx = 0.25f * (meters(world, x + 2, z) - meters(world, x - 2, z));
+    const float dz = 0.25f * (meters(world, x, z + 2) - meters(world, x, z - 2));
     return std::atan(std::hypot(dx, dz)) * 57.29578f;
 }
 

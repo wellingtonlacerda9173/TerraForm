@@ -45,6 +45,7 @@ Terrain::Terrain(const Layout& layout) {
     volcanic = Grid<float>(w, h);
     dune = Grid<float>(w, h);
     lava = Grid<float>(w, h, -99.0f);
+    polar = Grid<float>(w, h);
 }
 
 void lay_plains(Terrain& terrain, const Layout& layout, int workers) {
@@ -56,14 +57,14 @@ void lay_plains(Terrain& terrain, const Layout& layout, int workers) {
             float height = plain_height(noise, layout, p);
 
             // A calota so' existe onde o mapa chega ao extremo norte; a margem recua e avanca em lobos.
-            const float reach = 150.0f + 85.0f * margin.at(p.x / 430.0f, 0.3f) + 34.0f * margin.at(p.x / 140.0f, p.z / 300.0f) +
-                                13.0f * margin.at(p.x / 48.0f, p.z / 60.0f);
+            const float reach = 160.0f + 110.0f * margin.fbm(p.x / 390.0f, p.z / 390.0f, 2) +
+                                60.0f * margin.fbm(p.x / 140.0f + 40.0f, p.z / 140.0f, 3);
             const float inside = reach - (p.z + kPolarEdge);
-            if (inside > 0.0f) {
-                height += 21.0f * (1.0f - std::exp(-inside / 55.0f)) + 2.5f * margin.fbm(p.x / 210.0f, p.z / 90.0f, 2) * smooth(0.0f, 60.0f, inside);
-                terrain.softness.at(i, j) = 0.12f;
-                terrain.strata.at(i, j) = 0.45f * smooth(0.0f, 30.0f, inside);
-            }
+            // Rampa de largura variavel: a neve termina no solo, sem degrau acompanhando a borda.
+            const float run = 150.0f + 90.0f * margin.at(p.x / 260.0f, p.z / 260.0f + 8.0f);
+            height += 11.0f * smooth(-0.5f * run, run, inside) + 2.5f * margin.fbm(p.x / 210.0f, p.z / 90.0f, 2) * smooth(0.0f, 60.0f, inside);
+            terrain.polar.at(i, j) = smooth(-12.0f, 45.0f, inside);
+            if (inside > 0.0f) terrain.softness.at(i, j) = 0.12f;
 
             const float pad = 1.0f - smooth(48.0f, 112.0f, distance(p, layout.landing));
             terrain.height.at(i, j) = mix(height, landing_level + 0.35f * noise.at(p.x / 36.0f, p.z / 36.0f), pad);
@@ -92,7 +93,7 @@ void add_ranges(Terrain& terrain, const Layout& layout, int workers) {
                 const float rock = smooth(2.0f, 22.0f, rise);
                 terrain.height.at(i, j) += rise;
                 terrain.softness.at(i, j) = mix(terrain.softness.at(i, j), 1.0f, rock);
-                terrain.max_slope.at(i, j) = mix(terrain.max_slope.at(i, j), 0.92f, rock);
+                terrain.max_slope.at(i, j) = mix(terrain.max_slope.at(i, j), 0.72f, rock);
             }
         }
     });

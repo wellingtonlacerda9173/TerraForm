@@ -66,7 +66,7 @@ void refine_height(Surface& surface, const Terrain& terrain, const Layout& layou
 
             // Areia e agua sao lisas; rocha e' aspera na medida da inclinacao.
             const float smoothness = std::max(terrain.dune.bilinear(u, v), smooth(-1.5f, 0.0f, terrain.lava.bilinear(u, v)));
-            const float rough = (0.16f + 1.0f * smooth(0.25f, 0.95f, steep)) * (1.0f - 0.92f * smoothness);
+            const float rough = (0.16f + 0.55f * smooth(0.25f, 0.95f, steep)) * (1.0f - 0.92f * smoothness);
             height += rough * noise.fbm(p.x / 9.0f, p.z / 9.0f, 3);
 
             const float layered = terrain.strata.bilinear(u, v) * smooth(0.30f, 0.62f, steep);
@@ -124,7 +124,8 @@ void lay_soil(Surface& surface, const Terrain& terrain, const Layout& layout, in
             const float volcanic = terrain.volcanic.bilinear(u, v);
             const float cold = coldness(layout, p, level);
             // A neve segura melhor no plano; na encosta ela escorrega e a rocha aparece.
-            const float snow = cold - 0.700f + 0.030f * patch.fbm(p.x / 55.0f, p.z / 55.0f, 3) + 0.012f * edge - 0.10f * smooth(0.45f, 1.0f, slope);
+            const float snow = cold - 0.700f + 0.030f * patch.fbm(p.x / 55.0f, p.z / 55.0f, 3) + 0.012f * edge - 0.10f * smooth(0.45f, 1.0f, slope) +
+                               0.022f * terrain.polar.bilinear(u, v);
 
             if (dune > 0.5f) ground = Block::Sand;
             else if (snow > 0.0f) ground = Block::Snow;

@@ -49,16 +49,21 @@ std::vector<Tributary> plan_tributaries(const Layout& layout, const std::vector<
         for (int attempt = 0; attempt < 6; ++attempt) {
             const float away = heading + side * (0.5f * kPi + rng.range(-0.45f, 0.45f));
             const float reach = rng.range(250.0f, 330.0f);
+            const float curl = (rng.chance(0.5f) ? 1.0f : -1.0f) * rng.range(30.0f, 55.0f);
             std::vector<Point> control = {from};
             for (int step = 1; step <= 4; ++step) {
                 const float t = (float)step / 4.0f;
-                const float sway = rng.range(-24.0f, 24.0f);
+                const float sway = rng.range(-20.0f, 20.0f) + curl * t * t;   // vira cada vez mais ate a cabeceira
                 control.push_back({from.x + std::cos(away) * reach * t - std::sin(away) * sway,
                                    from.z + std::sin(away) * reach * t + std::cos(away) * sway});
             }
             const Point head = control.back();
             bool clear = layout.contains(head, 40.0f) && distance(head, layout.landing) > 270.0f &&
                          distance(head, layout.district) > 190.0f;
+            // Afluente nao rasga o mar de dunas: a areia acabaria cobrindo os paredoes.
+            for (const Point p : control)
+                clear = clear && (std::fabs(p.x - layout.dunes.center.x) > layout.dunes.half_x * 0.8f ||
+                                  std::fabs(p.z - layout.dunes.center.z) > layout.dunes.half_z * 0.8f);
             for (const Lake& lake : layout.lakes)
                 clear = clear && nearest_on_path(control, lake.center).distance > lake.radius * 1.5f + 45.0f;
             side = -side;
@@ -117,15 +122,16 @@ void carve_canyon(Terrain& terrain, const Layout& layout, float depth, int worke
         std::vector<ChannelNode> nodes;
         const float reach = nearest_on_path(tributary.path, tributary.path.back()).along;
         const Point head = tributary.path.back();
-        const float top = terrain.height.bilinear(terrain.frame.column(head.x), terrain.frame.row(head.z));
+        const float top = terrain.height.bilinear(terrain.frame.column(head.x), terrain.frame.row(head.z)) - 6.0f;   // cabeceira em anfiteatro
         const float bottom = floor_level(tributary.mouth_along) + 1.0f;
         float walked = 0.0f;
         for (size_t k = 0; k < tributary.path.size(); ++k) {
             if (k > 0) walked += distance(tributary.path[k - 1], tributary.path[k]);
             const float t = walked / reach;
-            // Raso no comeco (o leque na boca) e um pouco mais ingreme perto da cabeceira.
-            const float climb = t < 0.12f ? 0.0f : std::pow((t - 0.12f) / 0.88f, 1.12f);
-            nodes.push_back({tributary.path[k], mix(bottom, top, climb), mix(12.0f, 4.0f, t)});
+            // Leque raso na boca; perto da cabeceira o fundo encosta suave na planicie, sem ponta.
+            const float climb = t < 0.12f ? 0.0f : 1.0f - std::pow((1.0f - t) / 0.88f, 1.35f);
+            const float swell = 1.0f + 0.35f * noise.at(walked / 55.0f, tributary.mouth_along);
+            nodes.push_back({tributary.path[k], mix(bottom, top, climb), mix(12.0f, 18.0f, t * t) * swell});
         }
         carve_channel(terrain, nodes, 0.95f, 120.0f, layout.seed, workers);
     }
@@ -166,6 +172,9 @@ void carve_channel(Terrain& terrain, const std::vector<ChannelNode>& nodes, floa
             height = std::min(height, smooth_min(height, bank, 4.0f));
             // O fundo do vale e' detrito solto: sem camadas, e e' por ele que se desce a pe.
             terrain.strata.at(i, j) *= smooth(half, half + 9.0f, hit.distance);
+            // Sobra de penhasco cortada pelo leito vira lamina fina: ali o material assenta.
+            float& hold = terrain.max_slope.at(i, j);
+            hold = mix(std::min(hold, 1.0f), hold, smooth(half + 20.0f, half + 45.0f, hit.distance));
         }
     });
 }

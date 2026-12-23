@@ -53,7 +53,7 @@ void generate(World& world, const TerrainConfig& config, int workers) {
 
     report_world_loading("Erodindo o relevo", 0.50f);
     erode_with_droplets(terrain, layout.seed, 0.55f, workers);
-    settle_slopes(terrain, 8, workers);
+    settle_slopes(terrain, 24, workers);   // a serra assenta sem perder os picos
     add_dunes(terrain, layout, workers);
     scatter_small_craters(terrain, layout);
     shape_lakes(terrain, layout, lake_levels);

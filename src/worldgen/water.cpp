@@ -61,21 +61,24 @@ void shape_lakes(Terrain& terrain, const Layout& layout, const std::vector<float
     for (size_t k = 0; k < layout.lakes.size(); ++k) {
         const Lake& lake = layout.lakes[k];
         const float level = levels[k];
-        const int reach = (int)(lake.radius * 2.6f / terrain.frame.cell) + 1;
+        // Alem da praia o aterro se desfaz aos poucos: cortado num raio fixo, virava um degrau em linha.
+        const float fade = std::max(30.0f, lake.radius * 0.7f);
+        const int reach = (int)((lake.radius * 2.0f + fade) * 1.4f / terrain.frame.cell) + 1;
         const int ci = (int)terrain.frame.column(lake.center.x), cj = (int)terrain.frame.row(lake.center.z);
         for (int j = std::max(0, cj - reach); j <= std::min(terrain.height.h - 1, cj + reach); ++j) {
             for (int i = std::max(0, ci - reach); i <= std::min(terrain.height.w - 1, ci + reach); ++i) {
                 const float r = shore_distance(noise, lake, terrain.frame.center(i, j));
-                if (r > 2.6f) continue;
-                float& height = terrain.height.at(i, j);
                 const float from_shore = (r - 1.0f) * lake.radius;
+                if (from_shore > lake.radius + fade) continue;
+                float& height = terrain.height.at(i, j);
                 if (from_shore < 0.0f) {
                     height = std::min(height, level - std::min(2.5f, 0.35f - from_shore * 0.12f));
                 } else {
                     // Praia: sobe devagar a partir da agua e so' depois encontra o relevo natural.
                     const float beach = level + 0.55f + from_shore * 0.07f;
                     const float natural = smooth(0.0f, lake.radius * 0.75f, from_shore);
-                    height = std::max(level + 0.55f, mix(beach, height, natural));
+                    const float banked = std::max(level + 0.55f, mix(beach, height, natural));
+                    height = mix(banked, height, smooth(lake.radius, lake.radius + fade, from_shore));
                 }
                 terrain.strata.at(i, j) *= smooth(1.0f, 1.5f, r);
                 if (r < 1.0f) terrain.softness.at(i, j) = 0.0f;
@@ -106,6 +109,7 @@ void carve_valleys(Terrain& terrain, const Layout& layout, const std::vector<flo
                 if (height.inside(i, j)) outlet.at(i, j) = 1;
     }
 
+    const float landing_level = terrain.height.bilinear(terrain.frame.column(layout.landing.x), terrain.frame.row(layout.landing.z));
     Drainage drainage;
     route_water(height, outlet, layout.seed + 93, drainage);
     std::vector<float> area(height.cells.size(), frame.cell * frame.cell);
@@ -175,6 +179,10 @@ void carve_valleys(Terrain& terrain, const Layout& layout, const std::vector<flo
         if (nodes.size() < 2) continue;
         // A agua so' desce: da nascente (fim da lista) ate a foz.
         for (size_t k = nodes.size() - 1; k-- > 0;) nodes[k].bed = std::min(nodes[k].bed, nodes[k + 1].bed);
+        for (ChannelNode& node : nodes) {
+            const float near_base = 1.0f - smooth(150.0f, 260.0f, distance(node.p, layout.landing));
+            node.bed = mix(node.bed, std::max(node.bed, landing_level - 3.0f), near_base);
+        }
         for (const ChannelNode& node : nodes) {
             for (size_t l = 0; l < layout.lakes.size(); ++l) {
                 if (distance(node.p, layout.lakes[l].center) > layout.lakes[l].radius * 1.6f) continue;

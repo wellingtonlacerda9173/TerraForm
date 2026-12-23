@@ -51,13 +51,19 @@ void add_dunes(Terrain& terrain, const Layout& layout, int workers) {
         trains.push_back({std::cos(angle), std::sin(angle), rng.range(44.0f, 66.0f), rng.unit()});
     }
 
+    const Grid<float> ground = terrain.height;
+    const float span = 6.0f * terrain.frame.cell;
     parallel_rows(terrain.height.h, workers, [&](int j) {
         for (int i = 0; i < terrain.height.w; ++i) {
             const Point p = terrain.frame.center(i, j);
             const float ex = (p.x - region.center.x) / region.half_x, ez = (p.z - region.center.z) / region.half_z;
             const float edge = 1.0f - std::pow(std::pow(std::fabs(ex), 2.6f) + std::pow(std::fabs(ez), 2.6f), 1.0f / 2.6f) +
                                0.20f * noise.fbm(p.x / 120.0f + 70.0f, p.z / 120.0f, 3);
-            const float zone = smooth(0.0f, 0.30f, edge) * smooth(3.0f, 0.0f, terrain.strata.at(i, j) * 4.0f);
+            // Areia solta nao se segura em parede: os afluentes do canion cortam o campo sem cobertura.
+            const float steep = std::hypot(ground.clamped(i + 3, j) - ground.clamped(i - 3, j),
+                                           ground.clamped(i, j + 3) - ground.clamped(i, j - 3)) / span;
+            const float zone = smooth(0.0f, 0.30f, edge) * smooth(3.0f, 0.0f, terrain.strata.at(i, j) * 4.0f) *
+                               smooth(0.45f, 0.20f, steep);
             if (zone <= 0.0f) continue;
             float sand = 0.0f;
             for (size_t k = 0; k < trains.size(); ++k) sand = std::max(sand, dune_height(trains[k], noise, p, (int)k));

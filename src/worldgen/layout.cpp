@@ -116,7 +116,8 @@ void place_craters(Layout& layout, Rng& rng) {
     const int wanted = 9 + rng.below(6);
     for (int attempt = 0; attempt < 4000 && (int)layout.craters.size() < wanted; ++attempt) {
         // Muitas pequenas para poucas grandes, como em qualquer superficie de verdade.
-        const float radius = 15.0f + 65.0f * std::pow(rng.unit(), 2.2f);
+        float radius = 15.0f + 65.0f * std::pow(rng.unit(), 2.2f);
+        if (layout.craters.empty()) radius = 45.0f + 0.4f * radius;   // o ninho de criaturas pede uma grande
         const Point center = {rng.range(-layout.half_x(), layout.half_x()),
                               rng.range(-layout.half_z(), layout.half_z())};
         if (!crater_fits(layout, center, radius)) continue;

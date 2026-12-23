@@ -96,8 +96,11 @@ void place_wrecks(Surface& surface, const Layout& layout) {
         const int cx = (int)surface.frame.column(best.x), cz = (int)surface.frame.row(best.z);
         for (int dz = -2; dz <= 2; ++dz)
             for (int dx = -2; dx <= 2; ++dx) surface.object.at(cx + dx, cz + dz) = Block::Air;
-        for (const Piece& piece : kWrecks[(placed.size() - 1) % 4]) surface.object.at(cx + piece.dx, cz + piece.dz) = piece.block;
-        for (const Piece& piece : kLoot) surface.object.at(cx + piece.dx, cz + piece.dz) = piece.block;
+        // Pre-espelhadas: no World o destroco sai sempre com o mesmo desenho.
+        const int sx = layout.flip_x ? -1 : 1, sz = layout.flip_z ? -1 : 1;
+        auto put = [&](const Piece& piece) { surface.object.at(cx + sx * piece.dx, cz + sz * piece.dz) = piece.block; };
+        for (const Piece& piece : kWrecks[(placed.size() - 1) % 4]) put(piece);
+        for (const Piece& piece : kLoot) put(piece);
     }
 }
 

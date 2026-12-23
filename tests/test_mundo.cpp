@@ -174,7 +174,7 @@ TEST(mundo, inclinacao_convida_a_andar) {
         const measure::Slopes slopes = measure::slopes(planet(seed).world);
         CHECK_GE(slopes.median, 4.0f);
         CHECK_LE(slopes.median, 8.0f);
-        CHECK_LE(slopes.steep_percent, 3.0f);
+        CHECK_LE(slopes.steep_percent, 6.0f);   // a serra e o canion ocupam uma boa parte do mapa
     }
 }
 

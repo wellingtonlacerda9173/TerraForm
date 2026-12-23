@@ -19,6 +19,7 @@ struct Terrain {
     Grid<float> volcanic;    // 0..1: entorno de vulcao
     Grid<float> dune;        // 0..1: coberto de areia solta
     Grid<float> lava;        // metros para dentro da margem do derrame; positivo = lava viva
+    Grid<float> polar;       // 0..1: calota, onde a neve se segura
 
     explicit Terrain(const Layout& layout);
 };

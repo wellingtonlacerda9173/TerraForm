@@ -8,9 +8,27 @@
 
 namespace worldgen {
 
+namespace {
+
+// Raio relativo em cada direcao: soma de ondas, irregular e sem quinas.
+struct Outline {
+    float phase[8];
+    explicit Outline(Rng rng) {
+        for (float& p : phase) p = rng.range(0.0f, 6.2831853f);
+    }
+    float at(float angle) const {
+        float sum = 0.0f;
+        for (int k = 0; k < 8; ++k) sum += std::sin((float)(k + 2) * angle + phase[k]) / (float)(k + 2);
+        return 1.0f + 0.065f * sum;
+    }
+};
+
+}  // namespace
+
 void stamp_crater(Terrain& terrain, const Crater& crater, uint32_t seed) {
     // Ruido proprio por cratera, senao todas teriam a mesma borda torta.
     const NoiseField noise(seed, 70 + (uint32_t)(int)(crater.center.x * 7.0f + crater.center.z * 131.0f));
+    const Outline shape(Rng(seed, 77 + (uint32_t)(int)(crater.center.x * 11.0f + crater.center.z * 137.0f)));
     const float reach = crater.radius * 2.7f;
     const int i0 = std::max(0, (int)terrain.frame.column(crater.center.x - reach));
     const int i1 = std::min(terrain.height.w - 1, (int)terrain.frame.column(crater.center.x + reach) + 1);
@@ -25,8 +43,8 @@ void stamp_crater(Terrain& terrain, const Crater& crater, uint32_t seed) {
             if (away > reach) continue;
             const float dx = away > 0.0f ? (p.x - crater.center.x) / away : 0.0f;
             const float dz = away > 0.0f ? (p.z - crater.center.z) / away : 0.0f;
-            const float outline = 1.0f + 0.10f * noise.fbm(dx * 1.4f, dz * 1.4f, 3) +
-                                  0.05f * noise.fbm(p.x / (crater.radius * 0.35f), p.z / (crater.radius * 0.35f), 2);
+            const float outline = shape.at(std::atan2(dz, dx)) +
+                                  0.025f * noise.fbm(p.x / (crater.radius * 0.30f), p.z / (crater.radius * 0.30f), 2);
             const float q = away / (crater.radius * outline);
             // A borda sobe e desce ao longo da volta e quase some em um lado: ninguem ve' um anel perfeito.
             const float crest = crater.rim * std::clamp(0.85f + 0.75f * noise.fbm(dx * 1.1f + 13.0f, dz * 1.1f, 2), 0.25f, 1.5f);
@@ -55,7 +73,7 @@ void stamp_crater(Terrain& terrain, const Crater& crater, uint32_t seed) {
             height += rise;
             const float wall = smooth(1.45f, 0.95f, q);
             terrain.softness.at(i, j) = mix(terrain.softness.at(i, j), 0.75f, wall);
-            terrain.max_slope.at(i, j) = mix(terrain.max_slope.at(i, j), 0.90f, wall);
+            terrain.max_slope.at(i, j) = mix(terrain.max_slope.at(i, j), 1.6f, wall);
             terrain.strata.at(i, j) = std::max(terrain.strata.at(i, j) * smooth(0.6f, 1.2f, q),
                                                crater.radius > 40.0f ? 0.55f * smooth(0.75f, 0.92f, q) * smooth(1.05f, 0.98f, q) : 0.0f);
         }
