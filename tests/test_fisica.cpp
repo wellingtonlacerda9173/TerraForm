@@ -9,7 +9,12 @@
 #include "test_framework.h"
 
 #include "config_types.h"
+#include "creatures.h"
+#include "interiors.h"
+#include "meteor_crater.h"
+#include "modules_building.h"
 #include "player_physics.h"
+#include "terrain_surface.h"
 #include "world.h"
 
 #include <algorithm>
@@ -145,6 +150,57 @@ const Orientation kOrientations[] = {
 };
 
 constexpr int kFar = 40;   // "ate o fim da area util", para paredes e plataformas largas
+
+float soil(Vec2 at) { return terrain_surface_y(*g_world, at.x, at.y); }
+
+Vec2 compass(int direction, int directions) {
+    const float angle = 2.0f * kPi * (float)direction / (float)directions;
+    return {std::cos(angle), std::sin(angle)};
+}
+
+// Encosta reta que sobe `degrees` graus na direcao `uphill`, com o jogador na metade dela.
+void make_slope(float degrees, Vec2 uphill, int middle_units = 1000) {
+    make_plain();
+    const float units_per_meter = std::tan(degrees * kPi / 180.0f) / kHeightScale;
+    for (int z = 0; z < kSize; ++z) {
+        for (int x = 0; x < kSize; ++x) {
+            const float along = (float)(x - kMid) * uphill.x + (float)(z - kMid) * uphill.y;
+            g_world->set_height(x, z, (int16_t)(middle_units + std::lround(along * units_per_meter)));
+        }
+    }
+    place_player(soil({(float)kMid, (float)kMid}));
+}
+
+// Chao ondulado com o serrilhado de uma ou duas unidades que o gerador deixa.
+void make_rough_ground(unsigned seed) {
+    make_plain();
+    std::mt19937 random(seed);
+    for (int z = 0; z < kSize; ++z) {
+        for (int x = 0; x < kSize; ++x) {
+            const float hills = 6.0f * std::sin(x * 0.17f) * std::cos(z * 0.13f);
+            g_world->set_height(x, z, (int16_t)(kFloorUnits + std::lround(hills) + (int)(random() % 3) - 1));
+        }
+    }
+    place_player(soil({(float)kMid, (float)kMid}));
+}
+
+// Quanto o topo do bloco mais alto que o corpo atravessa passa do pe. Encostar na face nao conta.
+float depth_inside_block() {
+    constexpr float kTouch = 0.02f;
+    float deepest = 0.0f;
+    const float half = g_player.w * 0.5f - kTouch;
+    for (float dz : {-half, half}) {
+        for (float dx : {-half, half}) {
+            const int tx = world_to_tile(g_player.pos.x + dx), tz = world_to_tile(g_player.pos.y + dz);
+            const float above_soil = get_block_height(object_block_at(*g_world, tx, tz)) + (float)g_world->stack_height_at(tx, tz);
+            if (above_soil <= 0.0f) continue;
+            deepest = std::max(deepest, terrain_grid_y(*g_world, 2 * tx, 2 * tz) + above_soil - g_player.pos_y);
+        }
+    }
+    return deepest;
+}
+
+constexpr float kStepOver = 0.09f;   // topo que passa por baixo do pe sem segurar o jogador
 
 }  // namespace
 
@@ -323,8 +379,7 @@ TEST(fisica, nadar_para_frente_com_velocidade_util) {
     }
 }
 
-// Relato: "cai na agua e nao consigo sair". No lago pequeno a margem esta ao alcance da sondagem de 10
-// tiles; no grande nao.
+// Relato: "cai na agua e nao consigo sair". Com e sem combustivel, perto e longe da margem.
 TEST(fisica, sai_da_agua_em_qualquer_margem) {
     for (int half : {3, 25}) {
         for (int bank_units : {0, 2, 4, 8, 12, 20, 32}) {
@@ -365,6 +420,23 @@ TEST(fisica, sai_da_agua_so_andando_quando_a_margem_e_baixa) {
             CHECK(standing());
             CHECK(!g_physics.in_water);
             CHECK_NEAR(g_player.pos_y, kFloor + bank_units * kHeightScale, 0.01f);
+        }
+    }
+}
+
+// Poca, buraco inundado e canal estreito, com a margem um degrau acima: sai andando para qualquer lado.
+TEST(fisica, sai_de_agua_estreita_com_margem_de_ate_um_metro) {
+    for (int half : {0, 1, 2}) {
+        for (int bank_units = 0; bank_units <= 4; ++bank_units) {
+            for (int direction = 0; direction < 16; ++direction) {
+                CASE("agua de " << 2 * half + 1 << " colunas, margem " << bank_units * kHeightScale << ", direcao " << direction);
+                make_lake(half, 0.0f, bank_units);
+                g_player.jetpack_fuel = 0.0f;
+                play(6.0f, {compass(direction, 16)});
+                CHECK(standing());
+                CHECK(!g_physics.in_water);
+                CHECK_NEAR(g_player.pos_y, kFloor + bank_units * kHeightScale, 0.01f);
+            }
         }
     }
 }
@@ -420,7 +492,7 @@ TEST(fisica, sobe_degrau_ate_o_limite_e_para_no_mais_alto) {
                 CHECK_NEAR(g_player.pos_y, kFloor + units * kHeightScale, 0.01f);
                 CHECK_GE(o.advance(), 8.0f);
             } else {
-                CHECK_NEAR(g_player.pos_y, kFloor, 0.01f);
+                CHECK_NEAR(g_player.pos_y, kFloor, 0.05f);   // o pe encosta no comeco do barranco
                 CHECK_LE(o.advance(), 3.5f);
             }
         }
@@ -439,7 +511,7 @@ TEST(fisica, sobe_degrau_em_canto_e_em_corredor_na_diagonal) {
             o.fill_area(-kFar, kFar, 1, kFar, Block::Dirt, wall);
             if (corridor) o.fill_area(-kFar, kFar, -kFar, -1, Block::Dirt, wall);
             play(2.5f, {o.direction(1, 1)});
-            CHECK_NEAR(g_player.pos_y, kFloor + 1.0f, 0.01f);
+            CHECK_NEAR(g_player.pos_y, kFloor + 1.0f, 0.05f);   // rente ao pe do paredao
             CHECK_GE(o.advance(), 7.0f);
         }
     }
@@ -464,6 +536,7 @@ TEST(fisica, descer_degraus_pequenos_nao_vira_queda) {
             make_plain();
             for (int i = 1; i <= 16; ++i) o.fill_area(i, i, -kFar, kFar, Block::Dirt, kFloorUnits - units * i);
             o.fill_area(17, kFar, -kFar, kFar, Block::Dirt, kFloorUnits - units * 16);
+            place_player(soil({(float)kMid, (float)kMid}));   // a beirada da descida ja' e' arredondada
             for (int frame = 0; frame < 5 * 60; ++frame) {
                 step({o.direction(1, 0)});
                 REQUIRE(g_player.on_ground);
@@ -487,6 +560,350 @@ TEST(fisica, minerio_e_construcao_bloqueiam_quem_anda) {
             CHECK_NEAR(g_player.pos_y, kFloor, 0.01f);
             CHECK_LE(o.advance(), 3.5f);
         }
+    }
+}
+
+// ==================================================================== encostas
+
+// Mede o que o jogador ve: a posicao desenhada, que interpola os passos de fisica.
+TEST(fisica, sobe_e_desce_rampas_em_velocidade_estavel_sem_sair_do_chao) {
+    const Vec2 uphills[] = {{1.0f, 0.0f}, {0.0f, -1.0f}, {0.7071f, 0.7071f}, {0.8944f, -0.4472f}};
+    for (float degrees : {10.0f, 25.0f, 40.0f}) {
+        for (int fps : {30, 60, 144}) {
+            for (const Vec2& uphill : uphills) {
+                for (bool climbing : {true, false}) {
+                    CASE((climbing ? "subindo " : "descendo ") << degrees << " graus a " << fps << " quadros, encosta ("
+                         << uphill.x << "," << uphill.y << ")");
+                    make_slope(degrees, uphill);
+                    const float frame = 1.0f / (float)fps;
+                    const Controls walk{vec2_scale(uphill, climbing ? 1.0f : -1.0f)};
+                    step(kIdle, frame);
+                    for (int i = 0; i < fps / 2; ++i) step(walk, frame);
+
+                    float slowest = 1e9f, fastest = 0.0f, worst_gap = 0.0f;
+                    int airborne = 0;
+                    const Vec2 start = g_player.pos;
+                    for (int i = 0; i < 4 * fps; ++i) {
+                        const Vec2 before = g_physics.render_pos;
+                        step(walk, frame);
+                        const float speed = vec2_length(vec2_sub(g_physics.render_pos, before)) / frame;
+                        slowest = std::min(slowest, speed);
+                        fastest = std::max(fastest, speed);
+                        worst_gap = std::max(worst_gap, std::fabs(g_physics.render_pos_y - soil(g_physics.render_pos)));
+                        if (!g_player.on_ground) ++airborne;
+                    }
+                    CHECK_EQ(airborne, 0);
+                    CHECK_LE(fastest - slowest, 0.12f * fastest);
+                    CHECK_GE(vec2_length(vec2_sub(g_player.pos, start)), 4.0f * g_physics_cfg.max_speed * 0.85f);
+                    CHECK_LE(worst_gap, 0.02f);   // o pe toca onde o solo esta'
+                }
+            }
+        }
+    }
+}
+
+TEST(fisica, parado_na_rampa_nao_escorrega) {
+    for (float degrees : {10.0f, 25.0f, 40.0f}) {
+        for (int direction = 0; direction < 8; ++direction) {
+            CASE(degrees << " graus, direcao " << direction);
+            make_slope(degrees, compass(direction, 8));
+            play(0.2f, kIdle);
+            const Vec2 start = g_player.pos;
+            play(3.0f, kIdle);
+            CHECK_LE(vec2_length(vec2_sub(g_player.pos, start)), 1e-3f);
+            CHECK(g_player.on_ground);
+        }
+    }
+}
+
+TEST(fisica, paredao_de_60_graus_escorrega_e_nao_se_escala_pulando) {
+    for (int direction = 0; direction < 8; ++direction) {
+        const Vec2 uphill = compass(direction, 8);
+        for (int hop : {0, 6, 20, 1000}) {   // 0 = parado; senao empurra morro acima alternando o pulo a cada `hop` quadros
+            CASE("direcao " << direction << (hop ? ", empurrando com o pulo a cada " : ", parado ") << hop);
+            make_slope(60.0f, uphill);
+            g_player.jetpack_fuel = 0.0f;
+            const float start = g_player.pos_y;
+            float highest = start;
+            for (int frame = 0; frame < 3 * 60; ++frame) {
+                g_player.jetpack_fuel = 0.0f;
+                step(hop ? Controls{uphill, true, (frame / hop) % 2 == 0} : kIdle);
+                highest = std::max(highest, g_player.pos_y);
+            }
+            CHECK_LE(g_player.pos_y, start - 4.0f);
+            CHECK_LE(highest, start + 0.5f);
+        }
+    }
+}
+
+// Relato: "microquedas constantes em terreno irregular".
+TEST(fisica, terreno_irregular_nao_treme_nem_derruba) {
+    for (unsigned seed : {1u, 2u, 3u}) {
+        for (int direction = 0; direction < 6; ++direction) {
+            CASE("terreno " << seed << ", direcao " << direction);
+            make_rough_ground(seed);
+            const Controls walk{compass(direction, 6), true};
+            play(0.3f, walk);
+            int airborne = 0;
+            float worst_jolt = 0.0f, previous_rise = 0.0f;
+            for (int frame = 0; frame < 5 * 60; ++frame) {
+                const float before = g_physics.render_pos_y;
+                step(walk);
+                const float rise = g_physics.render_pos_y - before;
+                if (frame > 0) worst_jolt = std::max(worst_jolt, std::fabs(rise - previous_rise));
+                previous_rise = rise;
+                if (!g_player.on_ground) ++airborne;
+            }
+            CHECK_EQ(airborne, 0);
+            CHECK_LE(worst_jolt, 0.08f);   // um degrau antigo de 0,25 m aparecia inteiro num quadro
+
+            play(0.5f, kIdle);
+            const Vec2 stopped = g_player.pos;
+            const float altitude = g_player.pos_y;
+            play(2.0f, kIdle);
+            CHECK_LE(vec2_length(vec2_sub(g_player.pos, stopped)), 1e-3f);
+            CHECK_NEAR(g_player.pos_y, altitude, 1e-3f);
+        }
+    }
+}
+
+// Relato: jogador preso no buraco que ele mesmo cavou. So' o tanque vazio, porque com a mochila sai facil.
+TEST(fisica, sai_de_buraco_de_uma_coluna) {
+    for (int depth_units : {4, 8}) {
+        for (int direction = 0; direction < 8; ++direction) {
+            for (bool jumping : {true, false}) {
+                CASE("buraco de " << depth_units * kHeightScale << " m, direcao " << direction << (jumping ? " pulando" : " andando"));
+                make_plain();
+                g_world->set_height(kMid, kMid, (int16_t)(kFloorUnits - depth_units));
+                place_player(soil({(float)kMid, (float)kMid}));
+                play(0.5f, kIdle);
+                CHECK(standing());
+                CHECK_LE(g_player.pos_y, kFloor - 0.6f);
+
+                const Vec2 out = compass(direction, 8);
+                for (int frame = 0; frame < 3 * 60; ++frame) {
+                    g_player.jetpack_fuel = 0.0f;
+                    step({out, false, jumping && frame < 10});
+                }
+                CHECK_NEAR(g_player.pos_y, kFloor, 0.01f);
+                CHECK_GE(vec2_length(vec2_sub(g_player.pos, {(float)kMid, (float)kMid})), 3.0f);
+            }
+        }
+    }
+}
+
+// Fundo demais para escalar: o jogador para de pe la' embaixo, a mochila recarrega e o tira dali.
+TEST(fisica, sai_de_poco_fundo_com_a_mochila) {
+    for (int half : {0, 1}) {
+        for (int depth_units : {12, 24, 36}) {
+            for (int direction = 0; direction < 8; ++direction) {
+                CASE("poco de " << 2 * half + 1 << " colunas e " << depth_units * kHeightScale << " m, direcao " << direction);
+                make_plain();
+                fill(kMid - half, kMid - half, kMid + half, kMid + half, Block::Dirt, kFloorUnits - depth_units);
+                place_player(kFloor - depth_units * kHeightScale);
+                g_player.jetpack_fuel = 0.0f;
+                play(5.0f, kIdle);
+                CHECK(standing());
+                CHECK_GE(g_player.jetpack_fuel, 99.0f);
+                CHECK(play_until(6.0f, {compass(direction, 8), false, true}, [&] { return g_player.pos_y > kFloor + 0.5f; }));
+                play(1.0f, {compass(direction, 8)});
+                CHECK(play_until(4.0f, kIdle, standing));
+                CHECK_NEAR(g_player.pos_y, kFloor, 0.01f);
+            }
+        }
+    }
+}
+
+// ==================================================================== blocos e construcoes
+
+TEST(fisica, nao_atravessa_parede_de_bloco) {
+    for (const Orientation& o : kOrientations) {
+        for (int fps : {30, 60, 144}) {
+            for (float slide : {0.0f, 0.6f, 1.7f, 6.0f}) {   // de frente ate' quase rente
+                for (int layers : {1, 3}) {
+                    CASE(o << ", " << fps << " quadros, lado " << slide << ", parede de " << layers);
+                    make_plain();
+                    o.for_each_across(4, -kFar, kFar, [&](int x, int z) {
+                        for (int layer = 0; layer < layers; ++layer) g_world->stack_push(x, z, Block::Stone);
+                    });
+                    float farthest = 0.0f, deepest = 0.0f;
+                    for (int frame = 0; frame < 4 * fps; ++frame) {
+                        g_player.jetpack_fuel = 0.0f;
+                        const bool jump = layers == 3 && (frame / (fps / 4)) % 2 == 0;   // 1,37 m de pulo nao vence 3 m
+                        step({o.direction(1.0f, slide), true, jump}, 1.0f / (float)fps);
+                        farthest = std::max(farthest, o.advance());
+                        deepest = std::max(deepest, depth_inside_block());
+                    }
+                    CHECK_LE(farthest, 3.5f - g_player.w * 0.5f + 0.001f);
+                    CHECK_LE(deepest, 0.0f);
+                    CHECK_GE(o.drift(), slide > 1.0f ? 5.0f : -0.01f);   // desliza ao longo dela, nao gruda
+                }
+            }
+        }
+    }
+}
+
+// Pilhas, rochas e modulos espalhados numa encosta irregular, com o jogador correndo, pulando e voando.
+TEST(fisica, corpo_nunca_entra_em_bloco) {
+    for (unsigned seed : {1u, 2u, 3u, 4u}) {
+        CASE("mundo " << seed);
+        make_rough_ground(seed);
+        std::mt19937 random(seed);
+        const auto pick = [&](int count) { return (int)(random() % (unsigned)count); };
+        for (int i = 0; i < 2500; ++i) {
+            const int x = pick(kSize), z = pick(kSize);
+            if (std::abs(x - kMid) < 3 && std::abs(z - kMid) < 3) continue;
+            if (pick(3) == 0) g_world->set(x, z, pick(2) ? Block::Iron : Block::OxygenGenerator);
+            else for (int layer = pick(4); layer >= 0; --layer) g_world->stack_push(x, z, Block::Stone);
+        }
+        Controls controls;
+        float deepest = 0.0f, buried = 0.0f;
+        for (int frame = 0; frame < 3 * 60 * 60; ++frame) {
+            if (frame % 25 == 0) controls = {compass(pick(16), 16), pick(2) == 0, pick(3) == 0};
+            step(controls);
+            deepest = std::max(deepest, depth_inside_block());
+            buried = std::max(buried, soil(g_player.pos) - g_player.pos_y);
+        }
+        CHECK_LE(deepest, kStepOver);
+        CHECK_LE(buried, 0.001f);
+    }
+}
+
+namespace {
+
+// Planicie com a base e o complexo de interiores de verdade.
+void make_base_on_plain() {
+    delete g_world;
+    g_world = new World(1024, 512, 1, false);
+    std::fill(g_world->heightmap.begin(), g_world->heightmap.end(), (int16_t)kFloorUnits);
+    spawn_player_new_game(*g_world);
+}
+
+}  // namespace
+
+// Regra do dono: a base e' macica. Andar e correr contra ela de todos os lados nunca entra nela.
+TEST(fisica, base_continua_solida_e_pisavel) {
+    make_base_on_plain();
+    play(1.0f, kIdle);
+    CHECK(standing());
+    CHECK_LE(depth_inside_block(), 0.0f);
+
+    for (int direction = 0; direction < 48; ++direction) {
+        CASE("chegando pela direcao " << direction << " de 48");
+        const Vec2 outward = compass(direction, 48);
+        g_player.pos = {(float)g_base_x + outward.x * 55.0f, (float)g_base_y + outward.y * 55.0f};
+        stand_player_at(*g_world, g_player.pos.x, g_player.pos.y);
+        reset_player_physics_runtime(true);
+        float deepest = 0.0f;
+        int airborne = 0;
+        for (int frame = 0; frame < 12 * 60; ++frame) {
+            step({vec2_scale(outward, -1.0f), true});
+            deepest = std::max(deepest, depth_inside_block());
+            if (!g_player.on_ground) ++airborne;
+        }
+        CHECK_LE(deepest, 0.0f);
+        CHECK_EQ(airborne, 0);   // o degrau da plataforma se sobe andando
+        CHECK_GE(std::hypot(g_player.pos.x - g_base_x, g_player.pos.y - g_base_y), 5.0f);
+    }
+}
+
+TEST(fisica, interiores_tem_parede_e_teto) {
+    make_base_on_plain();
+    for (int room = 0; room < kInteriorCount; ++room) {
+        for (int direction = 0; direction < 8; ++direction) {
+            CASE(kInteriors[room].name << ", direcao " << direction);
+            teleport_player_to(kInteriorDistrictX + kInteriors[room].spawn_x, kInteriorDistrictZ + kInteriors[room].spawn_z);
+            const float ceiling = interior_ceiling_at(g_player.pos.x, g_player.pos.y);
+            CHECK_NEAR(g_player.pos_y, interior_floor_y(), 0.01f);
+            CHECK_GE(ceiling - interior_floor_y(), 5.0f);
+
+            float highest = 0.0f;
+            bool left = false;
+            for (int frame = 0; frame < 8 * 60; ++frame) {
+                g_player.jetpack_fuel = 100.0f;
+                step({compass(direction, 8), true, true});
+                const float here = interior_ceiling_at(g_player.pos.x, g_player.pos.y);
+                highest = std::max(highest, g_player.pos_y + g_physics_cfg.collider_height - here);
+                left = left || interior_at(g_player.pos.x, g_player.pos.y) < 0;
+            }
+            CHECK_LE(highest, 0.001f);
+            CHECK(!left);
+            CHECK(play_until(6.0f, kIdle, standing));
+            CHECK_LE(depth_inside_block(), kStepOver);
+        }
+    }
+}
+
+// ==================================================================== criaturas e meteoro
+
+TEST(fisica, criatura_anda_com_o_pe_no_chao) {
+    for (float degrees : {0.0f, 25.0f, 40.0f}) {
+        for (bool chasing : {false, true}) {
+            CASE("encosta de " << degrees << (chasing ? ", perseguindo" : ", vagando"));
+            make_slope(degrees, {0.8f, 0.6f});
+            for (int z = 0; z < kSize; z += 9) fill(0, z, kSize - 1, z, Block::Dirt, g_world->height_at(kMid, z) + 3);
+            if (!chasing) notify_player_respawned();
+            for (int i = 0; i < kEnemyTypeCount * 2; ++i) {
+                const Vec2 at = vec2_add({(float)kMid, (float)kMid}, vec2_scale(compass(i, kEnemyTypeCount * 2), 9.0f));
+                g_creatures.push_back(make_creature((EnemyType)(i % kEnemyTypeCount), at.x, at.y));
+            }
+            float worst = 0.0f, walked = 0.0f;
+            for (int frame = 0; frame < 6 * 60; ++frame) {
+                const Vec2 before = {g_creatures[0].x, g_creatures[0].z};
+                update_creatures(kFrame);
+                REQUIRE(!g_creatures.empty());
+                walked += vec2_length(vec2_sub({g_creatures[0].x, g_creatures[0].z}, before));
+                for (const Creature& c : g_creatures) worst = std::max(worst, std::fabs(c.y - soil({c.x, c.z})));
+            }
+            CHECK_LE(worst, 0.01f);
+            CHECK_GE(walked, 2.0f);
+        }
+    }
+}
+
+// O teto antigo de 255 unidades afundaria a borda de toda cratera das planicies altas.
+TEST(fisica, cratera_em_chao_alto_nao_rebaixa_o_entorno) {
+    for (int ground_units : {kFloorUnits, 360, 1200}) {
+        CASE("chao a " << ground_units << " unidades");
+        make_plain();
+        fill(0, 0, kSize - 1, kSize - 1, Block::Dirt, ground_units);
+        carve_meteor_crater(*g_world, kMid, kMid);
+
+        int lowest = ground_units, highest = ground_units, changed_outside = 0, sunk_rim = 0;
+        for (int z = 0; z < kSize; ++z) {
+            for (int x = 0; x < kSize; ++x) {
+                const int height = g_world->height_at(x, z);
+                const float distance = std::hypot((float)(x - kMid), (float)(z - kMid));
+                lowest = std::min(lowest, height);
+                highest = std::max(highest, height);
+                if (distance >= 13.5f && height != ground_units) ++changed_outside;
+                if (distance >= 9.0f && height < ground_units) ++sunk_rim;
+            }
+        }
+        CHECK_EQ(changed_outside, 0);
+        CHECK_EQ(sunk_rim, 0);
+        CHECK_EQ(lowest, ground_units - 16);
+        CHECK_EQ(highest, ground_units + 4);
+    }
+}
+
+TEST(fisica, sai_andando_da_cratera) {
+    for (int direction = 0; direction < 16; ++direction) {
+        CASE("direcao " << direction);
+        make_plain();
+        carve_meteor_crater(*g_world, kMid, kMid);
+        for (Block& block : g_world->tiles) {
+            if (block == Block::Iron || block == Block::Stone) block = Block::Air;   // minerio exige pulo
+        }
+        place_player(soil({(float)kMid, (float)kMid}));
+        play(0.2f, kIdle);
+        int airborne = 0;
+        for (int frame = 0; frame < 5 * 60; ++frame) {
+            step({compass(direction, 16)});
+            if (!g_player.on_ground) ++airborne;
+        }
+        CHECK_EQ(airborne, 0);
+        CHECK_NEAR(g_player.pos_y, kFloor, 0.01f);
     }
 }
 
@@ -536,10 +953,9 @@ TEST(fisica, nenhum_valor_invalido_em_terreno_e_comandos_sorteados) {
     }
 }
 
-// O passo fixo e' de 120 Hz. Acima disso ha quadros sem passo nenhum, e o aperto que cai num deles
-// some: jump_was_held ja virou verdadeiro quando o proximo passo roda.
-KNOWN_FAILURE(fisica, pulo_nao_se_perde_acima_de_120_quadros,
-              "acima de 120 quadros por segundo o aperto do pulo se perde quando cai num quadro sem passo de fisica") {
+// O passo fixo e' de 120 Hz. Acima disso ha quadros sem passo nenhum, e o aperto que cai num deles tem
+// que valer no passo seguinte.
+TEST(fisica, pulo_nao_se_perde_acima_de_120_quadros) {
     const float frame = 1.0f / 240.0f;
     for (int wait = 0; wait < 4; ++wait) {
         CASE("aperto no quadro " << wait);

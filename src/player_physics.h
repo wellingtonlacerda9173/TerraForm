@@ -106,8 +106,8 @@ struct PhysicsRuntime {
     bool jump_was_held = false;
 
     bool stepped = false;
-    // Quanto SUBTRAIR da altura desenhada quando o chao sobe de uma vez sob o jogador (aterro, buraco
-    // que encheu). A fisica muda pos_y na hora - obrigatorio, o substep seguinte precisa da altura real
+    // Quanto SUBTRAIR da altura desenhada quando ela muda de uma vez (aterro, buraco que encheu, descer
+    // de um bloco baixo). A fisica muda pos_y na hora - obrigatorio, o substep seguinte precisa da altura real
     // pra colidir - e so o render acompanha com atraso. Decai a zero em step_player_physics.
     float step_visual_offset = 0.0f;
     bool hit_x = false;
@@ -122,8 +122,7 @@ struct PhysicsRuntime {
     bool landing_assist_engaged = false;
 
     // True no frame em que o jogador esta gastando combustivel de jetpack pra SAIR da agua. Libera o
-    // teto da agua (ver o clamp em apply_single_physics_step): sem isso, um lago maior que o alcance
-    // do probe de margem (10 tiles) nao tem saida vertical nenhuma e vira prisao.
+    // teto da superficie (ver float_in_water): sem isso, longe da margem a agua vira prisao.
     bool water_exit_thrust = false;
 
     // Escalando uma margem alta para sair da agua (ver update_bank_climb), e ate' onde.

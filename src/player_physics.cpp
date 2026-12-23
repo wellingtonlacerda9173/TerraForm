@@ -512,7 +512,8 @@ static Stride try_stride(const World& world, const PhysicsConfig& cfg, const Pla
     const float soil = soil_at(world, to);
     const float walkable_rise = max_walk_slope(cfg) * distance;
     const float rise = soil - p.pos_y;
-    if (rise > walkable_rise + 0.003f) {
+    constexpr float kRounding = 0.0005f;   // folga maior que isso deixa subir paredao aos milimetros
+    if (rise > walkable_rise + kRounding) {
         if (may_climb && reaches_ledge(world, cfg, p.pos, direction, g_physics.climb_base_y, true)) {
             g_physics.stepped = true;
             return {true, std::max(0.15f, walkable_rise / rise)};
@@ -532,7 +533,7 @@ static Stride try_stride(const World& world, const PhysicsConfig& cfg, const Pla
         const float wall = soil_at(world, vec2_add(to, shoulder)) - foot;
         if (wall <= kWaist) continue;
         const float wall_before = soil_at(world, vec2_add(p.pos, shoulder)) - p.pos_y;
-        if (wall <= wall_before + 0.5f * distance) continue;
+        if (wall <= wall_before + walkable_rise) continue;   // rente a' parede, so' o chao a' frente sobe
         if (may_climb && reaches_ledge(world, cfg, p.pos, direction, g_physics.climb_base_y, false)) break;
         return {false, 1.0f, uphill_at(world, vec2_add(to, shoulder))};
     }
@@ -560,6 +561,14 @@ static Vec2 stride_over_terrain(Player& p, const World& world, const PhysicsConf
     return {0.0f, 0.0f};
 }
 
+// A altura muda de uma vez (aterro, buraco que encheu, descer de um bloco baixo). A fisica muda na hora,
+// porque o passo seguinte colide com ela; o desenho acompanha aos poucos (ver step_visual_offset).
+static void lift_player(Player& p, const PhysicsConfig& cfg, float rise) {
+    p.pos_y += rise;
+    g_physics.prev_pos_y += rise;
+    g_physics.step_visual_offset = std::clamp(g_physics.step_visual_offset + rise, -cfg.step_height, cfg.step_height);
+}
+
 // Cola o pe no solo depois de um passo. Sem isto toda descida vira uma sequencia de microquedas
 // ("microquedas constantes em terreno irregular", relato do jogador). Quem anda para fora de um
 // paredao perde o chao e cai de verdade.
@@ -575,6 +584,7 @@ static void follow_ground(Player& p, const World& world, const PhysicsConfig& cf
         if (!attached && distance > 1e-6f) {   // degrau curto: o solo meio metro adiante ainda esta' ao alcance
             const Vec2 ahead = vec2_add(p.pos, vec2_scale(moved, 0.5f / distance));
             attached = p.pos_y - soil_at(world, ahead) <= cfg.step_down_snap;
+            if (attached) lift_player(p, cfg, -drop);
         }
         if (!attached) return;
     }
@@ -824,31 +834,36 @@ static void float_in_water(Player& p, const World& world, float dt) {
 // andando escala ate' o topo. E' o que faz toda margem ter saida, mesmo com a mochila vazia ("cai na
 // agua e nao consigo sair", relato do jogador).
 static void update_bank_climb(const Player& p, const World& world, const PhysicsConfig& cfg,
-                              const PlayerPhysicsInput& input, Vec2 move_dir, const WaterHere& water) {
+                              const PlayerPhysicsInput& input, Vec2 move_dir) {
     const bool pushing = input.has_move && input.jump_held;
     if (g_physics.bank_climbing) {
         g_physics.bank_climbing = pushing && p.pos_y < g_physics.bank_climb_top;
         return;
     }
-    if (!pushing || !water.present || p.pos_y > water.level + 0.1f) return;
+    if (!pushing) return;
 
-    constexpr float kArmReach = 1.6f;
-    float top = water.level;
-    for (float ahead = 0.2f; ahead <= kArmReach; ahead += 0.2f) {
+    // Encostado no barranco o pe ja' esta' um palmo fora da agua: vale a que ficou logo atras.
+    float level = 0.0f;
+    const Vec2 behind = vec2_sub(p.pos, vec2_scale(move_dir, 0.6f));
+    if (!terrain_water_level(world, p.pos.x, p.pos.y, level) && !terrain_water_level(world, behind.x, behind.y, level)) return;
+    if (p.pos_y > level + 0.3f) return;
+
+    // O barranco tem que comecar ao alcance do braco; o topo dele pode estar mais adiante.
+    constexpr float kArmReach = 1.6f, kStride = 0.2f;
+    const float walkable_rise = max_walk_slope(cfg) * kStride;
+    float top = level, previous = level;
+    bool on_wall = false;
+    for (float ahead = kStride; on_wall || ahead <= kArmReach; ahead += kStride) {
         const Vec2 point = vec2_add(p.pos, vec2_scale(move_dir, ahead));
-        top = std::max(top, terrain_support_y(world, point.x, point.y));
+        const float height = std::max(level, terrain_support_y(world, point.x, point.y));
+        if (height - previous > walkable_rise) on_wall = true;
+        else if (on_wall) break;
+        top = std::max(top, height);
+        previous = height;
     }
-    if (top <= water.level + cfg.step_height) return;   // sai andando
+    if (top <= level + cfg.step_height) return;   // sai andando
     g_physics.bank_climbing = true;
     g_physics.bank_climb_top = top + 0.05f;
-}
-
-// O chao mudou de altura sob o jogador (aterro, buraco que encheu). A fisica muda na hora, porque o passo
-// seguinte colide com ela; o desenho acompanha aos poucos (ver step_visual_offset).
-static void lift_player(Player& p, const PhysicsConfig& cfg, float rise) {
-    p.pos_y += rise;
-    g_physics.prev_pos_y += rise;
-    g_physics.step_visual_offset = std::clamp(g_physics.step_visual_offset + rise, -cfg.step_height, cfg.step_height);
 }
 
 // Queda: desce o que a velocidade manda e pousa. Devolve falso se o jogador morreu do tombo.
@@ -909,7 +924,7 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
 
     const WaterHere water = water_at(world, p);
     update_swimming(p, water);
-    update_bank_climb(p, world, cfg, input, move_dir, water);
+    update_bank_climb(p, world, cfg, input, move_dir);
     if (g_physics.bank_climbing) g_physics.in_water = false;
     const bool in_water = g_physics.in_water;
     const bool wading = !in_water && water.present && p.pos_y < water.level;
@@ -1048,7 +1063,7 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
             p.vel_y += cfg.jetpack_thrust * fixed_dt;
             p.vel_y = std::min(p.vel_y, cfg.jetpack_max_up_speed);
             p.jetpack_flame_anim += fixed_dt * 15.0f;
-        } else if (p.on_ground) {
+        } else if (p.on_ground && !(sliding && input.jump_held)) {   // senao o tanque vazio pairaria no paredao
             p.jetpack_fuel = std::min(100.0f, p.jetpack_fuel + cfg.jetpack_fuel_regen * fixed_dt);
         }
 

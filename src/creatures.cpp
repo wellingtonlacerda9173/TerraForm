@@ -515,8 +515,8 @@ void update_creatures(float dt) {
         // (virava 180 graus num frame) e altura colada no terreno (pulinho a cada degrau de tile).
         // Era isso que lia como "movimento estranho".
         //
-        // Agora ha 3 suavizacoes, todas parametrizadas por arquetipo (peso vem de numeros, nao de
-        // codigo separado): aceleracao pra velocidade, taxa de giro pro yaw, e lerp pra altura.
+        // Agora ha 2 suavizacoes, parametrizadas por arquetipo (peso vem de numeros, nao de codigo
+        // separado): aceleracao pra velocidade e taxa de giro pro yaw. A altura segue o relevo continuo.
         float des_vx = 0.0f, des_vz = 0.0f;
         float mdx = tx_move - c.x;
         float mdz = tz_move - c.z;

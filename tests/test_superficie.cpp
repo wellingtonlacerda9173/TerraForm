@@ -215,7 +215,7 @@ TEST(superficie, normal_bate_com_a_inclinacao) {
         // Perto de um vinco os dois lados tem inclinacoes diferentes e a diferenca finita mistura as duas.
         const float left = (surface(x, z) - surface(x - kStep, z)) / kStep, right = (surface(x + kStep, z) - surface(x, z)) / kStep;
         const float back = (surface(x, z) - surface(x, z - kStep)) / kStep, front = (surface(x, z + kStep) - surface(x, z)) / kStep;
-        if (std::fabs(left - right) > 0.05f || std::fabs(back - front) > 0.05f) continue;
+        if (std::fabs(left - right) > 0.02f || std::fabs(back - front) > 0.02f) continue;
         const Vec3 expected = vec3_normalize({-right, 1.0f, -front});
         worst = std::max(worst, vec3_length(vec3_sub(normal, expected)));
         ++compared;

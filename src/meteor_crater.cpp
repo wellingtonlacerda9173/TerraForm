@@ -1,5 +1,6 @@
 #include "meteor_crater.h"
 
+#include "math_core.h"
 #include "world.h"
 
 #include <algorithm>
