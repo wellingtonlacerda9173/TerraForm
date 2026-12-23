@@ -35,7 +35,7 @@ CraftCost get_module_cost(Block b) {
             c.ice = 50; c.iron = 30; c.copper = 15;
             break;
         case Block::Workshop:
-            c.iron = 60; c.components = 30; c.copper = 40;
+            c.iron = 60; c.metal = 30; c.copper = 40;
             break;
         case Block::CO2Factory:
             c.iron = 60; c.coal = 50; c.copper = 30;

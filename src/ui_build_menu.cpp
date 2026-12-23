@@ -20,6 +20,9 @@
 // Globais de outros modulos (mesmo padrao "extern local" usado em todo o projeto).
 extern bool g_show_build_menu;
 extern int  g_build_menu_selection;   // indice em kBuildables (nao no vetor da categoria)
+extern int g_mouse_x, g_mouse_y;
+extern bool g_mouse_left_clicked;
+extern float g_terraform, g_temperature, g_atmosphere;
 extern float g_base_energy, g_base_water, g_base_oxygen, g_base_food, g_base_integrity;
 extern float g_day_time;
 extern int g_base_x, g_base_y;
@@ -57,6 +60,8 @@ float g_open_anim = 0.0f;      // 0 fechado, 1 aberto
 bool  g_prev_open = false;
 float g_focus_pulse = 0.0f;    // brilho curto ao trocar selecao/categoria
 int   g_prev_sel = -1;
+float g_build_button_x = 0.0f, g_build_button_y = 0.0f;
+float g_build_button_w = 0.0f, g_build_button_h = 0.0f;
 
 void tx(float x, float y, const std::string& s, const float c[3], float a = 1.0f) {
     draw_text(x, y, s, c[0], c[1], c[2], a);
@@ -357,6 +362,15 @@ void render_build_menu(int win_w, int win_h) {
         }
         render_quad(cx + cat_w + 7.0f, body_y + 8.0f, 1.0f, body_h - 8.0f,
                     kAccent[0], kAccent[1], kAccent[2], 0.16f * A);
+        float climate_y = y + 18.0f;
+        rule(cx, climate_y, cat_w - 10.0f, kAccent, 0.25f * A);
+        tx(cx, climate_y + 18.0f, "CLIMA DE MARTE", kTxtDim, A);
+        char climate[48];
+        snprintf(climate, sizeof(climate), "Progresso %.0f%%", g_terraform);
+        tx(cx, climate_y + 36.0f, climate, kAccent, A);
+        meter(cx, climate_y + 43.0f, cat_w - 10.0f, 5.0f, g_terraform / 100.0f, kAccent, A);
+        snprintf(climate, sizeof(climate), "%.0f C  /  Ar %.0f%%", g_temperature, g_atmosphere);
+        tx(cx, climate_y + 65.0f, climate, kTxtDim, A);
     }
 
     // ---- GRADE DE CARDS ----
@@ -542,6 +556,10 @@ void render_build_menu(int win_w, int win_h) {
             bool can = s.unlocked && s.affordable && !s.building;
             float bh = 30.0f;
             float bw = det_w - 12.0f;
+            g_build_button_x = det_x;
+            g_build_button_y = y;
+            g_build_button_w = bw;
+            g_build_button_h = bh;
             render_quad(det_x, y, bw, bh, can ? 0.10f : 0.075f, can ? 0.20f : 0.085f,
                         can ? 0.26f : 0.105f, 0.95f * A);
             const float* bc = can ? kOk : kTxtFaint;
@@ -633,7 +651,7 @@ void render_build_menu(int win_w, int win_h) {
                 render_quad(sx - 6.0f, ry - 2.0f, 1.0f, 30.0f, kAccent[0], kAccent[1], kAccent[2], 0.10f * A);
             }
         }
-        std::string hint = "W/S Construcao    A/D Categoria    ENTER Construir    TAB Fechar";
+        std::string hint = "Clique Selecionar    W/S Construcao    A/D Categoria    ENTER Construir    TAB Fechar";
         float hw = estimate_text_w_px(hint);
         tx(px + pw * 0.5f - hw * 0.5f, py + ph - 8.0f, hint, kTxtFaint, 0.8f * A);
     }
@@ -652,6 +670,42 @@ bool update_build_menu_input() {
 
     if (g_build_menu_selection < 0) g_build_menu_selection = 0;
     if (g_build_menu_selection >= kBuildableCount) g_build_menu_selection = kBuildableCount - 1;
+
+    // The mouse uses the same panel dimensions as the rendered cards.
+    if (g_mouse_left_clicked) {
+        if (g_mouse_x >= g_build_button_x && g_mouse_x <= g_build_button_x + g_build_button_w &&
+            g_mouse_y >= g_build_button_y && g_mouse_y <= g_build_button_y + g_build_button_h)
+            enter_now = true;
+        float ww = (float)GetScreenWidth(), wh = (float)GetScreenHeight();
+        float pw = std::min(std::clamp(ww * 0.86f, 760.0f, 1180.0f), ww - 24.0f);
+        float ph = std::min(std::clamp(wh * 0.84f, 560.0f, 860.0f), wh - 24.0f);
+        float px = (ww - pw) * 0.5f, py = (wh - ph) * 0.5f + (1.0f - g_open_anim) * (1.0f - g_open_anim) * 26.0f;
+        float body_y = py + 66.0f;
+        for (int c = 0; c < kBuildCategoryCount; ++c) {
+            float y = body_y + 28.0f + c * 40.0f;
+            if (g_mouse_x >= px + 16.0f && g_mouse_x <= px + 184.0f &&
+                g_mouse_y >= y && g_mouse_y <= y + 36.0f) {
+                for (int i = 0; i < kBuildableCount; ++i) {
+                    if ((int)kBuildables[i].category == c) { g_build_menu_selection = i; break; }
+                }
+            }
+        }
+        float grid_x = px + 198.0f;
+        float grid_w = pw - 32.0f - 168.0f - std::min(330.0f, pw * 0.30f) - 28.0f;
+        int cols = grid_w >= 420.0f ? 2 : 1;
+        float card_w = (grid_w - 12.0f * (cols - 1)) / cols;
+        BuildCategory category = current_category();
+        int slot = 0;
+        for (int i = 0; i < kBuildableCount; ++i) {
+            if (kBuildables[i].category != category) continue;
+            float x = grid_x + (slot % cols) * (card_w + 12.0f);
+            float y = body_y + 30.0f + (slot / cols) * 140.0f;
+            if (g_mouse_x >= x && g_mouse_x <= x + card_w && g_mouse_y >= y && g_mouse_y <= y + 128.0f)
+                g_build_menu_selection = i;
+            ++slot;
+        }
+        g_mouse_left_clicked = false;
+    }
 
     // Indices da categoria corrente. kBuildables e' ordenada por categoria, mas a busca explicita
     // evita depender dessa ordem - se alguem reordenar a tabela, a navegacao continua correta.

@@ -482,15 +482,15 @@ ModuleStats get_module_stats(Block b) {
             break;
         case Block::Workshop:
             s.name = "Oficina";
-            s.description = "Repara a base";
+            s.description = "Repara modulos e fabrica componentes com N";
             s.integrity_bonus = 2.0f;
             s.energy_consumption = 1.5f;
             s.construction_time = 60.0f;
             break;
         case Block::CO2Factory:
             s.name = "Fabrica de CO2";
-            s.description = "Aquece o planeta";
-            s.co2_production = 0.5f;
+            s.description = "Aquece o planeta e adensa a atmosfera";
+            s.co2_production = 8.0f;
             s.energy_consumption = 2.0f;
             s.construction_time = 50.0f;
             break;
@@ -502,7 +502,7 @@ ModuleStats get_module_stats(Block b) {
             break;
         case Block::TerraformerBeacon:
             s.name = "Terraformador";
-            s.description = "Terraformacao avancada";
+            s.description = "Transforma o solo apos o degelo. Usa agua e energia";
             s.energy_consumption = 5.0f;
             s.construction_time = 120.0f;
             break;
@@ -667,6 +667,8 @@ bool try_fabricate_components(int tx, int ty) {
 
         spend_cost(cost);
         g_inventory[(int)Block::Components] += kComponentsBatchSize;
+        g_unlocks.total_components += kComponentsBatchSize;
+        check_unlocks();
         g_components_cooldown = kComponentsCooldownSeconds;
         add_alert("Componentes fabricados! (+" + std::to_string(kComponentsBatchSize) + ")", 0.3f, 1.0f, 0.5f);
         if (g_world) {
@@ -921,7 +923,7 @@ void update_modules(World& world, float dt) {
         if (!job.active) continue;
 
         // Construction requires energy
-        float energy_cost = 2.0f * dt;
+        float energy_cost = 0.2f * dt;
         if (g_base_energy >= energy_cost) {
             g_base_energy -= energy_cost;
             job.time_remaining -= dt;
@@ -1157,12 +1159,9 @@ void update_modules(World& world, float dt) {
         if (g_base_energy >= e_cost) {
             g_base_energy -= e_cost;
 
-            float co2_rate = 0.5f / 60.0f;  // Per second
+            float co2_rate = 8.0f / 60.0f;
             float co2_produce = (float)co2_factory_count * co2_rate * dt;
             g_co2_level = std::clamp(g_co2_level + co2_produce, 0.0f, 100.0f);
-
-            float warming_rate = 0.2f * (float)co2_factory_count * (1.0f - g_temperature / 50.0f);
-            g_temperature = std::clamp(g_temperature + warming_rate * dt / 60.0f, -60.0f, 40.0f);
 
             g_atmosphere = std::clamp(g_atmosphere + co2_produce * 0.5f, 0.0f, 100.0f);
         } else {
@@ -1182,24 +1181,26 @@ void update_modules(World& world, float dt) {
     }
 
     // ========== TERRAFORMER BEACONS ==========
-    // Advanced terraforming (costs -5 energy/min)
+    // Advanced terraforming: steady resource use, with local terrain updates
+    // separated from the resource drain so frame rate cannot change the cost.
     if (g_phase >= TerraPhase::Thawing) {
         for (Module& m : g_modules) {
-            if (m.type != Block::TerraformerBeacon) continue;
+            if (m.type != Block::TerraformerBeacon || m.status == ModuleStatus::Damaged) continue;
 
             float e_cost = (5.0f / 60.0f) * dt;
-            if (g_base_energy >= e_cost && g_base_water >= 1.0f) {
+            float w_cost = (0.6f / 60.0f) * dt;
+            if (g_base_energy >= e_cost && g_base_water >= w_cost) {
                 g_base_energy -= e_cost;
+                g_base_water -= w_cost;
 
                 // Aprimorado: limiar menor = tique mais frequente pro mesmo tempo
                 // acumulado (~1.5x mais rapido) - mesmo boost conceitual do
                 // kModuleUpgradeMult usado nos outros modulos, so que expresso como
                 // limiar em vez de contador (este modulo ja e tratado por instancia).
-                float tick_thr = m.upgraded ? 0.10f : 0.15f;
+                float tick_thr = m.upgraded ? 1.3f : 2.0f;
                 m.t += dt;
-                while (m.t >= tick_thr && g_base_water > 0.5f) {
+                while (m.t >= tick_thr) {
                     m.t -= tick_thr;
-                    g_base_water = std::max(0.0f, g_base_water - 0.5f);
                     terraform_step(world, m.x, m.y);
                     melt_ice_around(world, m.x, m.y, 8);
                 }
@@ -1306,8 +1307,9 @@ void update_modules(World& world, float dt) {
     // ========== NATURAL PROCESSES ==========
 
     // Natural temperature equilibrium
-    float base_temp = -60.0f + g_co2_level * 0.8f;
-    g_temperature = lerp(g_temperature, base_temp, 0.001f * dt);
+    float base_temp = std::clamp(-60.0f + g_co2_level * 1.2f, -60.0f, 40.0f);
+    float thermal_response = co2_factory_count > 0.0f ? 0.035f : 0.001f;
+    g_temperature = lerp(g_temperature, base_temp, 1.0f - std::exp(-thermal_response * dt));
 
     // Player suit consumption (outside base uses suit tanks faster; submerso gasta bem mais
     // rapido - equivale ao "medidor de folego" debaixo d'agua, reaproveitando o O2 do traje

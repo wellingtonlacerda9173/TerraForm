@@ -17,8 +17,10 @@
 #include "config_io.h"
 #include "world_slots.h"
 #include "version.h"
+#include "frontend_art.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -63,56 +65,68 @@ extern bool g_quit;
 // linkage for a purely cosmetic constant table - same pattern as ui_hud.cpp's kColorHp etc.
 static const float kColorPanelBorder[] = {0.30f, 0.55f, 0.85f, 0.90f}; // Borda azul
 
+static void render_title_screen(int width, int height) {
+    draw_frontend_backdrop(width, height);
+    bool wide = width >= 760 && height >= 440;
+    float panel_w = wide ? std::min(390.0f, width * 0.34f) : std::min(360.0f, width - 40.0f);
+    float x = wide ? width * 0.60f : (width - panel_w) * 0.5f;
+    float y = wide ? height * 0.22f : height * 0.10f;
+    auto label = [](const char* text, float x, float y, float size, Color color) {
+        DrawTextEx(GetFontDefault(), text, Vector2{x, y}, size, 1.0f, color);
+    };
+    Color accent{79, 205, 224, 255};
+    if (wide) {
+        label("01 / MARTE", width * 0.08f, height * 0.10f, 18, accent);
+        label("SUPERFICIE PLANETARIA", width * 0.08f, height * 0.86f, 16, Color{144, 171, 190, 255});
+    }
+    DrawRectangle((int)x, (int)(y - 14), (int)panel_w, 2, accent);
+    label("TERRAFORMA", x, y + 5, wide ? 38 : 30, RAYWHITE);
+    label("CENTRO DE OPERACOES", x, y + (wide ? 53 : 40), 15, accent);
+    float by = y + (wide ? 105 : 76);
+    float bh = std::clamp(height * 0.075f, 34.0f, 54.0f);
+    const char* names[] = {"Novo mundo", "Carregar mundo", "Sair"};
+    g_menu_selection = -1;
+    for (int i = 0; i < 3; ++i) {
+        float top = by + i * (bh + 9);
+        bool hover = g_mouse_x >= x && g_mouse_x <= x + panel_w && g_mouse_y >= top && g_mouse_y <= top + bh;
+        if (hover) g_menu_selection = i;
+        DrawRectangle((int)x, (int)top, (int)panel_w, (int)bh,
+                      hover ? Color{30, 66, 82, 255} : Color{19, 33, 48, 245});
+        DrawRectangle((int)x, (int)top, hover ? 4 : 2, (int)bh, hover ? accent : Color{59, 91, 110, 255});
+        label(names[i], x + 18, top + (bh - 20) * 0.5f, 20, RAYWHITE);
+        label(">", x + panel_w - 24, top + (bh - 18) * 0.5f, 18, accent);
+    }
+    if (g_toast_time > 0.0f) label(g_toast.c_str(), x, by + 3 * (bh + 9) + 8, 16, accent);
+    label(kGameNameVersion, 18, height - 28.0f, 14, Color{133, 159, 178, 255});
+}
+
 // ============= Rendering =============
 // Extracted verbatim from main.cpp's render_world() (original lines ~1715-1974): the
-// darkened-background overlay, the inline draw_mc_button()/mouse_in_rect() lambdas, the
+// darkened-background overlay, the inline draw_menu_button()/mouse_in_rect() lambdas, the
 // Paused-menu button list + hardcoded controls text, the Main-Menu button list, the
 // death-screen text, and the Settings panel (graphics/audio/gameplay rows). Only the
 // projection/HUD-adjacent overlay drawing moved here; the build menu and the victory/alerts/
 // world-map overlay that render_world() draws right after this block stay inline in main.cpp.
 void render_menus(int win_w, int win_h) {
+    if (g_state == GameState::Menu) {
+        render_title_screen(win_w, win_h);
+        return;
+    }
     if (g_state == GameState::Paused || g_state == GameState::Menu) {
         // Fundo escurecido
         render_quad(0.0f, 0.0f, (float)win_w, (float)win_h, 0.0f, 0.0f, 0.0f, g_state == GameState::Paused ? 0.55f : 0.70f);
 
-        // Funcao para desenhar botao estilo Minecraft
-        auto draw_mc_button = [&](float x, float y, float w, float h, const std::string& text, bool hovered, bool enabled = true) {
-            // Cores base do botao Minecraft
-            float bg_r = enabled ? 0.45f : 0.30f;
-            float bg_g = enabled ? 0.45f : 0.30f;
-            float bg_b = enabled ? 0.50f : 0.35f;
-
-            if (hovered && enabled) {
-                bg_r = 0.55f; bg_g = 0.65f; bg_b = 0.85f;  // Highlight azul
-            }
-
-            // Sombra (borda inferior/direita escura)
-            render_quad(x + 3.0f, y + 3.0f, w, h, 0.05f, 0.05f, 0.08f, 0.95f);
-
-            // Corpo do botao
-            render_quad(x, y, w, h, bg_r * 0.7f, bg_g * 0.7f, bg_b * 0.7f, 0.98f);
-
-            // Borda superior clara (3D effect)
-            render_quad(x, y, w, 3.0f, bg_r * 1.3f, bg_g * 1.3f, bg_b * 1.3f, 0.95f);
-            render_quad(x, y, 3.0f, h, bg_r * 1.3f, bg_g * 1.3f, bg_b * 1.3f, 0.95f);
-
-            // Borda inferior escura
-            render_quad(x, y + h - 3.0f, w, 3.0f, bg_r * 0.4f, bg_g * 0.4f, bg_b * 0.4f, 0.95f);
-            render_quad(x + w - 3.0f, y, 3.0f, h, bg_r * 0.4f, bg_g * 0.4f, bg_b * 0.4f, 0.95f);
-
-            // Interior do botao (gradiente sutil)
-            render_quad(x + 3.0f, y + 3.0f, w - 6.0f, h - 6.0f, bg_r, bg_g, bg_b, 0.98f);
-
-            // Texto centralizado
-            float text_w = estimate_text_w_px(text);
-            float text_r = enabled ? 1.0f : 0.55f;
-            float text_g = enabled ? 1.0f : 0.55f;
-            float text_b = enabled ? 1.0f : 0.55f;
-            if (hovered && enabled) {
-                text_r = 1.0f; text_g = 1.0f; text_b = 0.65f;  // Texto amarelado quando hover
-            }
-            draw_text(x + (w - text_w) * 0.5f, y + h * 0.5f + 5.0f, text, text_r, text_g, text_b, 1.0f);
+        // Shared button styling for the title and pause screens.
+        auto draw_menu_button = [&](float x, float y, float w, float h, const std::string& text, bool hovered, bool enabled = true) {
+            render_quad(x, y, w, h, hovered && enabled ? 0.12f : 0.07f,
+                        hovered && enabled ? 0.25f : 0.12f, hovered && enabled ? 0.32f : 0.17f, 0.98f);
+            render_quad(x, y, hovered ? 4.0f : 2.0f, h, 0.35f, 0.77f, 0.86f, hovered ? 1.0f : 0.55f);
+            render_quad(x, y, w, 1.0f, 0.35f, 0.77f, 0.86f, hovered ? 0.8f : 0.25f);
+            float tw = estimate_text_w_px(text);
+            draw_text(x + (w - tw) * 0.5f, y + h * 0.5f + 5.0f, text,
+                      enabled ? 0.92f : 0.48f, enabled ? 0.96f : 0.52f, enabled ? 0.98f : 0.56f, 1.0f);
         };
+
 
         // Verifica se mouse esta sobre um retangulo
         auto mouse_in_rect = [&](float x, float y, float w, float h) -> bool {
@@ -150,7 +164,7 @@ void render_menus(int win_w, int win_h) {
                 float by = start_y + i * (btn_h + btn_gap);
                 bool hovered = mouse_in_rect(center_x, by, btn_w, btn_h);
                 if (hovered) g_pause_selection = buttons[i].id;
-                draw_mc_button(center_x, by, btn_w, btn_h, buttons[i].text, hovered);
+                draw_menu_button(center_x, by, btn_w, btn_h, buttons[i].text, hovered);
             }
 
             // Separador
@@ -175,47 +189,6 @@ void render_menus(int win_w, int win_h) {
             start_y += 18.0f;
             draw_text(center_x, start_y, "Clique no icone dela na hotbar - equipar/desequipar", 0.65f, 0.65f, 0.70f, 0.85f);
 
-        } else if (g_state == GameState::Menu) {
-            // === MENU PRINCIPAL ESTILO MINECRAFT ===
-            float btn_w = 320.0f;
-            float btn_h = 45.0f;
-            float btn_gap = 10.0f;
-
-            // Logo/Titulo grande
-            std::string title = kGameName;                    // version.h: fonte unica do nome
-            float title_w = estimate_text_w_px(title);
-            // Sombra do titulo
-            draw_text(win_w * 0.5f - title_w * 0.5f + 3.0f, win_h * 0.18f + 3.0f, title, 0.15f, 0.15f, 0.15f, 0.9f);
-            // Titulo principal
-            draw_text(win_w * 0.5f - title_w * 0.5f, win_h * 0.18f, title, 0.95f, 0.85f, 0.25f, 1.0f);
-
-            // Subtitulo
-            std::string subtitle = "Colonize. Construa. Terraforma.";
-            float sub_w = estimate_text_w_px(subtitle);
-            draw_text(win_w * 0.5f - sub_w * 0.5f, win_h * 0.18f + 35.0f, subtitle, 0.70f, 0.75f, 0.80f, 0.90f);
-
-            float start_y = win_h * 0.38f;
-            float center_x = win_w * 0.5f - btn_w * 0.5f;
-
-            // Botoes do menu principal
-            struct MenuButton { std::string text; int id; };
-            MenuButton buttons[] = {
-                {"Novo Jogo", 0},
-                {"Carregar Jogo", 1},
-                {"Sair", 2}
-            };
-
-            g_menu_selection = -1;  // Reset selection
-
-            for (int i = 0; i < 3; ++i) {
-                float by = start_y + i * (btn_h + btn_gap);
-                bool hovered = mouse_in_rect(center_x, by, btn_w, btn_h);
-                if (hovered) g_menu_selection = buttons[i].id;
-                draw_mc_button(center_x, by, btn_w, btn_h, buttons[i].text, hovered);
-            }
-
-            // Versao no canto
-            draw_text(10.0f, win_h - 20.0f, kGameNameVersion, 0.5f, 0.5f, 0.55f, 0.7f);   // version.h
         }
     }
 

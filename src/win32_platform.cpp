@@ -9,6 +9,8 @@
 #include "config_io.h"
 #include "user_paths.h"
 #include "world_slots.h"
+#include "frontend_art.h"
+#include "scene_effects.h"
 #include "camera.h"
 #include "prop_meshes.h"
 #include "version.h"
@@ -142,12 +144,15 @@ int main() {
     // aparecer. Desliga esse atalho embutido - fechar o jogo agora so' acontece via g_quit
     // (botao "Sair" do menu principal).
     SetExitKey(KEY_NULL);
+    draw_loading_screen("Iniciando interface...", 0.05f);
 
     // Atlas pixel-art (Minicraft/Minecraft-like) + fonte padrao da raylib.
     init_texture_atlas();
+    draw_loading_screen("Preparando modelos...", 0.30f);
     prop_meshes_init();   // depende do atlas: as UV dos props sao remapeadas para ele aqui
     init_font();
     init_game_audio();
+    draw_loading_screen("Carregando configuracoes...", 0.65f);
 
     reload_physics_config(true);
     reload_terrain_config(true);
@@ -178,10 +183,8 @@ int main() {
     apply_audio_settings(g_settings.music_volume, g_settings.music_enabled,
                           g_settings.sfx_volume, g_settings.sfx_enabled);
 
-    // Initialize world for menu background
-    g_world = new World(kWorldWidth, kWorldHeight, 1337);
-    spawn_player_new_game(*g_world);
-    g_cam_pos = g_player.pos;
+    // The title screen uses lightweight artwork. A world is allocated only
+    // when the player starts or loads a session.
     g_state = GameState::Menu;
 
     // Main loop - raylib's own GetFrameTime() replaces the old manual QueryPerformanceCounter
@@ -207,6 +210,8 @@ int main() {
 
     terrain_mesh_shutdown();
     prop_meshes_shutdown();
+    shutdown_frontend_art();
+    shutdown_scene_effects();
     shutdown_game_audio();
     CloseWindow();
     return 0;

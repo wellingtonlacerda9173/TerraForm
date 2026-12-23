@@ -3,8 +3,6 @@
 #include "game_state.h"
 #include "modules_building.h"    // Module, g_modules (UpgradeThreeModules)
 #include "inventory_crafting.h"  // g_inventory (BankRefinedAlloy)
-#include "creatures.h"           // creature_kills / weapon_level / weapon_level_name (combate + arma)
-#include "minimap.h"             // poi_ever_found (missao de exploracao)
 
 #include <algorithm>
 #include <array>
@@ -21,15 +19,15 @@ static const ObjectiveDef kObjectives[kObjectiveCount] = {
     {"Restabelecer energia", "Construa um Painel Solar ou Gerador de Energia.", Block::SolarPanel},
     {"Encontrar agua", "Construa um Extrator de Agua.", Block::WaterExtractor},
     {"Respirar", "Construa um Gerador de Oxigenio.", Block::OxygenGenerator},
-    {"Sinais na poeira", "Use o scanner (T) e va ate um destroco no mapa.", Block::Air},
-    {"Primeiro contato", "Derrote uma criatura alienigena com a pistola de laser.", Block::Air},
+    {"Ampliar a rede", "Mantenha dois modulos de energia na base.", Block::SolarPanel},
+    {"Energia continua", "Construa um Gerador de Energia para sustentar a colonia.", Block::EnergyGenerator},
     {"Semear a colonia", "Construa uma Estufa e mantenha-a produzindo (precisa de agua e energia).", Block::Greenhouse},
-    {"Nucleo Laser Mk II", "Construa uma Oficina e aprimore a pistola (tecla U perto dela).", Block::Workshop},
-    {"Proteger a colonia", "Construa um Habitat e elimine 5 criaturas.", Block::Habitat},
+    {"Manutencao", "Construa uma Oficina para manter os modulos em funcionamento.", Block::Workshop},
+    {"Abrigo", "Construa um Habitat para a colonia.", Block::Habitat},
     {"Despertar o planeta", "Construa a Fabrica de CO2 e o Terraformer Beacon, e alcance a fase Degelo.", Block::CO2Factory},
     {"Terraformar Marte", "Alcance a fase Terraformado com 6 tipos de modulo construidos.", Block::Air},
     // Trilho de legado (pos-vitoria) - ver comentario em objectives.h.
-    {"Arsenal completo", "Aprimore a pistola ate o Mk III (tecla U perto da Oficina).", Block::Air},
+    {"Expansao climatica", "Construa tres Terraformadores.", Block::TerraformerBeacon},
     {"Aprimorar a colonia", "Aprimore (tecla R) pelo menos 3 modulos.", Block::Air},
     {"Refinar um legado", "Produza 20 unidades de Liga Refinada (tecla G, mirando uma Oficina).", Block::Air},
 };
@@ -97,7 +95,6 @@ static int distinct_modules_built() {
     return n;
 }
 
-static constexpr int kProtectColonyKills = 5;
 static constexpr int kTerraformModuleTypes = 6;
 static constexpr int kLegacyAlloyTarget = 20;
 
@@ -107,18 +104,19 @@ static bool check_objective(int index) {
             return g_ever_built[(size_t)Block::SolarPanel] || g_ever_built[(size_t)Block::EnergyGenerator];
         case ObjectiveId::BuildWaterExtractor:   return g_ever_built[(size_t)Block::WaterExtractor];
         case ObjectiveId::BuildOxygenGenerator:  return g_ever_built[(size_t)Block::OxygenGenerator];
-        // Exploracao: latch de minimap.cpp (nunca volta a false).
-        case ObjectiveId::FindWreck:             return poi_ever_found();
-        // Combate: abate de verdade, nao posse de arma. creature_kills() e' monotonico.
-        case ObjectiveId::FirstHunt:             return creature_kills() >= 1;
+        case ObjectiveId::ExpandPower: {
+            int count = 0;
+            for (const Module& m : g_modules)
+                if (m.type == Block::SolarPanel || m.type == Block::EnergyGenerator) ++count;
+            return count >= 2;
+        }
+        case ObjectiveId::BuildEnergyGenerator:   return g_ever_built[(size_t)Block::EnergyGenerator];
         // Construir E usar: g_greenhouse_output > 0 exige estufa nao-danificada COM agua e energia.
         // Como a missao trava ao concluir, uma estufa que depois pare por falta de agua nao desfaz.
         case ObjectiveId::GreenhouseRunning:
             return g_ever_built[(size_t)Block::Greenhouse] && g_greenhouse_output > 0.0f;
-        case ObjectiveId::WeaponMkII:
-            return g_ever_built[(size_t)Block::Workshop] && weapon_level() >= 2;
-        case ObjectiveId::ProtectColony:
-            return g_ever_built[(size_t)Block::Habitat] && creature_kills() >= kProtectColonyKills;
+        case ObjectiveId::BuildWorkshop:         return g_ever_built[(size_t)Block::Workshop];
+        case ObjectiveId::BuildHabitat:          return g_ever_built[(size_t)Block::Habitat];
         case ObjectiveId::AwakenPlanet:
             return g_ever_built[(size_t)Block::CO2Factory] &&
                    g_ever_built[(size_t)Block::TerraformerBeacon] &&
@@ -126,7 +124,11 @@ static bool check_objective(int index) {
         case ObjectiveId::TerraformComplete:
             return g_phase == TerraPhase::Terraformed &&
                    distinct_modules_built() >= kTerraformModuleTypes;
-        case ObjectiveId::WeaponMkIII:           return weapon_level() >= kWeaponMaxLevel;
+        case ObjectiveId::BuildThreeBeacons: {
+            int count = 0;
+            for (const Module& m : g_modules) if (m.type == Block::TerraformerBeacon) ++count;
+            return count >= 3;
+        }
         case ObjectiveId::UpgradeThreeModules: {
             int upgraded = 0;
             for (const Module& m : g_modules) {
@@ -146,13 +148,17 @@ std::string objective_progress_string(int index) {
         return std::to_string(std::min(have, need)) + "/" + std::to_string(need);
     };
     switch ((ObjectiveId)index) {
-        case ObjectiveId::FirstHunt:
-            return frac(creature_kills(), 1);
-        case ObjectiveId::ProtectColony:
-            return frac(creature_kills(), kProtectColonyKills);
-        case ObjectiveId::WeaponMkII:
-        case ObjectiveId::WeaponMkIII:
-            return std::string(weapon_level_name());
+        case ObjectiveId::ExpandPower: {
+            int count = 0;
+            for (const Module& m : g_modules)
+                if (m.type == Block::SolarPanel || m.type == Block::EnergyGenerator) ++count;
+            return frac(count, 2);
+        }
+        case ObjectiveId::BuildThreeBeacons: {
+            int count = 0;
+            for (const Module& m : g_modules) if (m.type == Block::TerraformerBeacon) ++count;
+            return frac(count, 3);
+        }
         case ObjectiveId::TerraformComplete:
             return frac(distinct_modules_built(), kTerraformModuleTypes) + " tipos";
         case ObjectiveId::UpgradeThreeModules: {

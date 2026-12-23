@@ -38,6 +38,8 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(raylib)
 
 add_executable(TerraForma WIN32
+  src/frontend_art.cpp
+  src/scene_effects.cpp
   src/main.cpp
   src/math_core.cpp
   src/noise.cpp

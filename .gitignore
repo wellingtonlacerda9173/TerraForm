@@ -2,6 +2,7 @@
 /Build/
 /build/
 /BuildAgent/
+/BuildVerify/
 /out/
 *.obj
 *.pdb

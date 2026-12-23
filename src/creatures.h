@@ -142,6 +142,7 @@ struct Creature {
     // Telegrafe: > 0 significa "golpe carregando". O som toca no inicio da carga e o dano so' sai
     // no fim - e' o que da ao jogador a chance de sair de perto, sobretudo dos pesados.
     float windup = 0.0f;
+    float attack_dir_x = 1.0f, attack_dir_z = 0.0f;
     // Ataque a distancia: cronometro proprio, separado do golpe corpo-a-corpo. Assim um Brute pode
     // estar recarregando o lob enquanto ainda golpeia de perto, sem os dois se atrapalharem.
     float ranged_cd = 0.0f;

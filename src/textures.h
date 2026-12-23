@@ -126,6 +126,7 @@ struct UvRect {
 // pixel-space rectangles (render_quad_tex's DrawTexturePro path in render_primitives.cpp) can
 // convert atlas_uv()'s normalized output without duplicating the atlas layout constant.
 constexpr int kAtlasSizePx = 256;
+constexpr int kTextureAtlasSizePx = kAtlasSizePx * 4;
 
 // Returns the tile's texture-atlas rectangle as normalized (0..1) UV coordinates, in the
 // same bottom-origin convention the original OpenGL fixed-function code used (see
@@ -161,6 +162,9 @@ BlockTex block_tex(Block b);
 
 // ============= Block Colors =============
 void block_color(Block b, int y, int world_h, float& r, float& g, float& bl, float& a);
+
+// Continuous regional variation shared by the near and cached terrain passes.
+void terrain_regional_tint(Block b, int x, int z, float& r, float& g, float& blue);
 
 // ============= Arte de ICONE (inventario/UI) =============
 // Igual a block_tex() para quase tudo, MAS devolve a silhueta de item (ItemIron..ItemPistol) pros

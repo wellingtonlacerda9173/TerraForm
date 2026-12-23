@@ -134,16 +134,16 @@ void render_quad_tex(float x, float y, float w, float h, Tile tile, float tint_r
     UvRect uv = atlas_uv(tile);
     Texture2D atlas_tex{};
     atlas_tex.id = g_tex_atlas;
-    atlas_tex.width = kAtlasSizePx;
-    atlas_tex.height = kAtlasSizePx;
+    atlas_tex.width = kTextureAtlasSizePx;
+    atlas_tex.height = kTextureAtlasSizePx;
     atlas_tex.mipmaps = 1;
     atlas_tex.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
 
     Rectangle src;
-    src.x = uv.u0 * (float)kAtlasSizePx;
-    src.width = (uv.u1 - uv.u0) * (float)kAtlasSizePx;
-    src.y = uv.v1 * (float)kAtlasSizePx;
-    src.height = -(uv.v1 - uv.v0) * (float)kAtlasSizePx;
+    src.x = uv.u0 * (float)kTextureAtlasSizePx;
+    src.width = (uv.u1 - uv.u0) * (float)kTextureAtlasSizePx;
+    src.y = uv.v1 * (float)kTextureAtlasSizePx;
+    src.height = -(uv.v1 - uv.v0) * (float)kTextureAtlasSizePx;
 
     Rectangle dst{x, y, w, h};
     DrawTexturePro(atlas_tex, src, dst, {0.0f, 0.0f}, 0.0f, color_f(tint_r, tint_g, tint_b, a));

@@ -55,6 +55,26 @@ constexpr float kDespawnDist = 150.0f;
 constexpr size_t kMaxCreatureProjectiles = 48;
 constexpr float kRespawnGraceSeconds = 5.0f;
 
+// Natural attack timing and reach are shared by the animation and hit test.
+float contact_windup(const Creature& c, const EnemyArchetype& a) {
+    return c.type == EnemyType::Crawler ? 0.42f : a.attack_windup;
+}
+
+float contact_reach(const Creature& c, const EnemyArchetype& a) {
+    if (c.type == EnemyType::Brute) return a.attack_range * 1.65f;
+    return a.attack_range * 1.25f;
+}
+
+bool contact_contains(const Creature& c, const EnemyArchetype& a, float dx, float dz) {
+    float d2 = dx * dx + dz * dz;
+    float reach = contact_reach(c, a);
+    if (d2 > reach * reach) return false;
+    if (c.type == EnemyType::Brute || d2 < 0.01f) return true;
+    float forward = (dx * c.attack_dir_x + dz * c.attack_dir_z) / std::sqrt(d2);
+    float cone = c.type == EnemyType::Stalker ? -0.25f : 0.35f;
+    return forward >= cone;
+}
+
 // Alcance/raio de acerto/dano/cadencia/duracao do traco agora vivem em kWeaponTiers (mais abaixo),
 // uma linha por nivel da arma - os valores do Mk I sao exatamente os que eram estas constantes.
 constexpr float kMuzzleFlashDuration = 0.08f;
@@ -482,6 +502,12 @@ void update_creatures(float dt) {
         // Durante a carga do golpe a criatura NAO se move: e' o que torna o telegrafe util - da
         // pra sair de perto de um Brute nos 0.8s em que ele esta se preparando.
         float move_mul = (c.windup > 0.0f) ? 0.0f : 1.0f;
+        // Crawlers spring forward during the final part of their preparation.
+        if (c.type == EnemyType::Crawler && c.windup > 0.0f && c.windup < 0.20f) {
+            tx_move = c.x + c.attack_dir_x * 2.0f;
+            tz_move = c.z + c.attack_dir_z * 2.0f;
+            move_mul = 1.2f;
+        }
         // Recuo do impacto tambem freia (proporcional a flinch_scale: quase nada num Brute).
         if (c.flinch > 0.0f) move_mul *= (1.0f - a.flinch_scale * 0.75f);
 
@@ -517,7 +543,8 @@ void update_creatures(float dt) {
         // caminha ate o alvo a turn_rate rad/s, entao o Brute (1.4) leva mais de 2s pra dar meia
         // volta - e' o que faz ele parecer pesado em vez de um cursor girando.
         float want_yaw;
-        if (c.state == Creature::State::Chasing) want_yaw = std::atan2(dz, dx);
+        if (c.windup > 0.0f) want_yaw = std::atan2(c.attack_dir_z, c.attack_dir_x);
+        else if (c.state == Creature::State::Chasing) want_yaw = std::atan2(dz, dx);
         else if (std::fabs(c.vel_x) + std::fabs(c.vel_z) > 0.05f) want_yaw = std::atan2(c.vel_z, c.vel_x);
         else want_yaw = c.yaw;
         float dyaw = want_yaw - c.yaw;
@@ -642,8 +669,8 @@ void update_creatures(float dt) {
                 // sair de perto durante a carga faz o golpe passar em branco.
                 float now2 = (g_player.pos.x - c.x) * (g_player.pos.x - c.x) +
                              (g_player.pos.y - c.z) * (g_player.pos.y - c.z);
-                float reach = a.attack_range * 1.25f;
-                if (!graced && now2 <= reach * reach) {
+                if (!graced && now2 <= contact_reach(c, a) * contact_reach(c, a) &&
+                    contact_contains(c, a, g_player.pos.x - c.x, g_player.pos.y - c.z)) {
                     g_player.hp -= a.contact_damage;
                     // Feedback de dano no jogador: som + flash direcional no HUD (ver
                     // g_player_hit_* abaixo), nao apenas o numero de HP caindo.
@@ -662,8 +689,11 @@ void update_creatures(float dt) {
                 }
             }
         } else if (!graced && c.contact_cooldown <= 0.0f &&
-                   dist2 <= a.attack_range * a.attack_range) {
-            c.windup = a.attack_windup;
+                   dist2 <= contact_reach(c, a) * contact_reach(c, a)) {
+            float dist = std::sqrt(std::max(0.0001f, dist2));
+            c.attack_dir_x = dx / dist;
+            c.attack_dir_z = dz / dist;
+            c.windup = contact_windup(c, a);
             c.contact_cooldown = a.attack_cooldown;
             play_creature_windup_sound(a.sound_pitch);
         }
@@ -939,14 +969,56 @@ void render_creatures() {
             }
         }
 
+        // Species-specific anatomy follows the body frame and gait.
+        if (c.type == EnemyType::Crawler) {
+            for (int k = 0; k < 3; ++k) {
+                float tail = -0.43f - k * 0.16f;
+                float sway = std::sin(c.gait_phase * 6.2831853f - k * 0.7f) * 0.035f;
+                B(tail, 0.46f - k * 0.035f, sway, 0.19f, 0.16f - k * 0.025f,
+                  0.32f - k * 0.065f, a.plate_r, a.plate_g, a.plate_b);
+            }
+        } else if (c.type == EnemyType::Stalker) {
+            for (float side : {-1.0f, 1.0f}) {
+                B(-0.12f, 0.96f, side * 0.22f, 0.18f, 0.32f, 0.09f,
+                  a.plate_r, a.plate_g, a.plate_b);
+                E(-0.10f, 1.08f, side * 0.27f, 0.08f, 0.09f, 0.025f,
+                  a.eye_r, a.eye_g, a.eye_b);
+            }
+        } else if (c.type == EnemyType::Brute) {
+            for (float side : {-1.0f, 1.0f}) {
+                B(0.0f, 0.71f, side * 0.43f, 0.48f, 0.26f, 0.20f,
+                  a.plate_r, a.plate_g, a.plate_b);
+                for (int k = 0; k < 3; ++k)
+                    B(-0.18f + k * 0.16f, 0.86f, side * 0.43f, 0.09f, 0.09f, 0.17f,
+                      a.body_r, a.body_g, a.body_b);
+            }
+        } else if (c.type == EnemyType::Alpha) {
+            for (int k = 0; k < 4; ++k) {
+                float f = -0.36f + k * 0.19f;
+                B(f, 0.86f, 0.0f, 0.12f, 0.19f, 0.30f, a.plate_r, a.plate_g, a.plate_b);
+                E(f, 0.97f, 0.0f, 0.055f, 0.035f, 0.16f, a.eye_r, a.eye_g, a.eye_b);
+            }
+        }
+
         // TELEGRAFE DO GOLPE: enquanto carrega, um anel cresce no chao e o corpo se abaixa. E' o
         // aviso que da ao jogador a chance de sair - sobretudo do Brute, cuja carga dura 0.8s.
         if (c.windup > 0.0f) {
-            float w = 1.0f - clamp01(c.windup / std::max(0.01f, a.attack_windup));
+            float w = 1.0f - clamp01(c.windup / std::max(0.01f, contact_windup(c, a)));
+            float reach = contact_reach(c, a);
             rlSetBlendMode(RL_BLEND_ADDITIVE);
             rlDisableDepthMask();
-            render_glow_disc_3d({cx, c.y + 0.05f, cz}, (0.4f + w * 0.9f) * S,
-                                1.0f, 0.45f, 0.22f, (1.0f - w) * 0.45f, 16);
+            render_glow_disc_3d({cx, c.y + 0.05f, cz}, reach * (0.25f + 0.75f * w),
+                                1.0f, 0.45f, 0.22f, 0.18f + 0.28f * w, 20);
+            if (c.type != EnemyType::Brute) {
+                float angle = c.type == EnemyType::Stalker ? 1.82f : 1.21f;
+                float yaw = std::atan2(c.attack_dir_z, c.attack_dir_x);
+                for (float side : {-1.0f, 1.0f}) {
+                    float dir = yaw + side * angle;
+                    render_line_3d({cx, c.y + 0.07f, cz},
+                                   {cx + std::cos(dir) * reach, c.y + 0.07f, cz + std::sin(dir) * reach},
+                                   1.0f, 0.58f, 0.25f, 0.45f);
+                }
+            }
             rlEnableDepthMask();
             rlSetBlendMode(RL_BLEND_ALPHA);
         }

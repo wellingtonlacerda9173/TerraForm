@@ -5,6 +5,7 @@
 #include "noise.h"       // lerp
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -16,10 +17,33 @@ extern float g_water_res;
 extern float g_temperature;
 extern float g_atmosphere;
 
+static float terrain_color_noise(int x, int z, int scale) {
+    auto sample = [](int a, int b) {
+        uint32_t h = (uint32_t)a * 374761393u + (uint32_t)b * 668265263u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return (float)((h ^ (h >> 16)) & 65535u) / 65535.0f;
+    };
+    int ix = x / scale, iz = z / scale;
+    float u = (float)(x % scale) / scale, v = (float)(z % scale) / scale;
+    u = u * u * (3.0f - 2.0f * u);
+    v = v * v * (3.0f - 2.0f * v);
+    return lerp(lerp(sample(ix, iz), sample(ix + 1, iz), u),
+                lerp(sample(ix, iz + 1), sample(ix + 1, iz + 1), u), v);
+}
+
+void terrain_regional_tint(Block b, int x, int z, float& r, float& g, float& blue) {
+    if (b != Block::Sand && b != Block::Dirt && b != Block::Stone && b != Block::Grass) return;
+    float n = 0.65f * terrain_color_noise(x, z, 48) + 0.35f * terrain_color_noise(x, z, 13);
+    float tone = 0.82f + 0.18f * n;
+    r *= tone * (0.96f + 0.04f * n);
+    g *= tone;
+    blue *= tone * (1.04f - 0.04f * n);
+}
+
 // ============= Block Colors =============
 void block_color(Block b, int y, int world_h, float& r, float& g, float& bl, float& a) {
     a = 1.0f;
-    float life = clamp01((g_oxygen * 0.75f + g_water_res * 0.25f) / 100.0f);
+    float life = clamp01(g_atmosphere / 80.0f);
     float temp_factor = clamp01((g_temperature + 60.0f) / 80.0f); // -60 to +20 mapped to 0-1
 
     switch (b) {
@@ -34,7 +58,7 @@ void block_color(Block b, int y, int world_h, float& r, float& g, float& bl, flo
         }
         case Block::Dirt:  r = 0.55f; g = 0.35f; bl = 0.18f; break;  // Mais claro
         case Block::Stone: r = 0.35f; g = 0.38f; bl = 0.42f; break;  // Mais escuro
-        case Block::Sand:  r = 0.95f; g = 0.80f; bl = 0.45f; break;  // Mais amarelo
+        case Block::Sand:  r = 0.88f; g = 0.57f; bl = 0.34f; break;
         case Block::Water: {
             float w0r = 0.15f, w0g = 0.20f, w0b = 0.35f;  // Murky escuro
             float w1r = 0.08f, w1g = 0.30f, w1b = 0.70f;  // Clear blue saturado
@@ -301,7 +325,7 @@ static void tile_generate_all(std::vector<uint8_t>& atlas) {
     // verdade, nao um "TV sem sinal".
     tile_noise_2layer(atlas, Tile::Dirt, c8(132, 88, 48), 16, 20, 0x20u);
     tile_noise_2layer(atlas, Tile::Stone, c8(110, 114, 120), 14, 16, 0x21u);
-    tile_noise_2layer(atlas, Tile::Sand, c8(222, 194, 104), 12, 10, 0x22u);
+    tile_noise_2layer(atlas, Tile::Sand, c8(188, 111, 72), 18, 14, 0x22u);
 
     // Variantes do mesmo material, so' trocando a semente do ruido: mesma cor base, mesma
     // amplitude, arranjo diferente. Nao sao materiais novos - block_tex() continua devolvendo
@@ -312,9 +336,9 @@ static void tile_generate_all(std::vector<uint8_t>& atlas) {
     tile_noise_2layer(atlas, Tile::StoneV1, c8(110, 114, 120), 14, 16, 0xB4u);
     tile_noise_2layer(atlas, Tile::StoneV2, c8(110, 114, 120), 14, 16, 0x6Fu);
     tile_noise_2layer(atlas, Tile::StoneV3, c8(110, 114, 120), 14, 16, 0xD8u);
-    tile_noise_2layer(atlas, Tile::SandV1,  c8(222, 194, 104), 12, 10, 0xC5u);
-    tile_noise_2layer(atlas, Tile::SandV2,  c8(222, 194, 104), 12, 10, 0x71u);
-    tile_noise_2layer(atlas, Tile::SandV3,  c8(222, 194, 104), 12, 10, 0xE9u);
+    tile_noise_2layer(atlas, Tile::SandV1,  c8(188, 111, 72), 18, 14, 0xC5u);
+    tile_noise_2layer(atlas, Tile::SandV2,  c8(188, 111, 72), 18, 14, 0x71u);
+    tile_noise_2layer(atlas, Tile::SandV3,  c8(188, 111, 72), 18, 14, 0xE9u);
 
     // Agua (4 frames)
     for (int f = 0; f < 4; ++f) {
@@ -710,15 +734,44 @@ void init_texture_atlas() {
     std::vector<uint8_t> pixels;
     tile_generate_all(pixels);
 
+    // Preserve the logical atlas layout while adding detail to natural surfaces.
+    constexpr int scale = kTextureAtlasSizePx / kAtlasSizePx;
+    std::vector<uint8_t> detailed((size_t)kTextureAtlasSizePx * kTextureAtlasSizePx * 4);
+    auto natural = [](int id) {
+        return id == (int)Tile::GrassTop || id == (int)Tile::GrassSide ||
+               id == (int)Tile::Dirt || id == (int)Tile::Stone || id == (int)Tile::Sand ||
+               (id >= (int)Tile::DirtV1 && id <= (int)Tile::SandV3);
+    };
+    for (int y = 0; y < kTextureAtlasSizePx; ++y) {
+        for (int x = 0; x < kTextureAtlasSizePx; ++x) {
+            int sx = x / scale, sy = y / scale;
+            int id = (sy / kAtlasTileSize) * kAtlasTilesPerRow + sx / kAtlasTileSize;
+            size_t src = (size_t)(sy * kAtlasSizePx + sx) * 4;
+            size_t dst = (size_t)(y * kTextureAtlasSizePx + x) * 4;
+            float variation = 0.0f;
+            if (natural(id)) {
+                float u = (float)(x % (kAtlasTileSize * scale)) / scale;
+                float v = (float)(y % (kAtlasTileSize * scale)) / scale;
+                // Fine grains and gently curved sediment layers remain stable per tile.
+                float grain = (float)(noise2_u32(x, y, 9187u) & 255u) / 255.0f - 0.5f;
+                float layer = std::sin(v * 1.7f + std::sin(u * 0.43f + id) * 1.8f);
+                float patches = std::sin(u * 0.72f + id) * std::cos(v * 0.63f - id);
+                variation = grain * 17.0f + layer * 5.0f + patches * 10.0f;
+            }
+            for (int c = 0; c < 3; ++c)
+                detailed[dst + c] = (uint8_t)std::clamp((int)(pixels[src + c] + variation), 0, 255);
+            detailed[dst + 3] = pixels[src + 3];
+        }
+    }
     Image img{};
-    img.data = pixels.data();
-    img.width = kAtlasSizePx;
-    img.height = kAtlasSizePx;
+    img.data = detailed.data();
+    img.width = kTextureAtlasSizePx;
+    img.height = kTextureAtlasSizePx;
     img.mipmaps = 1;
     img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
 
     Texture2D tex = LoadTextureFromImage(img); // copies pixels into a GPU texture
-    SetTextureFilter(tex, TEXTURE_FILTER_POINT);   // matches the old GL_NEAREST
+    SetTextureFilter(tex, TEXTURE_FILTER_BILINEAR);
     SetTextureWrap(tex, TEXTURE_WRAP_CLAMP);       // matches the old GL_CLAMP
     g_tex_atlas = tex.id;
 }

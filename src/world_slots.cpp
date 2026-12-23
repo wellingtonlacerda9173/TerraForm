@@ -37,13 +37,25 @@ unsigned world_seed_now() {
     return (unsigned)(GetTime() * 1000000.0);
 }
 
-void draw_loading_screen(const char* message) {
+static bool g_show_world_loading = false;
+
+void report_world_loading(const char* message, float progress) {
+    if (g_show_world_loading) draw_loading_screen(message, progress);
+}
+
+void draw_loading_screen(const char* message, float progress) {
     int win_w = GetScreenWidth();
     int win_h = GetScreenHeight();
     BeginDrawing();
-    ClearBackground(Color{8, 10, 14, 255});
-    float text_w = estimate_text_w_px(message);
-    draw_text((float)win_w * 0.5f - text_w * 0.5f, (float)win_h * 0.5f - 8.0f, message, 0.80f, 0.86f, 0.98f, 1.0f);
+    DrawRectangleGradientV(0, 0, win_w, win_h, Color{9, 19, 34, 255}, Color{27, 21, 32, 255});
+    float x = win_w * 0.12f, y = win_h * 0.68f, width = win_w * 0.76f;
+    DrawRectangle((int)x, (int)(y - 95), 4, 75, Color{68, 198, 220, 255});
+    DrawTextEx(GetFontDefault(), "TERRAFORMA", Vector2{x + 18, y - 96}, 32, 2, RAYWHITE);
+    DrawTextEx(GetFontDefault(), message, Vector2{x + 18, y - 46}, 20, 1, Color{165, 204, 218, 255});
+    DrawRectangle((int)x, (int)y, (int)width, 5, Color{38, 57, 72, 255});
+    if (progress >= 0.0f) {
+        DrawRectangle((int)x, (int)y, (int)(width * std::clamp(progress, 0.0f, 1.0f)), 5, Color{68, 198, 220, 255});
+    }
     EndDrawing();
 }
 
@@ -95,14 +107,17 @@ void start_new_world(unsigned seed) {
     delete g_world;
     // A geracao e' sincrona (World::gen() roda dentro do construtor) e o mapa e' grande, entao um
     // frame com a mensagem antes da chamada bloqueante - senao parece que o jogo travou.
-    draw_loading_screen("Gerando mundo...");
+    g_show_world_loading = true;
+    draw_loading_screen("Alocando terreno...", 0.05f);
     g_world = new World(kWorldWidth, kWorldHeight, seed);
+    draw_loading_screen("Montando a base...", 0.95f);
 
     // Ordem load-bearing: spawn_player_new_game() chama reset_objectives()/reset_creature_state()/
     // reset_poi_discovery() ANTES de generate_base(), e generate_base() marca coisas como
     // construidas. Ver a nota em player_physics.cpp. Por isso o reset transitorio vem DEPOIS -
     // invertido, ele apagaria o que generate_base() acabou de montar (os slots do anel inclusive).
     spawn_player_new_game(*g_world);
+    g_show_world_loading = false;
 
     reset_transient_session_state();
 

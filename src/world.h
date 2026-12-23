@@ -28,6 +28,7 @@ static constexpr int kWorldHeight = 1536;
 // lookup de nome de funcao livre (sem ADL, so' recebe ints) segue a ordem normal de
 // declaracao no arquivo mesmo dentro de um corpo de metodo inline de classe.
 void terrain_mesh_mark_dirty(int tile_x, int tile_y);
+void report_world_loading(const char* message, float progress);
 
 struct World {
     // Empilhamento de blocos construidos (torres/paredes) - aditivo sobre o modelo de
@@ -51,7 +52,7 @@ struct World {
     std::vector<uint8_t> stack_height; // w*h, quantidade de camadas extras por coluna (0 = sem pilha)
     std::vector<Block> stack_blocks;   // w*h*kMaxStackExtra, camada L da coluna idx em stack_blocks[idx*kMaxStackExtra+L]
 
-    World(int W, int H, unsigned s)
+    World(int W, int H, unsigned s, bool generate = true)
         : w(W)
         , h(H)
         , seed(s)
@@ -61,7 +62,7 @@ struct World {
         , surface_y((size_t)W, H / 2)
         , stack_height((size_t)W * (size_t)H, 0)
         , stack_blocks((size_t)W * (size_t)H * (size_t)kMaxStackExtra, Block::Air) {
-        gen();
+        if (generate) gen();
     }
 
     bool in_bounds(int x, int y) const { return x >= 0 && y >= 0 && x < w && y < h; }

@@ -84,8 +84,8 @@ void prop_meshes_init() {
         // g_tex_atlas so guarda o id, e o resto dos campos e' conhecido de sobra.
         Texture2D atlas_tex{};
         atlas_tex.id = g_tex_atlas;
-        atlas_tex.width = kAtlasSizePx;
-        atlas_tex.height = kAtlasSizePx;
+        atlas_tex.width = kTextureAtlasSizePx;
+        atlas_tex.height = kTextureAtlasSizePx;
         atlas_tex.mipmaps = 1;
         atlas_tex.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
         g_prop_material.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_tex;

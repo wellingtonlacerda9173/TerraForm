@@ -25,6 +25,8 @@ namespace {
 // enviado. has_mesh=false = nunca construido (chunk fora do alcance ate agora ou mundo novo).
 struct TerrainChunk {
     Mesh mesh{};
+    Vec3 bounds_center{};
+    float bounds_radius = 0.0f;
     bool has_mesh = false;
     bool dirty = true;
     double built_time = -1000.0;
@@ -45,8 +47,8 @@ constexpr int kMaxRebuildsPerFrame = 4;
 // Nevoa/iluminacao dependem de posicao da camera/hora do dia (mudam todo frame) - um chunk
 // distante e' reconstruido de novo depois desse tempo OU se o jogador andou o bastante perto
 // dele, pra nao "congelar" a neblina/luz no valor de quando foi construido pela ultima vez.
-constexpr float kChunkRefreshSeconds = 3.0f;
-constexpr float kChunkRefreshPlayerMoveTiles = 24.0f;
+constexpr float kChunkRefreshSeconds = 8.0f;
+constexpr float kChunkRefreshPlayerMoveTiles = 32.0f;
 
 int chunk_index(int cx, int cz) { return cz * g_chunks_w + cx; }
 
@@ -76,8 +78,8 @@ void ensure_chunks_for_world() {
         // RGBA8).
         Texture2D atlas_tex{};
         atlas_tex.id = g_tex_atlas;
-        atlas_tex.width = kAtlasSizePx;
-        atlas_tex.height = kAtlasSizePx;
+        atlas_tex.width = kTextureAtlasSizePx;
+        atlas_tex.height = kTextureAtlasSizePx;
         atlas_tex.mipmaps = 1;
         atlas_tex.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
         g_terrain_material.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_tex;
@@ -218,6 +220,7 @@ void bake_tile(MeshBuild& mb, int tx, int tz, float rpy) {
     float alt_shade = 0.90f + 0.10f * clamp01(base_y / 18.0f);
     float shade = slope_shade * alt_shade;
     tint_r *= shade; tint_g *= shade; tint_b *= shade;
+    terrain_regional_tint(surface, tx, tz, tint_r, tint_g, tint_b);
 
     // Lava emissiva - MESMA regra do loop de perto (main.cpp): nao escurece por
     // inclinacao/altitude nem pela noite, senao um campo de lava distante ficava marrom
@@ -385,6 +388,15 @@ void build_chunk(TerrainChunk& chunk, int cx, int cz, int player_tile_x, int pla
     }
 
     Mesh mesh{};
+    Vec3 lo{mb.positions[0], mb.positions[1], mb.positions[2]};
+    Vec3 hi = lo;
+    for (size_t i = 3; i < mb.positions.size(); i += 3) {
+        lo.x = std::min(lo.x, mb.positions[i]); hi.x = std::max(hi.x, mb.positions[i]);
+        lo.y = std::min(lo.y, mb.positions[i + 1]); hi.y = std::max(hi.y, mb.positions[i + 1]);
+        lo.z = std::min(lo.z, mb.positions[i + 2]); hi.z = std::max(hi.z, mb.positions[i + 2]);
+    }
+    chunk.bounds_center = vec3_scale(vec3_add(lo, hi), 0.5f);
+    chunk.bounds_radius = vec3_length(vec3_sub(hi, lo)) * 0.5f + 1.0f;
     mesh.vertexCount = (int)(mb.positions.size() / 3);
     mesh.triangleCount = (int)(mb.indices.size() / 3);
     mesh.vertices = (float*)malloc(mb.positions.size() * sizeof(float));
@@ -463,6 +475,14 @@ int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radiu
     static std::vector<VisibleChunk> visible;
     visible.clear();
 
+    Vec3 forward = vec3_normalize(vec3_sub(g_camera.target, g_camera.position));
+    Vec3 right = vec3_normalize(vec3_cross(forward, g_camera.up));
+    Vec3 up = vec3_cross(right, forward);
+    float tan_v = std::tan(kCameraFovDegrees * kPi / 360.0f);
+    float tan_h = tan_v * (float)GetScreenWidth() / (float)std::max(1, GetScreenHeight());
+    float pad_v = std::sqrt(1.0f + tan_v * tan_v);
+    float pad_h = std::sqrt(1.0f + tan_h * tan_h);
+
     for (int cz = cz0; cz <= cz1; ++cz) {
         for (int cx = cx0; cx <= cx1; ++cx) {
             // "far?" decidido via terrain_mesh_tile_is_far() - a MESMA funcao que
@@ -483,8 +503,17 @@ int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radiu
             float d2 = ddx * ddx + ddz * ddz;
             if (d2 > (float)far_r2) continue;
 
-            visible.push_back({cx, cz});
             TerrainChunk& chunk = g_chunks[chunk_index(cx, cz)];
+            // Keep dirty and unbuilt chunks eligible so edits can expand their bounds.
+            if (chunk.has_mesh && !chunk.dirty && chunk.bounds_radius > 0.0f) {
+                Vec3 relative = vec3_sub(chunk.bounds_center, g_camera.position);
+                float depth = vec3_dot(relative, forward);
+                float radius = chunk.bounds_radius;
+                if (depth < -radius ||
+                    std::fabs(vec3_dot(relative, right)) > depth * tan_h + radius * pad_h ||
+                    std::fabs(vec3_dot(relative, up)) > depth * tan_v + radius * pad_v) continue;
+            }
+            visible.push_back({cx, cz});
             if (chunk_needs_rebuild(chunk, player_tile_x, player_tile_z)) {
                 pending.push_back({cx, cz, d2});
             }

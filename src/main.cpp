@@ -1,4 +1,5 @@
 #include "raylib_platform.h"
+#include "scene_effects.h"
 #include "math_core.h"
 #include "noise.h"
 #include "blocks.h"
@@ -1177,7 +1178,14 @@ static void render_physics_debug_3d() {
 // this file: win32_platform.cpp's WinMain() (the win32_platform extraction stage) calls it
 // from another translation unit now, via its own forward declaration.
 void render_world(int win_w, int win_h) {
+    if (g_state == GameState::Menu) {
+        ClearBackground(Color{8, 16, 29, 255});
+        render_menus(win_w, win_h);
+        return;
+    }
     if (!g_world) return;
+    bool scene_effects_active = g_lighting.enabled &&
+        begin_scene_effects(win_w, win_h, g_lighting.bloom_intensity, g_lighting.vignette_intensity);
 
     // === SETUP 3D ===
     rlViewport(0, 0, win_w, win_h);
@@ -1391,10 +1399,15 @@ void render_world(int win_w, int win_h) {
 
     // === RENDERIZACAO 3D DO MUNDO ===
     
-    int start_x = std::max(0, player_tile_x - view_radius);
-    int end_x = std::min(g_world->w - 1, player_tile_x + view_radius);
-    int start_z = std::max(0, player_tile_z - view_radius);
-    int end_z = std::min(g_world->h - 1, player_tile_z + view_radius);
+    // Distant ground is drawn by the chunk renderer. The immediate pass only
+    // needs the object radius and the full extent of nearby ground chunks.
+    int scan_radius = g_tex_atlas
+        ? std::min(view_radius, std::max(obj_radius, near_radius + kTerrainChunkTiles))
+        : view_radius;
+    int start_x = std::max(0, player_tile_x - scan_radius);
+    int end_x = std::min(g_world->w - 1, player_tile_x + scan_radius);
+    int start_z = std::max(0, player_tile_z - scan_radius);
+    int end_z = std::min(g_world->h - 1, player_tile_z + scan_radius);
     
     // Texturas
     bool use_textures = (g_tex_atlas != 0);
@@ -1429,7 +1442,7 @@ void render_world(int win_w, int win_h) {
                 int ddx = tx - player_tile_x;
                 int ddz = tz - player_tile_z;
                 int dist2 = ddx * ddx + ddz * ddz;
-                if (dist2 > view_radius2) continue; // culling circular
+                if (dist2 > scan_radius * scan_radius) continue; // culling circular
 
                 float base_y = (float)g_world->height_at(tx, tz) * kHeightScale;
 
@@ -1530,6 +1543,7 @@ void render_world(int win_w, int win_h) {
                     tint_r *= shade;
                     tint_g *= shade;
                     tint_b *= shade;
+                    terrain_regional_tint(surface, tx, tz, tint_r, tint_g, tint_b);
                     
                     // Lava e' EMISSIVA: emite a propria luz, entao nao escurece com
                     // inclinacao/altitude nem com a noite (o jogador reclamou que "no escuro
@@ -3064,6 +3078,7 @@ void render_world(int win_w, int win_h) {
         break;
     }
     
+    if (scene_effects_active) end_scene_effects();
     render_hud(win_w, win_h);
 
     // HUD de combate (painel de ameacas + numeros de dano). Tem que vir DEPOIS de render_hud: e'
@@ -3385,6 +3400,17 @@ static void update_meteors(float dt) {
 }
 
 void update_game(float dt) {
+    if (g_state == GameState::Menu) {
+        if (g_toast_time > 0.0f) g_toast_time -= dt;
+        bool esc = key_pressed(KEY_ESCAPE, g_prev_esc);
+        bool enter = key_pressed(KEY_ENTER, g_prev_enter);
+        bool f5 = key_pressed(KEY_F5, g_prev_f5);
+        bool f9 = key_pressed(KEY_F9, g_prev_f9);
+        bool l = key_pressed(KEY_L, g_prev_l);
+        bool q = key_pressed(KEY_Q, g_prev_q);
+        update_menu_input(dt, esc, enter, f5, f9, l, q);
+        return;
+    }
     if (!g_world) return;
 
     // Toast timer

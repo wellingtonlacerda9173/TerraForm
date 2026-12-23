@@ -4,6 +4,8 @@
 #include "blocks.h"              // Block, kBlockTypeCount, is_ground_like
 #include "math_core.h"           // Vec2
 #include "world.h"               // World, g_world, surface_height_at
+#include "world_slots.h"
+#include "noise.h"
 #include "camera.h"              // Camera3D, g_camera, reset_camera_near_player
 #include "player_physics.h"      // Player, g_player, reset_player_physics_runtime, world_to_tile is math_core.h
 #include "items_particles.h"     // Particle/ItemDrop types, g_particles, g_drops
@@ -396,7 +398,9 @@ bool load_game(const char* path) {
     }
     if (!f) return false;
 
-    World* nw = new World((int)w, (int)h, (unsigned)seed);
+    draw_loading_screen("Restaurando mundo salvo...", 0.20f);
+    World* nw = new World((int)w, (int)h, (unsigned)seed, false);
+    init_permutation(seed);
     size_t tile_count = (size_t)w * (size_t)h;
     nw->tiles.assign(tile_count, Block::Air);
     nw->ground.assign(tile_count, Block::Dirt);

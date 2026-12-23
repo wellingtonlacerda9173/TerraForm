@@ -60,9 +60,23 @@ dizer uma versão e o executável dizer outra.
 
 ## Objetivo
 
-Erguer os módulos de energia, água e oxigênio, construir o **Farol Terraformador** e subir o
-indicador `Terraform` no HUD até o planeta ficar habitável. São 10 objetivos principais mais 3
-de legado depois da vitória.
+Construa a rede de energia e os módulos de água, oxigênio e alimentação. Amplie a base com uma
+Oficina e um Habitat. A **Fábrica de CO2** aquece o planeta e aumenta a densidade atmosférica
+enquanto recebe energia. Após o degelo, o **Terraformador** usa água e energia para transformar
+o terreno ao redor. O indicador de terraformação acompanha temperatura, atmosfera e CO2.
+
+A tela de construção mostra os requisitos, custos, reservas e o clima atual. Clique nas
+categorias e nos cartões para selecionar um módulo e clique em Construir ou pressione Enter. A trilha
+de objetivos acompanha a expansão da base até a terraformação, com três metas adicionais após
+a vitória.
+
+Para liberar o Terraformador, construa um Habitat e fabrique componentes mirando a Oficina
+e pressionando `N`. A fabricação conta para o desbloqueio. Mantenha energia e água disponíveis
+para operar os módulos após o degelo.
+
+O terreno combina variação regional de cor com malhas por região e descarte de regiões fora
+da câmera. As criaturas têm anatomia e ataques de contato próprios, com avisos no solo durante
+a preparação.
 
 ## Notas técnicas
 

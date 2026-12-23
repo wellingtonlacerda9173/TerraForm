@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -53,6 +54,7 @@ World* g_world = nullptr;
 // struct World); corpo inalterado, so a assinatura virou out-of-line.
 void World::gen() {
     init_permutation(seed);
+    report_world_loading("Gerando relevo planetario...", 0.12f);
 
     std::fill(tiles.begin(), tiles.end(), Block::Air);
     std::fill(ground.begin(), ground.end(), Block::Dirt);
@@ -97,7 +99,10 @@ void World::gen() {
     static constexpr float kVentLavaRadius = 1.5f;
 
     // === Passo 1: macro shape (continentes, bacias, vales, cordilheiras) ===
-    for (int y = 0; y < h; ++y) {
+    // Each row writes to independent cells. Noise tables are read-only after
+    // init_permutation(), so the expensive first pass can run in parallel.
+    auto generate_rows = [&](int first, int last) {
+    for (int y = first; y < last; ++y) {
         for (int x = 0; x < w; ++x) {
             float fx = (float)x;
             float fy = (float)y;
@@ -175,6 +180,18 @@ void World::gen() {
             biome_map[idx] = biome;
         }
     }
+
+    };
+    unsigned workers = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+    workers = std::min(workers, (unsigned)std::max(1, h / 32));
+    std::vector<std::thread> jobs;
+    for (unsigned i = 1; i < workers; ++i) {
+        int first = (int)((int64_t)h * i / workers);
+        int last = (int)((int64_t)h * (i + 1) / workers);
+        jobs.emplace_back(generate_rows, first, last);
+    }
+    generate_rows(0, h / (int)workers);
+    for (auto& job : jobs) job.join();
 
     // === Passo 1.5: vulcoes (relevo geometrico esparso - cone + cratera no pico, plantado
     // ANTES da erosao pra "assentar" e ficar com bordas naturais, igual as crateras de
@@ -382,6 +399,7 @@ void World::gen() {
         }
     }
 
+    report_world_loading("Modelando a erosao...", 0.38f);
     // === Passo 2: erosao termica (remove "paredes") ===
     if (cfg.thermal_erosion_passes > 0) {
         std::vector<float> delta(cell_count, 0.0f);
@@ -903,6 +921,7 @@ void World::gen() {
         }
     }
 
+    report_world_loading("Distribuindo biomas...", 0.65f);
     // === Passo 5: converter heightmap e definir solo por bioma ===
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
@@ -981,6 +1000,7 @@ void World::gen() {
         }
     }
 
+    report_world_loading("Preparando detalhes do terreno...", 0.80f);
     // === Passo 6: detalhamento (rochas, fendas, pedregulhos, minerios) ===
     for (int y = 1; y < h - 1; ++y) {
         for (int x = 1; x < w - 1; ++x) {
@@ -1395,15 +1415,15 @@ void terraform_step(World& world, int cx, int cy) {
 
         Block g = world.get_ground(x, y);
 
-        if (g == Block::Sand && g_oxygen >= 12.0f && g_water_res >= 12.0f) {
+        if (g == Block::Sand && g_atmosphere >= 15.0f && g_temperature >= 0.0f) {
             set_ground_surface(x, y, Block::Dirt);
             g_surface_dirty = true;
         } else if (g == Block::Dirt && g_phase >= TerraPhase::Habitable &&
-            g_oxygen >= 28.0f && g_water_res >= 18.0f) {
+            g_atmosphere >= 60.0f) {
             set_ground_surface(x, y, Block::Grass);
             g_surface_dirty = true;
         } else if (g == Block::Grass && g_phase >= TerraPhase::Habitable &&
-            g_oxygen >= 45.0f && g_water_res >= 35.0f) {
+            g_atmosphere >= 70.0f) {
             // FLORA POR AMBIENTE E POR FASE. Antes era 2% fixo em qualquer tile de grama: arvore
             // nascia igual num vale umido e numa encosta arida, e a fase Terraformado nao adensava
             // nada. Agora a chance vem de umidade + temperatura + um campo de bosque, e a fase
@@ -1432,33 +1452,13 @@ void terraform_step(World& world, int cx, int cy) {
 }
 
 void recompute_terraform_score(World& world) {
-    int grass_tiles = 0;
-    int tree_tiles = 0;
-    int water_tiles = 0;
-
-    for (int y = 0; y < world.h; ++y) {
-        for (int x = 0; x < world.w; ++x) {
-            Block g = world.get_ground(x, y);
-            if (g == Block::Grass) grass_tiles++;
-            if (g == Block::Water) water_tiles++;
-
-            Block obj = object_block_at(world, x, y);
-            if (obj == Block::Wood) tree_tiles++;
-        }
-    }
-
-    float total = (float)std::max(1, world.w * world.h);
-    float grass = (float)grass_tiles / total;
-    float trees = (float)tree_tiles / total;
-    float water = (float)water_tiles / total;
-
-    float base = grass * 60.0f + trees * 20.0f + water * 20.0f;
-    float env = 0.4f + 0.6f * (0.5f * clamp01(g_oxygen / 100.0f) + 0.5f * clamp01(g_water_res / 100.0f));
-    g_terraform = std::clamp(base * env, 0.0f, 100.0f);
-    // Victory is no longer decided here: objectives.cpp's final milestone
-    // (TerraformComplete, checked via g_phase == TerraPhase::Terraformed) is now the
-    // single source of truth for g_victory, replacing this and update_phase()'s old
-    // redundant, differently-thresholded check below.
+    (void)world;
+    // Global habitability depends on climate, independently of map size and suit
+    // reserves. Local vegetation remains a visible consequence of the climate.
+    float warmth = clamp01((g_temperature + 60.0f) / (kTempTarget + 60.0f));
+    float air = clamp01(g_atmosphere / 80.0f);
+    float greenhouse = clamp01(g_co2_level / 85.0f);
+    g_terraform = 35.0f * warmth + 40.0f * air + 25.0f * greenhouse;
 }
 
 void update_phase() {
