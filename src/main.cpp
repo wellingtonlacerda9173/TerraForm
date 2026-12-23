@@ -180,13 +180,6 @@ int g_base_x = 0;
 int g_base_y = 0;
 bool g_show_build_menu = false;
 int g_build_menu_selection = 0;
-// g_settings_selection/g_pause_selection/g_menu_selection lost "static" here: ui_menu.cpp's
-// render_menus() (button-hover highlighting) and update_menu_input() (click/keyboard
-// handling, the ui_menu extraction stage) read/write them from another translation unit now.
-int g_settings_selection = 0;  // 0=sensibilidade, 1=inverter Y, 2=brilho, 3=escala UI, 4=iluminacao, 5=sombras, 6=bloom, 7=vinheta, 8=voltar
-int g_pause_selection = -1;     // -1=nenhum, 0=continuar, 1=salvar, 2=carregar, 3=config, 4=novo jogo
-int g_menu_selection = -1;      // -1=nenhum, 0=novo jogo, 1=carregar, 2=sair
-
 // Posicao do mouse na tela. g_mouse_x/g_mouse_y/g_mouse_left_clicked lost "static" here:
 // ui_hud.cpp's render_hud() (extracted this stage - hotbar slot hit-testing, crosshair)
 // needs external linkage to read them - same pattern as g_oxygen/g_water_res/etc. in
@@ -324,10 +317,6 @@ bool g_prev_rmb = false;
 static bool g_prev_esc = false;
 static bool g_prev_enter = false;
 bool g_prev_e = false;  // Tecla de interacao (top-down)
-static bool g_prev_f5 = false;
-static bool g_prev_f9 = false;
-static bool g_prev_l = false;
-static bool g_prev_q = false;
 static bool g_prev_f3 = false;
 static bool g_prev_f6 = false;
 static bool g_prev_f7 = false;
@@ -531,9 +520,6 @@ SESSION_STATE(g_base_x);
 SESSION_STATE(g_base_y);
 SESSION_STATE(g_show_build_menu);
 SESSION_STATE(g_build_menu_selection);
-SESSION_STATE(g_settings_selection);
-SESSION_STATE(g_pause_selection);
-SESSION_STATE(g_menu_selection);
 SESSION_STATE(g_mouse_x);
 SESSION_STATE(g_mouse_y);
 SESSION_STATE(g_mouse_left_clicked);
@@ -3145,12 +3131,13 @@ void render_world(int win_w, int win_h) {
     }
     
     if (scene_effects_active) end_scene_effects();
-    render_hud(win_w, win_h);
+    // Menu aberto nao tem HUD por baixo.
+    if (!menu_covers_screen()) render_hud(win_w, win_h);
 
     // HUD de combate (painel de ameacas + numeros de dano). Tem que vir DEPOIS de render_hud: e'
     // render_hud que troca a projecao pra ortho 2D. Chamado antes, o painel era desenhado com a
     // projecao PERSPECTIVA ainda ativa - por isso a barra de vida "nao aparecia corretamente".
-    if (!g_hide_hud) render_creature_hud(win_w, win_h);
+    if (!g_hide_hud && !menu_covers_screen()) render_creature_hud(win_w, win_h);
 
     // Linha de diagnostico de desempenho: FPS real, raio de visao/paredes, paredes desenhadas
     // neste frame e a escala adaptativa de qualidade. Foi o que identificou a causa raiz do
@@ -3331,13 +3318,7 @@ static void update_meteors(float dt) {
 void update_game(float dt) {
     if (g_state == GameState::Menu) {
         if (g_toast_time > 0.0f) g_toast_time -= dt;
-        bool esc = key_pressed(KEY_ESCAPE, g_prev_esc);
-        bool enter = key_pressed(KEY_ENTER, g_prev_enter);
-        bool f5 = key_pressed(KEY_F5, g_prev_f5);
-        bool f9 = key_pressed(KEY_F9, g_prev_f9);
-        bool l = key_pressed(KEY_L, g_prev_l);
-        bool q = key_pressed(KEY_Q, g_prev_q);
-        update_menu_input(dt, esc, enter, f5, f9, l, q);
+        update_menu_input(dt);
         return;
     }
     if (!g_world) return;
@@ -3382,10 +3363,6 @@ void update_game(float dt) {
     // Hotkey states
     bool esc_pressed = key_pressed(KEY_ESCAPE, g_prev_esc);
     bool enter_pressed = key_pressed(KEY_ENTER, g_prev_enter);
-    bool f5_pressed = key_pressed(KEY_F5, g_prev_f5);
-    bool f9_pressed = key_pressed(KEY_F9, g_prev_f9);
-    bool l_pressed = key_pressed(KEY_L, g_prev_l);
-    bool q_pressed = key_pressed(KEY_Q, g_prev_q);
     bool f3_pressed = key_pressed(KEY_F3, g_prev_f3);
     bool f6_pressed = key_pressed(KEY_F6, g_prev_f6);
     bool f7_pressed = key_pressed(KEY_F7, g_prev_f7);
@@ -3502,7 +3479,7 @@ void update_game(float dt) {
     // "return;" became "return true;" (this frame's input was fully consumed by a menu
     // screen), with a final "return false;" added for the Playing state (no menu state
     // matched - fall through to this file's own Playing-state input code below).
-    if (update_menu_input(dt, esc_pressed, enter_pressed, f5_pressed, f9_pressed, l_pressed, q_pressed)) return;
+    if (update_menu_input(dt)) return;
 
     // Playing state
     

@@ -97,6 +97,15 @@ struct GameSettings {
     bool lighting_shadows_enabled = true;
     float lighting_bloom_intensity = 0.55f;
     float lighting_vignette_intensity = 0.30f;
+
+    int difficulty = 1;               // 0 facil, 1 normal, 2 dificil
+    bool mouse_look_always = false;   // desligado: a camera so' gira com o botao do meio (pedido do jogador)
+    bool camera_shake = true;
+    bool hud_always_visible = false;
+    int subtitles = 1;                // 0 desligadas, 1 normais, 2 grandes
+    int graphics_quality = 1;         // 0 baixa, 1 media, 2 alta
+    bool fullscreen = true;
+    bool vsync = true;
 };
 
 // ---- Floating collect popup (g_collect_popups vector now owned by game_state.cpp) ----

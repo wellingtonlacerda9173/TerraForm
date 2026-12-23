@@ -42,6 +42,8 @@ FetchContent_Declare(
   GIT_TAG 5.5
 )
 FetchContent_MakeAvailable(raylib)
+# O fundo do titulo e' JPG, desligado por padrao na raylib.
+target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_JPG=1)
 
 # ---- Fontes ----
 # O jogo inteiro mora na biblioteca terraforma_core, usada por dois executaveis: o jogo e os testes.
@@ -66,6 +68,7 @@ endif()
 
 if(MSVC)
   target_compile_definitions(terraforma_core PUBLIC _CRT_SECURE_NO_WARNINGS)
+  target_compile_options(terraforma_core PUBLIC /utf-8)   # textos da interface com acento
   # opengl32/gdi32/user32/kernel32 removed: raylib's own CMake target already provides these
   # as transitive/interface link dependencies (confirmed via an actual build in this session -
   # they appear in the real link command even without an explicit entry here). Keeping our own

@@ -403,7 +403,7 @@ bool load_game(const char* path) {
     }
     if (!f) return false;
 
-    draw_loading_screen("Restaurando mundo salvo...", 0.20f);
+    draw_loading_screen(0.20f);
     World* nw = new World((int)w, (int)h, (unsigned)seed, false);
     init_permutation(seed);
     size_t tile_count = (size_t)w * (size_t)h;
@@ -433,7 +433,7 @@ bool load_game(const char* path) {
             nw->tiles[i] = (tv < (uint8_t)kBlockTypeCount) ? (Block)tv : Block::Air;
 
             int16_t hh = raw_h[i];
-            nw->heightmap[i] = (int16_t)std::clamp((int)hh, 0, 256);
+            nw->heightmap[i] = (int16_t)std::clamp((int)hh, 0, kMaxTerrainUnits);
         }
     } else {
         // v1..v4: apenas tiles (mundo era "plano").

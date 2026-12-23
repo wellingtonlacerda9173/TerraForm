@@ -11,6 +11,7 @@
 #include "modules_building.h"
 #include "objectives.h"
 #include "player_physics.h"
+#include "ui_menu.h"
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
 #include "verify_places.h"
 #include "world.h"
@@ -19,6 +20,7 @@
 #include <cstring>
 
 extern float g_day_time;
+extern float g_player_oxygen;
 extern float g_base_energy, g_base_water, g_base_oxygen, g_base_food;
 extern float g_temperature, g_co2_level, g_atmosphere;
 extern TerraPhase g_phase;
@@ -298,8 +300,34 @@ void prepare_settings() {
     g_state = GameState::Settings;
 }
 
+void prepare_worlds() {
+    g_state = GameState::Menu;
+    menu_preview_worlds(false);
+}
+
+void prepare_new_world() {
+    g_state = GameState::Menu;
+    menu_preview_worlds(true);
+}
+
+void prepare_pause_confirm() {
+    prepare_pause();
+    menu_preview_exit_confirm();
+}
+
+void prepare_loading() {
+    g_state = GameState::Menu;
+    menu_preview_loading(0.62f);
+}
+
+void prepare_settings_game() { prepare_settings(); menu_preview_settings(0, 1); }
+void prepare_settings_video() { prepare_settings(); menu_preview_settings(1, 4); }
+void prepare_settings_audio() { prepare_settings(); menu_preview_settings(2, 1); }
+void prepare_settings_controls() { prepare_settings(); menu_preview_settings(3, 0); }
+
 void prepare_death() {
     prepare_base_day();
+    g_player_oxygen = 0.0f;
     g_state = GameState::Dead;
 }
 
@@ -328,9 +356,17 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"terraformado_dia",           "planeta terraformado: lago, grama e arvores",           prepare_terraformed},
         {"mapa_mundi",                 "mapa-mundi aberto (tecla M)",                           prepare_world_map, nullptr, nullptr, 3},
         {"menu_construcao",            "menu de construcao (Tab)",                              prepare_build_menu},
-        {"pausa",                      "menu de pausa (ESC)",                                   prepare_pause},
-        {"configuracoes",              "tela de configuracoes",                                 prepare_settings},
-        {"morte",                      "tela de morte",                                         prepare_death},
+        {"pausa",                      "menu de pausa (ESC)",                                   prepare_pause, nullptr, nullptr, 75},
+        {"configuracoes",              "tela de configuracoes",                                 prepare_settings, nullptr, nullptr, 75},
+        {"morte",                      "tela de morte",                                         prepare_death, nullptr, nullptr, 90},
+        {"menu_mundos",                "lista de mundos (carregar)",                            prepare_worlds, nullptr, nullptr, 75, false},
+        {"menu_novo_mundo",            "lista de mundos (novo)",                                prepare_new_world, nullptr, nullptr, 75, false},
+        {"pausa_confirmar",            "pausa esperando confirmar a saida",                     prepare_pause_confirm, nullptr, nullptr, 75},
+        {"carregamento",               "tela de carregamento",                                  prepare_loading, nullptr, nullptr, 75, false},
+        {"configuracoes_jogo",         "configuracoes, aba Jogo",                               prepare_settings_game, nullptr, nullptr, 75},
+        {"configuracoes_video",        "configuracoes, aba Video",                              prepare_settings_video, nullptr, nullptr, 75},
+        {"configuracoes_audio",        "configuracoes, aba Audio",                              prepare_settings_audio, nullptr, nullptr, 75},
+        {"configuracoes_controles",    "configuracoes, aba Controles",                          prepare_settings_controls, nullptr, nullptr, 75},
     };
     return scenes;
 }

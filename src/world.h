@@ -13,7 +13,8 @@
 static constexpr int kWorldWidth = 3072;
 static constexpr int kWorldHeight = 1536;
 
-// Teto do heightmap, em unidades de kHeightScale (1000 m): planicies perto de 360, picos perto de 1200.
+// Teto do heightmap, em passos de 0,25 m (1000 m). Vale para gerar, construir e carregar: um limite
+// diferente em cada lugar achataria a serra de um mundo salvo.
 constexpr int kMaxTerrainUnits = 4000;
 
 // ============= World =============
