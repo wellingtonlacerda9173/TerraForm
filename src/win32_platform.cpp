@@ -12,7 +12,8 @@
 #include "user_paths.h"
 #include "world_slots.h"
 #include "save_load.h"
-#include "frontend_art.h"
+#include "ui/menu_state.h"
+#include "ui/ui_canvas.h"
 #include "scene_effects.h"
 #include "camera.h"
 #include "prop_meshes.h"
@@ -46,6 +47,7 @@ extern bool g_mouse_right_clicked;
 extern MiniMapRuntime g_minimap;
 extern MapConfig g_map_cfg;
 extern GameSettings g_settings;
+extern bool g_show_build_menu;
 
 // kWorldWidth/kWorldHeight agora vem de world.h (era uma copia local aqui).
 
@@ -86,13 +88,13 @@ static void process_input_events() {
     // do usuario apos testar a variante "sempre ativo" (girava a camera mesmo sem clicar,
     // o que ele nao queria). DisableCursor()/EnableCursor() hides+trava o cursor no centro
     // so durante o clique, igual ao comportamento original antes desta sessao.
-    if (IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE) && g_state == GameState::Playing) {
-        g_mouse_captured = true;
-        DisableCursor();
-    }
-    if (IsMouseButtonReleased(MOUSE_BUTTON_MIDDLE)) {
-        g_mouse_captured = false;
-        EnableCursor();
+    // "Girar camera sempre" (desligado por padrao) e' a unica outra forma, e solta o cursor nos menus.
+    const bool always = g_settings.mouse_look_always && !g_show_build_menu && !g_minimap.world_map_open;
+    const bool capture = g_state == GameState::Playing && (always || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE));
+    if (capture != g_mouse_captured) {
+        g_mouse_captured = capture;
+        if (capture) DisableCursor();
+        else EnableCursor();
     }
 
     if (g_mouse_captured) {
@@ -104,7 +106,7 @@ static void process_input_events() {
         // Sensibilidade vertical vem do config (g_camera_cfg.pitch_sensitivity) em vez do literal 0.5
         // que estava escondido aqui - metade da horizontal, o que somado ao auto-recentrar da
         // camera fazia o olhar vertical parecer que nao funcionava.
-        g_camera.pitch -= delta.y * g_camera.sensitivity * g_camera_cfg.pitch_sensitivity;
+        g_camera.pitch -= delta.y * g_camera.sensitivity * g_camera_cfg.pitch_sensitivity * (g_settings.invert_y ? -1.0f : 1.0f);
 
         g_camera.pitch = std::clamp(g_camera.pitch, g_camera.min_pitch, g_camera.max_pitch);
 
@@ -137,16 +139,37 @@ void load_game_configs() {
     reload_player_visual_config(true);
 }
 
+// Janela escondida (testes e verificacao) nunca vira tela cheia.
+static void apply_video_settings() {
+    if (!IsWindowReady() || IsWindowState(FLAG_WINDOW_HIDDEN)) return;
+    if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) != g_settings.fullscreen) ToggleBorderlessWindowed();
+    if (g_settings.vsync) SetWindowState(FLAG_VSYNC_HINT);
+    else ClearWindowState(FLAG_VSYNC_HINT);
+}
+
+void apply_game_settings() {
+    g_camera.sensitivity = g_settings.camera_sensitivity;
+    g_lighting.enabled = g_settings.lighting_enabled;
+    g_lighting.shadows_enabled = g_settings.lighting_shadows_enabled;
+    g_lighting.bloom_intensity = g_settings.lighting_bloom_intensity;
+    g_lighting.bloom_enabled = (g_lighting.bloom_intensity > 0.0f);
+    g_lighting.vignette_intensity = g_settings.lighting_vignette_intensity;
+    apply_audio_settings(g_settings.music_volume, g_settings.music_enabled,
+                          g_settings.sfx_volume, g_settings.sfx_enabled);
+    apply_video_settings();
+}
+
 void load_game_systems(bool with_audio) {
-    draw_loading_screen("Iniciando interface...", 0.05f);
+    ui::carregar();
+    draw_loading_screen(0.05f);
 
     // Atlas pixel-art (Minicraft/Minecraft-like) + fonte padrao da raylib.
     init_texture_atlas();
-    draw_loading_screen("Preparando modelos...", 0.30f);
+    draw_loading_screen(0.30f);
     prop_meshes_init();   // depende do atlas: as UV dos props sao remapeadas para ele aqui
     init_font();
     if (with_audio) init_game_audio();
-    draw_loading_screen("Carregando configuracoes...", 0.65f);
+    draw_loading_screen(0.65f);
 
     load_game_configs();
 
@@ -157,14 +180,7 @@ void load_game_systems(bool with_audio) {
     // "ao vivo" desses valores (g_camera.sensitivity, g_lighting.*, o estado interno de
     // audio.cpp) - reload_game_settings() so' preenche g_settings, nao empurra sozinho.
     reload_game_settings(true);
-    g_camera.sensitivity = g_settings.camera_sensitivity;
-    g_lighting.enabled = g_settings.lighting_enabled;
-    g_lighting.shadows_enabled = g_settings.lighting_shadows_enabled;
-    g_lighting.bloom_intensity = g_settings.lighting_bloom_intensity;
-    g_lighting.bloom_enabled = (g_lighting.bloom_intensity > 0.0f);
-    g_lighting.vignette_intensity = g_settings.lighting_vignette_intensity;
-    apply_audio_settings(g_settings.music_volume, g_settings.music_enabled,
-                          g_settings.sfx_volume, g_settings.sfx_enabled);
+    apply_game_settings();
 }
 
 void unload_game_systems() {
@@ -173,7 +189,8 @@ void unload_game_systems() {
 
     terrain_mesh_shutdown();
     prop_meshes_shutdown();
-    shutdown_frontend_art();
+    ui::descarregar_fundo();
+    ui::descarregar();
     shutdown_scene_effects();
     shutdown_game_audio();
     CloseWindow();

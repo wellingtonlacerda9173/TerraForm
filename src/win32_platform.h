@@ -25,3 +25,6 @@ void unload_game_systems();
 // Um passo e um quadro do jogo. Definidas em main.cpp.
 void update_game(float dt);
 void render_world(int win_w, int win_h);
+
+// Leva g_settings para camera, luz, audio e janela.
+void apply_game_settings();

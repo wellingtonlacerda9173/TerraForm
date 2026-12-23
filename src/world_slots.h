@@ -72,5 +72,5 @@ void migrate_legacy_save();
 // Tela de carregamento de um frame. Promovida de `static` em ui_menu.cpp porque agora tem dois
 // donos: a criacao de mundo e o carregamento de um slot (que hoje nao tem tela nenhuma, apesar
 // de ser tao lento quanto gerar - load_game() constroi um World inteiro antes de sobrescrever).
-void draw_loading_screen(const char* message, float progress = -1.0f);
+void draw_loading_screen(float progress);
 
