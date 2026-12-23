@@ -3,7 +3,8 @@
 #include "math_core.h"          // Vec2, kPi, clamp01
 #include "noise.h"              // lerp
 #include "blocks.h"             // Block, is_solid
-#include "world.h"              // World, g_world, in_bounds/get, surface_height_at
+#include "terrain_surface.h"
+#include "world.h"              // World, g_world, in_bounds/get
 #include "player_physics.h"     // Player, g_player, get_player_render_pos/get_player_render_y
 #include "modules_building.h"   // Module, ModuleStatus, g_modules
 #include "game_state.h"         // kDayLength
@@ -407,7 +408,7 @@ static void collect_lights() {
                     Light2D crystal_light;
                     crystal_light.x = (float)tx + 0.5f;
                     crystal_light.y = (float)tz + 0.5f;
-                    crystal_light.height = surface_height_at(*g_world, tx, tz) + 0.5f;
+                    crystal_light.height = terrain_support_y(*g_world, (float)tx, (float)tz) + 0.5f;
                     crystal_light.radius = 4.0f;
                     crystal_light.intensity = 0.5f;
                     crystal_light.r = 0.7f;
@@ -430,7 +431,7 @@ static void collect_lights() {
                     Light2D lava_light;
                     lava_light.x = (float)tx + 0.5f;
                     lava_light.y = (float)tz + 0.5f;
-                    lava_light.height = surface_height_at(*g_world, tx, tz) + 0.35f;
+                    lava_light.height = terrain_support_y(*g_world, (float)tx, (float)tz) + 0.35f;
                     lava_light.radius = 9.0f;
                     lava_light.intensity = 0.95f;
                     lava_light.r = 1.0f;

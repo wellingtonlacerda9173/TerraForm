@@ -146,12 +146,10 @@ static void write_default_physics_config(const std::string& path) {
 "  \"fall_damage_max\": 70.0,\n"
 "  \"landing_assist_trigger_height\": 4.0,\n"
 "  \"landing_assist_safe_margin\": 1.0,\n"
-"  \"ground_snap\": 0.20,\n"
 "  \"ground_tolerance\": 0.06,\n"
 "  \"step_height\": 2.0,\n"
-"  \"step_probe_distance\": 0.54,\n"
 "  \"step_down_snap\": 0.55,\n"
-"  \"slope_limit_normal_y\": 0.70,\n"
+"  \"slope_limit_normal_y\": 0.67,\n"
 "  \"slope_slide_accel\": 7.5,\n"
 "  \"slope_uphill_speed_mult\": 0.82,\n"
 "  \"slope_downhill_speed_mult\": 1.08,\n"
@@ -215,10 +213,8 @@ static void apply_physics_config_overrides(const std::string& text, PhysicsConfi
     setf("fall_damage_max", cfg.fall_damage_max);
     setf("landing_assist_trigger_height", cfg.landing_assist_trigger_height);
     setf("landing_assist_safe_margin", cfg.landing_assist_safe_margin);
-    setf("ground_snap", cfg.ground_snap);
     setf("ground_tolerance", cfg.ground_tolerance);
     setf("step_height", cfg.step_height);
-    setf("step_probe_distance", cfg.step_probe_distance);
     setf("step_down_snap", cfg.step_down_snap);
     setf("slope_limit_normal_y", cfg.slope_limit_normal_y);
     setf("slope_slide_accel", cfg.slope_slide_accel);

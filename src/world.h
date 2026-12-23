@@ -13,6 +13,9 @@
 static constexpr int kWorldWidth = 3072;
 static constexpr int kWorldHeight = 1536;
 
+// Teto do heightmap, em unidades de kHeightScale (1000 m): planicies perto de 360, picos perto de 1200.
+constexpr int kMaxTerrainUnits = 4000;
+
 // ============= World =============
 // Extracted verbatim from main.cpp (struct World, original lines ~161-505). The small
 // one-line accessors (in_bounds/get/set/get_ground/set_ground/height_at/set_height/

@@ -11,7 +11,7 @@
 // 1978-2692): the Player struct + g_player instance, the physics-runtime types
 // (TerrainPhysicsType/PhysicsRayDebug/PhysicsRuntime/PlayerPhysicsInput) + g_physics
 // instance, the fixed-timestep collision/movement solver (probe_ground,
-// try_step_climb, apply_single_physics_step, step_player_physics, etc. — these stay
+// follow_ground, apply_single_physics_step, step_player_physics, etc. — these stay
 // `static` inside player_physics.cpp since nothing outside calls them directly), and
 // the spawn/respawn functions (spawn_player_at_base, respawn_player_at_base,
 // spawn_player_new_game) plus the small approach() easing helper.
@@ -106,10 +106,9 @@ struct PhysicsRuntime {
     bool jump_was_held = false;
 
     bool stepped = false;
-    // Quanto SUBTRAIR da altura desenhada pra suavizar um degrau. Positivo = acabou de SUBIR
-    // (desenha mais baixo e sobe suave); negativo = acabou de DESCER (desenha mais alto e desce
-    // suave). A fisica muda pos_y na hora - obrigatorio, o substep seguinte precisa da altura real
-    // pra colidir - e so o render acompanha com atraso. Decai a zero em update_player_physics.
+    // Quanto SUBTRAIR da altura desenhada quando o chao sobe de uma vez sob o jogador (aterro, buraco
+    // que encheu). A fisica muda pos_y na hora - obrigatorio, o substep seguinte precisa da altura real
+    // pra colidir - e so o render acompanha com atraso. Decai a zero em step_player_physics.
     float step_visual_offset = 0.0f;
     bool hit_x = false;
     bool hit_z = false;
@@ -126,16 +125,21 @@ struct PhysicsRuntime {
     // teto da agua (ver o clamp em apply_single_physics_step): sem isso, um lago maior que o alcance
     // do probe de margem (10 tiles) nao tem saida vertical nenhuma e vira prisao.
     bool water_exit_thrust = false;
+
+    // Escalando uma margem alta para sair da agua (ver update_bank_climb), e ate' onde.
+    bool bank_climbing = false;
+    float bank_climb_top = 0.0f;
+
+    // Altura do ultimo lugar em que dava para ficar de pe. O barranco que se sobe andando conta daqui.
+    float climb_base_y = 0.0f;
     TerrainPhysicsType terrain = TerrainPhysicsType::Normal;
     std::string terrain_name = "Normal";
     bool submerged = false; // Cabeca abaixo da superficie da agua (dreno extra de O2 do traje)
-    // Fonte UNICA da verdade de "o jogador esta dentro da agua" (nadando), calculada COM
-    // altura em apply_single_physics_step - diferente de "o chao embaixo e' agua", que e'
-    // verdade em qualquer altitude sobre um tile de agua (probe_ground le o topo da coluna sem
-    // olhar altitude). Quem desenha/mira deve ler ISTO, nunca re-derivar via surface_block_at:
-    // era exatamente essa re-derivacao que desenhava o jogador afundado 0.57 e sem sombra
-    // enquanto ele voava por cima da agua. Tambem serve de trava de continuidade da subida
-    // assistida pra sair da agua (ver water_exit_ceiling).
+    // Fonte UNICA da verdade de "o jogador esta NADANDO" - diferente de "o chao embaixo e' agua",
+    // que e' verdade em qualquer altitude sobre um tile de agua. Quem desenha/mira deve ler ISTO,
+    // nunca re-derivar via surface_block_at: era essa re-derivacao que desenhava o jogador afundado
+    // 0.57 e sem sombra enquanto ele voava por cima da agua. Nadando na superficie, pos_y e' a
+    // superficie. No raso, onde da' pe, isto e' falso e pos_y e' o leito (g_physics.terrain diz Water).
     bool in_water = false;
     Vec3 ground_normal = {0.0f, 1.0f, 0.0f};
     Vec2 collision_normal = {0.0f, 0.0f};
@@ -187,12 +191,12 @@ void spawn_player_at_base();
 void respawn_player_at_base(const char* death_reason);
 void spawn_player_new_game(World& world);
 
-// Teleporte generico pra coordenadas arbitrarias (usado pra cruzar a porta solida da cupula
-// da base, centrada em g_base_x/g_base_y - ver modules_building.h - um pulo curto de fora
-// pra dentro da parede e vice-versa) - mesmo padrao de spawn_player_at_base(). Atualiza
-// sozinho o lado logico da barreira da cupula (set_dome_barrier_side, abaixo) com base na
-// distancia do destino ate o centro da cupula - quem chama nao precisa saber desse detalhe.
+// Teleporte generico pra coordenadas arbitrarias (as portas entre a base e os interiores).
 void teleport_player_to(int x, int y);
+
+// So' a posicao: parado, de pe, sobre o que houver no ponto - solo, obstaculo ou superficie da agua,
+// nunca dentro. Quem teleporta chama tambem reset_player_physics_runtime().
+void stand_player_at(const World& world, float x, float z);
 
 // set_dome_barrier_side() foi REMOVIDO junto com a barreira cilindrica invisivel da cupula - ver o
 // comentario longo em player_physics.cpp. As paredes da base agora sao blocos de verdade com vaos

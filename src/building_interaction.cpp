@@ -19,6 +19,7 @@
 #include "render_primitives.h"
 #include "font.h"
 #include "objectives.h"         // notify_module_built
+#include "terrain_surface.h"
 #include "creatures.h"          // try_fire_laser_pistol
 
 #include <algorithm>
@@ -156,34 +157,28 @@ static bool ray_aabb_hit(Vec3 ray_o, Vec3 ray_d, float ray_max, const Vec3& bmin
     return out_t >= 0.0f && out_t <= ray_max;
 }
 
-// Formerly "auto ray_hits_tile = [&](int tx, int tz, Block b, float& out_t) -> bool { ... }"
-// - captured g_world (a global, so not really a capture) plus ray_o/ray_d/ray_max (via the
-// call to ray_aabb_hit below), which are now explicit parameters forwarded to the named
-// ray_aabb_hit() above.
-static bool ray_hits_tile(const World& world, Vec3 ray_o, Vec3 ray_d, float ray_max, int tx, int tz, Block b, float& out_t) {
-    float base_y = (float)world.height_at(tx, tz) * kHeightScale;
-    Vec3 bmin = {tile_min(tx), base_y - 0.05f, tile_min(tz)};
-    Vec3 bmax = {tile_max(tx), base_y + 1.05f, tile_max(tz)};
+// O que esta' EM CIMA do solo da coluna: objeto e pilha numa caixa so' (mirar em qualquer altura de
+// uma torre seleciona a torre), ou a copa de folhas.
+static bool ray_hits_object(const World& world, Vec3 ray_o, Vec3 ray_d, float ray_max, int tx, int tz) {
+    const Block object = object_block_at(world, tx, tz);
+    const float stack = (float)world.stack_height_at(tx, tz);
+    if (stack <= 0.0f && !blocks_raycast(object)) return false;
 
-    int stack_h = world.stack_height_at(tx, tz);
-    if (stack_h > 0) {
-        // Coluna tem blocos empilhados pelo jogador (torre/parede): eles sempre ficam por
-        // cima de tudo, entao essa unica AABB combinada (terreno ate o topo da pilha) tem
-        // prioridade sobre os branches de agua/folha/chao-like abaixo - mirar/minerar
-        // sempre acerta o bloco mais alto da pilha, nunca o que esta embaixo dela.
-        bmax.y = base_y + 1.05f + (float)stack_h * 1.0f;
-    } else if (b == Block::Water) {
-        bmin.y = base_y - 0.30f;
-        bmax.y = base_y + 0.08f;
-    } else if (b == Block::Leaves) {
-        bmin.y = base_y + 0.45f;
-        bmax.y = base_y + 0.82f;
-    } else if (is_ground_like(b)) {
-        // Coluna baixa para permitir selecionar topo e paredes de buracos.
-        bmin.y = base_y - 1.05f;
-        bmax.y = base_y + 0.10f;
+    const float base_y = terrain_grid_y(world, 2 * tx, 2 * tz);
+    float bottom = base_y - 0.05f, top = base_y + get_block_height(object) + stack + 0.05f;
+    if (stack <= 0.0f && object == Block::Leaves) {
+        bottom = base_y + 0.45f;
+        top = base_y + 0.82f;
     }
-    return ray_aabb_hit(ray_o, ray_d, ray_max, bmin, bmax, out_t);
+    float hit_t = 0.0f;
+    return ray_aabb_hit(ray_o, ray_d, ray_max, {tile_min(tx), bottom, tile_min(tz)}, {tile_max(tx), top, tile_max(tz)}, hit_t);
+}
+
+// Ponto dentro do solo ou da agua. O teto da coluna descarta quase todo o caminho do raio.
+static bool inside_ground(const World& world, Vec3 p, int tx, int tz) {
+    if (p.y > terrain_ceiling_y(world, tx, tz)) return false;
+    float level = 0.0f;
+    return p.y <= terrain_surface_y(world, p.x, p.z) || (terrain_water_level(world, p.x, p.z, level) && p.y <= level);
 }
 
 // Formerly "auto placeable_tile_for_place = [&](Block b) -> bool { ... }" - identical body
@@ -295,29 +290,29 @@ void update_mining_and_placement(float dt) {
     int last_place_x = -1;
     int last_place_y = -1;
 
-    // Raymarch por tiles + teste preciso de intersecao com AABB do alvo.
+    // Caminha pelo raio: em cada coluna nova testa a caixa do objeto; em cada ponto, o solo. O alvo e' a
+    // coluna do ponto atingido - na parede de um buraco, a metade de cima e' da coluna alta e a de baixo e'
+    // da funda.
     int prev_tx = std::numeric_limits<int>::min();
     int prev_tz = std::numeric_limits<int>::min();
     for (float t = 0.20f; t <= ray_max; t += 0.05f) {
         Vec3 p = vec3_add(ray_o, vec3_scale(ray_d, t));
         int tx = world_to_tile(p.x);
         int tz = world_to_tile(p.z);
-        if (tx == prev_tx && tz == prev_tz) continue;
-        prev_tx = tx;
-        prev_tz = tz;
-
         if (!g_world->in_bounds(tx, tz)) break;
 
         Block top_b = g_world->get(tx, tz);
-        Block b = (top_b == Block::Air) ? surface_block_at(*g_world, tx, tz) : top_b;
-
-        if (placeable_tile(top_b)) {
+        const bool new_column = tx != prev_tx || tz != prev_tz;
+        prev_tx = tx;
+        prev_tz = tz;
+        if (new_column && placeable_tile(top_b)) {
             last_place_x = tx;
             last_place_y = tz;
         }
 
-        float hit_t = 0.0f;
-        if (!blocks_raycast(b) || !ray_hits_tile(*g_world, ray_o, ray_d, ray_max, tx, tz, b, hit_t)) continue;
+        if (!inside_ground(*g_world, p, tx, tz) &&
+            !(new_column && ray_hits_object(*g_world, ray_o, ray_d, ray_max, tx, tz))) continue;
+        Block b = (top_b == Block::Air) ? surface_block_at(*g_world, tx, tz) : top_b;
 
         g_target_x = tx;
         g_target_y = tz;
@@ -542,7 +537,7 @@ void update_mining_and_placement(float dt) {
                 // e revelado automaticamente assim que stack_height volta a 0. Modulos nunca
                 // empilham (ver colocacao acima), entao nao ha necessidade de checar
                 // is_module aqui.
-                float spawn_y = stack_top_height_at(*g_world, g_target_x, g_target_y);
+                float spawn_y = terrain_support_y(*g_world, (float)g_target_x, (float)g_target_y);
                 g_world->stack_pop(g_target_x, g_target_y);
                 g_surface_dirty = true;
                 Block drop = drop_item_for_block(b);
@@ -559,8 +554,7 @@ void update_mining_and_placement(float dt) {
                         g_world->set_ground(g_target_x, g_target_y, Block::Dirt);
                         g_world->set(g_target_x, g_target_y, Block::Dirt);
                         g_surface_dirty = true;
-                        float sy = (float)g_world->height_at(g_target_x, g_target_y) * kHeightScale
-                                   + drop_spawn_y_for_block(b);
+                        float sy = terrain_grid_y(*g_world, 2 * g_target_x, 2 * g_target_y) + drop_spawn_y_for_block(b);
                         spawn_item_drop(Block::Lava, tile_center(g_target_x), tile_center(g_target_y), sy);
                         // A lava vizinha volta a escorrer pro tile que acabou de esvaziar.
                         const int nx4[4] = {1, -1, 0, 0}, nz4[4] = {0, 0, 1, -1};
@@ -643,7 +637,7 @@ void update_mining_and_placement(float dt) {
                     // Lava nao cai aqui: o ramo de recolher acima ja soltou o drop dela. Sem esta
                     // excecao o jogador ganharia 2 lavas por tile.
                     Block drop = drop_item_for_block(b);
-                    float sy = (float)g_world->height_at(g_target_x, g_target_y) * kHeightScale + drop_spawn_y_for_block(b);
+                    float sy = terrain_grid_y(*g_world, 2 * g_target_x, 2 * g_target_y) + drop_spawn_y_for_block(b);
                     spawn_item_drop(drop, tile_center(g_target_x), tile_center(g_target_y), sy);
                 }
             }

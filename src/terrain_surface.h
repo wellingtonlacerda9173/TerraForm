@@ -42,6 +42,16 @@ Vec3 terrain_surface_normal(const World& world, float x, float z);
 // onde a praia aflora, entao quem desenha estende o plano ate o centro dessa coluna.
 bool terrain_water_level(const World& world, float x, float z, float& out_y);
 
+// Onde algo solido pousa: o solo, ou o topo do que a coluna sob o ponto sustenta (objeto, modulo, pilha).
+float terrain_support_y(const World& world, float x, float z);
+
+// O mesmo para o que boia: na agua, a superficie dela.
+float terrain_rest_y(const World& world, float x, float z);
+
+// Teto do solo na coluna: nenhum ponto dela passa daqui. Custa uma fracao de terrain_surface_y e serve
+// para descartar depressa as amostras de um raio que ainda voam alto.
+float terrain_ceiling_y(const World& world, int tx, int tz);
+
 // Altura de um vertice da meia-grade.
 float terrain_grid_y(const World& world, int hx, int hz);
 

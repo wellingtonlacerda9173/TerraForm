@@ -35,7 +35,9 @@
 #include "interiors.h"             // interiors_update/interior_at (exterior selado + interiores)
 #include "base_exterior.h"         // render_base_exterior (o modelo proprio do exterior)
 #include "module_models.h"         // render_module_models (geometria propria de cada modulo)
+#include "meteor_crater.h"
 #include "session_state.h"
+#include "terrain_surface.h"
 
 // ===========================
 // TERRAFORMA - o nome e a versao vivem em src/version.h (gerado do project() do CMake).
@@ -3293,7 +3295,7 @@ static void update_meteors(float dt) {
                 FallingMeteor m;
                 m.x = tile_center(tx);
                 m.z = tile_center(tz);
-                m.target_y = surface_height_at(*g_world, tx, tz);
+                m.target_y = terrain_rest_y(*g_world, m.x, m.z);
                 m.start_y = m.target_y + 90.0f;
                 g_meteors.push_back(m);
             }
@@ -3303,148 +3305,8 @@ static void update_meteors(float dt) {
     for (auto it = g_meteors.begin(); it != g_meteors.end();) {
         it->t += dt;
         if (it->t >= it->duration) {
-            // === CRATERA DE IMPACTO ===
-            // Muito maior e com BORDA ELEVADA (ejecta) em vez de so' uma tigela lisa - uma
-            // cratera de verdade sobe acima do terreno ao redor na beirada, e e' isso que
-            // faz ela ler como cratera de impacto e nao como um buraco.
-            int ix = world_to_tile(it->x);
-            int iz = world_to_tile(it->z);
-            if (g_world->in_bounds(ix, iz)) {
-                constexpr float kCraterRadius = 7.5f;      // tigela (era 3.2 - dava um pratinho)
-                constexpr float kCraterRimRadius = 10.5f;  // ate onde vai a borda elevada
-                constexpr float kCraterDepthWorld = 4.0f;  // fundo no centro (era 2.2)
-                constexpr float kCraterRimWorld = 1.0f;    // quanto a borda sobe
-                constexpr float kMoltenRadius = 2.6f;      // nucleo ainda derretido (Lava)
-                int dig_max = std::max(1, (int)std::lround(kCraterDepthWorld / std::max(0.01f, kHeightScale)));
-                int rim_max = std::max(1, (int)std::lround(kCraterRimWorld / std::max(0.01f, kHeightScale)));
-                int scan_r = (int)kCraterRimRadius + 2;
-
-                // Agua/gelo NAO e' escavado. Motivo: no world-gen todo tile de agua e'
-                // achatado exatamente em sea_level, e nao existe simulacao de fluido pra
-                // reencher nada - escavar tiles de agua deixaria um poco seco com uma parede
-                // de agua de 5 unidades do lado, e um meteoro "drenaria" o lago. Caindo perto
-                // da praia, a cratera simplesmente para na linha d'agua.
-                for (int cz = iz - scan_r; cz <= iz + scan_r; ++cz) {
-                    for (int cx = ix - scan_r; cx <= ix + scan_r; ++cx) {
-                        if (!g_world->in_bounds(cx, cz)) continue;
-                        Block gb = g_world->get_ground(cx, cz);
-                        if (gb == Block::Water || gb == Block::Ice) continue;
-                        // Nao mexe em nada da base (modulos/estruturas) - o jogador perderia
-                        // construcao sem ter como evitar.
-                        Block tb = g_world->get(cx, cz);
-                        if (is_module(tb) || is_base_structure(tb) || is_base_structure(gb)) continue;
-
-                        float ddx = (float)(cx - ix), ddz = (float)(cz - iz);
-                        float dist = std::sqrt(ddx * ddx + ddz * ddz);
-                        if (dist > kCraterRimRadius) continue;
-
-                        int16_t ch = g_world->height_at(cx, cz);
-                        if (dist <= kCraterRadius) {
-                            // Tigela: fundo no centro, subindo suave ate a beirada.
-                            float t = dist / kCraterRadius;
-                            float falloff = 1.0f - t * t;              // quadratico, fundo chato-ish
-                            int dig = (int)std::lround((float)dig_max * falloff);
-                            int nh = std::max(0, (int)ch - dig);
-                            g_world->set_height(cx, cz, (int16_t)nh);
-                            // Nucleo derretido: Lava (nao Stone - Stone na camada de solo
-                            // permitiria minerar pedra infinita ali; Lava nao e' mineravel,
-                            // nao bloqueia passagem e nao causa dano nenhum hoje, so' brilha).
-                            if (dist <= kMoltenRadius) {
-                                g_world->set_ground(cx, cz, Block::Lava);
-                                g_world->set(cx, cz, Block::Lava);
-                            } else {
-                                // Resto da tigela: terra revirada, sem vegetacao/rocha em cima.
-                                g_world->set_ground(cx, cz, Block::Dirt);
-                                // VEIOS DE FERRO METEORICO expostos na tigela. Um unico drop nao
-                                // faria diferenca no gargalo de ferro; a cratera virar um sitio de
-                                // mineracao de ferro faz - e da' ao meteoro um proposito de
-                                // gameplay em vez de so' ser um evento cosmetico destrutivo.
-                                // Hash deterministico (nao rng por frame): a mesma cratera tem
-                                // sempre os mesmos veios, e recarregar o save nao os embaralha.
-                                float vh = std::sin((float)cx * 12.9898f + (float)cz * 78.233f) * 43758.5453f;
-                                vh -= std::floor(vh);
-                                if (vh > 0.72f) {
-                                    g_world->set(cx, cz, Block::Iron);
-                                } else if (tb != Block::Air) {
-                                    g_world->set(cx, cz, Block::Dirt);
-                                }
-                            }
-                        } else {
-                            // Borda elevada: altura ABSOLUTA (maior vizinho + rim) em vez de
-                            // somar um delta ao terreno - somar 3 unidades num terreno ja
-                            // acidentado desaparece no ruido; um anel numa altura definida
-                            // realmente aparece como lombada de ejecta.
-                            float t = (dist - kCraterRadius) / std::max(0.01f, (kCraterRimRadius - kCraterRadius));
-                            float rim_profile = 1.0f - t;      // maximo junto da tigela
-                            rim_profile *= rim_profile;
-                            int rise = (int)std::lround((float)rim_max * rim_profile);
-                            if (rise <= 0) continue;
-                            int nh = std::min(255, (int)ch + rise);
-                            g_world->set_height(cx, cz, (int16_t)nh);
-                        }
-                    }
-                }
-
-                // Ejecta: pedras arremessadas ao redor, deterministicas (nao aleatorias por
-                // frame). Comeca 2 tiles ALEM da beirada de proposito: um bloco de rocha em
-                // cima da lombada bloquearia a subida (try_step_climb se recusa a subir com
-                // objeto na frente), transformando a borda numa parede que exige pulo.
-                for (int e = 0; e < 26; ++e) {
-                    float ha = std::sin((float)e * 12.9898f + (float)ix * 0.017f) * 43758.5453f;
-                    ha -= std::floor(ha);
-                    float hr = std::sin((float)e * 78.233f + (float)iz * 0.023f) * 43758.5453f;
-                    hr -= std::floor(hr);
-                    float ang = ha * 6.2831853f;
-                    float rad = kCraterRimRadius + 2.0f + hr * 5.0f;
-                    int ex = ix + (int)std::lround(std::cos(ang) * rad);
-                    int ez = iz + (int)std::lround(std::sin(ang) * rad);
-                    if (!g_world->in_bounds(ex, ez)) continue;
-                    Block egb = g_world->get_ground(ex, ez);
-                    if (egb == Block::Water || egb == Block::Ice || egb == Block::Lava) continue;
-                    Block etb = g_world->get(ex, ez);
-                    if (etb != Block::Air) continue; // nao apaga arvore/minerio/estrutura
-                    g_world->set(ex, ez, Block::Stone);
-                }
-
-                g_surface_dirty = true;
-
-                // ================= SEMEIA O FLUIDO NA CRATERA =================
-                // A cratera abria um buraco ao lado de um lago ou de um rio de lava e o fluido
-                // FICAVA PARADO: a simulacao de agua/lava e' orientada a eventos e so' era semeada
-                // pela escavacao MANUAL (building_interaction.cpp semeia o tile cavado + os 4
-                // vizinhos). O meteoro nao semeava nada, entao a agua ficava encostada num poco sem
-                // nunca escorrer pra dentro - foi o bug reportado ("a agua bugou e nao preencheu o
-                // buraco").
-                //
-                // Semeia toda a area da cratera: water_flood_from/lava_flood_from se
-                // autofiltram (nao fazem nada num tile que nao e' liquido nem tem liquido vizinho),
-                // entao chamar pra ~625 tiles uma vez no impacto e' barato e nao precisa de teste
-                // de adjacencia duplicado aqui. Objetos nao represam fluido (water_flow_blocked so'
-                // olha pilha e estrutura da base), entao os veios de ferro meteorico continuam no
-                // lugar e o buraco enche por cima deles.
-                for (int cz = iz - scan_r; cz <= iz + scan_r; ++cz) {
-                    for (int cx = ix - scan_r; cx <= ix + scan_r; ++cx) {
-                        if (!g_world->in_bounds(cx, cz)) continue;
-                        float sdx = (float)(cx - ix), sdz = (float)(cz - iz);
-                        float sd2 = sdx * sdx + sdz * sdz;
-                        if (sd2 > kCraterRimRadius * kCraterRimRadius) continue;
-                        water_flood_from(*g_world, cx, cz);
-                        // LAVA DO METEORO NAO ESPALHA - ELA ESFRIA.
-                        // O nucleo derretido do impacto e' uma quantidade FINITA: nao ha camara
-                        // magmatica alimentando nada, ao contrario de um vulcao. Enfileira pra
-                        // ESFRIAR (lava_cool_enqueue, world.h): a crosta de basalto avanca da borda
-                        // pro centro em ~23s, e a lava continua coletavel enquanto esta liquida.
-                        //
-                        // E NAO semeia lava_flood_from em NENHUM tile da cratera. Duas tentativas
-                        // anteriores erraram aqui: semear em toda a area fez o nucleo ir de 19 pra 53
-                        // tiles; restringir a "fora do nucleo" nao resolveu, porque esses tiles sao
-                        // VIZINHOS do nucleo - lava_flood_from num tile seco procura vizinho de lava
-                        // e se enfileira, entao continuava semeando fluxo a partir do proprio derrame
-                        // do meteoro (medido: 21 -> 96 tiles). Um impacto nao deve fazer lava correr.
-                        lava_cool_enqueue(*g_world, cx, cz);
-                    }
-                }
-            }
+            carve_meteor_crater(*g_world, world_to_tile(it->x), world_to_tile(it->z));
+            g_surface_dirty = true;
 
             // FERRO, nao cristal (pedido do jogador: "o meteorito deveria deixar ferro"). Faz sentido
             // tematico - meteorito metalico e' ferro-niquel, nao gema - e resolve o gargalo real:
@@ -3849,7 +3711,7 @@ void update_game(float dt) {
         if (g_world->in_bounds(lava_tx, lava_tz) && g_world->get_ground(lava_tx, lava_tz) == Block::Lava) {
             // Precisa estar NO chao/junto dele - voar por cima de lava nao queima (mesma
             // licao do bug de voar sobre agua: "o chao embaixo e' X" nao e' "estou em X").
-            float lava_surface = surface_height_at(*g_world, lava_tx, lava_tz);
+            float lava_surface = terrain_surface_y(*g_world, g_player.pos.x, g_player.pos.y);
             standing_in_lava = (g_player.pos_y <= lava_surface + 1.2f);
         }
 

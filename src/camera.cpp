@@ -3,8 +3,9 @@
 #include "raylib_platform.h"
 #include "config_types.h" // CameraConfig, PhysicsConfig (types of the extern globals below)
 #include "noise.h"        // lerp
-#include "world.h"        // World, g_world, world_to_tile, kHeightScale, object_block_at, get_block_height
+#include "world.h"        // World, g_world, world_to_tile, object_block_at, get_block_height
 #include "session_state.h"
+#include "terrain_surface.h"
 
 // Globais de estado de jogo ainda definidas em main.cpp (extracao completa para
 // config_io/game_state/player_physics e uma fase posterior ou paralela do plano de
@@ -29,6 +30,17 @@ GameCamera g_camera;
 // update_camera_position). Pequena de proposito: so o suficiente pra nao renderizar de dentro do
 // bloco - maior que isso empurraria a camera pra fora do chao em qualquer descida de terreno.
 static constexpr float kCameraGroundMargin = 0.35f;
+// A altura mais baixa em que a camera pode ficar neste ponto. Sonda tambem em volta: a tela tem largura,
+// e rente a um paredao as bordas dela furariam o solo.
+static float camera_floor_y(const World& world, float x, float z) {
+    constexpr float kLens = 0.20f, kLensMargin = 0.12f;
+    float floor_y = terrain_rest_y(world, x, z) + kCameraGroundMargin;
+    for (const Vec2& side : {Vec2{kLens, 0.0f}, Vec2{-kLens, 0.0f}, Vec2{0.0f, kLens}, Vec2{0.0f, -kLens}}) {
+        floor_y = std::max(floor_y, terrain_surface_y(world, x + side.x, z + side.y) + kLensMargin);
+    }
+    return floor_y;
+}
+
 static float g_camera_adapt_pitch = 0.0f;
 static float g_camera_adapt_distance_scale = 1.0f;
 static float g_camera_adapt_target_lift = 0.0f;
@@ -127,12 +139,8 @@ static void update_camera_position() {
     // de atravessar o piso. Em terreno aberto nao dispara (medido: olhando pra cima no limite a
     // camera fica 0.67 acima dos pes do jogador, bem acima da margem).
     if (g_world) {
-        int cam_tx = world_to_tile(g_camera.position.x);
-        int cam_tz = world_to_tile(g_camera.position.z);
-        if (g_world->in_bounds(cam_tx, cam_tz)) {
-            float floor_y = stack_top_height_at(*g_world, cam_tx, cam_tz) + kCameraGroundMargin;
-            if (g_camera.position.y < floor_y) g_camera.position.y = floor_y;
-        }
+        g_camera.position.y = std::max(g_camera.position.y,
+                                       camera_floor_y(*g_world, g_camera.position.x, g_camera.position.z));
     }
 }
 
@@ -248,20 +256,17 @@ static bool camera_sample_hits_world(float sx, float sy, float sz, int* out_tx =
 
     if (!g_world->in_bounds(tx, tz)) return true;
 
-    float terrain_y = (float)g_world->height_at(tx, tz) * kHeightScale;
-    if (sy <= terrain_y + 0.06f) return true;
+    constexpr float kSkin = 0.06f;
+    if (sy <= terrain_ceiling_y(*g_world, tx, tz) + kSkin && sy <= terrain_surface_y(*g_world, sx, sz) + kSkin) return true;
 
     Block obj = object_block_at(*g_world, tx, tz);
-    float top = terrain_y;
-    bool has_top = false;
+    float above_soil = 0.0f;
     // is_furniture_collider: os blocos invisiveis de colisao de mobilia NAO devem ocluir a camera -
     // senao aproximar-se de uma cama/mesa puxa a camera pra dentro e desvanece os tiles visiveis em
     // volta (camera_occluder_alpha_for_tile), como se houvesse uma parede ali.
-    if (obj != Block::Air && !is_furniture_collider(obj)) { top += get_block_height(obj); has_top = true; }
-    int stack_h = g_world->stack_height_at(tx, tz);
-    if (stack_h > 0) { top += (float)stack_h * 1.0f; has_top = true; }
-    if (has_top && sy >= terrain_y - 0.03f && sy <= top + 0.02f) return true;
-    return false;
+    if (obj != Block::Air && !is_furniture_collider(obj)) above_soil += get_block_height(obj);
+    above_soil += (float)g_world->stack_height_at(tx, tz);
+    return above_soil > 0.0f && sy <= terrain_grid_y(*g_world, 2 * tx, 2 * tz) + above_soil + 0.02f;
 }
 
 static CameraTraceResult camera_trace_segment(const Vec3& from, const Vec3& to,
@@ -395,10 +400,7 @@ void update_camera_for_frame() {
     float frame_dt = std::max(1.0f / 240.0f, g_physics_cfg.fixed_timestep);
 
     // Suaviza so a altura vertical do foco - o X/Z e o proprio personagem continuam seguindo
-    // a fisica direto. Sem isso, cada micro-degrau de terreno subido instantaneamente por
-    // try_step_climb (player_physics.cpp) virava um solavanco na camera; uma ladeira em
-    // varios degraus seguidos (mais fronteiras de tile cruzadas por metro andado em certos
-    // angulos) somava esses solavancos numa tremida perceptivel.
+    // a fisica direto. Pulo, pouso e barranco escalado nao viram solavanco na camera.
     static float s_cam_smooth_y = 0.0f;
     static bool s_cam_smooth_y_init = false;
     SESSION_STATE(s_cam_smooth_y);
@@ -422,7 +424,13 @@ void update_camera_for_frame() {
         int px = world_to_tile(rpos.x);
         int pz = world_to_tile(rpos.y);
         if (g_world->in_bounds(px, pz)) {
-            float here_h = (float)g_world->height_at(px, pz) * kHeightScale;
+            // Sobre a agua conta a superficie: nadar no meio de um lago fundo nao e' estar num buraco.
+            const auto open_ground_y = [](int tx, int tz) {
+                float level = 0.0f;
+                if (terrain_water_level(*g_world, (float)tx, (float)tz, level)) return level;
+                return terrain_grid_y(*g_world, 2 * tx, 2 * tz);
+            };
+            float here_h = open_ground_y(px, pz);
             float neigh_max = here_h;
             int high_walls = 0;
             int samples = 0;
@@ -432,7 +440,7 @@ void update_camera_for_frame() {
                     int tx = px + ox;
                     int tz = pz + oz;
                     if (!g_world->in_bounds(tx, tz)) continue;
-                    float h = (float)g_world->height_at(tx, tz) * kHeightScale;
+                    float h = open_ground_y(tx, tz);
                     float d = std::sqrt((float)(ox * ox + oz * oz));
                     neigh_max = std::max(neigh_max, h - d * 0.16f);
                     float rise = h - here_h;

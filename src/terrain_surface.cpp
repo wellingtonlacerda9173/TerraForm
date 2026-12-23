@@ -231,3 +231,24 @@ bool terrain_water_level(const World& world, float x, float z, float& out_y) {
     out_y = level;
     return true;
 }
+
+float terrain_ceiling_y(const World& world, int tx, int tz) {
+    int highest = std::numeric_limits<int>::min();
+    for (int dz = -1; dz <= 1; ++dz) {
+        for (int dx = -1; dx <= 1; ++dx) highest = std::max(highest, (int)world.heightmap[column_index(world, tx + dx, tz + dz)]);
+    }
+    return (float)(highest + kEdgeUnits) * kHeightScale;   // o filtro so' sobe por vizinhas a menos de kEdgeUnits
+}
+
+float terrain_support_y(const World& world, float x, float z) {
+    const int tx = world_to_tile(x), tz = world_to_tile(z);
+    const float above_soil = get_block_height(object_block_at(world, tx, tz)) + (float)world.stack_height_at(tx, tz);
+    if (above_soil <= 0.0f || !world.in_bounds(tx, tz)) return terrain_surface_y(world, x, z);
+    return terrain_grid_y(world, 2 * tx, 2 * tz) + above_soil;
+}
+
+float terrain_rest_y(const World& world, float x, float z) {
+    const float support = terrain_support_y(world, x, z);
+    float level = 0.0f;
+    return terrain_water_level(world, x, z, level) ? std::max(support, level) : support;
+}
