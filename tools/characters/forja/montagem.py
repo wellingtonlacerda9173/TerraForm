@@ -6,8 +6,8 @@ bloco de plástico fica na mesma casca. Aresta entre cascas é sempre nítida, e
 traje de um boneco de massa.
 
 A malha de uma peça nasce de dois jeitos: extraída do campo e simplificada (`peca`), ou tecida em anéis
-(`sanfona`, `cos`, `torno`, `cano`, `tira`, `camadas`, `dedo`), que no nível principal sai como foi
-desenhada. Peça que dobra, borda reta e coisa redonda pequena pedem anéis.
+(`sanfona`, `cos`, `torno`, `cano`, `tira`, `camadas`, `chapa`, `dedo`), que no nível principal sai como
+foi desenhada. Peça que dobra, borda reta e coisa redonda pequena pedem anéis.
 """
 
 from __future__ import annotations
@@ -26,13 +26,14 @@ from numba import njit
 from . import aneis
 from .dizimacao import dizimar
 from .esqueleto import Esqueleto, matriz_de_pesos, outro_lado, quatro_maiores
-from .malha import cortar, compactar, extrair, limpar_rotulos, remover_ilhas
+from .malha import cortar, compactar, extrair, limpar_rotulos, remover_ilhas, semear
 from .oclusao import CampoTotal, escondidos, oclusao
 from .sdf import (Campo, Eixo, _avaliar_perto, _sig, dist_caixa, extrusao, faixa, fita, gomos, gradiente,
                   placa, revolucao, suave_max, suave_min, tubo, vec)
 
 TECIDO, PLASTICO, METAL, VIDRO, BORRACHA, EMISSIVO, QUITINA, CARNE, OSSO = range(9)
-VERSAO_CACHE = 6
+VERSAO_CACHE = 7
+VERSAO_ROTULOS = 1
 
 
 @dataclass
@@ -63,6 +64,7 @@ class Pintura:
     pecas: tuple | None
     lado: int
     sujeira: float
+    fina: bool = False
 
 
 @dataclass
@@ -93,6 +95,7 @@ class Casca:
     esconder: float | None
     quina: float
     eps: float
+    minimo: int = 0
     ops: list = field(default_factory=list)
     pinturas: list = field(default_factory=list)
 
@@ -139,15 +142,18 @@ class Casca:
         meia = self._no_meio(*p.P)
         return self._tecida(campo, aneis.sobre(campo, linha, lacos, lados, frente, meia), **ap)
 
-    def cos(self, corpo, linha, s0, s1, altura, lados=16, chanfro=0.0, fundo=0.008, frente=None, **ap) -> "Casca":
+    def cos(self, corpo, linha, s0, s1, altura, lados=16, chanfro=0.0, fundo=0.008, frente=None, divisoes=(),
+            **ap) -> "Casca":
         """Faixa em relevo em volta de `corpo` (cós, punho, cinto, abraçadeira): cobre a emenda de duas
         cascas com borda reta. Sem chanfro e com `quina` acima de 90 na casca, a borda sai arredondada só
-        pela normal, com metade dos triângulos."""
+        pela normal, com metade dos triângulos. `divisoes`: anéis a mais no topo, onde uma listra pintada
+        começa ou termina."""
         p = aneis.Percurso(linha, frente)
         (c, R), c1 = p((s0 + s1) / 2), chanfro
         campo = placa(corpo, faixa(c, R[:, 1], (s1 - s0) / 2), altura, chanfro, fundo)
         lacos = [(s0, -fundo * 0.6), (s0, altura - c1), (s0 + c1, altura), (s1 - c1, altura), (s1, altura - c1), (s1, -fundo * 0.6)]
         lacos = lacos if chanfro > 0 else [lacos[i] for i in (0, 1, 4, 5)]
+        lacos[-2:-2] = [(s, altura) for s in divisoes]
         meia = self._no_meio(*p.P)
         V, F = aneis.sobre(corpo, linha, lacos, lados, frente, meia)
         # A caixa do campo é a da faixa, não a do corpo inteiro: a oclusão descarta a peça mais cedo.
@@ -174,12 +180,22 @@ class Casca:
         return self._tecida(fita(pontos, largura, espessura, normais),
                             aneis.tira(pontos, normais, largura, espessura, chanfro), **ap)
 
-    def camadas(self, contorno, camadas, origem, rot, **ap) -> "Casca":
+    def chapa(self, corpo, contorno, altura, onde, de=-0.003, chanfro=0.003, passo=0.018, aba=0.0, **ap) -> "Casca":
+        """Placa de blindagem ou proteção sobre `corpo`, com borda, chanfro e curva limpos. contorno: polígono
+        na prancheta `onde` (`Plano`, `Esfera` ou `Eixo.plano`). A parede vai da altura `de` até `altura`;
+        placa sobre placa começa um pouco abaixo do topo da outra. aba: orla por baixo, para placa que
+        descola do corpo em alguma pose. Não serve para contorno que cruza X = 0 no modo `centro`."""
+        campo = placa(corpo, onde.mascara(contorno), altura, chanfro, -de)
+        V, F = aneis.chapa(corpo, contorno, altura, onde, de, chanfro, passo, aba)
+        campo.lo, campo.hi = V.min(axis=0) - 0.002, V.max(axis=0) + 0.002
+        return self._tecida(campo, (V, F), **ap)
+
+    def camadas(self, contorno, camadas, origem, rot, tampas=(True, True), **ap) -> "Casca":
         """Contorno empilhado: [(z, folga)] de baixo para cima (sola, tampa, chapa de borda trabalhada)."""
         z0, z1 = camadas[0][0], camadas[-1][0]
         R = np.asarray(rot, dtype=float)
         campo = extrusao(contorno, z1 - z0, vec(origem) + R[:, 2] * (z0 + z1) / 2, R)
-        return self._tecida(campo, aneis.empilhar(contorno, camadas, origem, R), **ap)
+        return self._tecida(campo, aneis.empilhar(contorno, camadas, origem, R, tampas), **ap)
 
     def corte(self, campo, k=0.0, material=None, cor=None, sujeira=0.0) -> "Casca":
         """Subtrai do que já foi unido (não alcança peça tecida em anéis). Com cor ou material, pinta a
@@ -187,10 +203,11 @@ class Casca:
         self.ops.append(Corte(campo, k, material, cor, sujeira))
         return self
 
-    def pintar(self, mascara, cor=None, material=None, pecas=None, lado=0, sujeira=0.0) -> "Casca":
-        """Troca cor/material dentro da máscara, com contorno exato e sem mudar a forma.
-        lado: 0 pinta os dois lados; +1 só X > 0; -1 só X < 0."""
-        self.pinturas.append(Pintura(mascara, material, cor, pecas, lado, sujeira))
+    def pintar(self, mascara, cor=None, material=None, pecas=None, lado=0, sujeira=0.0, fina=False) -> "Casca":
+        """Troca cor/material dentro da máscara, com contorno exato e sem mudar a forma. lado: 0 pinta os
+        dois lados; +1 só X > 0; -1 só X < 0. fina: risco ou letreiro que só existe no nível principal; de
+        longe não se vê, e o contorno dele prenderia a malha."""
+        self.pinturas.append(Pintura(mascara, material, cor, pecas, lado, sujeira, fina))
         return self
 
     # --- campo ---------------------------------------------------------------------------------------
@@ -242,12 +259,24 @@ class Casca:
     def _extraidas(self) -> list[int]:
         return [i for i, o in enumerate(self.ops) if isinstance(o, Peca) and o.grade is None]
 
+    def _distancias(self, P):
+        """Por peça extraída (linha) e ponto (coluna): distância à peça inteira e à peça já cortada pelos
+        cortes que vêm depois dela. A segunda diz de quem é a superfície: a tela no fundo de um rebaixo
+        está dentro da caixa original, mas fora da caixa cortada."""
+        idx = self._extraidas
+        inteira = np.stack([_avaliar_perto(self.ops[i].campo, P, 0.05) for i in idx])
+        cortada = inteira.copy()
+        for j, o in enumerate(self.ops):
+            antes = [k for k, i in enumerate(idx) if i < j]
+            if isinstance(o, Corte) and antes:
+                cortada[antes] = np.maximum(cortada[antes], -_avaliar_perto(o.campo, P, 0.05))
+        return inteira, cortada
+
     def _base(self, P):
         """Operação que gerou a superfície em cada ponto."""
-        idx = self._extraidas
-        D = np.stack([_avaliar_perto(self.ops[i].campo, P, 0.05) for i in idx])
-        dono = np.argmin(D, axis=0)
-        base, d = np.asarray(idx)[dono], D[dono, np.arange(P.shape[1])]
+        inteira, cortada = self._distancias(P)
+        dono = np.argmin(cortada, axis=0)
+        base, d = np.asarray(self._extraidas)[dono], inteira[dono, np.arange(P.shape[1])]
         for i, o in enumerate(self.ops):
             if self._tem_cor(o):
                 base = np.where(np.abs(_avaliar_perto(o.campo, P, 0.05)) < np.abs(d), i, base)
@@ -271,23 +300,18 @@ class Casca:
         idx = self._extraidas
         vistas = {i: self._aparencia(i)[:2] for i in range(len(self.ops))}
         if len({str(vistas[i]) for i in idx}) > 1:
-            for i in idx:
-                outros = [self.ops[j].campo for j in idx if j != i]
-                if all(str(vistas[i]) == str(vistas[j]) for j in idx):
-                    continue
-
-                def g(P, meu=self.ops[i].campo, outros=outros):
-                    d = np.full(P.shape[1], 1.0, dtype=P.dtype)
-                    for c in outros:
-                        d = np.minimum(d, _avaliar_perto(c, P, d))
-                    return meu(P) - d
+            for k in range(len(idx)):
+                def g(P, k=k):
+                    inteira, cortada = self._distancias(P)
+                    d = cortada[k] - np.delete(cortada, k, axis=0).min(axis=0)
+                    # Na parede de um corte comum às duas peças a diferença é zero na área toda.
+                    return np.where(d == 0, inteira[k] - np.delete(inteira, k, axis=0).min(axis=0), d)
                 yield g
-        for i, o in enumerate(self.ops):
+        for o in self.ops:
             if self._tem_cor(o):
                 def g(P, c=o.campo):
-                    d = np.full(P.shape[1], 1.0, dtype=P.dtype)
-                    for j in idx:
-                        d = np.minimum(d, _avaliar_perto(self.ops[j].campo, P, d))
+                    inteira, cortada = self._distancias(P)
+                    d = inteira[np.argmin(cortada, axis=0), np.arange(P.shape[1])]
                     return np.abs(_avaliar_perto(c, P, 0.05)) - np.abs(d)
                 yield g
         for p in self.pinturas:
@@ -310,7 +334,7 @@ class Casca:
                       for p in self.pinturas]
             aparencias = [str(self._aparencia(i)[:2]) if not callable(self._aparencia(i)[1]) else f"f{i}"
                           for i in range(len(self.ops))]
-            ch2 = _sig(ch, tintas, aparencias, alvo, custo_max)
+            ch2 = _sig(VERSAO_ROTULOS, ch, tintas, aparencias, alvo, custo_max)
             partes.append(_com_cache(cache, f"{self.nome}-b", ch2, lambda: self._cortar_e_enxugar(V, F, alvo, custo_max)))
         for i, o in enumerate(self.ops):
             if isinstance(o, Peca) and o.grade is not None:
@@ -331,6 +355,7 @@ class Casca:
         pecas = [i for i, o in enumerate(self.ops) if isinstance(o, Peca)]
         for p in self.pinturas:
             if p.pecas is None or op in [pecas[k] for k in p.pecas]:
+                V, F = semear(V, F, p.mascara)
                 V, F, _ = cortar(V, F, p.mascara(V.T.astype(np.float32)), refinar=p.mascara, encaixe=0.2)
                 if self.modo == "centro":
                     V[np.abs(V[:, 0]) < 1e-7, 0] = 0.0
@@ -405,12 +430,13 @@ class Modelo:
         os.makedirs(self.cache, exist_ok=True)
 
     def casca(self, nome, voxel=0.003, modo="unico", osso="root", material=PLASTICO, cor=(200, 200, 200),
-              peso=1.0, lod_max=9, esconder=0.004, quina=52.0, eps=6e-4) -> Casca:
-        """voxel: resolução da extração (m). peso: importância no orçamento. lod_max: último nível em
-        que a casca aparece. esconder: profundidade a partir da qual a face enterrada em casca do mesmo
-        osso some (None = nunca; em casca de outro osso, no mínimo 14 mm). quina: ângulo que separa normais. eps: passo do gradiente das normais
-        (maior = mais macio)."""
-        c = Casca(nome, voxel, modo, osso, material, cor, peso, lod_max, esconder, quina, eps)
+              peso=1.0, lod_max=9, esconder=0.004, quina=52.0, eps=6e-4, minimo=0) -> Casca:
+        """voxel: resolução da extração (m). peso: importância no orçamento. minimo: triângulos garantidos
+        no nível principal à parte extraída do campo, contando os dois lados (nos outros níveis, em
+        proporção). lod_max: último nível em que a casca aparece. esconder: profundidade a partir da qual a
+        face enterrada em casca do mesmo osso some (None = nunca; em casca de outro osso, no mínimo 14 mm).
+        quina: ângulo que separa normais. eps: passo do gradiente das normais (maior = mais macio)."""
+        c = Casca(nome, voxel, modo, osso, material, cor, peso, lod_max, esconder, quina, eps, minimo)
         self.cascas.append(c)
         return c
 
@@ -429,28 +455,58 @@ class Modelo:
             bases = list(ex.map(base, self.cascas))
         campos = {c.nome: _campo_inteiro(c) for c in self.cascas}
         print(f"malhas de base: {time.time() - t0:.1f} s", flush=True)
-        return [self._nivel(nome, alvo, i, bases, campos) for i, (nome, alvo) in enumerate(orcamentos.items())]
+        maior = max(orcamentos.values())
+        return [self._nivel(nome, alvo, alvo / maior, i, bases, campos) for i, (nome, alvo) in enumerate(orcamentos.items())]
 
-    def _nivel(self, nome, alvo, nivel, bases, campos):
+    def _aparentes(self, c, base, usadas, campos):
+        """Tira de `base` o que está enterrado nas outras cascas."""
+        if c.esconder is None:
+            return base
+        V, F, r1, r2, tecida = base
+        # Enterrada em peça do mesmo osso nunca aparece; em peça de outro osso, a pose pode descobrir a
+        # beirada, então só some o que está fundo.
+        mesmo = [campos[o.nome] for o, _ in usadas if o is not c and isinstance(o.osso, str) and o.osso == c.osso]
+        outro = [campos[o.nome] for o, _ in usadas if not (isinstance(o.osso, str) and o.osso == c.osso)]
+        grupos = [(CampoTotal(g), m) for g, m in ((mesmo, c.esconder), (outro, max(c.esconder, 0.014))) if g]
+
+        def folga(P):
+            return np.min([total(P, 0.05) + margem for total, margem in grupos], axis=0)
+
+        F0, idx = F[tecida], np.nonzero(tecida)[0]
+        for total, margem in grupos:
+            fica = ~escondidos(total, V, F0, margem)
+            F0, idx = F0[fica], idx[fica]
+        # Malha extraída é cortada na linha exata de profundidade. Tirar triângulo a triângulo deixaria a
+        # beirada em serra, e serra não simplifica: comeria o orçamento da parte que aparece.
+        F1, solto = F[~tecida], np.nonzero(~tecida)[0]
+        if len(F1):
+            V, F1, g, de = cortar(V, F1, folga(V.T.astype(np.float32)), refinar=folga, encaixe=0.3, origem=True)
+            some = (g[F1] <= 0).all(axis=1)
+            some[some] = folga(V[F1[some]].mean(axis=1).T.astype(np.float32)) < 0
+            F1, solto = F1[~some], solto[de[~some]]
+        idx = np.concatenate([idx, solto])
+        return V, np.vstack([F0, F1]), r1[idx], r2[idx], tecida[idx]
+
+    def _nivel(self, nome, alvo, escala, nivel, bases, campos):
         t0 = time.time()
         usadas = [(c, b) for c, b in zip(self.cascas, bases) if c.lod_max >= nivel]
-        Vs, Fs, rots, mults, pesos, presos, peles, donos = [], [], [], [], [], [], [], []
+        Vs, Fs, rots, mults, pesos, presos, peles, donos, grupos = [], [], [], [], [], [], [], [], []
+        # Dois grupos por casca: o que veio do campo tem mínimo garantido; o tecido já nasce no tamanho certo.
+        minimo = np.zeros(2 * len(usadas), np.int64)
         n = 0
-        for i, (c, (V, F, r1, r2, tecida)) in enumerate(usadas):
-            if c.esconder is not None:
-                # Enterrada em peça do mesmo osso nunca aparece; em peça de outro osso, a pose pode
-                # descobrir a beirada, então só some o que está fundo.
-                mesmo = [campos[o.nome] for o, _ in usadas if o is not c and isinstance(o.osso, str) and o.osso == c.osso]
-                outro = [campos[o.nome] for o, _ in usadas if not (isinstance(o.osso, str) and o.osso == c.osso)]
-                fica = np.ones(len(F), bool)
-                for grupo, margem in ((mesmo, c.esconder), (outro, max(c.esconder, 0.014))):
-                    if grupo:
-                        fica &= ~escondidos(CampoTotal(grupo), V, F, margem)
-                F, r1, r2, tecida = F[fica], r1[fica], r2[fica], tecida[fica]
+        for i, (c, base) in enumerate(usadas):
+            V, F, r1, r2, tecida = self._aparentes(c, base, usadas, campos)
             if len(F) == 0:
                 print(f"  aviso: {c.nome} ficou inteira escondida")
                 continue
             V, F, _ = compactar(V, F)
+            if nivel > 0:
+                finas = [j + 1 for j, p in enumerate(c.pinturas) if p.fina]
+                r1, r2 = (np.where(np.isin(r % 64, finas), r // 64 * 64, r) for r in (r1, r2))
+            minimo[2 * i] = round(c.minimo * escala)
+            grupo = np.full(len(V), 2 * i)
+            grupo[F[tecida]] = 2 * i + 1
+            grupos.append(grupo)
             preso, peso = np.zeros(len(V), bool), np.zeros(len(V))
             if nivel == 0:
                 preso[F[tecida]] = True
@@ -473,7 +529,8 @@ class Modelo:
         pele = np.vstack(peles)
         pele = pele[:, (pele > 1e-3).any(axis=0) & (pele.min(axis=0) < 0.999)]
         V, F, orig, custo = dizimar(V, F, rotulo, alvo, mult=mult, peso=np.concatenate(pesos),
-                                    preso=np.concatenate(presos), pele=pele, dpele=0.27 if nivel == 0 else 0.5)
+                                    preso=np.concatenate(presos), pele=pele, dpele=0.27 if nivel == 0 else 0.5,
+                                    grupo=np.concatenate(grupos), minimo=minimo)
         V[meio & (np.abs(V[:, 0]) < 0.004), 0] = 0.0
         rot, dono = rot[orig], dono[orig]
 

@@ -39,7 +39,8 @@ ctest --output-on-failure       # todos os testes
 ```
 
 `--verify` monta cenas do jogo numa janela oculta e sem som, grava `<cena>.png` e mede o tempo por
-quadro em `report.json`. No PowerShell, o `| Out-Host` faz o terminal esperar o fim:
+quadro em `report.json` (até 120 quadros por cena; cenas lentas param perto de 6 s, e o relatório diz
+quantos foram medidos). No PowerShell, o `| Out-Host` faz o terminal esperar o fim:
 
 ```powershell
 build\TerraForma.exe --verify all --out C:\temp\antes | Out-Host

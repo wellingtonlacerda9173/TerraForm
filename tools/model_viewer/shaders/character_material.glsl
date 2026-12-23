@@ -145,8 +145,9 @@ Surface character_surface(int mat, vec3 base, float ao, float wear, vec3 world, 
     {
         s.albedo *= 0.96 + 0.06*mottle;
         s.roughness = 0.36 + 0.14*mottle;
+        // Tinta clara lasca até o fundo escuro; plástico que já é escuro só clareia um pouco.
         float worn = edge_wear(bind, bindNormal, px);
-        s.albedo = mix(s.albedo, vec3(0.20, 0.19, 0.18), worn*0.8);
+        s.albedo = mix(s.albedo, min(vec3(0.20, 0.19, 0.18), s.albedo*3.0 + 0.02), worn*0.8);
         s.roughness = mix(s.roughness, 0.55, worn);
     }
     else if (mat == MAT_METAL)
