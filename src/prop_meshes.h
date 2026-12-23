@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gfx/gfx.h"
+
 #include "blocks.h"   // Block
 
 // ============= PROPS DE MALHA (PEDRAS E MINERIO) =============
@@ -16,7 +18,7 @@
 // regra de mineracao, cor de minimapa e Novo Jogo, para um ganho que e' visual.
 //
 // DISCIPLINA DE ESTADO: DrawMesh troca o shader ativo (ja documentado em main.cpp:1881). Quem
-// chama prop_meshes_render() tem de reafirmar rlSetTexture(g_tex_atlas) depois - a mesma
+// chama prop_meshes_draw() tem de reafirmar rlSetTexture(g_tex_atlas) depois - a mesma
 // linha que ja existe logo apos terrain_mesh_render_far() cobre as duas.
 
 // Sobe as malhas para a GPU. Idempotente. Exige o atlas ja inicializado
@@ -26,7 +28,7 @@ void prop_meshes_init();
 
 // Desenha as pedras num raio ao redor do jogador. Devolve quantas instancias saiu - util
 // para a linha de debug. Nao mexe em blend nem em depth.
-int prop_meshes_render(int player_tile_x, int player_tile_z, int radius);
+int prop_meshes_draw(gfx::Pass pass, int player_tile_x, int player_tile_z, int radius);
 
 void prop_meshes_shutdown();
 
@@ -50,8 +52,7 @@ void prop_meshes_shutdown();
 bool ore_mesh_supported(Block b);
 
 // Enfileira uma instancia. `base_y` e' o topo do terreno do tile (o mesmo
-// height_at(tx,tz) * kHeightScale que o cubo usava), e o tint ja deve vir com iluminacao e
-// neblina aplicadas, porque o flush nao tem acesso ao contexto do laco.
+// height_at(tx,tz) * kHeightScale que o cubo usava).
 // `far_lod` escolhe a malha de 20 faces em vez da de 80. Quem decide e' o chamador, porque so'
 // ele tem a distancia. Medido num campo de carvao denso: 333 instancias a 80 faces custavam
 // 1,9 ms/frame A MAIS que o cubo original - a qualidade de perto e' o que importa, e a 18+
@@ -64,5 +65,5 @@ void ore_mesh_queue(Block ore, int tx, int tz, float base_y,
 // quem desenha depois nao precisa saber que isto existiu.
 //
 // Tem de ser chamado DEPOIS do rlSetTexture(g_tex_atlas) que reafirma o atlas apos
-// terrain_mesh_render_far()/prop_meshes_render() - antes disso o shader ainda e' o do DrawMesh.
+// terrain_mesh_render_far()/prop_meshes_draw() - antes disso o shader ainda e' o do DrawMesh.
 int ore_mesh_flush();

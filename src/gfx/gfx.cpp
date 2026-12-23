@@ -48,6 +48,7 @@ public:
     void end() {
         if (!m_running) return;
         glEndQuery(GL_TIME_ELAPSED);
+        glFlush();      // sem isto o fim só chega à placa no envio seguinte, e a espera entra na conta
         ++m_head;
         m_running = false;
     }
@@ -92,6 +93,7 @@ bool s_active = false, s_shadows = false;
 Pass s_pass = Pass::Opaque;
 View s_view;
 Options s_options;
+Vector3 s_backdrop;                 // atrás de tudo: névoa, para nunca abrir um vão preto no horizonte
 Matrix s_camera_view, s_camera_projection, s_light_view, s_light_projection[kCascades];
 Vector4 s_planes[6];
 
@@ -123,9 +125,9 @@ void create_shadow_map() {
 
 bool load() {
     s_sky = load_shader("batch.vs", "sky.fs");
-    s_lit = load_shader("batch.vs", "sky.fs");
+    s_lit = load_shader("batch.vs", "lit.fs");
     s_glow = load_shader("batch.vs", "glow.fs");
-    s_mesh = load_shader("mesh.vs", "sky.fs");
+    s_mesh = load_shader("mesh.vs", "lit.fs");
     s_shadow = load_shader("shadow.vs", "shadow.fs");
     const bool post_ok = post::load();
     if (!post_ok || !s_sky.id || !s_lit.id || !s_glow.id || !s_mesh.id || !s_shadow.id) {
@@ -198,6 +200,7 @@ void begin_frame(const View& view, const Environment& environment, const Options
     }
     s_view = view;
     s_options = options;
+    s_backdrop = environment.fog_color;
     s_camera_view = rlGetMatrixModelview();
     s_camera_projection = rlGetMatrixProjection();
     const Matrix view_proj = MatrixMultiply(s_camera_view, s_camera_projection);
@@ -293,7 +296,7 @@ void begin_scene() {
         glViewport(0, 0, s_view.width, s_view.height);
     }
     glDepthMask(GL_TRUE);
-    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClearColor(s_backdrop.x, s_backdrop.y, s_backdrop.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     rlDisableBackfaceCulling();
     use_batch_shader(s_sky);

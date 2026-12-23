@@ -1,5 +1,7 @@
 #pragma once
 
+#include "math_core.h"   // Vec3
+
 // ============= Ceu Alienigena (esferas reais + parallax) =============
 // Extracted verbatim from main.cpp (original lines ~1329-1755): the SkyPalette struct, the
 // day/night sky palette computation, and the full sky renderer (gradient dome, stars,
@@ -55,11 +57,10 @@ struct MoonState {
 MoonState sky_moon_state();
 
 // Contribuicao de luz combinada das duas luas, 0..1, ponderada por elevacao e porte. NAO inclui o
-// fator de noite: quem multiplica por "esta escuro" e' compute_ambient_light(), que tambem conhece
+// fator de noite: quem multiplica por "esta escuro" e' lighting_environment(), que tambem conhece
 // o sol. Assim esta funcao responde so' "quanta luz de lua ha disponivel".
 float sky_moonlight();
 
-// Direcao HORIZONTAL de onde vem a luz da lua dominante (a de maior contribuicao), em radianos.
-// Usada por lighting.cpp pra deslocar a fonte de luz lunar e produzir um lado iluminado / sombra
-// projetada - a unica nocao de direcionalidade que o pipeline 2D deste motor consegue.
-float sky_moonlight_azimuth();
+// Direcao em que o sol e a lua que mais ilumina estao desenhados: e' de la' que vem a sombra.
+Vec3 sky_sun_direction(float day_phase);
+Vec3 sky_moonlight_direction();

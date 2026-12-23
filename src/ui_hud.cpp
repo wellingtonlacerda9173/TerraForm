@@ -237,7 +237,6 @@ void render_hud(int win_w, int win_h) {
     // *agora*, enquanto a projecao/view 3D de render_world() ainda esta ativa, antes de trocar
     // para a projecao 2D do HUD.
     rlDrawRenderBatchActive();
-    g_frame_fog.enabled = false; // era glDisable(GL_FOG)
     rlDisableDepthTest();
     rlMatrixMode(RL_PROJECTION);
     rlLoadIdentity();
@@ -247,49 +246,9 @@ void render_hud(int win_w, int win_h) {
 
     if (g_hide_hud) return;
 
-    // === DEBUG: VISUALIZAR LIGHTMAP ===
-    if (g_debug_lightmap && g_lighting.enabled) {
-        float debug_size = 150.0f;
-        float debug_x = win_w - debug_size - 10.0f;
-        float debug_y = 10.0f;
-        float cell_size = debug_size / kLightmapSize;
-        
-        // Fundo
-        rlBegin(RL_QUADS);
-        rlColor4f(0.0f, 0.0f, 0.0f, 0.8f);
-        rlVertex2f(debug_x - 5, debug_y - 5);
-        rlVertex2f(debug_x + debug_size + 5, debug_y - 5);
-        rlVertex2f(debug_x + debug_size + 5, debug_y + debug_size + 5);
-        rlVertex2f(debug_x - 5, debug_y + debug_size + 5);
-        rlEnd();
-
-        // Lightmap pixels
-        for (int z = 0; z < kLightmapSize; ++z) {
-            for (int x = 0; x < kLightmapSize; ++x) {
-                int idx = z * kLightmapSize + x;
-                float r = std::min(1.0f, g_lightmap_r[idx]);
-                float g = std::min(1.0f, g_lightmap_g[idx]);
-                float b = std::min(1.0f, g_lightmap_b[idx]);
-
-                float px = debug_x + x * cell_size;
-                float py = debug_y + z * cell_size;
-                rlBegin(RL_QUADS);
-                rlColor4f(r, g, b, 1.0f);
-                rlVertex2f(px, py);
-                rlVertex2f(px + cell_size, py);
-                rlVertex2f(px + cell_size, py + cell_size);
-                rlVertex2f(px, py + cell_size);
-                rlEnd();
-            }
-        }
-        
-        // Label
-        draw_text(debug_x, debug_y + debug_size + 10.0f, "LIGHTMAP DEBUG", 0.9f, 0.9f, 0.3f, 1.0f);
-    }
-    
     // === DEBUG: VISUALIZAR LUZES ===
     if (g_debug_lights && g_lighting.enabled) {
-        float debug_y = g_debug_lightmap ? 180.0f : 10.0f;
+        float debug_y = 10.0f;
         char buf[128];
         snprintf(buf, sizeof(buf), "Luzes ativas: %d", (int)g_lights.size());
         draw_text(win_w - 200.0f, debug_y, buf, 0.9f, 0.9f, 0.3f, 1.0f);

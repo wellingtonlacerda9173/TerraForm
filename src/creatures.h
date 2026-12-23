@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gfx/gfx.h"
+
 #include "blocks.h"
 #include "math_core.h"
 
@@ -178,10 +180,8 @@ extern std::vector<Creature> g_creatures;
 // despawn - chamar 1x por frame, incondicional (main.cpp, update_game()).
 void update_creatures(float dt);
 
-// Desenho procedural (render_cube_3d/render_line_3d, sem textura, mesmo estilo do corpo do
-// jogador so bem mais simples) - chamar de dentro de render_world() (main.cpp), perto do
-// loop dos meteoros.
-void render_creatures();
+// Criaturas, projeteis delas e o tiro do jogador (feixe, clarao e impacto).
+void creatures_draw(gfx::Pass pass);
 
 // Disparo (hitscan) da Pistola de Laser - chamado de update_mining_and_placement()
 // (building_interaction.cpp) quando g_selected == Block::LaserPistol, ANTES de qualquer

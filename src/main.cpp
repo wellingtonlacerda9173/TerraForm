@@ -839,24 +839,7 @@ void add_alert(const std::string& msg, float r, float g, float b, float duration
 // extraction stage) - render_cube_3d_tex below stays here for now (not part of that stage's
 // list) and keeps calling render_cube_outline_3d via render_primitives.h's declaration.
 
-// Fog manual (raylib/rlgl nao tem equivalente a glFog*): aplica o lerp de cor em direcao a
-// g_frame_fog (setado uma vez por frame em render_world(), ver render_primitives.h) baseado
-// na distancia da camera ate a posicao dada - mesma formula do fog GL_LINEAR original,
-// usada como aproximacao por quad/cubo (nao por vertice) ja que essas funcoes locais so
-// recebem uma posicao "centro" por chamada. Compartilhada por render_cube_3d_tex/
-// render_plane_3d/render_plane_3d_tex abaixo.
-static void apply_frame_fog_local(float wx, float wy, float wz, float& r, float& g, float& b) {
-    if (!g_frame_fog.enabled) return;
-    float dx = wx - g_camera.position.x, dy = wy - g_camera.position.y, dz = wz - g_camera.position.z;
-    float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-    float span = std::max(0.0001f, g_frame_fog.end - g_frame_fog.start);
-    float factor = clamp01((g_frame_fog.end - dist) / span);
-    r = lerp(g_frame_fog.r, r, factor);
-    g = lerp(g_frame_fog.g, g, factor);
-    b = lerp(g_frame_fog.b, b, factor);
-}
-
-// Renderizar cubo 3D texturizado (tile do atlas) com iluminacao fake por face.
+// Renderizar cubo 3D texturizado (tile do atlas).
 // Requer rlSetTexture(g_tex_atlas) ativo (equivalente ao antigo glBindTexture).
 // Mascara de faces: bit setado = desenhar aquela face. Sem isso, cada camada de pilha desenha as 6
 // faces sempre - o comentario do loop de pilhas admitia isso ("culling de face oculta fica
@@ -880,24 +863,15 @@ static void render_cube_3d_tex(float x, float y, float z, float size, Tile top, 
                                bool outline = false, uint8_t faces = kFaceAll) {
     float half = size * 0.5f;
 
-    // Iluminacao fake (3 niveis)
-    float top_shade = 1.00f;
-    float side_shade = 0.72f;
-    float dark_shade = 0.52f;
-
     UvRect uv_top = atlas_uv(top);
     UvRect uv_side = atlas_uv(side);
     UvRect uv_bottom = atlas_uv(bottom);
-
-    // Fog manual (rlgl nao tem glFog*): aplicado uma vez usando o centro do cubo como
-    // aproximacao de distancia (ver render_primitives.h's FrameFogParams).
-    apply_frame_fog_local(x, y, z, tint_r, tint_g, tint_b);
 
     rlBegin(RL_QUADS);
 
     // Top (Y+)
     if (faces & kFaceTop) {
-        rlColor4f(tint_r * top_shade, tint_g * top_shade, tint_b * top_shade, a);
+        rlColor4f(tint_r, tint_g, tint_b, a);
         rlTexCoord2f(uv_top.u0, uv_top.v1); rlVertex3f(x - half, y + half, z - half);
         rlTexCoord2f(uv_top.u1, uv_top.v1); rlVertex3f(x + half, y + half, z - half);
         rlTexCoord2f(uv_top.u1, uv_top.v0); rlVertex3f(x + half, y + half, z + half);
@@ -906,7 +880,7 @@ static void render_cube_3d_tex(float x, float y, float z, float size, Tile top, 
 
     // Bottom (Y-)
     if (faces & kFaceBottom) {
-        rlColor4f(tint_r * dark_shade, tint_g * dark_shade, tint_b * dark_shade, a);
+        rlColor4f(tint_r, tint_g, tint_b, a);
         rlTexCoord2f(uv_bottom.u0, uv_bottom.v0); rlVertex3f(x - half, y - half, z + half);
         rlTexCoord2f(uv_bottom.u1, uv_bottom.v0); rlVertex3f(x + half, y - half, z + half);
         rlTexCoord2f(uv_bottom.u1, uv_bottom.v1); rlVertex3f(x + half, y - half, z - half);
@@ -915,7 +889,7 @@ static void render_cube_3d_tex(float x, float y, float z, float size, Tile top, 
 
     // Front (Z+)
     if (faces & kFaceZPos) {
-        rlColor4f(tint_r * side_shade, tint_g * side_shade, tint_b * side_shade, a);
+        rlColor4f(tint_r, tint_g, tint_b, a);
         rlTexCoord2f(uv_side.u0, uv_side.v0); rlVertex3f(x - half, y - half, z + half);
         rlTexCoord2f(uv_side.u1, uv_side.v0); rlVertex3f(x + half, y - half, z + half);
         rlTexCoord2f(uv_side.u1, uv_side.v1); rlVertex3f(x + half, y + half, z + half);
@@ -924,7 +898,7 @@ static void render_cube_3d_tex(float x, float y, float z, float size, Tile top, 
 
     // Back (Z-)
     if (faces & kFaceZNeg) {
-        rlColor4f(tint_r * dark_shade, tint_g * dark_shade, tint_b * dark_shade, a);
+        rlColor4f(tint_r, tint_g, tint_b, a);
         rlTexCoord2f(uv_side.u0, uv_side.v0); rlVertex3f(x + half, y - half, z - half);
         rlTexCoord2f(uv_side.u1, uv_side.v0); rlVertex3f(x - half, y - half, z - half);
         rlTexCoord2f(uv_side.u1, uv_side.v1); rlVertex3f(x - half, y + half, z - half);
@@ -933,7 +907,7 @@ static void render_cube_3d_tex(float x, float y, float z, float size, Tile top, 
 
     // Left (X-)
     if (faces & kFaceXNeg) {
-        rlColor4f(tint_r * dark_shade, tint_g * dark_shade, tint_b * dark_shade, a);
+        rlColor4f(tint_r, tint_g, tint_b, a);
         rlTexCoord2f(uv_side.u0, uv_side.v0); rlVertex3f(x - half, y - half, z - half);
         rlTexCoord2f(uv_side.u1, uv_side.v0); rlVertex3f(x - half, y - half, z + half);
         rlTexCoord2f(uv_side.u1, uv_side.v1); rlVertex3f(x - half, y + half, z + half);
@@ -942,7 +916,7 @@ static void render_cube_3d_tex(float x, float y, float z, float size, Tile top, 
 
     // Right (X+)
     if (faces & kFaceXPos) {
-        rlColor4f(tint_r * side_shade, tint_g * side_shade, tint_b * side_shade, a);
+        rlColor4f(tint_r, tint_g, tint_b, a);
         rlTexCoord2f(uv_side.u0, uv_side.v0); rlVertex3f(x + half, y - half, z + half);
         rlTexCoord2f(uv_side.u1, uv_side.v0); rlVertex3f(x + half, y - half, z - half);
         rlTexCoord2f(uv_side.u1, uv_side.v1); rlVertex3f(x + half, y + half, z - half);
@@ -966,18 +940,6 @@ static void render_cube_3d_tex(float x, float y, float z, float size, Tile top, 
         rlSetTexture(g_tex_atlas);
     }
 }
-
-// light_attenuation()/get_module_light()/compute_ambient_light()/get_natural_light_color()/
-// collect_lights()/compute_shadow()/world_to_lightmap_index()/add_light_to_lightmap()/
-// blur_lightmap_pass()/blur_lightmap()/extract_bloom()/blur_bloom()/compute_lightmap()/
-// sample_lightmap()/compute_depth_factor()/apply_color_grading()/compute_vignette() (and the
-// smoothstep() helper) moved to lighting.h/.cpp (verbatim) - the lighting extraction stage.
-// lighting.h supplies the four declarations render_world() below still needs
-// (compute_lightmap/sample_lightmap/compute_depth_factor/apply_color_grading); everything
-// else stays static inside lighting.cpp (grep confirms no call sites outside that file) -
-// see the comments there for exactly which pattern applies to each. compute_vignette() in
-// particular is grep-confirmed dead code (defined, never called anywhere in the codebase),
-// kept static and unchanged.
 
 // SkyPalette struct, compute_sky_palette()/render_sky_gradient_dome()/render_billboard_disc()/
 // render_lit_sphere()/render_star_layer()/render_nebula_layer()/render_cloud_layer()/
@@ -1027,8 +989,6 @@ static void render_water_patch(float cx, float base_y, float cz, Tile tile,
     const float step = 1.0f / (float)kWaterPatch;
     const float flat = base_y - 0.18f;
 
-    apply_frame_fog_local(cx, flat, cz, tint_r, tint_g, tint_b);
-
     float hs[kWaterPatch + 1][kWaterPatch + 1];
     float sh[kWaterPatch + 1][kWaterPatch + 1];
     for (int j = 0; j <= kWaterPatch; ++j) {
@@ -1048,6 +1008,7 @@ static void render_water_patch(float cx, float base_y, float cz, Tile tile,
         }
     }
 
+    rlNormal3f(0.0f, 1.0f, 0.0f);   // o relevo da onda ja' esta em `sh`; normal por faceta piscaria
     rlBegin(RL_QUADS);
     for (int j = 0; j < kWaterPatch; ++j) {
         for (int i = 0; i < kWaterPatch; ++i) {
@@ -1065,13 +1026,16 @@ static void render_water_patch(float cx, float base_y, float cz, Tile tile,
         }
     }
     rlEnd();
+    rlNormal3f(0.0f, 0.0f, 0.0f);
 }
 
 static void render_plane_3d_tex(float x, float y, float z, float size, Tile tile,
-                                float tint_r, float tint_g, float tint_b, float a = 1.0f) {
+                                float tint_r, float tint_g, float tint_b, float a = 1.0f, float glow = 0.0f) {
     float half = size * 0.5f;
     UvRect uv = atlas_uv(tile);
-    apply_frame_fog_local(x, y, z, tint_r, tint_g, tint_b);
+    const float glow_u = glow > 0.0f ? gfx::emissive_u(glow) : 0.0f;
+    uv.u0 += glow_u;
+    uv.u1 += glow_u;
     rlColor4f(tint_r, tint_g, tint_b, a);
     rlBegin(RL_QUADS);
     rlTexCoord2f(uv.u0, uv.v0); rlVertex3f(x - half, y, z - half);
@@ -1087,55 +1051,6 @@ static void render_plane_3d_tex(float x, float y, float z, float size, Tile tile
 // face - the 4 call sites in render_world() below were updated to the new form (this is
 // the one deliberate non-verbatim call-site change in this stage, per the refactor plan's
 // Fase 1b wall dedup).
-
-// Renderizar cilindro 3D (para corpo do player)
-static void render_cylinder_3d(float cx, float cy, float cz, float radius, float height, float r, float g, float b, float a = 1.0f, int segments = 12) {
-    float half_h = height * 0.5f;
-
-    // Corpo do cilindro (GL_QUAD_STRIP -> RL_QUADS: buffer do par de vertices anterior,
-    // emite o quad (prev_top,prev_bot,cur_bot,cur_top) a partir da 2a iteracao).
-    rlBegin(RL_QUADS);
-    float prev_tx = 0, prev_ty = 0, prev_tz = 0, prev_r = 0, prev_g = 0, prev_b = 0;
-    float prev_bx = 0, prev_by = 0, prev_bz = 0;
-    bool have_prev = false;
-    for (int i = 0; i <= segments; ++i) {
-        float angle = 2.0f * kPi * (float)i / segments;
-        float x = std::cos(angle);
-        float z = std::sin(angle);
-        float shade = 0.7f + 0.3f * std::fabs(x);  // Sombreamento lateral
-        float cr = r * shade, cg = g * shade, cb = b * shade;
-        float tx = cx + radius * x, ty = cy + half_h, tz = cz + radius * z;
-        float bx = cx + radius * x, by = cy - half_h, bz = cz + radius * z;
-
-        if (have_prev) {
-            rlColor4f(prev_r, prev_g, prev_b, a); rlVertex3f(prev_tx, prev_ty, prev_tz);
-            rlColor4f(prev_r, prev_g, prev_b, a); rlVertex3f(prev_bx, prev_by, prev_bz);
-            rlColor4f(cr, cg, cb, a); rlVertex3f(bx, by, bz);
-            rlColor4f(cr, cg, cb, a); rlVertex3f(tx, ty, tz);
-        }
-        prev_tx = tx; prev_ty = ty; prev_tz = tz;
-        prev_bx = bx; prev_by = by; prev_bz = bz;
-        prev_r = cr; prev_g = cg; prev_b = cb;
-        have_prev = true;
-    }
-    rlEnd();
-
-    // Topo (GL_TRIANGLE_FAN -> RL_TRIANGLES: buffer os vertices da fan, re-emite como
-    // triplas (centro, v[i], v[i+1])).
-    std::vector<Vector3> rim(segments + 1);
-    for (int i = 0; i <= segments; ++i) {
-        float angle = 2.0f * kPi * (float)i / segments;
-        rim[i] = {cx + radius * std::cos(angle), cy + half_h, cz + radius * std::sin(angle)};
-    }
-    rlBegin(RL_TRIANGLES);
-    for (int i = 0; i < segments; ++i) {
-        rlColor4f(r, g, b, a);
-        rlVertex3f(cx, cy + half_h, cz);
-        rlVertex3f(rim[i].x, rim[i].y, rim[i].z);
-        rlVertex3f(rim[i + 1].x, rim[i + 1].y, rim[i + 1].z);
-    }
-    rlEnd();
-}
 
 static void render_physics_debug_3d() {
     if (!g_debug) return;
@@ -1233,6 +1148,72 @@ static void render_physics_debug_3d() {
     }
 
     rlSetLineWidth(1.0f);
+}
+
+// Lava desenhada pelo laco do terreno neste quadro.
+struct LavaTile { int x, y; };
+static std::vector<LavaTile> s_lava_tiles;
+
+// Halo, brasas e fumaca da lava (pedido do jogador: "nao tem fumaca saindo, a lava nao parece
+// incandescente, no escuro deveria ser luminosa"). Tudo sai do hash da coordenada: sem particula nova
+// e sem tremer de um quadro para o outro.
+static void lava_fx_draw(gfx::Pass pass) {
+    if (pass != gfx::Pass::Transparent || s_lava_tiles.empty()) return;
+    auto tile_hash = [](LavaTile t) {
+        const float h = std::sin((float)t.x * 12.9898f + (float)t.y * 78.233f) * 43758.5453f;
+        return h - std::floor(h);
+    };
+    auto top_of = [](LavaTile t) { return (float)g_world->height_at(t.x, t.y) * kHeightScale + 0.01f; };
+
+    gfx::begin_glow();
+    for (const LavaTile t : s_lava_tiles) {
+        const float x = (float)t.x, z = (float)t.y, top_y = top_of(t), lh = tile_hash(t);
+        const float pulse = 0.70f + 0.30f * std::sin(g_day_time * 2.1f + lh * 6.28f);
+        render_glow_disc_3d({x, top_y + 0.04f, z}, 0.95f, 1.0f, 0.45f, 0.10f, 0.34f * pulse, 10);
+        // Brasas subindo devagar, em ~1/6 dos tiles (senao vira um enxame).
+        if (lh > 0.83f) {
+            const float ember_t = std::fmod(g_day_time * 0.55f + lh * 3.1f, 1.0f);
+            const float sway = std::sin(g_day_time * 1.6f + lh * 9.0f) * 0.16f;
+            render_cube_3d(x + sway, top_y + 0.15f + ember_t * 1.9f, z + sway * 0.6f,
+                           0.10f, 1.0f, 0.62f, 0.16f, (1.0f - ember_t) * 0.85f, false);
+        }
+    }
+    gfx::end_glow();
+
+    // === FUMACA: so' na CRATERA e na PONTA do rio de lava ===
+    // Pedido do jogador: "a fumaca deve ficar apenas no pico do vulcao e nao no rio de lava, mas pode
+    // ficar no fim do rio de lava". A decisao e' GEOMETRICA (volcano_centers e' local da geracao):
+    // conta vizinhos de lava e classifica o tile.
+    //  - Cratera: quase todo o bloco 7x7 em volta e' lava (ela e' um disco de raio 9).
+    //  - Meio do rio: faixa estreita que CONTINUA (2+ vizinhos imediatos). Nao fuma.
+    //  - Ponta do rio: so' tem lava de um lado (<= 1 vizinho imediato). Fuma (lava esfriando).
+    for (const LavaTile t : s_lava_tiles) {
+        const float lh = tile_hash(t);
+        int lava_ring = 0, lava_adj = 0;
+        for (int oz = -3; oz <= 3; ++oz) {
+            for (int ox = -3; ox <= 3; ++ox) {
+                if ((ox == 0 && oz == 0) || !g_world->in_bounds(t.x + ox, t.y + oz)) continue;
+                if (g_world->get_ground(t.x + ox, t.y + oz) != Block::Lava) continue;
+                lava_ring++;
+                if (std::abs(ox) <= 1 && std::abs(oz) <= 1) lava_adj++;
+            }
+        }
+        const bool crater_like = lava_ring >= 40;   // 7x7 tem 48 vizinhos
+        const bool flow_tip = lava_adj <= 1;
+        // Na cratera, so' ~1/5 dos tiles emitem (senao seriam centenas de colunas no mesmo lugar).
+        if (!(crater_like && lh < 0.20f) && !flow_tip) continue;
+        // A pluma da cratera e' alta e grossa, para ver de longe; a da ponta do rio, um fiozinho.
+        const float plume = crater_like ? 1.0f : 0.45f;
+        const int puffs = crater_like ? 5 : 3;
+        for (int sp = 0; sp < puffs; ++sp) {
+            const float st = std::fmod(g_day_time * 0.28f + lh * 5.0f + (float)sp * (1.0f / (float)puffs), 1.0f);
+            const float sway = std::sin(g_day_time * 0.7f + lh * 12.0f + st * 3.0f) * (0.5f + st * 1.4f);
+            const float size = (0.34f + st * 0.85f) * (0.7f + 0.8f * plume);
+            const float sg = 0.30f + st * 0.16f;    // esfria de escuro pra cinza claro
+            render_cube_3d((float)t.x + sway, top_of(t) + 0.5f + st * (5.0f + 7.0f * plume), (float)t.y + sway * 0.5f,
+                           size, sg, sg * 0.94f, sg * 0.92f, (1.0f - st) * 0.30f, false);
+        }
+    }
 }
 
 // Resolucao interna por nivel de qualidade grafica (GameSettings::graphics_quality).
@@ -1378,7 +1359,13 @@ void render_world(int win_w, int win_h) {
     view.focus = {rpos.x, rpy, rpos.y};
     view.near_plane = kNearPlane;
     view.far_plane = kFarPlane;
-    gfx::begin_frame(view, gfx::Environment{}, render_options());
+    gfx::begin_frame(view, lighting_environment(sky_palette, (float)view_radius), render_options());
+    for (int cascade = 0; cascade < gfx::kCascades; ++cascade) {
+        if (!gfx::begin_shadow(cascade)) continue;
+        base_exterior_draw(gfx::Pass::Shadow);
+        modules_draw(gfx::Pass::Shadow);
+        creatures_draw(gfx::Pass::Shadow);
+    }
     gfx::begin_scene();
 
     // === RENDERIZAR ELEMENTOS DO CEU (sol, luas, estrelas, anel) ===
@@ -1386,81 +1373,15 @@ void render_world(int win_w, int win_h) {
 
     gfx::begin_pass(gfx::Pass::Opaque);
 
-    // === COMPUTAR LIGHTMAP 2D (RTX FAKE) ===
-    compute_lightmap();
-
-    // Fog de distancia por bioma para profundidade e esconder limite do mapa.
-    {
-        Block fog_surface = Block::Dirt;
-        if (g_world->in_bounds(player_tile_x, player_tile_z)) {
-            fog_surface = surface_block_at(*g_world, player_tile_x, player_tile_z);
-        }
-
-        float fog_mul_r = 1.0f, fog_mul_g = 1.0f, fog_mul_b = 1.0f;
-        float fog_start_mul = 1.0f, fog_end_mul = 1.0f;
-        switch (fog_surface) {
-            case Block::Ice:
-            case Block::Snow:
-                fog_mul_r = 0.95f; fog_mul_g = 1.02f; fog_mul_b = 1.12f;
-                fog_start_mul = 0.86f; fog_end_mul = 0.86f;
-                break;
-            case Block::Sand:
-                fog_mul_r = 1.08f; fog_mul_g = 1.00f; fog_mul_b = 0.86f;
-                fog_start_mul = 0.92f; fog_end_mul = 0.93f;
-                break;
-            case Block::Stone:
-            case Block::Coal:
-            case Block::Iron:
-                fog_mul_r = 0.88f; fog_mul_g = 0.92f; fog_mul_b = 0.98f;
-                fog_start_mul = 0.84f; fog_end_mul = 0.88f;
-                break;
-            case Block::Water:
-                fog_mul_r = 0.82f; fog_mul_g = 0.95f; fog_mul_b = 1.08f;
-                fog_start_mul = 0.80f; fog_end_mul = 0.84f;
-                break;
-            default:
-                break;
-        }
-
-        float fog_col[4] = {
-            clamp01(sky_r * fog_mul_r),
-            clamp01(sky_g * fog_mul_g),
-            clamp01(sky_b * fog_mul_b),
-            1.0f
-        };
-
-        float fog_start = std::max(70.0f, (float)view_radius * g_sky_cfg.fog_start_factor * fog_start_mul);
-        float fog_end = std::max(fog_start + 110.0f,
-                                 (float)view_radius * g_sky_cfg.fog_end_factor * fog_end_mul + g_sky_cfg.fog_distance_bonus);
-
-        // Fog manual (rlgl/raylib nao tem glFog*): parametros setados uma vez aqui, lidos por
-        // render_cube_3d()/render_wall_3d_tex() (render_primitives.cpp) e pelas funcoes locais
-        // render_plane_3d()/render_plane_3d_tex()/render_cube_3d_tex() (acima, neste arquivo)
-        // via g_frame_fog (ver render_primitives.h) - mesmos valores de cor/inicio/fim que os
-        // antigos glFogfv/glFogf usavam.
-        g_frame_fog.enabled = true;
-        g_frame_fog.start = fog_start;
-        g_frame_fog.end = fog_end;
-        g_frame_fog.r = fog_col[0];
-        g_frame_fog.g = fog_col[1];
-        g_frame_fog.b = fog_col[2];
-    }
     // === MODELO DO EXTERIOR DA BASE ===
     // A cupula geodesica solta que ficava aqui foi substituida pelo modelo completo da instalacao
     // (base_exterior.h/.cpp): domo central, modulos cilindricos com topo em domo, corredores-tubo,
     // tanques, paineis solares, mastros e as escotilhas. Era a reclamacao "nao parece a base espacial
     // que pedi" - uma cupula sozinha sobre volumes de cubo nao le como instalacao.
     //
-    // Fica AQUI (depois do setup de fog/lightmap, antes do bind do atlas de textura) pelo mesmo
-    // motivo que a cupula: desenhado antes disso, o modelo nao receberia nem neblina nem iluminacao e
-    // de noite ficaria um objeto claro em brilho pleno cercado de terreno preto. O corte por
-    // distancia mora dentro de render_base_exterior().
-    render_base_exterior();
-
-    // Modelos proprios dos modulos (module_models.h). Fica AQUI pelo mesmo motivo do exterior da
-    // base: depois do setup de fog/lightmap e antes do bind do atlas de textura - os modelos usam
-    // a textura branca padrao, e desenhados depois do bind sairiam pintados com o atlas.
-    render_module_models();
+    // Fica AQUI, com os modulos, antes do bind do atlas de textura: os modelos usam a branca padrao.
+    base_exterior_draw(gfx::Pass::Opaque);
+    modules_draw(gfx::Pass::Opaque);
 
     // === RENDERIZACAO 3D DO MUNDO ===
     
@@ -1483,10 +1404,11 @@ void render_world(int win_w, int win_h) {
     }
     int water_frame = ((int)std::floor(g_day_time * 4.0f)) & 3;
 
+    s_lava_tiles.clear();
     // Renderizar terreno com altura (montanhas/vales/desfiladeiros) + objetos sobre o solo
     {
-        constexpr float side_shade = 0.72f;
-        constexpr float dark_shade = 0.52f;
+        constexpr float side_shade = 1.0f;   // quem sombreia a face agora e' o shader
+        constexpr float dark_shade = 1.0f;
         constexpr float kTopEps = 0.01f;
         // Diferencas de altura de 1 unidade de heightmap (0.25 mundo) entre tiles vizinhos sao
         // ruido de terreno normal (mais comum em relevo dramatico/com ridge forte, tipo
@@ -1671,94 +1593,10 @@ void render_world(int win_w, int win_h) {
                         }
                     } else {
                         float top_y = base_y + kTopEps;
-                        if (use_textures) render_plane_3d_tex(world_x, top_y, world_z, 1.0f, gtex.top, tint_r, tint_g, tint_b, a);
+                        if (use_textures) render_plane_3d_tex(world_x, top_y, world_z, 1.0f, gtex.top, tint_r, tint_g, tint_b, a, is_lava ? kLavaGlow : 0.0f);
                         else render_plane_3d(world_x, top_y, world_z, 1.0f, tint_r, tint_g, tint_b, a);
 
-                        // === BRILHO / FUMACA / BRASAS DA LAVA ===
-                        // Pedido do jogador: "nao tem fumaca saindo, a lava nao parece
-                        // incandescente, no escuro deveria ser luminosa". O tile emissivo (ver
-                        // is_lava acima) resolve a cor; aqui vem o volume: um halo aditivo
-                        // (que acende de verdade a noite), fumaca subindo e brasas voando.
-                        // Tudo deterministico por tile (hash da coordenada) - sem sistema de
-                        // particulas novo e sem tremer de frame em frame.
-                        if (is_lava) {
-                            float lh = std::sin(world_x * 12.9898f + world_z * 78.233f) * 43758.5453f;
-                            lh -= std::floor(lh);
-
-                            rlSetTexture(0);
-                            rlSetBlendMode(RL_BLEND_ADDITIVE);
-                            rlDisableDepthMask();
-
-                            // Halo de calor rente ao chao - o que faz a lava "acender" no escuro.
-                            float glow_pulse = 0.70f + 0.30f * std::sin(g_day_time * 2.1f + lh * 6.28f);
-                            render_glow_disc_3d({world_x, top_y + 0.04f, world_z}, 0.95f,
-                                                 1.0f, 0.45f, 0.10f, 0.34f * glow_pulse, 10);
-
-                            // Brasas: pontinhos subindo devagar, em ~1/6 dos tiles (senao vira
-                            // um enxame). Sobem e desaparecem ciclicamente.
-                            if (lh > 0.83f) {
-                                float ember_t = std::fmod(g_day_time * 0.55f + lh * 3.1f, 1.0f);
-                                float ember_y = top_y + 0.15f + ember_t * 1.9f;
-                                float ember_a = (1.0f - ember_t) * 0.85f;
-                                float sway = std::sin(g_day_time * 1.6f + lh * 9.0f) * 0.16f;
-                                render_cube_3d(world_x + sway, ember_y, world_z + sway * 0.6f,
-                                               0.10f, 1.0f, 0.62f, 0.16f, ember_a, false);
-                            }
-
-                            rlEnableDepthMask();
-                            rlSetBlendMode(RL_BLEND_ALPHA);
-
-                            // === FUMACA: so' na CRATERA e na PONTA do rio de lava ===
-                            // Pedido do jogador: "a fumaca deve ficar apenas no pico do vulcao
-                            // e nao no rio de lava, mas pode ficar no fim do rio de lava".
-                            // Antes qualquer tile de lava sorteado por hash fumava, o que
-                            // enfumacava o rio inteiro. Aqui a decisao e' GEOMETRICA (nao ha
-                            // lista de crateras disponivel na renderizacao - volcano_centers e'
-                            // local da geracao): conta vizinhos de lava e classifica o tile.
-                            //  - Cratera/poca grande: quase todo o bloco 7x7 em volta e' lava
-                            //    (a cratera e' um disco de raio 9). E' o "pico do vulcao".
-                            //  - Meio do rio: faixa estreita - poucos vizinhos no 7x7, mas o rio
-                            //    CONTINUA (2+ vizinhos imediatos). Nao fuma.
-                            //  - Ponta do rio: o fluxo morre ali, so' tem lava de um lado
-                            //    (<= 1 vizinho imediato). Fuma (lava esfriando na ponta).
-                            int lava_ring = 0;   // lava no bloco 7x7 (tamanho do corpo de lava)
-                            int lava_adj = 0;    // lava nos 8 vizinhos imediatos (continuidade)
-                            for (int oz = -3; oz <= 3; ++oz) {
-                                for (int ox = -3; ox <= 3; ++ox) {
-                                    if (ox == 0 && oz == 0) continue;
-                                    int sx2 = tx + ox, sz2 = tz + oz;
-                                    if (!g_world->in_bounds(sx2, sz2)) continue;
-                                    if (g_world->get_ground(sx2, sz2) != Block::Lava) continue;
-                                    lava_ring++;
-                                    if (ox >= -1 && ox <= 1 && oz >= -1 && oz <= 1) lava_adj++;
-                                }
-                            }
-                            bool crater_like = (lava_ring >= 40); // 7x7 tem 48 vizinhos
-                            bool flow_tip = (lava_adj <= 1);
-                            // Na cratera, so' ~1/5 dos tiles emitem (senao seriam centenas de
-                            // colunas no mesmo lugar); na ponta do rio emitem sempre, ja que
-                            // existe no maximo uma ponta por riacho.
-                            bool emit_smoke = (crater_like && lh < 0.20f) || flow_tip;
-                            if (emit_smoke) {
-                                // Pluma da cratera e' bem mais alta/grossa (e' o pico do
-                                // vulcao, tem que dar pra ver de longe); a da ponta do rio e'
-                                // um fiozinho baixo de lava esfriando.
-                                float plume = crater_like ? 1.0f : 0.45f;
-                                int puffs = crater_like ? 5 : 3;
-                                for (int sp = 0; sp < puffs; ++sp) {
-                                    float st = std::fmod(g_day_time * 0.28f + lh * 5.0f + (float)sp * (1.0f / (float)puffs), 1.0f);
-                                    float sy = top_y + 0.5f + st * (5.0f + 7.0f * plume);
-                                    float ssway = std::sin(g_day_time * 0.7f + lh * 12.0f + st * 3.0f) * (0.5f + st * 1.4f);
-                                    float ssize = (0.34f + st * 0.85f) * (0.7f + 0.8f * plume);
-                                    float sa = (1.0f - st) * 0.30f;
-                                    float sg = 0.30f + st * 0.16f; // esfria de escuro pra cinza claro
-                                    render_cube_3d(world_x + ssway, sy, world_z + ssway * 0.5f,
-                                                   ssize, sg, sg * 0.94f, sg * 0.92f, sa, false);
-                                }
-                            }
-
-                            if (use_textures) rlSetTexture(g_tex_atlas);
-                        }
+                        if (is_lava) s_lava_tiles.push_back({tx, tz});
                     }
 
                     // === PAREDES DE TILE DE LAVA = ROCHA, nao lava ===
@@ -1846,7 +1684,6 @@ void render_world(int win_w, int win_h) {
                             // Fallback sem texturas: quads coloridos
                             auto wall_col = [&](float s) {
                                 float wr = wtint_r * s, wg = wtint_g * s, wb = wtint_b * s;
-                                apply_frame_fog_local(world_x, (h_here) , world_z, wr, wg, wb);
                                 rlColor4f(wr, wg, wb, wall_a);
                             };
                             constexpr float half = 0.5f;
@@ -2095,7 +1932,7 @@ void render_world(int win_w, int win_h) {
     // ativo, entao a linha de rlSetTexture logo abaixo conserta as duas de uma vez em vez de
     // existir em dois lugares. Raio proprio, bem menor que view_radius - sao uma instancia
     // (uma draw call) cada, entao o custo escala com a area e nao com o cache de chunk.
-    g_debug_props_drawn = use_textures ? prop_meshes_render(player_tile_x, player_tile_z, kPropDrawRadius) : 0;
+    g_debug_props_drawn = use_textures ? prop_meshes_draw(gfx::Pass::Opaque, player_tile_x, player_tile_z, kPropDrawRadius) : 0;
 
     if (use_textures) rlSetTexture(g_tex_atlas); // DrawMesh troca o shader ativo - reafirma o atlas pro resto do frame
 
@@ -2163,40 +2000,17 @@ void render_world(int win_w, int win_h) {
         // velocidade, nao um cubo teleportando de posicao em posicao.
         float trail_u = clamp01(u - 0.06f);
         float trail_y = lerp(m.start_y, m.target_y, trail_u);
-        rlSetTexture(rlGetTextureIdDefault());   // NAO rlSetTexture(0): pra id 0 o rlgl nao troca nada
-        rlSetBlendMode(RL_BLEND_ADDITIVE);
-        rlDisableDepthMask();
+        gfx::begin_glow();
         render_beam_3d({m.x, trail_y, m.z}, {m.x, y, m.z}, 0.30f, 1.0f, 0.55f, 0.15f, 0.55f);
         render_glow_disc_3d({m.x, y, m.z}, 0.70f, 1.0f, 0.62f, 0.22f, 0.45f, 12);
-        rlEnableDepthMask();
-        rlSetBlendMode(RL_BLEND_ALPHA);
+        gfx::end_glow();
 
         render_cube_3d(m.x, y, m.z, 0.55f, 1.0f * glow, 0.55f * glow, 0.15f * glow, 1.0f, true);
     }
 
-    // Criaturas alienigenas perambulantes (ver update_creatures/render_creatures, creatures.cpp).
-    render_creatures();
-
-    // Interior/anexos decorativos da base (mobilia, terminais, luminarias, tubulacao, marcacoes de
-    // piso, arco do corredor, abobada da estufa, canteiros e plantas) - ver base_interior.h.
-    // Aqui, e nao junto da cupula la em cima: precisa vir DEPOIS do loop de terreno (a geometria e'
-    // opaca e testa profundidade contra o chao/paredes) e depois de compute_lightmap()/g_frame_fog,
-    // que ela consome. ANTES do jogador de proposito: o vidro da estufa desenha com depth mask
-    // desligada, entao quem esta atras dele continua aparecendo.
-    // Efeitos de agua/vapor (respingo ao encher buraco, vapor ao apagar lava - ver world.h).
-    render_water_fx();
-
-    render_base_interior();
-
-    // TEXTURA BRANCA PADRAO antes do jogador. O corpo e' desenhado com render_cube_3d/
-    // render_sphere_3d, que NAO emitem rlTexCoord2f: se o atlas continuar ligado, cada vertice usa a
-    // coordenada de textura RESIDUAL do ultimo desenho texturizado e o personagem inteiro sai
-    // multiplicado por um texel arbitrario do atlas - as vezes escuro, dai "de noite o boneco fica
-    // escuro". Os rlSetTexture(0) logo acima NAO resolvem: pra id 0 o rlgl nao troca nada (ja
-    // documentado em render_cube_3d_tex neste arquivo). E render_base_interior(), que terminava
-    // resetando a textura, agora RETORNA CEDO quando o jogador esta longe do distrito - entao nao da
-    // pra depender dele.
-    rlSetTexture(rlGetTextureIdDefault());
+    creatures_draw(gfx::Pass::Opaque);
+    base_interior_draw(gfx::Pass::Opaque);
+    rlSetTexture(rlGetTextureIdDefault());   // o corpo nao tem textura: com o atlas ligado sairia pintado por ele
 
     // === RENDERIZAR PLAYER 3D (Estilo Minicraft - Blocky) ===
     {
@@ -2300,13 +2114,10 @@ void render_world(int win_w, int win_h) {
             // Glow aditivo por baixo da chama (disco billboard, ver render_glow_disc_3d
             // adicionado nesta sessao pro flash da pistola/meteoro) - da uma luz/brilho de
             // verdade ao redor da chama em vez de so cubos solidos empilhados.
-            rlSetTexture(0);
-            rlSetBlendMode(RL_BLEND_ADDITIVE);
-            rlDisableDepthMask();
+            gfx::begin_glow();
             render_glow_disc_3d({flame_x, py + 0.02f, flame_z}, flame_size * (braking ? 2.2f : 1.6f),
                                  1.0f, braking ? 0.75f : 0.55f, 0.15f, 0.55f * flame_flicker, 10);
-            rlEnableDepthMask();
-            rlSetBlendMode(RL_BLEND_ALPHA);
+            gfx::end_glow();
 
             int flame_layers = braking ? 4 : 3;
             // Chama principal (laranja/amarela, quase branca no nucleo quando freando)
@@ -2614,16 +2425,13 @@ void render_world(int win_w, int win_h) {
             //         chama grande (que sai de UM ponto central, mais abaixo) - isto e' o metal
             //         quente do bocal, e e' o que liga visualmente a mochila a chama. ---
             if (active) {
-                rlSetTexture(0);
-                rlSetBlendMode(RL_BLEND_ADDITIVE);
-                rlDisableDepthMask();
+                gfx::begin_glow();
                 float hp2 = 0.7f + 0.3f * std::sin(g_player.jetpack_flame_anim * 7.0f);
                 for (float sgn : {-1.0f, 1.0f}) {
                     Vec3 n = P(0.105f * sgn, -0.315f, 0.09f);
                     render_glow_disc_3d(n, 0.085f, 1.0f, 0.58f, 0.20f, 0.75f * hp2, 8);
                 }
-                rlEnableDepthMask();
-                rlSetBlendMode(RL_BLEND_ALPHA);
+                gfx::end_glow();
             }
         }
 
@@ -2813,16 +2621,14 @@ void render_world(int win_w, int win_h) {
             render_chamfered_box_3d(G(0.372f, 0.020f, 0.0f), core_sz, core_sz, 0.022f, gyaw,
                                    core_r * tip_glow, 0.92f * tip_glow, 1.0f * tip_glow, 1.0f);
             // Halo do emissor - o que faz a arma ler como energia e nao como ferro.
-            rlSetBlendMode(RL_BLEND_ADDITIVE);
-            rlDisableDepthMask();
+            gfx::begin_glow();
             float halo_rad = mk3 ? 0.125f : (mk2 ? 0.098f : 0.075f);
             float halo_a   = mk3 ? 0.62f  : (mk2 ? 0.53f  : 0.45f);
             float hr = legacy_trim ? 0.95f : (mk3 ? 0.70f : 0.40f);
             float hg = legacy_trim ? 0.82f : 0.92f;
             float hb = legacy_trim ? 0.40f : 1.0f;
             render_glow_disc_3d(G(0.385f, 0.020f, 0.0f), halo_rad, hr, hg, hb, halo_a * tip_glow, 10);
-            rlEnableDepthMask();
-            rlSetBlendMode(RL_BLEND_ALPHA);
+            gfx::end_glow();
         }
     }
 
@@ -3089,9 +2895,7 @@ void render_world(int win_w, int win_h) {
         float pulse = 0.55f + 0.45f * std::sin(g_day_time * 2.2f);
         float final_alpha = near_fade * (0.35f + 0.35f * pulse);
 
-        rlSetBlendMode(RL_BLEND_ADDITIVE);
-        rlSetTexture(0);
-        rlDisableDepthMask();
+        gfx::begin_glow();
 
         // Duas tiras cruzadas, para o facho ter volume de qualquer angulo.
         for (int axis = 0; axis < 2; ++axis) {
@@ -3138,11 +2942,18 @@ void render_world(int win_w, int win_h) {
             rlEnd();
         }
 
-        rlEnableDepthMask();
-        rlSetBlendMode(RL_BLEND_ALPHA);
+        gfx::end_glow();
         break;
     }
     
+    gfx::begin_pass(gfx::Pass::Transparent);
+    lava_fx_draw(gfx::Pass::Transparent);
+    base_exterior_draw(gfx::Pass::Transparent);
+    modules_draw(gfx::Pass::Transparent);
+    creatures_draw(gfx::Pass::Transparent);
+    water_fx_draw(gfx::Pass::Transparent);
+    base_interior_draw(gfx::Pass::Transparent);
+
     gfx::end_frame();
     render_hud(win_w, win_h);
 
@@ -3619,20 +3430,13 @@ void update_game(float dt) {
         return;
     }
 
-    // F3 alterna entre modos de debug: normal -> lightmap -> lights -> off
+    // F3 alterna entre modos de debug: normal -> basico -> luzes do quadro -> normal
     if (f3_pressed) {
-        if (!g_debug && !g_debug_lightmap && !g_debug_lights) {
-            g_debug = true;  // Primeiro: debug basico
-        } else if (g_debug && !g_debug_lightmap) {
-            g_debug = false;
-            g_debug_lightmap = true;  // Segundo: lightmap
-        } else if (g_debug_lightmap && !g_debug_lights) {
-            g_debug_lightmap = false;
-            g_debug_lights = true;  // Terceiro: luzes
+        if (g_debug_lights) {
+            g_debug_lights = false;
         } else {
-            g_debug = false;
-            g_debug_lightmap = false;
-            g_debug_lights = false;  // Desliga tudo
+            g_debug_lights = g_debug;
+            g_debug = !g_debug;
         }
     }
 

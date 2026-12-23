@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gfx/gfx.h"
+
 // ============= Modelos 3D dos modulos da colonia =============
 // Todo modulo era desenhado como UM CUBO TEXTURIZADO pelo laco de objetos de main.cpp: is_module()
 // so' ligava emissivo e contorno, nunca mudava a FORMA. A textura e' um 16x16 com listras pintadas,
@@ -14,6 +16,5 @@
 // Fonte dos dados: g_modules (posicao, tipo, upgraded, status) e g_construction_queue (obra em
 // andamento). Este arquivo nao declara nenhum dado de gameplay - so' desenha.
 
-// Desenha todos os modulos construidos e as obras em andamento. Chamar de render_world() (main.cpp)
-// depois do terreno e antes do jogador, com fog/lightmap do frame ja preenchidos.
-void render_module_models();
+// Desenha todos os modulos construidos e as obras em andamento.
+void modules_draw(gfx::Pass pass);

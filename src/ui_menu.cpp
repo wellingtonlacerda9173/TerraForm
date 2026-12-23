@@ -515,12 +515,12 @@ bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
         }
         key_s_held = s_now;
 
-        // F3 para debug lightmap
+        // F3 lista as luzes do quadro
         static bool f3_held = false;
         SESSION_STATE(f3_held);
         bool f3_now = key_down(KEY_F3);
         if (f3_now && !f3_held) {
-            g_debug_lightmap = !g_debug_lightmap;
+            g_debug_lights = !g_debug_lights;
         }
         f3_held = f3_now;
 
@@ -556,7 +556,6 @@ bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
                     break;
                 case 6: // Bloom
                     g_lighting.bloom_intensity = std::clamp(g_lighting.bloom_intensity + delta * 0.1f, 0.0f, 1.0f);
-                    g_lighting.bloom_enabled = (g_lighting.bloom_intensity > 0.0f);
                     g_settings.lighting_bloom_intensity = g_lighting.bloom_intensity;
                     break;
                 case 7: // Vinheta

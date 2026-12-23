@@ -1581,7 +1581,7 @@ int g_water_spill_left = 0;   // tiles restantes no evento ATUAL
 constexpr float  kLavaQuenchTick    = 0.40f;
 
 // ---- Efeitos visuais (respingo ao encher, vapor ao apagar lava) ----
-// Lista propria, desenhada por render_water_fx(). NAO usa spawn_block_particles: o vetor g_particles
+// Lista propria, desenhada por water_fx_draw(). NAO usa spawn_block_particles: o vetor g_particles
 // e' atualizado mas NUNCA desenhado em lugar nenhum (sobra da era pre-3D), entao qualquer efeito
 // jogado nele fica invisivel.
 struct WaterFx {
@@ -2367,8 +2367,8 @@ void update_water_flow(World& world, float dt) {
     if (processed > 0) world.rebuild_surface_cache();
 }
 
-void render_water_fx() {
-    if (g_water_fx.empty()) return;
+void water_fx_draw(gfx::Pass pass) {
+    if (pass != gfx::Pass::Transparent || g_water_fx.empty()) return;
     rlSetTexture(rlGetTextureIdDefault());   // NAO rlSetTexture(0): pra id 0 o rlgl nao troca nada
 
     for (size_t i = 0; i < g_water_fx.size(); ++i) {
@@ -2407,17 +2407,14 @@ void render_water_fx() {
                 render_plane_3d(fx.x + std::cos(ang) * rr, yy, fx.z + std::sin(ang) * rr,
                                 size, 0.94f, 0.96f, 0.98f, a);
             }
-            rlSetBlendMode(RL_BLEND_ADDITIVE);
-            rlDisableDepthMask();
+            gfx::begin_glow();
             render_glow_disc_3d({fx.x, fx.y + 0.10f, fx.z}, 0.45f * (1.0f - t),
                                 1.0f, 0.55f, 0.20f, (1.0f - t) * 0.50f, 10);
-            rlEnableDepthMask();
-            rlSetBlendMode(RL_BLEND_ALPHA);
+            gfx::end_glow();
         } else {
             // LAVA ESCORRENDO: brasas subindo pouco + brilho laranja forte na base. Diferente do
             // vapor de proposito - vapor sobe alto e clareia, lava fica rente ao chao e queima.
-            rlSetBlendMode(RL_BLEND_ADDITIVE);
-            rlDisableDepthMask();
+            gfx::begin_glow();
             render_glow_disc_3d({fx.x, fx.y + 0.08f, fx.z}, 0.70f * (1.0f - t * 0.4f),
                                 1.0f, 0.42f, 0.10f, (1.0f - t) * 0.65f, 10);
             const int kEmbers = 5;
@@ -2431,11 +2428,9 @@ void render_water_fx() {
                                 fx.z + std::sin(ang) * rr, 0.13f * (1.0f - lt),
                                 1.0f, 0.62f, 0.18f, (1.0f - lt) * 0.85f);
             }
-            rlEnableDepthMask();
-            rlSetBlendMode(RL_BLEND_ALPHA);
+            gfx::end_glow();
         }
     }
-    rlSetTexture(rlGetTextureIdDefault());
 }
 
 // Ver comentario da declaracao em world.h.

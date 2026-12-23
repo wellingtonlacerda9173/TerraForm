@@ -7,10 +7,9 @@
 #include "blocks.h"       // Block, is_ground_like
 #include "textures.h"     // Tile, UvRect, atlas_uv, BlockTex, block_tex, block_color, g_tex_atlas
 #include "world.h"        // World, g_world, surface_block_at
-#include "render_primitives.h" // FrameFogParams, g_frame_fog
 #include "camera.h"       // GameCamera, g_camera
 #include "game_clock.h"   // game_time
-#include "lighting.h"     // LightingSettings, g_lighting, sample_lightmap, compute_depth_factor, apply_color_grading
+#include "lighting.h"     // kLavaGlow, sample_lightmap, compute_depth_factor, apply_color_grading
 #include "player_physics.h" // get_player_render_y (for compute_depth_factor's player_height param)
 
 #include <vector>
@@ -89,19 +88,6 @@ void ensure_chunks_for_world() {
         g_terrain_material.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_tex;
         g_material_ready = true;
     }
-}
-
-void apply_baked_fog(float wx, float wy, float wz, float& r, float& g, float& b) {
-    if (!g_frame_fog.enabled) return;
-    float dx = wx - g_camera.position.x;
-    float dy = wy - g_camera.position.y;
-    float dz = wz - g_camera.position.z;
-    float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-    float span = std::max(0.0001f, g_frame_fog.end - g_frame_fog.start);
-    float factor = clamp01((g_frame_fog.end - dist) / span);
-    r = lerp(g_frame_fog.r, r, factor);
-    g = lerp(g_frame_fog.g, g, factor);
-    b = lerp(g_frame_fog.b, b, factor);
 }
 
 // Buffers de construcao (CPU), reusados a cada chunk pra nao realocar toda hora.
@@ -253,22 +239,23 @@ void bake_tile(MeshBuild& mb, int tx, int tz, float rpy) {
     // proximo de main.cpp, senao a fronteira entre malha assada e desenho imediato
     // mostraria duas artes diferentes no MESMO tile.
     UvRect uv_top = atlas_uv(tile_variant(gtex.top, tx, tz));
+    if (is_lava) {
+        const float glow = gfx::emissive_u(kLavaGlow);
+        uv_top.u0 += glow;
+        uv_top.u1 += glow;
+    }
 
     if (surface == Block::Water) {
         float water_y = base_y - 0.18f;
-        float fr = tint_r, fg = tint_g, fb = tint_b;
-        apply_baked_fog(world_x, water_y, world_z, fr, fg, fb);
         mb.push_quad({world_x - half, water_y, world_z - half}, {world_x + half, water_y, world_z - half},
                      {world_x + half, water_y, world_z + half}, {world_x - half, water_y, world_z + half},
-                     uv_top, fr, fg, fb, a);
+                     uv_top, tint_r, tint_g, tint_b, a);
     } else {
         constexpr float kTopEps = 0.01f;
         float top_y = base_y + kTopEps;
-        float fr = tint_r, fg = tint_g, fb = tint_b;
-        apply_baked_fog(world_x, top_y, world_z, fr, fg, fb);
         mb.push_quad({world_x - half, top_y, world_z - half}, {world_x + half, top_y, world_z - half},
                      {world_x + half, top_y, world_z + half}, {world_x - half, top_y, world_z + half},
-                     uv_top, fr, fg, fb, a);
+                     uv_top, tint_r, tint_g, tint_b, a);
     }
 
     // Paredes (mesma logica de render_world(): sempre fecha a lacuna entre os topos dos 2
@@ -278,8 +265,6 @@ void bake_tile(MeshBuild& mb, int tx, int tz, float rpy) {
     // numa faixa fina alias/treme com o movimento da camera ("chao piscando"). Diferencas
     // pequenas usam uma UV degenerada (1 ponto so', ver uv_flat) - cor solida sem gradiente,
     // sem lacuna nenhuma.
-    constexpr float side_shade = 0.72f;
-    constexpr float dark_shade = 0.52f;
     constexpr float kFlatWallThreshold = 1.2f;
     // PAREDE DE TILE DE LAVA = ROCHA. Mesma correcao do loop de perto (main.cpp): a lateral usava a
     // textura/tint do proprio solo, e num tile de lava em encosta isso desenhava um paredao de lava
@@ -324,38 +309,29 @@ void bake_tile(MeshBuild& mb, int tx, int tz, float rpy) {
     uv_flat.u1 = uv_flat.u0 = (uv_side.u0 + uv_side.u1) * 0.5f;
     uv_flat.v1 = uv_flat.v0 = (uv_side.v0 + uv_side.v1) * 0.5f;
 
-    auto wall_color = [&](float shade_mult, float wy0, float wy1, float& r, float& g, float& b) {
-        r = wtint_r * shade_mult; g = wtint_g * shade_mult; b = wtint_b * shade_mult;
-        apply_baked_fog(world_x, (wy0 + wy1) * 0.5f, world_z, r, g, b);
-    };
-
     if (h_e < h_here) {
-        float r, g, b; wall_color(side_shade, h_e, h_here, r, g, b);
         const UvRect& uv = ((h_here - h_e) <= kFlatWallThreshold) ? uv_flat : uv_side;
         mb.push_quad({world_x + half, h_e, world_z - half}, {world_x + half, h_e, world_z + half},
                      {world_x + half, h_here, world_z + half}, {world_x + half, h_here, world_z - half},
-                     uv, r, g, b, a);
+                     uv, wtint_r, wtint_g, wtint_b, a);
     }
     if (h_w < h_here) {
-        float r, g, b; wall_color(dark_shade, h_w, h_here, r, g, b);
         const UvRect& uv = ((h_here - h_w) <= kFlatWallThreshold) ? uv_flat : uv_side;
         mb.push_quad({world_x - half, h_w, world_z + half}, {world_x - half, h_w, world_z - half},
                      {world_x - half, h_here, world_z - half}, {world_x - half, h_here, world_z + half},
-                     uv, r, g, b, a);
+                     uv, wtint_r, wtint_g, wtint_b, a);
     }
     if (h_s < h_here) {
-        float r, g, b; wall_color(side_shade, h_s, h_here, r, g, b);
         const UvRect& uv = ((h_here - h_s) <= kFlatWallThreshold) ? uv_flat : uv_side;
         mb.push_quad({world_x - half, h_s, world_z + half}, {world_x + half, h_s, world_z + half},
                      {world_x + half, h_here, world_z + half}, {world_x - half, h_here, world_z + half},
-                     uv, r, g, b, a);
+                     uv, wtint_r, wtint_g, wtint_b, a);
     }
     if (h_n < h_here) {
-        float r, g, b; wall_color(dark_shade, h_n, h_here, r, g, b);
         const UvRect& uv = ((h_here - h_n) <= kFlatWallThreshold) ? uv_flat : uv_side;
         mb.push_quad({world_x + half, h_n, world_z - half}, {world_x - half, h_n, world_z - half},
                      {world_x - half, h_here, world_z - half}, {world_x + half, h_here, world_z - half},
-                     uv, r, g, b, a);
+                     uv, wtint_r, wtint_g, wtint_b, a);
     }
 }
 

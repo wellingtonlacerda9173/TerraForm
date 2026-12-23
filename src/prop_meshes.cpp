@@ -10,10 +10,6 @@
 #include "blocks.h"            // Block, is_base_structure
 #include "textures.h"          // Tile, UvRect, atlas_uv, g_tex_atlas, kAtlasSizePx
 #include "world.h"             // World, g_world
-#include "render_primitives.h" // FrameFogParams, g_frame_fog
-#include "camera.h"            // g_camera
-#include "lighting.h"          // g_lighting, sample_lightmap, compute_depth_factor, apply_color_grading
-#include "player_physics.h"    // get_player_render_y
 
 #include <cmath>
 #include <cstdlib>
@@ -96,11 +92,11 @@ void prop_meshes_init() {
     g_uploaded = true;
 }
 
-int prop_meshes_render(int player_tile_x, int player_tile_z, int radius) {
+int prop_meshes_draw(gfx::Pass pass, int player_tile_x, int player_tile_z, int radius) {
+    if (pass == gfx::Pass::Transparent) return 0;
     if (!g_uploaded || g_world == nullptr || g_tex_atlas == 0) return 0;
 
     const int r2 = radius * radius;
-    const float rpy = get_player_render_y();
     int drawn = 0;
     g_prop_material.shader = gfx::mesh_shader();
 
@@ -132,37 +128,6 @@ int prop_meshes_render(int player_tile_x, int player_tile_z, int radius) {
             const float base_y = (float)g_world->height_at(tx, tz) * kHeightScale;
             const float wx = (float)tx + (hash01(tx, tz, 0x11u) - 0.5f) * 0.6f;
             const float wz = (float)tz + (hash01(tx, tz, 0x22u) - 0.5f) * 0.6f;
-
-            // Iluminacao e neblina por INSTANCIA, na cor do material: o sombreado por face ja
-            // esta assado nas cores de vertice (o projeto nao manda normais para a GPU em
-            // nenhum caminho de malha), entao o que sobra e' modular a peca inteira -
-            // exatamente o que terrain_mesh.cpp faz por tile.
-            float tr = 1.0f, tg = 1.0f, tb = 1.0f;
-            if (g_lighting.enabled) {
-                float lr, lg, lb;
-                sample_lightmap(wx, wz, lr, lg, lb);
-                const float depth = compute_depth_factor(base_y, rpy);
-                tr *= lr * depth; tg *= lg * depth; tb *= lb * depth;
-                apply_color_grading(tr, tg, tb);
-            }
-            if (g_frame_fog.enabled) {
-                const float ddx = wx - g_camera.position.x;
-                const float ddy = base_y - g_camera.position.y;
-                const float ddz = wz - g_camera.position.z;
-                const float d = std::sqrt(ddx * ddx + ddy * ddy + ddz * ddz);
-                const float f = std::clamp((d - g_frame_fog.start) /
-                                           std::max(1e-3f, g_frame_fog.end - g_frame_fog.start),
-                                           0.0f, 1.0f);
-                tr = tr + (g_frame_fog.r - tr) * f;
-                tg = tg + (g_frame_fog.g - tg) * f;
-                tb = tb + (g_frame_fog.b - tb) * f;
-            }
-            Color tint;
-            tint.r = (unsigned char)(std::clamp(tr, 0.0f, 1.0f) * 255.0f);
-            tint.g = (unsigned char)(std::clamp(tg, 0.0f, 1.0f) * 255.0f);
-            tint.b = (unsigned char)(std::clamp(tb, 0.0f, 1.0f) * 255.0f);
-            tint.a = 255;
-            g_prop_material.maps[MATERIAL_MAP_DIFFUSE].color = tint;
 
             const int variant = (int)((h >> 8) % (uint32_t)kPropRockVariants);
             const float scale = 0.45f + hash01(tx, tz, 0x33u) * 0.40f;

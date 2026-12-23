@@ -1,6 +1,7 @@
 #pragma once
 
 #include "blocks.h"
+#include "gfx/gfx.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -215,7 +216,7 @@ void reset_fluid_state();
 // lava). Chamar dentro da regiao 3D de render_world(), depois do terreno. Nao usa o vetor g_particles
 // de items_particles: ele e' atualizado mas NUNCA desenhado (sobra da era pre-3D), entao efeito jogado
 // nele fica invisivel.
-void render_water_fx();
+void water_fx_draw(gfx::Pass pass);
 
 // LAVA FLUIDA. Mesma mecanica de water_flood_from, ritmo ~9x mais lento (lava e' espessa): 1 tile a
 // cada 0.85s contra 0.09s da agua. Semeia o escorrimento a partir de (x,y) - a lava so' desce (nunca
