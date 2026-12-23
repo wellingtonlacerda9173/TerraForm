@@ -2,7 +2,8 @@
 
 #include "camera.h"       // reset_camera_near_player
 #include "config_types.h" // PhysicsConfig, MiniMapRuntime (types of extern globals below)
-#include "game_state.h"   // set_toast, UnlockProgress, Alert (types of extern globals below)
+#include "game_state.h"   // UnlockProgress
+#include "ui/hud.h"
 #include "noise.h"        // lerp
 #include "world.h"        // World, g_world, surface_height_at, object_block_at, surface_block_at, get_block_height
 #include "blocks.h"       // Block, is_solid, is_ground_like, TerraPhase, kBlockTypeCount
@@ -47,7 +48,6 @@ extern float g_base_water;
 extern float g_base_oxygen;
 extern float g_base_food;
 extern float g_base_integrity;
-extern std::vector<Alert> g_alerts;
 extern float g_player_oxygen;
 extern float g_player_water;
 extern float g_player_food;
@@ -254,9 +254,7 @@ void respawn_player_at_base(const char* death_reason) {
     g_player.jetpack_fuel = 50.0f;
     
     // Feedback visual
-    char msg[128];
-    snprintf(msg, sizeof(msg), "Resgatado na base! (%s)", death_reason);
-    set_toast(msg, 4.0f);
+    ui::avisar(std::string("Resgatado na base: ") + death_reason + ".");
     
     // Pequena penalidade nos recursos da base
     g_base_energy = std::max(0.0f, g_base_energy - 10.0f);
@@ -309,7 +307,6 @@ void spawn_player_new_game(World& world) {
     
     // Clear construction queue
     g_construction_queue.clear();
-    g_alerts.clear();
     
     // Sync legacy variables
     g_energy = g_base_energy;

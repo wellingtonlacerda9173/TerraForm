@@ -50,13 +50,7 @@ void update_objectives(float dt);
 // New game / respawn-to-fresh-state.
 void reset_objectives();
 
-// While > 0, a one-time victory celebration overlay should be shown; counts down
-// with dt inside update_objectives(). Replaces the old permanent g_victory overlay.
-float objectives_victory_celebration_remaining();
-
-// Trilho de legado (objetivos 10-12, pos-TerraformComplete) - mesmo padrao do par acima.
 bool objectives_legacy_complete();               // g_current >= kObjectiveCount (13)
-float objectives_legacy_celebration_remaining();
 
 // ---- Save/load support ----
 const bool* objectives_ever_built_snapshot();  // size kBlockTypeCount, read-only view for save_game

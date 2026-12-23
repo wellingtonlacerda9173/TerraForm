@@ -21,12 +21,13 @@
 #include "lighting.h"            // Light2D/g_lighting/compute_lightmap/sample_lightmap/etc. (lighting extraction stage)
 #include "sky.h"                 // SkyPalette/compute_sky_palette/render_alien_sky/update_shooting_stars (sky extraction stage)
 #include "ui_hud.h"              // render_hud (ui_hud extraction stage)
+#include "ui/hud.h"
 #include "ui_menu.h"             // render_menus/update_menu_input (ui_menu extraction stage)
 #include "building_interaction.h" // update_mining_and_placement (building_interaction extraction stage)
 #include "ui_build_menu.h"        // render_build_menu/update_build_menu_input (menu de construcao)
 #include "input.h"                // key_down/key_pressed (input extraction stage)
 #include "game_clock.h"           // game_frame_time/game_fps (relogio unico do jogo)
-#include "objectives.h"           // objectives_victory_celebration_remaining (player objectives feature)
+#include "objectives.h"
 #include "creatures.h"            // update_creatures/render_creatures/try_craft_laser_pistol call site
 #include "audio.h"                // play_meteor_impact_sound
 #include "terrain_mesh.h"      // terrain_mesh_render_far/terrain_mesh_mark_dirty - cache de terreno distante
@@ -88,12 +89,6 @@ static constexpr float kBaseIntegrityMax_Global = 100.0f;  // For reference befo
 // std::vector<T>::clear() is not guaranteed to work per the standard); now that
 // player_physics.cpp includes modules_building.h directly (see its own comment), it
 // calls g_construction_queue.clear() itself.
-
-// Alert struct moved to game_state.h (verbatim); g_alerts (the vector) stays here since
-// it's used throughout this file's alert system, not just by the feedback subsystem
-// extracted into game_state.cpp. Lost "static": spawn_player_new_game() (extracted to
-// player_physics.cpp) also clears it.
-std::vector<Alert> g_alerts;
 
 // PLAYER resources (suit tanks, refilled at base). Lost "static": respawn_player_at_base()/
 // spawn_player_new_game() (extracted to player_physics.cpp) read/write these.
@@ -544,7 +539,6 @@ SESSION_STATE(g_place_y);
 SESSION_STATE(g_place_in_range);
 SESSION_STATE(g_shooting_stars);
 SESSION_STATE(g_meteors);
-SESSION_STATE(g_alerts);
 SESSION_STATE(g_day_time);
 SESSION_STATE(g_stats_timer);
 SESSION_STATE(g_surface_dirty);
@@ -646,7 +640,6 @@ static void build_physics_test_map(World& world) {
     g_surface_dirty = true;
     g_modules.clear();
     g_construction_queue.clear();
-    g_alerts.clear();
     g_build_slots.clear();
     rebuild_modules_from_world();
 
@@ -654,7 +647,6 @@ static void build_physics_test_map(World& world) {
     g_base_y = cz - 1;
     spawn_player_at_base();
     g_cam_pos = g_player.pos;
-    set_toast("Mapa de teste de fisica carregado (F6).", 4.0f);
 }
 
 // get_block_height/surface_block_at/object_block_at/surface_height_at/is_mineable/
@@ -703,39 +695,8 @@ bool reload_camera_config(bool create_if_missing) {
 // modules_building.h (included at the top of this file) supplies it.
 
 // Construction in progress
-// Note: ConstructionJob, Alert, g_construction_queue, g_alerts, g_base_integrity
-// are declared earlier in the file with forward declarations
-
 static constexpr float kBaseIntegrityMax = 100.0f;
 static constexpr float kBaseIntegrityDecayRate = 0.5f;  // Per minute without workshop
-
-// Cooldown para evitar spam de alertas. Lost "static": modules_building.cpp's
-// update_modules() (extracted from this file) now iterates it (cooldown countdown) from
-// another translation unit - same pattern as g_oxygen/g_water_res/etc. in textures.cpp.
-std::unordered_map<std::string, float> g_alert_cooldowns;
-void clear_alert_cooldowns() { g_alert_cooldowns.clear(); }
-
-
-// Lost "static": modules_building.cpp's start_construction()/update_modules() (extracted
-// from this file) now call it from another translation unit - same pattern as
-// g_oxygen/g_water_res/etc. in textures.cpp.
-void add_alert(const std::string& msg, float r, float g, float b, float duration = 3.0f, float cooldown = 5.0f) {
-    // Check cooldown
-    auto it = g_alert_cooldowns.find(msg);
-    if (it != g_alert_cooldowns.end() && it->second > 0.0f) {
-        return;  // Still on cooldown
-    }
-    
-    // Don't duplicate alerts
-    for (auto& a : g_alerts) {
-        if (a.message == msg) {
-            a.time_remaining = duration;
-            return;
-        }
-    }
-    g_alerts.push_back({msg, r, g, b, duration});
-    g_alert_cooldowns[msg] = cooldown;
-}
 
 // get_module_stats() moved to modules_building.h/.cpp (verbatim) - this is the
 // items_particles/modules_building/inventory_crafting extraction stage.
@@ -3132,11 +3093,6 @@ void render_world(int win_w, int win_h) {
     // Menu aberto nao tem HUD por baixo.
     if (!menu_covers_screen()) render_hud(win_w, win_h);
 
-    // HUD de combate (painel de ameacas + numeros de dano). Tem que vir DEPOIS de render_hud: e'
-    // render_hud que troca a projecao pra ortho 2D. Chamado antes, o painel era desenhado com a
-    // projecao PERSPECTIVA ainda ativa - por isso a barra de vida "nao aparecia corretamente".
-    if (!g_hide_hud && !menu_covers_screen()) render_creature_hud(win_w, win_h);
-
     // Linha de diagnostico de desempenho: FPS real, raio de visao/paredes, paredes desenhadas
     // neste frame e a escala adaptativa de qualidade. Foi o que identificou a causa raiz do
     // "voo infinito"/piscar do chao (custo do laco de terreno em relevo acidentado), entao vale
@@ -3154,33 +3110,6 @@ void render_world(int win_w, int win_h) {
     // and the victory/alerts/world-map overlays right after it stay inline here.
     render_menus(win_w, win_h);
 
-    // One-time victory celebration (fires when objectives.cpp completes the final
-    // milestone) instead of the old permanent "if (g_victory)" overlay that never went
-    // away once triggered - the objectives HUD panel (ui_hud.cpp) now shows a permanent
-    // "Marte Terraformado!" line once all milestones are done, so this overlay only needs
-    // to cover the initial celebratory moment.
-    float victory_celebration = g_hide_hud ? 0.0f : objectives_victory_celebration_remaining();
-    if (victory_celebration > 0.0f) {
-        float alpha = std::min(1.0f, victory_celebration / 2.0f);  // fade out over the last 2s
-        render_quad(0.0f, 0.0f, (float)win_w, (float)win_h, 0.0f, 0.0f, 0.0f, 0.30f * alpha);
-        std::string t1 = "Marte Terraformado!";
-        std::string t2 = "Parabens, colono - voce completou todos os objetivos.";
-        draw_text(win_w * 0.5f - estimate_text_w_px(t1) * 0.5f, win_h * 0.20f, t1, 0.85f, 0.95f, 0.85f, 0.98f * alpha);
-        draw_text(win_w * 0.5f - estimate_text_w_px(t2) * 0.5f, win_h * 0.20f + 26.0f, t2, 0.80f, 0.90f, 0.80f, 0.90f * alpha);
-    }
-
-    // Overlay de "Legado Completo!" (mesmo padrao do overlay de vitoria acima, so pro
-    // trilho de legado pos-vitoria - ver objectives.h/.cpp).
-    float legacy_celebration = g_hide_hud ? 0.0f : objectives_legacy_celebration_remaining();
-    if (legacy_celebration > 0.0f) {
-        float alpha = std::min(1.0f, legacy_celebration / 2.0f);
-        render_quad(0.0f, 0.0f, (float)win_w, (float)win_h, 0.0f, 0.0f, 0.0f, 0.30f * alpha);
-        std::string t1 = "Legado Completo!";
-        std::string t2 = "A colonia prospera muito alem da terraformacao.";
-        draw_text(win_w * 0.5f - estimate_text_w_px(t1) * 0.5f, win_h * 0.20f, t1, 0.95f, 0.85f, 0.35f, 0.98f * alpha);
-        draw_text(win_w * 0.5f - estimate_text_w_px(t2) * 0.5f, win_h * 0.20f + 26.0f, t2, 0.90f, 0.80f, 0.35f, 0.90f * alpha);
-    }
-
     // ============= BUILD MENU =============
     // Extracted verbatim to building_interaction.cpp's render_build_menu() - see
     // building_interaction.h for details. The guard that used to wrap this block
@@ -3188,21 +3117,7 @@ void render_world(int win_w, int win_h) {
     // function instead (same pattern as render_menus() above checking g_state internally).
     render_build_menu(win_w, win_h);
 
-    // ============= ALERTS DISPLAY =============
-    if (!g_alerts.empty() && g_state == GameState::Playing && !g_show_build_menu && !g_hide_hud) {
-        float alert_y = 150.0f;
-        for (const auto& alert : g_alerts) {
-            float alpha = std::min(1.0f, alert.time_remaining);
-            float alert_w = estimate_text_w_px(alert.message) + 30.0f;
-            float alert_x = win_w - alert_w - 20.0f;
-            
-            render_quad(alert_x, alert_y, alert_w, 28.0f, alert.r * 0.3f, alert.g * 0.3f, alert.b * 0.3f, 0.85f * alpha);
-            render_quad(alert_x, alert_y, 4.0f, 28.0f, alert.r, alert.g, alert.b, alpha);
-            draw_text(alert_x + 15.0f, alert_y + 19.0f, alert.message, alert.r, alert.g, alert.b, alpha);
-            
-            alert_y += 35.0f;
-        }
-    }
+    if (!g_hide_hud && !menu_covers_screen()) ui::hud_dica_sobre_menu(win_w, win_h);
 
     // === MAPA GRANDE (sobreposicao) ===
     if (g_minimap.world_map_open) {
@@ -3445,7 +3360,7 @@ static void update_meteors(float dt) {
             g_physics.landing_dust_timer = 1.1f;
             g_physics.landing_dust_pos = {it->x, it->target_y, it->z};
             g_physics.landing_dust_intensity = 1.0f;
-            set_toast("Um meteoro caiu por perto! Ferro meteorico exposto na cratera.", 3.5f);
+            ui::avisar("Meteoro por perto. Há ferro na cratera.");
             it = g_meteors.erase(it);
         } else {
             ++it;
@@ -3455,30 +3370,12 @@ static void update_meteors(float dt) {
 
 void update_game(float dt) {
     if (g_state == GameState::Menu) {
-        if (g_toast_time > 0.0f) g_toast_time -= dt;
         update_menu_input(dt);
         return;
     }
     if (!g_world) return;
 
-    // Toast timer
-    if (g_toast_time > 0.0f) g_toast_time -= dt;
-    
-    // ============= ATUALIZAR FEEDBACK VISUAL =============
-    if (g_screen_flash_red > 0.0f) g_screen_flash_red -= dt * 2.5f;
-    if (g_screen_flash_green > 0.0f) g_screen_flash_green -= dt * 2.5f;
-    if (g_unlock_popup_timer > 0.0f) g_unlock_popup_timer -= dt;
-    if (g_hotbar_bounce > 0.0f) g_hotbar_bounce -= dt * 4.0f;
-    
-    // Atualizar popups de coleta
-    for (auto& popup : g_collect_popups) {
-        popup.life -= dt;
-        popup.y -= dt * 30.0f;  // Flutua para cima
-    }
-    g_collect_popups.erase(
-        std::remove_if(g_collect_popups.begin(), g_collect_popups.end(),
-            [](const CollectPopup& p) { return p.life <= 0.0f; }),
-        g_collect_popups.end());
+    update_collect_popups(dt);
     
     // Atualizar onboarding
     update_onboarding(dt);
@@ -3638,7 +3535,7 @@ void update_game(float dt) {
             g_build_menu_selection = 0;
             // Onboarding: dica ao abrir menu de construcao pela primeira vez
             if (!g_onboarding.shown_first_build_menu) {
-                show_tip("W/S para navegar, Enter para construir, ESC para fechar", g_onboarding.shown_first_build_menu);
+                show_tip("Enter", "Construir (W/S escolhem)", g_onboarding.shown_first_build_menu);
             }
         }
         return;
@@ -3655,7 +3552,7 @@ void update_game(float dt) {
     // Return to base with H
     if (h_pressed) {
         spawn_player_at_base();
-        set_toast("Retornou a base!");
+        ui::avisar("Você voltou à base.");
         return;
     }
 
@@ -3667,7 +3564,6 @@ void update_game(float dt) {
         reload_mining_config(true);
         reload_player_visual_config(true);
         reset_player_physics_runtime(false);
-        set_toast(std::string("Configs recarregadas: ") + g_physics_config_path + " | " + g_terrain_config_path + " | " + g_sky_config_path + " | " + g_camera_config_path + " | " + g_mining_config_path + " | " + g_player_visual_config_path, 3.5f);
     }
 
     if (f6_pressed) {
@@ -3687,25 +3583,14 @@ void update_game(float dt) {
         for (int i = 0; i < kElementVisibleSlots; ++i) {
             int idx = scroll + i;
             if (idx >= kElementSlotCount) break;
-            if (key_down('1' + i)) g_selected = kElementSlots[idx];
+            // Durante a escolha da campanha, 1 e 2 sao a resposta.
+            if (key_down('1' + i) && !ui::campanha_escolhendo()) {
+                g_selected = kElementSlots[idx];
+                ui::hud_usou_barra();
+            }
         }
     }
     
-    // Modules: 7-0 (dynamically based on unlocks)
-    std::vector<Block> module_slots;
-    if (g_unlocks.solar_unlocked) module_slots.push_back(Block::SolarPanel);
-    if (g_unlocks.water_extractor_unlocked) module_slots.push_back(Block::WaterExtractor);
-    if (g_unlocks.o2_generator_unlocked) module_slots.push_back(Block::OxygenGenerator);
-    if (g_unlocks.greenhouse_unlocked) module_slots.push_back(Block::Greenhouse);
-    if (g_unlocks.co2_factory_unlocked) module_slots.push_back(Block::CO2Factory);
-    if (g_unlocks.habitat_unlocked) module_slots.push_back(Block::Habitat);
-    if (g_unlocks.terraformer_unlocked) module_slots.push_back(Block::TerraformerBeacon);
-    
-    for (int i = 0; i < (int)module_slots.size() && i < 4; ++i) {
-        int key = (i < 3) ? ('7' + i) : '0';
-        if (key_down(key)) g_selected = module_slots[i];
-    }
-
     // ============= MOVIMENTO 3D (TIMESTEP FIXO) =============
     float cam_yaw_rad = g_camera.yaw * (kPi / 180.0f);
     float cam_forward_x = -std::sin(cam_yaw_rad);
@@ -3841,7 +3726,7 @@ void update_game(float dt) {
                 g_player.hp = std::max(0, g_player.hp - whole);
             }
             if (lava_warn_timer <= 0.0f) {
-                set_toast("QUEIMANDO! Saia da lava!", 1.2f);
+                ui::avisar("Lava! Saia daí.", ui::TipoAviso::Critico);
                 lava_warn_timer = 1.0f;
             }
             if (g_player.hp <= 0) {
@@ -3905,30 +3790,32 @@ void update_game(float dt) {
         warn_timer = 0.0f;
 
         if (g_suit_integrity <= 30.0f) {
-            set_toast("Traje se degradando! [F] para reparar (Metal/Componentes)", 2.5f);
+            ui::avisar("Traje danificado. Aperte F para reparar.", ui::TipoAviso::Aviso);
         }
 
         if (g_oxygen <= 0.0f && suffocation_timer < kDamageDelay) {
             int seconds_left = (int)(kDamageDelay - suffocation_timer);
-            set_toast("SEM OXIGENIO! Dano em " + std::to_string(seconds_left) + "s!", 2.5f);
+            ui::avisar("Sem oxigênio! Dano em " + std::to_string(seconds_left) + " s.", ui::TipoAviso::Critico);
         } else if (g_water_res <= 0.0f && dehydration_timer < kDamageDelay) {
             int seconds_left = (int)(kDamageDelay - dehydration_timer);
-            set_toast("SEM AGUA! Dano em " + std::to_string(seconds_left) + "s!", 2.5f);
+            ui::avisar("Sem água! Dano em " + std::to_string(seconds_left) + " s.", ui::TipoAviso::Critico);
         } else if (g_oxygen < 15.0f && g_oxygen > 0.0f) {
-            set_toast("Aviso: Oxigenio baixo! Construa Gerador de O2.");
+            ui::avisar("Oxigênio acabando. A base está a " +
+                       std::to_string((int)std::hypot(tile_center(g_base_x) - g_player.pos.x, tile_center(g_base_y) - g_player.pos.y)) +
+                       " m.", ui::TipoAviso::Critico);
             // Onboarding: dica para voltar a base (uma vez), depois dica para se tornar
             // independente da base (shown_low_oxygen - antes uma flag morta, nunca
             // disparada; agora tem um gatilho proprio distinto do de shown_return_to_base).
             if (!g_onboarding.shown_return_to_base) {
-                show_tip("H para voltar a base e recarregar oxigenio", g_onboarding.shown_return_to_base);
+                show_tip("H", "Voltar à base para respirar", g_onboarding.shown_return_to_base);
             } else if (!g_onboarding.shown_low_oxygen) {
-                show_tip("Construa um Gerador de Oxigenio para nao depender so da base", g_onboarding.shown_low_oxygen);
+                show_tip("B", "Um Gerador de oxigênio te deixa ir longe", g_onboarding.shown_low_oxygen);
             }
         } else if (g_water_res < 15.0f && g_water_res > 0.0f) {
-            set_toast("Aviso: Agua baixa! Construa Extrator de Agua.");
+            ui::avisar("Pouca água. Construa um Extrator de água.", ui::TipoAviso::Aviso);
             // Onboarding: dica para agua baixa
             if (!g_onboarding.shown_low_water) {
-                show_tip("Quebre blocos de gelo para obter agua", g_onboarding.shown_low_water);
+                show_tip("botão esquerdo", "Quebre gelo para ter água", g_onboarding.shown_low_water);
             }
         }
     }
@@ -3971,15 +3858,15 @@ void update_game(float dt) {
     // base diluir a escolha.
     if (f_pressed) {
         if (g_suit_integrity >= 100.0f) {
-            set_toast("Traje ja esta 100% intacto.", 1.5f);
+            ui::avisar("O traje já está inteiro.");
         } else {
             CraftCost repair_cost = get_suit_repair_cost();
             if (can_afford(repair_cost)) {
                 spend_cost(repair_cost);
                 g_suit_integrity = std::min(100.0f, g_suit_integrity + 25.0f);
-                set_toast("Traje reparado (+25%).", 1.5f);
+                ui::avisar("Traje reparado (+25%).");
             } else {
-                set_toast("Recursos insuficientes pro reparo! (" + module_cost_string(repair_cost) + ")", 1.5f);
+                ui::avisar("Faltam: " + ui::texto_falta(repair_cost), ui::TipoAviso::Aviso);
             }
         }
     }
@@ -3990,7 +3877,7 @@ void update_game(float dt) {
         if (g_has_target && g_target_in_range && g_world->get(g_target_x, g_target_y) == Block::Workshop) {
             try_refine_at_workshop(g_target_x, g_target_y);
         } else {
-            set_toast("Mire numa Oficina construida e no alcance para refinar.", 1.5f);
+            ui::avisar("Mire numa Oficina para refinar.", ui::TipoAviso::Aviso);
         }
     }
 
@@ -4000,7 +3887,7 @@ void update_game(float dt) {
         if (g_has_target && g_target_in_range && g_world->get(g_target_x, g_target_y) == Block::Workshop) {
             try_fabricate_components(g_target_x, g_target_y);
         } else {
-            set_toast("Mire numa Oficina construida e no alcance para fabricar componentes.", 1.5f);
+            ui::avisar("Mire numa Oficina para fabricar.", ui::TipoAviso::Aviso);
         }
     }
 
@@ -4011,10 +3898,10 @@ void update_game(float dt) {
         scan_for_points_of_interest();
     }
 
-    // Fabricar Pistola de Laser (tecla P, ver try_craft_laser_pistol()) - "de campo", funciona
-    // em qualquer lugar (sem precisar de Oficina, ver comentario na declaracao).
+    // Tecla P: sem a pistola, fabrica em qualquer lugar; com ela, alterna ferramenta e pistola.
     if (p_pressed) {
-        try_craft_laser_pistol();
+        if (g_inventory[(int)Block::LaserPistol] > 0) ui::alternar_arma();
+        else try_craft_laser_pistol();
     }
 
     // Tecla U: aprimorar a Pistola de Laser (Mk I -> Mk II -> Mk III). Passa o alvo do raycast quando
@@ -4028,8 +3915,6 @@ void update_game(float dt) {
     // desenvolvimento - ver g_geo_debug_mode em minimap.h.
     if (f4_pressed) {
         g_geo_debug_mode = (g_geo_debug_mode + 1) % kGeoDebugModeCount;
-        const char* names[kGeoDebugModeCount] = {"desligado", "RECURSOS", "ALTITUDE"};
-        set_toast(std::string("[F4] Debug geologico: ") + names[g_geo_debug_mode], 2.0f);
     }
 }
 

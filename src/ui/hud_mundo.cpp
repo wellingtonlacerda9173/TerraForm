@@ -1,0 +1,201 @@
+// Presos ao mundo: marcador, seta de borda, obra, interacao e dica de primeiro contato.
+
+#include "hud_interno.h"
+
+#include "camera.h"
+#include "config_types.h"
+#include "game_state.h"
+#include "interiors.h"
+#include "inventory_crafting.h"
+#include "modules_building.h"
+#include "player_physics.h"
+#include "world.h"
+
+#include <algorithm>
+#include <cmath>
+
+extern MiniMapRuntime g_minimap;
+extern bool g_has_target, g_target_in_range;
+extern int g_target_x, g_target_y;
+
+namespace ui {
+namespace {
+
+float chao(int x, int z) { return g_world->in_bounds(x, z) ? surface_height_at(*g_world, x, z) : 0.0f; }
+
+void marcador(float x, float y, int dist, Color c, bool secundario) {
+    const std::string s = std::to_string(dist) + " m";
+    const float w = medir(s, kTxApoio) + 24;
+    // Nao tapa a mira: some quase todo quando ela esta' em cima.
+    const float a = mouse_no_circulo(x, y, 60) ? 0.4f : 1.0f;
+    losango(x, y, 17, kTinta, 0.60f * a);
+    losango(x, y, 13, c, a, 2.4f);
+    if (!secundario) losango(x, y, 5.6f, c, a);
+    capsula(x - w / 2, y + 24, w, 28, 0.72f * a);
+    txt(s, x, y + 45, {kTxApoio, kOsso, 0.5f, 0, a, false});
+}
+
+// Alvo fora da tela ou atras: seta presa a' margem de 72 px, apontando para ele.
+void seta_borda(float alvo_x, float alvo_z, int dist, Color c) {
+    const float yaw = g_camera.yaw * (kPi / 180.0f);
+    const float dx = alvo_x - g_player.pos.x, dz = alvo_z - g_player.pos.y;
+    const float frente = dx * -std::sin(yaw) + dz * -std::cos(yaw);
+    const float lado = dx * std::cos(yaw) - dz * std::sin(yaw);
+    const float ang = std::atan2(lado, frente);
+    const float dirx = std::sin(ang), diry = -std::cos(ang);
+    const float cx = vw() / 2, cy = vh() / 2;
+    const float k = std::min((cx - 72) / std::max(1e-4f, std::fabs(dirx)), (cy - 72) / std::max(1e-4f, std::fabs(diry)));
+    float x = cx + dirx * k;
+    const float y = cy + diry * k;
+    if (y > vh() - 330 && x < 370) x = 370;   // nao cai sobre o mostrador
+
+    const std::string s = std::to_string(dist) + " m";
+    const float w = medir(s, kTxApoio) + 24;
+    disco(x, y, 20, kTinta, 0.72f);
+    rlPushMatrix();
+    rlTranslatef(x, y, 0);
+    rlRotatef(ang * RAD2DEG, 0, 0, 1);
+    tri(0, -13, 9.5f, 6.5f, -9.5f, 6.5f, c);
+    rlPopMatrix();
+    const int encostado = x < 110 ? 1 : x > vw() - 110 ? -1 : 0;
+    const float tx = x + encostado * (w / 2 + 26), ty = y + (encostado ? 0.0f : y < cy ? 40.0f : -40.0f);
+    capsula(tx - w / 2, ty - 14, w, 28);
+    txt(s, tx, ty + 7, {kTxApoio, kOsso, 0.5f, 0, 1, false});
+}
+
+// Devolve false se o alvo nao esta' na tela.
+bool marcar_alvo(float alvo_x, float alvo_z, Color c, bool secundario, bool com_seta) {
+    const float dx = alvo_x - g_player.pos.x, dz = alvo_z - g_player.pos.y;
+    const float dist = std::sqrt(dx * dx + dz * dz);
+    if (dist < 4) return true;
+    float x = 0, y = 0;
+    const bool visivel = projetar({alvo_x, chao((int)alvo_x, (int)alvo_z) + 2.0f, alvo_z}, x, y) && x >= 40 &&
+                         y >= 40 && x <= vw() - 40 && y <= vh() - 60;
+    if (visivel) marcador(x, y, (int)dist, c, secundario);
+    else if (com_seta) seta_borda(alvo_x, alvo_z, (int)dist, c);
+    return visivel;
+}
+
+struct Tecla { const char* tecla; std::string texto; };
+
+// Capsula com uma ou mais teclas lado a lado; x,y e' o centro da primeira tecla.
+void capsula_de_teclas(float x, float y, const std::vector<Tecla>& itens, Color cor, bool centrar) {
+    auto largura_tecla = [](const char* t) { return t[0] == '#' ? 32.0f : std::max(32.0f, medir(t, kTxApoio) + 18); };
+    float total = 0;
+    for (const Tecla& i : itens) {
+        total += (i.tecla[0] ? largura_tecla(i.tecla) + 14 : 0) + medir(i.texto, kTxApoio) + 24;
+    }
+    total -= 6;
+    const float primeira = itens[0].tecla[0] ? largura_tecla(itens[0].tecla) : 0;
+    float esquerda = centrar ? x - total / 2 : x - primeira / 2 - 2;
+    esquerda = std::clamp(esquerda, 12.0f, vw() - total - 12);
+    capsula(esquerda, y - 18, total, 36, 0.72f);
+    float cursor = esquerda + 2;
+    for (const Tecla& i : itens) {
+        if (i.tecla[0]) {
+            const float w = largura_tecla(i.tecla);
+            if (i.tecla[0] == '#') icone(i.tecla + 1, cursor + w / 2, y, 26, kOsso);
+            else tecla(i.tecla, cursor + w / 2, y);
+            cursor += w + 14;
+        } else {
+            cursor += 14;
+        }
+        cursor += txt(i.texto, cursor, y + 7, {kTxApoio, cor, 0, 0, 1, false}) + 24;
+    }
+}
+
+}  // namespace
+
+void desenhar_marcadores(const Objetivo& o) {
+    const MapWaypoint* ultimo = nullptr;
+    for (int i = (int)g_minimap.waypoints.size() - 1; i >= 0 && !ultimo; --i) {
+        if (g_minimap.waypoints[i].visible) ultimo = &g_minimap.waypoints[i];
+    }
+    // Uma so' seta de borda: a missao; sem ela, o ultimo marcador.
+    const bool missao = o.ativo && o.com_alvo;
+    if (missao) marcar_alvo(o.alvo_x, o.alvo_z, kLume, o.secundario, true);
+    if (ultimo) marcar_alvo((float)ultimo->x + 0.5f, (float)ultimo->y + 0.5f, kAmbar, true, !missao);
+}
+
+void desenhar_obras() {
+    struct Obra { float x, y, d2; const ConstructionJob* job; };
+    std::vector<Obra> obras;
+    for (const ConstructionJob& j : g_construction_queue) {
+        if (!j.active || j.slot_index < 0 || j.slot_index >= (int)g_build_slots.size()) continue;
+        const BuildSlotInfo& s = g_build_slots[j.slot_index];
+        const float wx = tile_center(s.x), wz = tile_center(s.y);
+        float x = 0, y = 0;
+        if (!projetar({wx, chao(s.x, s.y) + 2.5f, wz}, x, y) || x < 40 || y < 120 || x > vw() - 40 || y > vh() - 40) continue;
+        const float dx = wx - g_player.pos.x, dz = wz - g_player.pos.y;
+        obras.push_back({x, y, dx * dx + dz * dz, &j});
+    }
+    std::sort(obras.begin(), obras.end(), [](const Obra& a, const Obra& b) { return a.d2 > b.d2; });
+    for (size_t i = 0; i < obras.size(); ++i) {
+        const Obra& o = obras[i];
+        const float v = o.job->total_time > 0 ? 1 - o.job->time_remaining / o.job->total_time : 1;
+        const float y = o.y - 64;
+        const bool com_texto = obras.size() < 3 || i + 1 == obras.size();
+        if (com_texto) {
+            Placa p;
+            p.rotulo = "EM OBRA";
+            p.texto = std::string(nome_do_modulo(o.job->module_type)) + ", " +
+                      std::to_string((int)std::ceil(o.job->time_remaining)) + " s";
+            p.centro = true;
+            p.instr.nivel = v;
+            placa(o.x, y, icone_do_modulo(o.job->module_type), p);
+        } else {
+            Instr in;
+            in.nivel = v;
+            instrumento(o.x, y, 30, icone_do_modulo(o.job->module_type), in);
+        }
+        linha(o.x, y + 34, o.x, y + 62, 2, kOsso, 0.8f);
+        disco(o.x, y + 64, 3.4f, kOsso);
+    }
+}
+
+void desenhar_interacao() {
+    if (!g_world) return;
+    float x = 0, y = 0;
+    // Porta tem prioridade sobre modulo.
+    if (const char* porta = interior_prompt()) {
+        const bool tecla_v = porta[0] == 'V' && porta[1] == ' ';
+        if (!projetar({g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y}, x, y)) return;
+        const std::string texto = tecla_v ? porta + 2 : porta;
+        capsula_de_teclas(x + 40, y - 30, {{tecla_v ? "V" : "", texto}}, kOsso, false);
+        return;
+    }
+    if (!g_has_target || !g_target_in_range || !g_world->in_bounds(g_target_x, g_target_y)) return;
+    const Block b = g_world->get(g_target_x, g_target_y);
+    if (!is_module(b)) return;
+    if (!projetar({tile_center(g_target_x), chao(g_target_x, g_target_y) + 2.0f, tile_center(g_target_y)}, x, y)) return;
+    for (const Module& m : g_modules) {
+        if (m.x != g_target_x || m.y != g_target_y) continue;
+        std::vector<Tecla> teclas;
+        Color cor = kOsso;
+        if (m.upgraded) {
+            teclas.push_back({"", "Aprimorado"});
+        } else {
+            const CraftCost custo = get_module_upgrade_cost(b);
+            if (can_afford(custo)) teclas.push_back({"R", "Aprimorar"});
+            else {
+                teclas.push_back({"R", "Faltam " + texto_falta(custo)});
+                cor = kAmbar;
+            }
+        }
+        capsula_de_teclas(x, y, teclas, cor, true);
+        if (b == Block::Workshop) {
+            capsula_de_teclas(x, y + 42, {{"G", "Refinar"}, {"N", "Componentes"}, {"U", "Aprimorar arma"}}, kOsso, true);
+        }
+        return;
+    }
+}
+
+void desenhar_dica() {
+    const OnboardingState& o = g_onboarding;
+    if (o.tip_timer <= 0 || o.current_tip.empty()) return;
+    Camada camada(std::min(1.0f, o.tip_timer / 0.26f));
+    const bool mouse = o.tecla == "botão esquerdo";
+    capsula_de_teclas(vw() / 2, vh() - 180, {{mouse ? "#mouse_esq" : o.tecla.c_str(), o.current_tip}}, kOsso, true);
+}
+
+}  // namespace ui

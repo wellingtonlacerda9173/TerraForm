@@ -5,7 +5,7 @@
 #include "player_physics.h"
 #include "ui_hud.h"          // g_hud_pointer_over_button (nao atirar clicando na HUD)
 #include "camera.h"           // g_camera / get_mouse_ray_direction (mira e projecao do HUD)
-#include "font.h"             // draw_text / estimate_text_w_px (barra de vida)
+#include "ui/hud.h"
 #include "interiors.h"      // interior_at (nao spawnar criatura dentro de uma sala)
 #include "game_state.h"        // set_toast, rng_next_f01, kDayLength
 #include "input.h"             // key_down / mouse_button_down / mouse_position (gatilho e mira)
@@ -19,25 +19,25 @@
 #include <algorithm>
 #include <string>
 
-// add_alert() nao tem header proprio (padrao ja usado por modules_building.cpp/
-// minimap.cpp) - so' declaracao local, definida em main.cpp.
-void add_alert(const std::string& msg, float r, float g, float b, float duration = 3.0f, float cooldown = 5.0f);
 // g_day_time idem: definido em main.cpp, extern local (mesmo padrao de building_interaction.cpp).
 extern float g_day_time;
 // Fase da terraformacao: define QUAIS criaturas podem aparecer (pick_spawn_type). Definida em
 // main.cpp, extern local - mesmo padrao de g_day_time acima.
 extern TerraPhase g_phase;
 
+float g_laser_hit_timer = 0.0f;
+SESSION_STATE(g_laser_hit_timer);
+// Numeros de dano: vetor reaproveitado, no maximo 8 vivos.
+std::vector<DamageNumber> g_damage_numbers;
+
 std::vector<Creature> g_creatures;
 std::vector<CreatureProjectile> g_creature_projectiles;
 
 float g_player_hit_timer = 0.0f;
 float g_player_hit_dir_x = 0.0f, g_player_hit_dir_z = 0.0f;
-int   g_player_hit_amount = 0;
 SESSION_STATE(g_player_hit_timer);
 SESSION_STATE(g_player_hit_dir_x);
 SESSION_STATE(g_player_hit_dir_z);
-SESSION_STATE(g_player_hit_amount);
 
 namespace {
 
@@ -105,7 +105,7 @@ constexpr float kExplosionRingLife = 0.30f;   // anel de estilhacos - sub-janela
 constexpr float kExplosionFlashLife = 0.14f;  // flash central - mais rapido, "momento da detonacao"
 constexpr float kScorchMarkDuration = 25.0f;
 constexpr float kFlinchDuration = 0.22f;   // duracao da piscada/recuo ao ser atingido
-constexpr float kHpBarVisibleSeconds = 3.0f; // barra fica visivel apos o ultimo dano
+constexpr float kHpBarVisibleSeconds = 4.0f;   // igual a ui::kVidaInimigoSegundos
 constexpr float kPlayerHitFlashSeconds = 0.55f;
 
 // ============= TABELA DE NIVEIS DA ARMA =============
@@ -176,7 +176,7 @@ int g_kills_by_type[kEnemyTypeCount] = {0, 0, 0, 0};
 // cada encontro pedir uma decisao diferente.
 const EnemyArchetype kArchetypes[kEnemyTypeCount] = {
     // ---------------- CRAWLER: baixo, 6 pernas, rapido, morre facil ----------------
-    { "CRAWLER",
+    { "Rastejador",
       /*hp*/ 20, /*def*/ 0, /*dmg*/ 3, /*range*/ 1.0f, /*atk_cd*/ 0.9f, /*windup*/ 0.15f,
       /*flinch*/ 1.0f,
       // Sem ataque a distancia: e o bicho que CHEGA em cima, rapido e barato.
@@ -190,7 +190,7 @@ const EnemyArchetype kArchetypes[kEnemyTypeCount] = {
       HitSoundClass::Light, 1.35f },
 
     // ---------------- STALKER: alto, esguio, 2 pernas longas, reposiciona ----------------
-    { "STALKER",
+    { "Espreitador",
       /*hp*/ 55, /*def*/ 2, /*dmg*/ 7, /*range*/ 1.4f, /*atk_cd*/ 1.5f, /*windup*/ 0.35f,
       /*flinch*/ 0.7f,
       // DARDO: reto (gravidade 0), rapido, alcance longo. Dano 5 (MENOR que o golpe de 7 - o
@@ -206,7 +206,7 @@ const EnemyArchetype kArchetypes[kEnemyTypeCount] = {
       HitSoundClass::Light, 0.95f },
 
     // ---------------- BRUTE: massa, carapaca, 4 pernas curtas, quase nao reage ----------------
-    { "BRUTE",
+    { "Bruto",
       /*hp*/ 150, /*def*/ 5, /*dmg*/ 16, /*range*/ 1.9f, /*atk_cd*/ 2.6f, /*windup*/ 0.80f,
       /*flinch*/ 0.12f,
       // LOB: arco balistico (gravidade 9), lento, telegrafe LONGO de 1.1s. Dano 12, recarga 4.5s.
@@ -223,7 +223,7 @@ const EnemyArchetype kArchetypes[kEnemyTypeCount] = {
       HitSoundClass::Armored, 0.62f },
 
     // ---------------- ALPHA: elite, nucleo energetico, chifres, agressivo ----------------
-    { "ALPHA",
+    { "Alfa",
       /*hp*/ 240, /*def*/ 7, /*dmg*/ 22, /*range*/ 2.2f, /*atk_cd*/ 1.8f, /*windup*/ 0.55f,
       /*flinch*/ 0.06f,
       // Sem ataque a distancia: o elite e corpo-a-corpo puro, rapido e devastador de perto.
@@ -237,16 +237,7 @@ const EnemyArchetype kArchetypes[kEnemyTypeCount] = {
       HitSoundClass::Armored, 0.48f },
 };
 
-// Numeros de dano flutuantes. Efemeros, sem alocacao por frame - vetor reaproveitado.
-struct DamageNumber {
-    float x, y, z;
-    int amount;
-    float timer;
-    bool blocked;   // dano cortado pela defesa: cor/texto diferentes
-};
-std::vector<DamageNumber> g_damage_numbers;
-constexpr float kDamageNumberLife = 0.85f;
-constexpr size_t kMaxDamageNumbers = 32;
+constexpr size_t kMaxDamageNumbers = 8;
 
 const EnemyArchetype& archetype_of(const Creature& c) {
     int i = (int)c.type;
@@ -373,6 +364,7 @@ void notify_player_respawned() {
 
 void update_creatures(float dt) {
     g_fire_cooldown = std::max(0.0f, g_fire_cooldown - dt);
+    g_laser_hit_timer = std::max(0.0f, g_laser_hit_timer - dt);
     g_laser_trace_timer = std::max(0.0f, g_laser_trace_timer - dt);
     g_respawn_grace = std::max(0.0f, g_respawn_grace - dt);
     g_muzzle_flash_timer = std::max(0.0f, g_muzzle_flash_timer - dt);
@@ -684,8 +676,6 @@ void update_creatures(float dt) {
                     g_player_hit_dir_x = ddx / dl;
                     g_player_hit_dir_z = ddz / dl;
                     g_player_hit_timer = kPlayerHitFlashSeconds;
-                    g_player_hit_amount = a.contact_damage;
-                    g_screen_flash_red = std::max(g_screen_flash_red, 0.16f);
                     if (g_player.hp <= 0) {
                         g_player.hp = 0;
                         respawn_player_at_base(a.name);   // o nome do arquetipo ja diz o que matou
@@ -735,8 +725,6 @@ void update_creatures(float dt) {
                 g_player_hit_dir_x = ddx / dl;
                 g_player_hit_dir_z = ddz / dl;
                 g_player_hit_timer = kPlayerHitFlashSeconds;
-                g_player_hit_amount = p.damage;
-                g_screen_flash_red = std::max(g_screen_flash_red, 0.20f);
                 if (g_player.hp <= 0) {
                     g_player.hp = 0;
                     respawn_player_at_base("Tiro de criatura");
@@ -1242,8 +1230,9 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
     // 4x, nao 2.4x como a razao de dano bruto sugeriria.
     int raw = wt.damage;
     int dealt = std::max(1, raw - ha.defense);
-    bool blocked = (ha.defense > 0 && dealt < raw);
     hit.hp -= dealt;
+    hit.perda = dealt;
+    g_laser_hit_timer = 0.12f;
 
     // Reacao ao dano: piscada + recuo na direcao do tiro, escalados por flinch_scale (1.0 no
     // Crawler, 0.06 no Alpha). O Brute NAO pode ser travado por tiros rapidos - com 0.12 ele
@@ -1255,12 +1244,9 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
     hit.flinch_dz = kdz / kdl;
     hit.hp_bar_timer = kHpBarVisibleSeconds;
 
-    // Numero de dano flutuante no ponto do impacto. "def" quando a defesa cortou parte do dano -
-    // e' a leitura de "esse bicho e' resistente" sem abrir menu nenhum.
-    if (g_damage_numbers.size() < kMaxDamageNumbers) {
-        g_damage_numbers.push_back({hit.x, hit.y + 0.9f * ha.scale, hit.z, dealt,
-                                    kDamageNumberLife, blocked});
-    }
+    // Numero de dano no ponto do impacto; o mais velho sai para caber o novo.
+    if (g_damage_numbers.size() >= kMaxDamageNumbers) g_damage_numbers.erase(g_damage_numbers.begin());
+    g_damage_numbers.push_back({hit.x, hit.y + 0.9f * ha.scale, hit.z, dealt, kDamageNumberLife});
 
     // Som de impacto POR CLASSE DE PESO, com pitch do arquetipo: corpo mole da um estalo seco,
     // carapaca da um clank metalico. Antes havia um unico som de impacto de laser, igual pra tudo.
@@ -1290,11 +1276,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
     ++g_kills;
     ++g_kills_by_type[(int)dead_type];
     // Elite abatido merece destaque - o resto usa a cor padrao de sucesso.
-    if (dead_type == EnemyType::Alpha) {
-        add_alert(std::string(dead_name) + " ABATIDO!", 1.0f, 0.82f, 0.30f, 5.0f);
-    } else {
-        add_alert(std::string(dead_name) + " abatido", 0.3f, 1.0f, 0.5f);
-    }
+    if (dead_type == EnemyType::Alpha) ui::avisar(std::string(dead_name) + " abatido.");
 }
 
 // Ver comentario da declaracao em creatures.h.
@@ -1345,177 +1327,6 @@ int creature_kills_of(EnemyType t) {
     int i = (int)t;
     if (i < 0 || i >= kEnemyTypeCount) return 0;
     return g_kills_by_type[i];
-}
-
-// ============= HUD DE COMBATE - ver comentario em creatures.h =============
-// Nao existia barra de vida nenhuma: o jogador atirava e nao tinha como saber se estava progredindo.
-// Aqui a barra aparece SO' em combate (mirando ou por kHpBarVisibleSeconds apos o ultimo dano) e
-// nao ha objeto de UI persistente por inimigo - o desenho e' imediato, como todo o resto do HUD.
-int creature_under_aim() {
-    if (g_inventory[(int)Block::LaserPistol] <= 0) return -1;
-    if (g_selected != Block::LaserPistol) return -1;
-    // Mesmo teste de acerto do tiro (raio da camera pelo cursor), pra a barra mostrar exatamente
-    // quem levaria o proximo disparo - nao um alvo "proximo o suficiente" diferente.
-    Vec3 ray_o = g_camera.position;
-    Vec2 mp = mouse_position();
-    Vec3 ray_d = get_mouse_ray_direction((int)mp.x, (int)mp.y, GetScreenWidth(), GetScreenHeight());
-    const WeaponTier& wt = cur_tier();
-    float best_t = wt.range;
-    int best = -1;
-    for (int i = 0; i < (int)g_creatures.size(); ++i) {
-        const Creature& c = g_creatures[(size_t)i];
-        Vec3 cp = {c.x, c.y + 0.45f * archetype_of(c).scale, c.z};
-        Vec3 rel = vec3_sub(cp, ray_o);
-        float t = vec3_dot(rel, ray_d);
-        if (t < 0.2f || t > best_t) continue;
-        Vec3 closest = vec3_add(ray_o, vec3_scale(ray_d, t));
-        Vec3 diff = vec3_sub(cp, closest);
-        if (vec3_dot(diff, diff) <= wt.hit_radius * wt.hit_radius) { best_t = t; best = i; }
-    }
-    return best;
-}
-
-// ============= PAINEL DE AMEACAS (canto da tela) =============
-// A versao anterior desenhava uma barra flutuante SOBRE A CABECA de cada criatura, projetando a
-// posicao do mundo pra tela. Dois problemas: (1) era chamada antes de render_hud, que e' quem troca
-// a projecao pra ortho 2D - entao as barras saiam desenhadas com a projecao PERSPECTIVA ainda ativa
-// e "nao apareciam corretamente"; (2) mesmo corrigida a ordem, barra sobre a cabeca se perde atras
-// de terreno, sai da tela quando a criatura esta fora do enquadramento e fica ilegivel de longe.
-//
-// Agora e' uma LISTA FIXA no canto: uma linha por criatura que esta efetivamente em combate
-// (perseguindo ou levou dano recentemente). Sempre no mesmo lugar, sempre legivel, e responde a
-// pergunta que importa - "quem esta me atacando e quanto falta pra cada um morrer".
-void render_creature_hud(int win_w, int win_h) {
-    // ---- coleta as ameacas ativas ----
-    // Ordena por fracao de vida (mais ferido primeiro): quem esta perto de morrer sobe na lista,
-    // que e' a informacao acionavel - termina esse antes de trocar de alvo.
-    struct Threat { int idx; float frac; float dist2; };
-    Threat list[16];
-    int n = 0;
-    for (int i = 0; i < (int)g_creatures.size() && n < 16; ++i) {
-        const Creature& c = g_creatures[(size_t)i];
-        bool in_combat = (c.state == Creature::State::Chasing) || (c.hp_bar_timer > 0.0f);
-        if (!in_combat) continue;
-        float ddx = c.x - g_player.pos.x, ddz = c.z - g_player.pos.y;
-        list[n].idx = i;
-        list[n].frac = (float)c.hp / (float)std::max(1, c.max_hp);
-        list[n].dist2 = ddx * ddx + ddz * ddz;
-        ++n;
-    }
-    // Insertion sort (n <= 16): elite primeiro, depois mais ferido, depois mais perto.
-    for (int i = 1; i < n; ++i) {
-        Threat k = list[i];
-        bool k_elite = enemy_archetype(g_creatures[(size_t)k.idx].type).elite;
-        int j = i - 1;
-        while (j >= 0) {
-            bool j_elite = enemy_archetype(g_creatures[(size_t)list[j].idx].type).elite;
-            bool swap = (k_elite && !j_elite) ||
-                        (k_elite == j_elite && k.frac < list[j].frac) ||
-                        (k_elite == j_elite && k.frac == list[j].frac && k.dist2 < list[j].dist2);
-            if (!swap) break;
-            list[j + 1] = list[j];
-            --j;
-        }
-        list[j + 1] = k;
-    }
-
-    int aimed = creature_under_aim();
-
-    // ---- painel ----
-    // Canto DIREITO, logo abaixo do painel de fase. O minimapa saiu daqui pro canto inferior
-    // esquerdo, entao esta faixa ficou livre - e o lado direito e' onde o jogador ja olha por
-    // status, nao por acao.
-    if (n > 0) {
-        const float row_h = 26.0f;
-        const float pw = 196.0f;
-        float px = (float)win_w - pw - 20.0f;
-        float py = hud_right_panel_bottom_y() + 14.0f;
-        float ph = 22.0f + (float)n * row_h;
-
-        // Fundo + borda de alerta (vermelha quando ha elite na lista).
-        bool any_elite = false;
-        for (int i = 0; i < n; ++i)
-            if (enemy_archetype(g_creatures[(size_t)list[i].idx].type).elite) any_elite = true;
-        render_quad(px - 6.0f, py - 6.0f, pw + 12.0f, ph + 12.0f, 0.05f, 0.05f, 0.07f, 0.80f);
-        render_quad(px - 6.0f, py - 6.0f, pw + 12.0f, 1.0f,
-                    any_elite ? 1.0f : 0.92f, any_elite ? 0.82f : 0.38f, any_elite ? 0.30f : 0.30f, 0.85f);
-
-        char hdr[48];
-        snprintf(hdr, sizeof(hdr), "AMEACAS  %d", n);
-        draw_text(px, py + 12.0f, hdr, 0.92f, 0.45f, 0.40f, 0.95f);
-
-        float y = py + 24.0f;
-        for (int i = 0; i < n; ++i) {
-            const Creature& c = g_creatures[(size_t)list[i].idx];
-            const EnemyArchetype& a = enemy_archetype(c.type);
-            bool is_aimed = (list[i].idx == aimed);
-            float frac = clamp01(list[i].frac);
-            float dist = std::sqrt(list[i].dist2);
-
-            // Realce da linha do alvo atualmente sob a mira - liga a lista ao que o tiro vai acertar.
-            if (is_aimed) {
-                render_quad(px - 4.0f, y - 11.0f, pw + 8.0f, row_h - 2.0f, 0.16f, 0.24f, 0.34f, 0.85f);
-                render_quad(px - 4.0f, y - 11.0f, 2.0f, row_h - 2.0f, 0.40f, 0.82f, 1.0f, 0.95f);
-            }
-
-            // Marca de tipo: quadradinho na cor do corpo (a cor volta a ser complemento, nao a
-            // identidade - quem identifica e' o nome + a silhueta no mundo).
-            render_quad(px, y - 8.0f, 7.0f, 7.0f, a.body_r, a.body_g, a.body_b, 0.95f);
-            if (a.elite) {
-                render_quad(px - 1.0f, y - 9.0f, 9.0f, 1.0f, 1.0f, 0.82f, 0.30f, 0.95f);
-                render_quad(px - 1.0f, y - 1.0f, 9.0f, 1.0f, 1.0f, 0.82f, 0.30f, 0.95f);
-            }
-
-            // Nome + distancia.
-            draw_text(px + 12.0f, y, a.name,
-                      a.elite ? 1.0f : 0.90f, a.elite ? 0.85f : 0.92f, a.elite ? 0.40f : 0.95f, 0.95f);
-            char dtxt[24];
-            snprintf(dtxt, sizeof(dtxt), "%.0fm", dist);
-            float dw = estimate_text_w_px(dtxt);
-            draw_text(px + pw - dw, y, dtxt, 0.55f, 0.58f, 0.66f, 0.90f);
-
-            // Barra proporcional. Largura maior no elite (hierarquia pedida: comum pequena,
-            // pesado normal, elite destacada).
-            float bw = a.elite ? pw : (a.scale > 1.4f ? pw * 0.88f : pw * 0.76f);
-            float bh = a.elite ? 6.0f : (a.scale > 1.4f ? 5.0f : 4.0f);
-            float by = y + 5.0f;
-            render_quad(px, by, bw, bh, 0.13f, 0.13f, 0.17f, 0.92f);
-            float hr = (frac > 0.5f) ? (1.0f - (frac - 0.5f) * 1.4f) : 1.0f;
-            float hg = (frac > 0.35f) ? 0.85f : 0.28f;
-            render_quad(px, by, bw * frac, bh, hr, hg, 0.26f, 0.95f);
-            // Marcas de 25% - da leitura de proporcao sem ler numero.
-            for (int q = 1; q < 4; ++q)
-                render_quad(px + bw * 0.25f * (float)q, by, 1.0f, bh, 0.05f, 0.05f, 0.07f, 0.9f);
-
-            // Numeros + aviso de blindagem, so' na linha mirada (o resto fica limpo).
-            if (is_aimed) {
-                char hp[56];
-                snprintf(hp, sizeof(hp), "%d / %d%s", c.hp, c.max_hp,
-                         a.defense >= 5 ? "  BLINDADO" : "");
-                draw_text(px + 12.0f, by + bh + 11.0f, hp, 0.72f, 0.78f, 0.86f, 0.92f);
-                y += 12.0f;
-            }
-            y += row_h;
-        }
-    }
-
-    // ---- NUMEROS DE DANO ----
-    // Continuam no mundo (sobem do ponto do impacto), agora desenhados no passe 2D correto. Sao
-    // pequenos e vivem 0.85s: o pedido foi nao poluir a tela.
-    for (const DamageNumber& d : g_damage_numbers) {
-        float t = 1.0f - clamp01(d.timer / kDamageNumberLife);
-        Vec3 p = {d.x, d.y + t * 0.85f, d.z};
-        float spx, spy;
-        if (!world_to_screen(p, win_w, win_h, spx, spy)) continue;
-        if (spx < 0.0f || spy < 0.0f || spx > (float)win_w || spy > (float)win_h) continue;
-        char buf[24];
-        snprintf(buf, sizeof(buf), "-%d%s", d.amount, d.blocked ? " def" : "");
-        float w = estimate_text_w_px(buf);
-        float alpha = (1.0f - t) * 0.95f;
-        // Amarelo quando a defesa cortou (leitura de "resistiu"), branco-quente quando entrou cheio.
-        if (d.blocked) draw_text(spx - w * 0.5f, spy, buf, 0.98f, 0.80f, 0.32f, alpha);
-        else           draw_text(spx - w * 0.5f, spy, buf, 1.0f, 0.95f, 0.90f, alpha);
-    }
 }
 
 // Ver comentario da declaracao em creatures.h. Fora do namespace anonimo: e' API publica (o HUD e

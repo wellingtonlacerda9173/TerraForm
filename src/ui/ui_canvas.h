@@ -19,6 +19,7 @@ void terminar();
 float escala();
 float vw();
 float vh();
+float limitar_largura(float maximo);   // centra uma area de `maximo`; devolve a faixa que sobra de cada lado
 void opacidade(float a);   // multiplica tudo o que for desenhado depois
 
 // ---- Formas ----

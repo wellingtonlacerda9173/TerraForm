@@ -1,6 +1,7 @@
 #include "verify_mode.h"
 
 #include "app_options.h"
+#include "ui/hud.h"
 #include "game_clock.h"
 #include "game_state.h"
 #include "input.h"
@@ -114,8 +115,8 @@ void enter_world(const WorldSource& source) {
     }
 
     // Avisos de abertura e dicas de primeiro contato tampariam a cena que interessa.
-    g_toast_time = 0.0f;
-    g_onboarding = OnboardingState{true, true, true, true, true, true, true, true};
+    ui::hud_reiniciar();
+    g_onboarding = OnboardingState{true, true, true, true, true, true, true, true, true};
 }
 
 void simulate_step(const VerifyScene& scene) {

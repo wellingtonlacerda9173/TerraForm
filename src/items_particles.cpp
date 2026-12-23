@@ -2,6 +2,7 @@
 
 #include "blocks.h"        // is_module, is_solid, block_name
 #include "textures.h"      // block_color
+#include "ui/hud.h"
 #include "game_state.h"    // rng_next_f01, add_collect_popup, show_tip, show_unlock_popup, g_onboarding, OnboardingState, UnlockProgress
 #include "world.h"         // World, g_world, surface_height_at
 #include "player_physics.h" // g_player
@@ -113,23 +114,11 @@ static void on_pickup_item(Block item, float x, float z) {
         default: break;
     }
 
-    // Popup leve de coleta (feedback no HUD, estilo Minicraft)
-    {
-        float cr, cg, cb, ca;
-        block_color(item, (int)std::floor(g_player.pos.y), g_world->h, cr, cg, cb, ca);
-        float jitter_x = (rng_next_f01() - 0.5f) * 90.0f;
-
-        std::string txt = "+1 ";
-        txt += block_name(item);
-        if (item == Block::Ice) txt += " (+25 Agua)";
-        else if (item == Block::Organic) txt += " (+8 Comida)";
-
-        add_collect_popup(jitter_x, 0.0f, txt, cr, cg, cb, item, 1);
-    }
+    add_collect_popup(item, 1);
     (void)x; (void)z;
 
     if (!g_onboarding.shown_first_collect) {
-        show_tip("Tab para abrir menu de construcao", g_onboarding.shown_first_collect);
+        show_tip("B", "Abrir construção", g_onboarding.shown_first_collect);
     }
 
     bool had_solar = g_unlocks.solar_unlocked;
@@ -143,19 +132,19 @@ static void on_pickup_item(Block item, float x, float z) {
     check_unlocks();
 
     if (!had_solar && g_unlocks.solar_unlocked)
-        show_unlock_popup("DESBLOQUEADO!", "Painel Solar - Tab para construir");
+        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::SolarPanel) + ". Aperte B.");
     if (!had_water && g_unlocks.water_extractor_unlocked)
-        show_unlock_popup("DESBLOQUEADO!", "Extrator de Agua - Tab para construir");
+        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::WaterExtractor) + ". Aperte B.");
     if (!had_o2 && g_unlocks.o2_generator_unlocked)
-        show_unlock_popup("DESBLOQUEADO!", "Gerador de O2 - Tab para construir");
+        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::OxygenGenerator) + ". Aperte B.");
     if (!had_greenhouse && g_unlocks.greenhouse_unlocked)
-        show_unlock_popup("DESBLOQUEADO!", "Estufa - Tab para construir");
+        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::Greenhouse) + ". Aperte B.");
     if (!had_co2 && g_unlocks.co2_factory_unlocked)
-        show_unlock_popup("DESBLOQUEADO!", "Fabrica de CO2 - Comece a aquecer!");
+        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::CO2Factory) + ". Aperte B.");
     if (!had_habitat && g_unlocks.habitat_unlocked)
-        show_unlock_popup("DESBLOQUEADO!", "Habitat - Lar doce lar");
+        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::Habitat) + ". Aperte B.");
     if (!had_terraform && g_unlocks.terraformer_unlocked)
-        show_unlock_popup("DESBLOQUEADO!", "Terraformador - Transforme o planeta!");
+        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::TerraformerBeacon) + ". Aperte B.");
 }
 
 void update_item_drops(float dt) {

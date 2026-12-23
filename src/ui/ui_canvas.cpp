@@ -22,7 +22,7 @@ struct Fonte {
 Fonte g_fonte;
 Texture2D g_atlas{};
 std::unordered_map<std::string, Vector2> g_icones;
-float g_s = 1.0f, g_vw = 1920.0f, g_vh = 1080.0f, g_alfa = 1.0f;
+float g_s = 1.0f, g_vw = 1920.0f, g_vh = 1080.0f, g_alfa = 1.0f, g_margem = 0.0f;
 
 constexpr float kGrau = PI / 180.0f;
 
@@ -240,6 +240,7 @@ void comecar(int largura_px, int altura_px, float esc) {
     g_vw = largura_px / g_s;
     g_vh = altura_px / g_s;
     g_alfa = 1.0f;
+    g_margem = 0.0f;
     rlDrawRenderBatchActive();
     rlDisableBackfaceCulling();
     rlDisableDepthTest();
@@ -259,6 +260,14 @@ void terminar() {
     rlEnableBackfaceCulling();
 }
 
+float limitar_largura(float maximo) {
+    if (g_vw <= maximo) return 0.0f;
+    g_margem = (g_vw - maximo) * 0.5f;
+    g_vw = maximo;
+    rlTranslatef(g_margem, 0.0f, 0.0f);
+    return g_margem;
+}
+
 float escala() { return g_s; }
 float vw() { return g_vw; }
 float vh() { return g_vh; }
@@ -272,9 +281,11 @@ void deg_h(float x, float y, float w, float h, Color cor, float a0, float a1) { 
 void deg_v(float x, float y, float w, float h, Color cor, float a0, float a1) { degrade(x, y, w, h, cor, a0, a1, true); }
 
 void faixa(float y0, float y1, float fade, float a) {
-    deg_v(0, y0 - fade, g_vw, fade, kTinta, 0, a);
-    ret(0, y0, g_vw, std::min(y1, g_vh) - y0, kTinta, a);
-    if (y1 < g_vh) deg_v(0, y1, g_vw, fade, kTinta, a, 0);
+    // De borda a borda mesmo com a HUD limitada ao centro.
+    const float x = -g_margem, w = g_vw + 2 * g_margem;
+    deg_v(x, y0 - fade, w, fade, kTinta, 0, a);
+    ret(x, y0, w, std::min(y1, g_vh) - y0, kTinta, a);
+    if (y1 < g_vh) deg_v(x, y1, w, fade, kTinta, a, 0);
 }
 
 void capsula(float x, float y, float w, float h, float a) {
