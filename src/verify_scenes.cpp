@@ -11,6 +11,8 @@
 #include "modules_building.h"
 #include "objectives.h"
 #include "player_physics.h"
+#include "ui/hud.h"
+#include "ui/ui_theme.h"
 #include "ui_menu.h"
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
 #include "verify_places.h"
@@ -222,7 +224,6 @@ void prepare_terraformed() {
 
     stage(find_viewpoint(lake, {10.0f, 40.0f, 2}), 14.0f, 6.0f);
     set_time_of_day(0.5f);
-    g_toast_time = 0.0f;
 }
 
 // ============= Personagem e criaturas =============
@@ -331,6 +332,54 @@ void prepare_death() {
     g_state = GameState::Dead;
 }
 
+// ============= HUD da campanha (dados de exemplo das maquetes) =============
+
+void prepare_hud_radio() {
+    prepare_base_day();
+    ui::campanha_radio({"Dra. Helena Prado", ui::kHelena,
+                        "…alguém na escuta? Aqui é Helena Prado, do Posto Vésper. Por favor, não desligue a antena."});
+}
+
+void prepare_hud_anuncio() {
+    prepare_base_day();
+    ui::campanha_anuncio({"Missão concluída", "Voz no ruído", "O mapa agora mostra os locais ao redor.",
+                          {{"mapa", "Mapa atualizado"}, {"componentes", "6 Componentes"}, {"radio", "Novo contato: Helena"}},
+                          true});
+}
+
+void prepare_hud_escolha() {
+    prepare_base_day();
+    const ui::Escolha escolha{"Helena quer voltar pelos dados do laboratório. O cerco está fechando.",
+                              {"Buscar os dados", "Partir agora"},
+                              {"Mais um ataque, mais 4 componentes", "Caminho livre até a base"}, 0, 0.62f};
+    ui::campanha_escolha(&escolha);
+}
+
+void prepare_hud_cena() {
+    prepare_base_day();
+    const ui::Cinema cena{"Comando, aqui é LIA. Perdi contato com a Aurora às quatro e doze.", 0.4f};
+    ui::campanha_cinema(&cena);
+}
+
+void prepare_hud_chefe() {
+    prepare_combat();
+    const ui::Chefe chefe{"O Guardião", 0.54f, 2};
+    ui::campanha_chefe(&chefe);
+    ui::campanha_radio({"LIA", ui::kLume, "O núcleo abre quando ele carrega. Espere e atire."});
+}
+
+void prepare_hud_ondas() {
+    prepare_combat();
+    const ui::Ondas ondas{2, 3, 7, 0.61f};
+    ui::campanha_ondas(&ondas);
+}
+
+void prepare_hud_rover() {
+    prepare_base_day();
+    const ui::PainelRover rover{38, 62, 88, 5.8f, true};
+    ui::campanha_rover(&rover);
+}
+
 }  // namespace
 
 const std::vector<VerifyScene>& verify_scenes() {
@@ -367,6 +416,13 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"configuracoes_video",        "configuracoes, aba Video",                              prepare_settings_video, nullptr, nullptr, 75},
         {"configuracoes_audio",        "configuracoes, aba Audio",                              prepare_settings_audio, nullptr, nullptr, 75},
         {"configuracoes_controles",    "configuracoes, aba Controles",                          prepare_settings_controls, nullptr, nullptr, 75},
+        {"hud_radio",                  "HUD: fala de radio com legenda",                        prepare_hud_radio, nullptr, nullptr, 180},
+        {"hud_anuncio",                "HUD: anuncio de missao concluida",                      prepare_hud_anuncio, nullptr, nullptr, 75},
+        {"hud_escolha",                "HUD: escolha com duas opcoes",                          prepare_hud_escolha, nullptr, nullptr, 60},
+        {"hud_cena",                   "HUD: cena com barras e legenda",                        prepare_hud_cena, nullptr, nullptr, 30},
+        {"hud_chefe",                  "HUD: barra do chefe em combate",                        prepare_hud_chefe, shoot_first_creature, just_fired},
+        {"hud_ondas",                  "HUD: ondas em combate",                                 prepare_hud_ondas, shoot_first_creature, just_fired},
+        {"hud_rover",                  "HUD: painel do rover",                                  prepare_hud_rover},
     };
     return scenes;
 }
