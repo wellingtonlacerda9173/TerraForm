@@ -1,0 +1,12 @@
+# joelho a 90 graus, braço esquerdo erguido, tronco torcido, cotovelo direito a 90
+spine       4  18  0
+chest       0  18  0
+head        6 -20  0
+thigh_l    62   0  0
+shin_l    -90   0  0
+foot_l     12   0  0
+clavicle_l  0   0  28
+upperarm_l  0   0  92
+forearm_l  18   0  0
+upperarm_r 10   0  12
+forearm_r  90   0  0
