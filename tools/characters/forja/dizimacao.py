@@ -2,7 +2,7 @@
 
 Todas as cascas entram juntas em uma fila só: a próxima aresta a sumir é sempre a que menos muda a
 aparência, esteja ela no capacete ou na bota. O orçamento se distribui sozinho; `peso` por vértice
-puxa detalhe para onde o olho vai.
+puxa detalhe para onde o olho vai, e `minimo` por grupo impede que a concorrência esmague uma peça.
 
 - Costura (troca de material/cor ou borda aberta) só encolhe ao longo dela mesma.
 - Atributos (pesos de pele) entram no erro pela métrica de Hoppe (1999), então a malha mantém
@@ -395,7 +395,7 @@ def _semear(V, F, rot, vivo, cab, prox, tipo, versao, A, b, c, G, W, base_e, tA,
 
 
 @njit(cache=True, nogil=True)
-def _dizimar(V, F, rot, mult, peso, preso, pele, dpele, attr, alvo, custo_max, regular, forca):
+def _dizimar(V, F, rot, mult, peso, preso, pele, dpele, attr, alvo, custo_max, regular, forca, grupo, minimo):
     nv, nf, na = len(V), len(F), attr.shape[2]
     A, b, c = np.zeros((nv, 6)), np.zeros((nv, 3)), np.zeros(nv)
     G, W = np.zeros((nv, na, 4)), np.zeros(nv)
@@ -405,9 +405,10 @@ def _dizimar(V, F, rot, mult, peso, preso, pele, dpele, attr, alvo, custo_max, r
     versao = np.zeros(nv, np.int64)
     tipo = np.zeros(nv, np.int64)
     nrm = np.zeros((nf, 3))
-    tris = 0
+    tris, do_grupo = 0, np.zeros(len(minimo), np.int64)
     for f in range(nf):
         tris += mult[f]
+        do_grupo[grupo[F[f, 0]]] += mult[f]
         for k in range(3):
             v, i = F[f, k], 3 * f + k
             if cab[v] < 0:
@@ -457,6 +458,9 @@ def _dizimar(V, F, rot, mult, peso, preso, pele, dpele, attr, alvo, custo_max, r
             continue
         if cst > custo_max:
             break
+        # Peça que chegou ao mínimo sai da disputa; o orçamento é cobrado das outras.
+        if do_grupo[grupo[u]] <= minimo[grupo[u]]:
+            continue
         if tipo[v] > tipo[u]:
             u, v = v, u
         if tipo[v] != LIVRE:
@@ -500,6 +504,7 @@ def _dizimar(V, F, rot, mult, peso, preso, pele, dpele, attr, alvo, custo_max, r
                 if F[f, 0] == u or F[f, 1] == u or F[f, 2] == u:
                     vivo[f] = False
                     tris -= mult[f]
+                    do_grupo[grupo[u]] -= mult[f]
                 else:
                     F[f, k] = u
             i = prox[i]
@@ -555,12 +560,13 @@ def _dizimar(V, F, rot, mult, peso, preso, pele, dpele, attr, alvo, custo_max, r
 
 
 def dizimar(V, F, rotulo, alvo=0, custo_max=np.inf, mult=None, peso=None, preso=None, pele=None, dpele=0.3,
-            atributos=None, regular=1.5e-5, costura=1.0):
+            atributos=None, regular=1.5e-5, costura=1.0, grupo=None, minimo=None):
     """Reduz a malha até `alvo` triângulos ou até o próximo colapso custar mais que `custo_max`.
 
     rotulo: inteiro por triângulo (troca de rótulo = costura). mult: quantas cópias o triângulo terá
     no modelo final (2 para peça espelhada). preso: vértice que não se move (malha em anéis).
     pele: (N, ossos), pesos; `dpele` é a maior variação aceita ao longo de uma aresta. atributos: (M, 3, K), já em metros equivalentes.
+    grupo: inteiro por vértice (a peça a que ele pertence); minimo: triângulos garantidos a cada grupo.
     O custo é área x distância² (m⁴). Devolve (V, F, triângulos_de_origem, maior_custo)."""
     nv, nf = len(V), len(F)
     mult = np.ones(nf, np.int64) if mult is None else mult.astype(np.int64)
@@ -568,8 +574,10 @@ def dizimar(V, F, rotulo, alvo=0, custo_max=np.inf, mult=None, peso=None, preso=
     preso = np.zeros(nv, np.bool_) if preso is None else preso.astype(np.bool_)
     pele = np.zeros((nv, 0)) if pele is None else np.array(pele, dtype=np.float64)
     attr = np.zeros((nf, 3, 0)) if atributos is None else np.ascontiguousarray(atributos, np.float64)
+    grupo = np.zeros(nv, np.int64) if grupo is None else np.ascontiguousarray(grupo, np.int64)
+    minimo = np.zeros(int(grupo.max()) + 1, np.int64) if minimo is None else np.ascontiguousarray(minimo, np.int64)
     V = np.ascontiguousarray(V, dtype=np.float64).copy()
     F = np.ascontiguousarray(F, dtype=np.int64).copy()
     vivo, _, custo = _dizimar(V, F, rotulo.astype(np.int64), mult, peso, preso, pele, float(dpele), attr, int(alvo),
-                              float(custo_max), float(regular), float(costura))
+                              float(custo_max), float(regular), float(costura), grupo, minimo)
     return V, F[vivo], np.nonzero(vivo)[0], float(custo)

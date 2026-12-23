@@ -326,7 +326,7 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"combate",                    "criaturas atacando e o tiro da pistola no ar",          prepare_combat, shoot_first_creature, just_fired},
         {"voo_alto",                   "a base e o lago vistos de 45 m de altura",              prepare_high_flight, hold_jetpack},
         {"terraformado_dia",           "planeta terraformado: lago, grama e arvores",           prepare_terraformed},
-        {"mapa_mundi",                 "mapa-mundi aberto (tecla M)",                           prepare_world_map},
+        {"mapa_mundi",                 "mapa-mundi aberto (tecla M)",                           prepare_world_map, nullptr, nullptr, 3},
         {"menu_construcao",            "menu de construcao (Tab)",                              prepare_build_menu},
         {"pausa",                      "menu de pausa (ESC)",                                   prepare_pause},
         {"configuracoes",              "tela de configuracoes",                                 prepare_settings},
