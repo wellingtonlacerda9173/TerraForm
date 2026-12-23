@@ -819,27 +819,6 @@ bool reload_player_visual_config(bool create_if_missing) {
 // - GameSettings e' diferente: o jogador muda esses valores pelo menu de Configuracoes
 // (ui_menu.cpp) e espera que persistam entre sessoes (antes desta mudanca, nada disso era
 // salvo - resetava tudo pro padrao a cada vez que o jogo abria).
-static void write_default_game_settings(const std::string& path) {
-    std::ofstream f(path, std::ios::trunc);
-    if (!f) return;
-    f <<
-"{\n"
-"  \"ui_scale\": 1.0,\n"
-"  \"camera_sensitivity\": 0.30,\n"
-"  \"invert_y\": false,\n"
-"  \"brightness\": 1.0,\n"
-"  \"contrast\": 1.0,\n"
-"  \"music_volume\": 0.6,\n"
-"  \"sfx_volume\": 0.8,\n"
-"  \"music_enabled\": true,\n"
-"  \"sfx_enabled\": true,\n"
-"  \"lighting_enabled\": true,\n"
-"  \"lighting_shadows_enabled\": true,\n"
-"  \"lighting_bloom_intensity\": 0.55,\n"
-"  \"lighting_vignette_intensity\": 0.30\n"
-"}\n";
-}
-
 static void apply_game_settings_overrides(const std::string& text, GameSettings& cfg) {
     auto setf = [&](const char* key, float& value) {
         float parsed = 0.0f;
@@ -864,8 +843,21 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     setf("lighting_bloom_intensity", cfg.lighting_bloom_intensity);
     setf("lighting_vignette_intensity", cfg.lighting_vignette_intensity);
 
+    auto seti = [&](const char* key, int& value) {
+        float parsed = 0.0f;
+        if (parse_json_number(text, key, parsed)) value = std::clamp((int)parsed, 0, 2);
+    };
+    seti("difficulty", cfg.difficulty);
+    seti("subtitles", cfg.subtitles);
+    seti("graphics_quality", cfg.graphics_quality);
+    setb("mouse_look_always", cfg.mouse_look_always);
+    setb("camera_shake", cfg.camera_shake);
+    setb("hud_always_visible", cfg.hud_always_visible);
+    setb("fullscreen", cfg.fullscreen);
+    setb("vsync", cfg.vsync);
+
     cfg.ui_scale = std::clamp(cfg.ui_scale, 0.75f, 1.5f);
-    cfg.camera_sensitivity = std::clamp(cfg.camera_sensitivity, 0.05f, 0.5f);
+    cfg.camera_sensitivity = std::clamp(cfg.camera_sensitivity, 0.06f, 0.5f);
     cfg.brightness = std::clamp(cfg.brightness, 0.5f, 1.5f);
     cfg.music_volume = std::clamp(cfg.music_volume, 0.0f, 1.0f);
     cfg.sfx_volume = std::clamp(cfg.sfx_volume, 0.0f, 1.0f);
@@ -913,10 +905,9 @@ bool reload_game_settings(bool create_if_missing) {
         std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         apply_game_settings_overrides(text, cfg);
         loaded = true;
-    } else if (create_if_missing) {
-        write_default_game_settings(g_game_settings_path);
     }
     g_settings = cfg;
+    if (!loaded && create_if_missing) save_game_settings();
     return loaded;
 }
 
@@ -941,6 +932,14 @@ void save_game_settings() {
 "  \"lighting_enabled\": " << (g_settings.lighting_enabled ? "true" : "false") << ",\n"
 "  \"lighting_shadows_enabled\": " << (g_settings.lighting_shadows_enabled ? "true" : "false") << ",\n"
 "  \"lighting_bloom_intensity\": " << g_settings.lighting_bloom_intensity << ",\n"
-"  \"lighting_vignette_intensity\": " << g_settings.lighting_vignette_intensity << "\n"
+"  \"lighting_vignette_intensity\": " << g_settings.lighting_vignette_intensity << ",\n"
+"  \"difficulty\": " << g_settings.difficulty << ",\n"
+"  \"subtitles\": " << g_settings.subtitles << ",\n"
+"  \"graphics_quality\": " << g_settings.graphics_quality << ",\n"
+"  \"mouse_look_always\": " << (g_settings.mouse_look_always ? "true" : "false") << ",\n"
+"  \"camera_shake\": " << (g_settings.camera_shake ? "true" : "false") << ",\n"
+"  \"hud_always_visible\": " << (g_settings.hud_always_visible ? "true" : "false") << ",\n"
+"  \"fullscreen\": " << (g_settings.fullscreen ? "true" : "false") << ",\n"
+"  \"vsync\": " << (g_settings.vsync ? "true" : "false") << "\n"
 "}\n";
 }

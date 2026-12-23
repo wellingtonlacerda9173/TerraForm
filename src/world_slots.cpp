@@ -9,7 +9,7 @@
 #include "items_particles.h"
 #include "creatures.h"
 #include "minimap.h"
-#include "font.h"
+#include "ui/menu_state.h"
 #include "render_primitives.h"
 #include "user_paths.h"
 #include "config_io.h"
@@ -44,24 +44,14 @@ unsigned world_seed_now() {
 
 static bool g_show_world_loading = false;
 
-void report_world_loading(const char* message, float progress) {
-    if (g_show_world_loading) draw_loading_screen(message, progress);
+void report_world_loading(const char*, float progress) {
+    if (g_show_world_loading) draw_loading_screen(progress);
 }
 
-void draw_loading_screen(const char* message, float progress) {
+void draw_loading_screen(float progress) {
     if (!IsWindowReady()) return;   // testes geram e carregam mundos sem janela
-    int win_w = GetScreenWidth();
-    int win_h = GetScreenHeight();
     BeginDrawing();
-    DrawRectangleGradientV(0, 0, win_w, win_h, Color{9, 19, 34, 255}, Color{27, 21, 32, 255});
-    float x = win_w * 0.12f, y = win_h * 0.68f, width = win_w * 0.76f;
-    DrawRectangle((int)x, (int)(y - 95), 4, 75, Color{68, 198, 220, 255});
-    DrawTextEx(GetFontDefault(), "TERRAFORMA", Vector2{x + 18, y - 96}, 32, 2, RAYWHITE);
-    DrawTextEx(GetFontDefault(), message, Vector2{x + 18, y - 46}, 20, 1, Color{165, 204, 218, 255});
-    DrawRectangle((int)x, (int)y, (int)width, 5, Color{38, 57, 72, 255});
-    if (progress >= 0.0f) {
-        DrawRectangle((int)x, (int)y, (int)(width * std::clamp(progress, 0.0f, 1.0f)), 5, Color{68, 198, 220, 255});
-    }
+    ui::desenhar_carregamento(GetScreenWidth(), GetScreenHeight(), progress);
     EndDrawing();
 }
 
@@ -138,9 +128,9 @@ void start_new_world(unsigned seed) {
     // A geracao e' sincrona (World::gen() roda dentro do construtor) e o mapa e' grande, entao um
     // frame com a mensagem antes da chamada bloqueante - senao parece que o jogo travou.
     g_show_world_loading = true;
-    draw_loading_screen("Alocando terreno...", 0.05f);
+    draw_loading_screen(0.05f);
     g_world = new World(kWorldWidth, kWorldHeight, seed);
-    draw_loading_screen("Montando a base...", 0.95f);
+    draw_loading_screen(0.95f);
     enter_fresh_world();
 }
 
