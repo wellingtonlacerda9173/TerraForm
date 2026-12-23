@@ -33,6 +33,7 @@ extern int g_base_x, g_base_y;
 extern TerraPhase g_phase;
 extern UnlockProgress g_unlocks;
 extern MiniMapRuntime g_minimap;
+extern CameraConfig g_camera_cfg;
 
 namespace {
 
@@ -190,7 +191,8 @@ void play_a_little_of_everything() {
     }
     g_unlocks.solar_unlocked = g_unlocks.o2_generator_unlocked = g_unlocks.habitat_unlocked = true;
 
-    g_camera.distance = 17.0f;
+    // O zoom ainda nao sobrevive ao save (ver o defeito conhecido no fim do arquivo).
+    g_camera.distance = g_camera_cfg.spawn_distance;
     g_camera.yaw = 131.0f;
     g_camera.pitch = 28.0f;
     g_camera.sensitivity = 0.4f;
@@ -332,20 +334,30 @@ KNOWN_FAILURE(save, combustivel_da_mochila_sobrevive, "o combustivel da mochila 
     CHECK_NEAR(g_player.jetpack_fuel, 12.0f, 0.01f);
 }
 
+KNOWN_FAILURE(save, zoom_da_camera_sobrevive,
+              "load_game() le a distancia da camera e em seguida chama reset_camera_near_player(), que a "
+              "troca pela distancia inicial: o zoom do jogador se perde ao reabrir") {
+    start_small_game();
+    g_camera.distance = 17.0f;
+    save_and_reopen("zoom");
+    CHECK_NEAR(g_camera.distance, 17.0f, 0.01f);
+}
+
 KNOWN_FAILURE(save, carregar_esquece_a_agua_que_escorria,
               "load_game() nao chama reset_fluid_state(): a agua que escorria na partida anterior alaga "
               "o mundo carregado") {
     start_small_game();
+    // O mundo salvo tem um buraco seco; o lago ao lado dele so' existe na partida abandonada.
+    const int x = g_base_x + 80, z = g_base_y + 80;
+    for (int dx = 4; dx <= 8; ++dx) g_world->set_height(x + dx, z, kPlainUnits - 8);
     const std::string path = save_path("seco");
     REQUIRE(save_game(path.c_str()));
 
-    // Um lago com um buraco ao lado, e o save e' aberto antes de a agua chegar ao buraco.
-    const int x = g_base_x + 80, z = g_base_y + 80;
     for (int dz = -3; dz <= 3; ++dz) {
         for (int dx = -3; dx <= 3; ++dx) g_world->set_ground(x + dx, z + dz, Block::Water);
     }
-    for (int dx = 4; dx <= 8; ++dx) g_world->set_height(x + dx, z, kPlainUnits - 8);
     water_flood_from(*g_world, x + 4, z);
+
 
     REQUIRE(load_game(path.c_str()));
     const std::string ground = digest(g_world->ground);

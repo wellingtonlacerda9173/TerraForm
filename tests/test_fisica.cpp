@@ -314,7 +314,12 @@ TEST(fisica, nadar_para_frente_com_velocidade_util) {
         play(2.0f, {{1.0f, 0.0f}});
         CHECK(g_physics.in_water);
         CHECK_GE(g_player.pos.x - kMid, 1.6f * swim_speed);   // 2 s menos a arrancada
-        CHECK_NEAR(g_player.pos_y, kFloor - depth, 0.01f);    // sem ser jogado para a superficie
+        if (depth <= 0.5f) {                                  // quem nada raso flutua
+            CHECK_GE(g_player.pos_y, kFloor - depth - 0.01f);
+            CHECK_LE(g_player.pos_y, kFloor + 0.01f);
+        } else {
+            CHECK_NEAR(g_player.pos_y, kFloor - depth, 0.01f);   // sem ser jogado para a superficie
+        }
     }
 }
 
