@@ -21,6 +21,7 @@ vec3 debug_view(Surface s)
     if (debugChannel == 2) return s.normal*0.5 + 0.5;
     if (debugChannel == 3) return vec3(fragWear);
     if (debugChannel == 4) return 0.55 + 0.45*cos(6.2832*(float(fragMaterial)*0.37 + vec3(0.0, 0.33, 0.67)));
+    if (debugChannel == 6 && !gl_FrontFacing) return vec3(1.0, 0.0, 1.0);
     return vec3(0.6)*(0.25 + 0.75*max(dot(normalize(fragNormal), normalize(vec3(0.4, 0.7, 0.5))), 0.0));
 }
 

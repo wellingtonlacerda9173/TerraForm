@@ -192,20 +192,23 @@ def _triangular(campo, V, q):
 
 # --- cortes e limpeza -------------------------------------------------------------------------------
 
-def cortar(V, F, g, refinar=None, encaixe=0.12):
+def cortar(V, F, g, refinar=None, encaixe=0.12, origem=False):
     """Corta a malha na linha g = 0 (g: valor por vértice), criando arestas exatas sobre ela.
 
     `refinar(P)` reavalia g nos pontos novos e corrige a posição. Vértice a menos de `encaixe` da
-    linha (fração da aresta) é puxado para cima dela, o que evita triângulo em lasca."""
+    linha (fração da aresta) é puxado para cima dela, o que evita triângulo em lasca. Com `origem`,
+    devolve também o triângulo de onde cada um saiu."""
     V, g = V.copy(), g.astype(np.float64).copy()
     E = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    E = np.concatenate([E, E[:, ::-1]])  # borda aberta só aparece num sentido
     ga, gb = g[E[:, 0]], g[E[:, 1]]
     cruza = (ga * gb) < 0
     if not cruza.any():
-        return V, F, g
+        return (V, F, g, np.arange(len(F))) if origem else (V, F, g)
     a, b = E[cruza, 0], E[cruza, 1]
     t = g[a] / (g[a] - g[b])
-    perto = t < encaixe
+    # Quem está em X = 0 só anda ao longo do plano: é onde as duas metades se soldam.
+    perto = (t < encaixe) & ((V[a, 0] != 0.0) | (V[b, 0] == 0.0))
     ordem = np.argsort(-t[perto])
     va, vb, vt = a[perto][ordem], b[perto][ordem], t[perto][ordem]
     V0 = V.copy()
@@ -216,7 +219,7 @@ def cortar(V, F, g, refinar=None, encaixe=0.12):
     cruza = (ga * gb) < 0
     par = np.sort(E[cruza], axis=1)
     if len(par) == 0:
-        return V, F, g
+        return (V, F, g, np.arange(len(F))) if origem else (V, F, g)
     par = np.unique(par, axis=0)
     ga, gb = g[par[:, 0]], g[par[:, 1]]
     t = ga / (ga - gb)
@@ -230,13 +233,49 @@ def cortar(V, F, g, refinar=None, encaixe=0.12):
     mapa = {(int(i), int(j)): base + k for k, (i, j) in enumerate(par)}
     s = np.sign(g).astype(int)
     misto = (s[F].min(1) < 0) & (s[F].max(1) > 0)
-    fora = [F[~misto]]
+    fora, de = [F[~misto]], [np.nonzero(~misto)[0]]
     novos_f = []
-    for tri in F[misto]:
-        novos_f += _partir(tri, s, mapa)
+    for i in np.nonzero(misto)[0]:
+        partes = _partir(F[i], s, mapa)
+        novos_f += partes
+        de.append(np.full(len(partes), i))
     if novos_f:
         fora.append(np.array(novos_f, dtype=F.dtype))
-    return np.vstack([V, novos]), np.vstack(fora), np.concatenate([g, np.zeros(len(novos))])
+    r = np.vstack([V, novos]), np.vstack(fora), np.concatenate([g, np.zeros(len(novos))])
+    return (*r, np.concatenate(de)) if origem else r
+
+
+def semear(V, F, g):
+    """Acrescenta um vértice em toda aresta que a linha g = 0 cruza duas vezes (listra mais estreita que o
+    triângulo). `cortar` compara só as pontas da aresta e passaria por ela sem ver."""
+    E = np.unique(np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1), axis=0)
+    t = np.linspace(0.0, 1.0, 11)[None, :, None]
+    P = V[E[:, 0], None] * (1 - t) + V[E[:, 1], None] * t
+    G = g(P.reshape(-1, 3).T.astype(np.float32)).reshape(len(E), -1)
+    G = G * np.sign(G[:, [0]])
+    k = np.argmin(G[:, 1:-1], axis=1) + 1
+    n = np.arange(len(E))
+    parte = np.nonzero((G[:, -1] > 0) & (G[n, k] < 0))[0]
+    if len(parte) == 0:
+        return V, F
+    mapa = {(int(a), int(b)): len(V) + i for i, (a, b) in enumerate(E[parte])}
+    saida = []
+    for tri in F:
+        a, b, c = (int(x) for x in tri)
+        for _ in range(3):  # gira até o caso padrão: primeira aresta partida, última inteira
+            ab, bc, ca = (mapa.get((min(i, j), max(i, j))) for i, j in ((a, b), (b, c), (c, a)))
+            if (ab is not None and ca is None) or (ab is None) == (bc is None) == (ca is None):
+                break
+            a, b, c = b, c, a
+        if ab is None:
+            saida.append((a, b, c))
+        elif bc is None:
+            saida += [(a, ab, c), (ab, b, c)]
+        elif ca is None:
+            saida += [(ab, b, bc), (a, ab, bc), (a, bc, c)]
+        else:
+            saida += [(a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)]
+    return np.vstack([V, P[parte, k[parte]]]), np.array(saida, dtype=F.dtype)
 
 
 def _partir(tri, s, mapa):

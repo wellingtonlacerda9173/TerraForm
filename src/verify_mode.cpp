@@ -47,6 +47,11 @@ namespace {
 constexpr float kStepSeconds = 1.0f / 60.0f;
 constexpr int kMeasuredFrames = 120;
 
+// Uma cena lenta demais (o mapa-mundi custa segundos por quadro) para de ser medida quando estoura
+// este tempo, desde que ja tenha o minimo de quadros para as estatisticas dizerem algo.
+constexpr double kMeasureBudgetMs = 6000.0;
+constexpr int kMinMeasuredFrames = 5;
+
 // O jogo refaz o terreno em rodizio: cada pedaco a cada 8 s, alguns por quadro. No fim do aquecimento
 // todos sao novos e os quadros acima nao pagam por isso. Estes pagam: o relogio salta para todos
 // vencerem de uma vez.
@@ -85,6 +90,8 @@ struct SceneResult {
     std::string name;
     std::string error;      // vazio = deu certo
     int warmup_steps = 0;
+    int measured_frames = 0;
+    int refreshing_frames = 0;
     FrameStats cpu;         // simular + montar e enviar os comandos
     FrameStats total;       // idem + esperar a GPU terminar
     FrameStats refreshing;  // total, enquanto o terreno e' refeito
@@ -157,11 +164,12 @@ void warm_up_and_capture(const VerifyScene& scene, const AppOptions& options, Sc
 
 struct Timing {
     FrameStats cpu, total;
+    int frames = 0;
 };
 
-Timing time_frames(const VerifyScene& scene, const AppOptions& options, int frames) {
+Timing time_frames(const VerifyScene& scene, const AppOptions& options, int frames, Clock::time_point deadline) {
     std::vector<double> cpu, total;
-    for (int i = 0; i < frames; ++i) {
+    for (int i = 0; i < frames && (i < kMinMeasuredFrames || Clock::now() < deadline); ++i) {
         const auto start = Clock::now();
         simulate_step(scene);
         draw_frame(options);
@@ -172,17 +180,21 @@ Timing time_frames(const VerifyScene& scene, const AppOptions& options, int fram
         cpu.push_back(elapsed_ms(start, submitted));
         total.push_back(elapsed_ms(start, finished));
     }
-    return {summarize(cpu), summarize(total)};
+    return {summarize(cpu), summarize(total), (int)total.size()};
 }
 
 void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
     terrain_mesh_set_rebuild_budget(0);
-    const Timing steady = time_frames(scene, options, kMeasuredFrames);
+    const auto deadline = Clock::now() + std::chrono::milliseconds((int)kMeasureBudgetMs);
+    const Timing steady = time_frames(scene, options, kMeasuredFrames, deadline);
     result.cpu = steady.cpu;
     result.total = steady.total;
+    result.measured_frames = steady.frames;
 
     for (float skipped = 0.0f; skipped < kTerrainRefreshAge; skipped += kStepSeconds) game_clock_advance();
-    result.refreshing = time_frames(scene, options, kTerrainRefreshFrames).total;
+    const Timing refreshing = time_frames(scene, options, kTerrainRefreshFrames, deadline);
+    result.refreshing = refreshing.total;
+    result.refreshing_frames = refreshing.frames;
 }
 
 SceneResult run_scene(const VerifyScene& scene, const WorldSource& source, const AppOptions& options) {
@@ -240,13 +252,14 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
         file << "  \"save\": " << json_string(source.save_path) << ",\n";
     }
     file << "  \"hud\": " << (options.no_hud ? "false" : "true") << ",\n"
-         << "  \"quadros_medidos\": " << kMeasuredFrames << ",\n"
          << "  \"cenas\": [\n";
     for (size_t i = 0; i < results.size(); ++i) {
         const SceneResult& result = results[i];
         file << "    {\"nome\": " << json_string(result.name);
         if (result.error.empty()) {
             file << ", \"ok\": true, \"aquecimento_passos\": " << result.warmup_steps
+                 << ", \"quadros_medidos\": " << result.measured_frames
+                 << ", \"quadros_refazendo_terreno\": " << result.refreshing_frames
                  << ", \"cpu_ms\": " << json_stats(result.cpu)
                  << ", \"total_ms\": " << json_stats(result.total)
                  << ", \"total_refazendo_terreno_ms\": " << json_stats(result.refreshing);
