@@ -28,3 +28,6 @@ cmake_install.cmake
 
 # Copias de seguranca dos saves do jogador (binarios grandes, nunca versionar)
 /backup_saves/
+
+# Cache do Python
+__pycache__/
