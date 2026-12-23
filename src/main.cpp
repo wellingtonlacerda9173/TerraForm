@@ -17,7 +17,8 @@
 #include "save_load.h"           // save_game/load_game (save_load extraction stage)
 #include "minimap.h"             // fog of war, waypoints, minimap/world map render (minimap extraction stage)
 #include "render_primitives.h"   // render_quad/render_cube_3d/render_wall_3d_tex/etc. (render_primitives extraction stage)
-#include "render_player.h"       // render_player_topdown/render_astronaut (render_player extraction stage)
+#include "aim_camera.h"
+#include "player_visual.h"
 #include "lighting.h"            // Light2D/g_lighting/compute_lightmap/sample_lightmap/etc. (lighting extraction stage)
 #include "sky.h"                 // SkyPalette/compute_sky_palette/render_alien_sky/update_shooting_stars (sky extraction stage)
 #include "ui_hud.h"              // render_hud (ui_hud extraction stage)
@@ -301,7 +302,6 @@ bool g_debug = false;  // General debug toggle (not camera-specific); lost "stat
 PhysicsConfig g_physics_cfg = {};
 std::string g_physics_config_path = "physics_config.json";
 
-static float get_player_render_rotation() { return g_physics.render_rotation; }
 
 // update_camera_for_frame() moved to camera.cpp (camera.h supplies its declaration).
 
@@ -811,13 +811,7 @@ void add_alert(const std::string& msg, float r, float g, float b, float duration
 // win32_platform extraction stage. It is only ever called from WinMain (also moved there),
 // so it needed no declaration anywhere else.
 
-// render_quad/render_quad_tex/render_bar/render_circle/render_ellipse/render_rounded_rect
-// (2D primitives) and render_player_topdown/render_astronaut (top-down player rendering,
-// interleaved with the primitives right here in the original file) moved out as part of the
-// render_primitives/render_player extraction stage: the first group to render_primitives.h/
-// .cpp (included at the top of this file), the player pair to render_player.h/.cpp (also
-// included at the top - it depends on both Player from player_physics.h and on
-// render_primitives' render_circle/render_ellipse/render_quad).
+// Primitivas 2D: render_primitives.h. Corpo do jogador: player_visual.h.
 // try_spawn_tree/terraform_step/recompute_terraform_score/update_phase/melt_ice_around
 // moved to world.cpp (declarations now in world.h).
 
@@ -1359,12 +1353,14 @@ void render_world(int win_w, int win_h) {
     view.focus = {rpos.x, rpy, rpos.y};
     view.near_plane = kNearPlane;
     view.far_plane = kFarPlane;
+    player_visual_update();
     gfx::begin_frame(view, lighting_environment(sky_palette, (float)view_radius), render_options());
     for (int cascade = 0; cascade < gfx::kCascades; ++cascade) {
         if (!gfx::begin_shadow(cascade)) continue;
         base_exterior_draw(gfx::Pass::Shadow);
         modules_draw(gfx::Pass::Shadow);
         creatures_draw(gfx::Pass::Shadow);
+        player_visual_draw(gfx::Pass::Shadow);
     }
     gfx::begin_scene();
 
@@ -2010,625 +2006,113 @@ void render_world(int win_w, int win_h) {
 
     creatures_draw(gfx::Pass::Opaque);
     base_interior_draw(gfx::Pass::Opaque);
-    rlSetTexture(rlGetTextureIdDefault());   // o corpo nao tem textura: com o atlas ligado sairia pintado por ele
+    player_visual_draw(gfx::Pass::Opaque);
+    rlSetTexture(rlGetTextureIdDefault());
 
-    // === RENDERIZAR PLAYER 3D (Estilo Minicraft - Blocky) ===
-    {
-        float px = rpos.x;
-        float pz = rpos.y;  // Y do 2D = Z no 3D
+    // === ONDA DE CHOQUE DE POUSO (ver g_physics.landing_dust_timer/landing_dust_pos,
+    // disparado em apply_single_physics_step quando a rajada instantanea liga).
+    // Layout novo (2a reformulacao - nem cor nem "nuvem espalhada" de cubos convenceu):
+    // um disco/anel de fragmentos ACHATADOS (render_plane_3d - planos sem altura
+    // nenhuma, nao cubos) rente ao chao, que se expande rapido pra fora feito uma onda
+    // de impacto, com o miolo preenchido (senao vira uma rosquinha vazia por dentro).
+    // Fumaca so um resto discreto subindo (poucos fios, pouca altura) - o foco e a
+    // onda no chao, nao algo subindo, matching "poeira baixa e larga, sem nada subindo
+    // muito" (layout pedido pelo usuario).
+    if (g_physics.landing_dust_timer > 0.0f) {
+        constexpr float kLandingDustDuration = 1.1f; // deve bater com player_physics.cpp
+        float t = 1.0f - clamp01(g_physics.landing_dust_timer / kLandingDustDuration);
+        Vec3 base = g_physics.landing_dust_pos;
 
-        int surf_tx = world_to_tile(px);
-        int surf_tz = world_to_tile(pz);
-        Block surf = Block::Dirt;
-        if (g_world && g_world->in_bounds(surf_tx, surf_tz)) {
-            surf = surface_block_at(*g_world, surf_tx, surf_tz);
-        }
+        // Hash pseudo-aleatorio deterministico (mesmo indice sempre da o mesmo valor -
+        // aleatoriedade de verdade piscaria frame a frame).
+        auto hash01 = [](int i, float salt) -> float {
+            float x = std::sin((float)i * 12.9898f + salt * 78.233f) * 43758.5453f;
+            return x - std::floor(x);
+        };
 
-        // OFFSET PARA ELEVAR O JOGADOR ACIMA DO SOLO (evita pes afundados); nadando, o
-        // personagem afunda parcialmente na agua em vez de flutuar por cima dela (o piso de
-        // colisao continua sendo o fundo do lago - so este offset visual muda).
-        // Le g_physics.in_water (fonte unica, calculada COM altura na fisica) em vez de
-        // "surf == Block::Water": aquele teste e' verdadeiro em QUALQUER altitude sobre agua,
-        // entao voando sobre o mar o corpo era desenhado 0.57 afundado e SEM sombra.
-        bool swimming = g_physics.in_water;
-        float player_y_offset = swimming ? -0.42f : 0.15f;
-        float py = rpy + player_y_offset;  // Altura real + offset
+        // Escala pelo tamanho da queda (ver g_physics.landing_dust_intensity,
+        // calculado em apply_single_physics_step a partir da velocidade de impacto no
+        // instante da rajada) - um pulo pequeno da so um respingo, uma queda de
+        // verdade da uma onda bem maior. Piso de 0.55 (nao 0, ja que a intensidade
+        // crua ja tem piso 0.25) pra um pulo pequeno ainda deixar algo visivel.
+        float scale = 0.55f + 0.45f * g_physics.landing_dust_intensity;
 
-        // Indicador de perigo (player pisca vermelho quando HP ou O2 baixo)
-        bool in_danger = (g_player.hp < 30 || g_player_oxygen < 20.0f);
-        float danger_pulse = in_danger ? (0.5f + 0.5f * std::sin(g_player.anim_frame * 8.0f)) : 0.0f;
-
-        // Sombra no chao (maior e mais visivel)
-        rlDisableDepthTest();
-        if (!swimming) render_plane_3d(px, g_player.ground_height + 0.02f, pz, 0.9f, 0.0f, 0.0f, 0.0f, 0.55f);
-
-        // Circulo de indicador de perigo
-        if (in_danger) {
-            render_plane_3d(px, g_player.ground_height + 0.03f, pz, 1.2f,
-                kColorDanger[0], kColorDanger[1], kColorDanger[2], danger_pulse * 0.3f);
-        }
-        rlEnableDepthTest();
-
-        // Usar rotacao continua para orientar o personagem
-        float rot_rad = get_player_render_rotation() * (kPi / 180.0f);
-        float sin_rot = std::sin(rot_rad);
-        float cos_rot = std::cos(rot_rad);
-
-        float temp_cold = smoothstep01(-35.0f, -65.0f, g_temperature);
-        float frost = temp_cold * g_player_visual_cfg.suit_frost_strength;
-        if (surf == Block::Snow || surf == Block::Ice) frost = std::min(1.0f, frost + 0.26f);
-        float dirt = 0.0f;
-        if (surf == Block::Dirt || surf == Block::Sand || surf == Block::Stone) dirt = g_player_visual_cfg.suit_dirt_strength;
-        float damage = clamp01((100.0f - (float)g_player.hp) / 100.0f) * g_player_visual_cfg.suit_damage_strength;
-        float wear = g_player_visual_cfg.suit_wear_strength;
-
-        // Animacao de movimento (andar com peso + respiracao + idle).
-        float breath = std::sin(g_player.anim_frame * g_player_visual_cfg.breathing_speed) * g_player_visual_cfg.breathing_amp;
-        float idle_sway = std::sin(g_player.anim_frame * g_player_visual_cfg.idle_sway_speed) * g_player_visual_cfg.idle_sway_amp;
-        float walk_wave = std::sin(g_player.walk_timer * g_player_visual_cfg.walk_bob_speed);
-        float walk_bob = walk_wave * g_player_visual_cfg.walk_bob_amp * g_player.walk_blend;
-        float walk_weight = std::fabs(std::sin(g_player.walk_timer * 0.5f * g_player_visual_cfg.walk_bob_speed)) * g_player_visual_cfg.walk_weight_amp * g_player.walk_blend;
-        float mine_impact = g_player.is_mining ? g_player.mine_anim : 0.0f;
-        float bob = breath + walk_bob - walk_weight - mine_impact * 0.06f;
-        float leg_swing = walk_wave * 0.12f * g_player.walk_blend;
-
-        float suit_r = 0.92f - wear * 0.12f - dirt * 0.16f - damage * 0.18f + frost * 0.12f;
-        float suit_g = 0.93f - wear * 0.11f - dirt * 0.14f - damage * 0.17f + frost * 0.12f;
-        float suit_b = 0.96f - wear * 0.08f - dirt * 0.10f - damage * 0.12f + frost * 0.16f;
-        suit_r = clamp01(suit_r);
-        suit_g = clamp01(suit_g);
-        suit_b = clamp01(suit_b);
-        
-        // === CHAMA DO JETPACK (renderizar primeiro, atras do jogador) ===
-        // Sem "&& jetpack_fuel > 0" de proposito: a rajada de pouso automatica
-        // (landing_assist_active, ver player_physics.cpp) liga jetpack_active mesmo com
-        // combustivel zerado (e' um mecanismo de seguranca independente de combustivel, nao
-        // impulso manual) - a checagem extra de combustivel escondia o foguinho bem na hora
-        // que o jogador mais esperava ve-lo (pousando sem combustivel), bug reportado.
-        // jetpack_active ja e' a condicao certa sozinho (so fica true por impulso manual COM
-        // combustivel OU pela rajada de pouso, nunca à toa).
-        if (g_player.jetpack_active) {
-            // A chama sai dos DOIS BOCAIS, nas coordenadas exatas em que a mochila os desenha
-            // (ver o bloco MOCHILA A JATO mais abaixo: pack_dist 0.255 + profundidade 0.09,
-            // lateral +/-0.105). Antes saia de UM ponto central um pouco a frente e acima deles -
-            // a chama nao encostava em bocal nenhum e lia como fogo saindo das costas.
-            const float pack_dist = 0.255f + 0.09f;
-            const float nozzle_side = 0.105f;
-            const float nzl_perp_x = cos_rot, nzl_perp_z = -sin_rot;
-            for (float nsgn : {-1.0f, 1.0f}) {
-            float flame_x = px - sin_rot * pack_dist + nzl_perp_x * (nozzle_side * nsgn);
-            float flame_z = pz - cos_rot * pack_dist + nzl_perp_z * (nozzle_side * nsgn);
-
-            // Rajada de pouso: chama bem maior/mais intensa e mais branca (nucleo mais
-            // quente) que o voo manual normal, pra deixar visivel que esta freando de
-            // verdade (pedido do jogador) - mais camadas tambem, nao so maior.
-            bool braking = g_player.landing_assist_active;
-            float flame_boost = braking ? 2.0f : 1.0f;
-
-            // Animacao da chama (flicker)
-            float flame_flicker = (0.8f + 0.4f * std::sin(g_player.jetpack_flame_anim * 2.0f)) * flame_boost;
-            // x0.72: sao DUAS chamas agora (uma por bocal); com o tamanho antigo o volume total
-            // dobrava e virava uma bola de fogo atras do personagem.
-            float flame_size = (0.15f + 0.05f * std::sin(g_player.jetpack_flame_anim * 3.0f)) * flame_boost * 0.72f;
-
-            // Glow aditivo por baixo da chama (disco billboard, ver render_glow_disc_3d
-            // adicionado nesta sessao pro flash da pistola/meteoro) - da uma luz/brilho de
-            // verdade ao redor da chama em vez de so cubos solidos empilhados.
-            gfx::begin_glow();
-            render_glow_disc_3d({flame_x, py + 0.02f, flame_z}, flame_size * (braking ? 2.2f : 1.6f),
-                                 1.0f, braking ? 0.75f : 0.55f, 0.15f, 0.55f * flame_flicker, 10);
-            gfx::end_glow();
-
-            int flame_layers = braking ? 4 : 3;
-            // Chama principal (laranja/amarela, quase branca no nucleo quando freando)
-            for (int i = 0; i < flame_layers; ++i) {
-                float flame_y = py + 0.10f - i * 0.15f;
-                float size = flame_size * (1.0f - i * 0.2f);
-                float intensity = flame_flicker * (1.0f - i * 0.18f);
-
-                // Nucleo (branco-amarelado na rajada, so amarelo no voo normal)
-                render_cube_3d(flame_x, flame_y, flame_z, size * 0.6f,
-                    1.0f * intensity, (braking ? 0.98f : 0.95f) * intensity, (braking ? 0.70f : 0.3f) * intensity,
-                    0.95f, false);
-                // Chama laranja
-                render_cube_3d(flame_x, flame_y - 0.08f, flame_z, size * 0.8f,
-                    1.0f * intensity, 0.55f * intensity, 0.1f * intensity, 0.85f, false);
-                // Borda vermelha
-                render_cube_3d(flame_x, flame_y - 0.15f, flame_z, size,
-                    0.95f * intensity, 0.25f * intensity, 0.05f * intensity, 0.7f, false);
-            }
-
-            // Particulas de fogo (pequenos cubos caindo) - mais e maiores na rajada
-            int fire_particles = braking ? 8 : 4;
-            for (int i = 0; i < fire_particles; ++i) {
-                float particle_offset = std::sin(g_player.jetpack_flame_anim * 5.0f + i * 1.5f) * 0.08f * flame_boost;
-                float particle_y = py - 0.1f - std::fmod(g_player.jetpack_flame_anim * 0.5f + i * 0.25f, 0.5f);
-                float alpha = 0.8f - std::fmod(g_player.jetpack_flame_anim * 0.5f + i * 0.25f, 0.5f) * 1.5f;
-                if (alpha > 0.0f) {
-                    render_cube_3d(flame_x + particle_offset, particle_y, flame_z + particle_offset * 0.5f,
-                        0.05f * flame_boost, 1.0f, 0.6f, 0.1f, alpha, false);
-                }
-            }
-            }   // fim do loop dos 2 bocais
-        }
-        
-        // === ONDA DE CHOQUE DE POUSO (ver g_physics.landing_dust_timer/landing_dust_pos,
-        // disparado em apply_single_physics_step quando a rajada instantanea liga).
-        // Layout novo (2a reformulacao - nem cor nem "nuvem espalhada" de cubos convenceu):
-        // um disco/anel de fragmentos ACHATADOS (render_plane_3d - planos sem altura
-        // nenhuma, nao cubos) rente ao chao, que se expande rapido pra fora feito uma onda
-        // de impacto, com o miolo preenchido (senao vira uma rosquinha vazia por dentro).
-        // Fumaca so um resto discreto subindo (poucos fios, pouca altura) - o foco e a
-        // onda no chao, nao algo subindo, matching "poeira baixa e larga, sem nada subindo
-        // muito" (layout pedido pelo usuario).
-        if (g_physics.landing_dust_timer > 0.0f) {
-            constexpr float kLandingDustDuration = 1.1f; // deve bater com player_physics.cpp
-            float t = 1.0f - clamp01(g_physics.landing_dust_timer / kLandingDustDuration);
-            Vec3 base = g_physics.landing_dust_pos;
-
-            // Hash pseudo-aleatorio deterministico (mesmo indice sempre da o mesmo valor -
-            // aleatoriedade de verdade piscaria frame a frame).
-            auto hash01 = [](int i, float salt) -> float {
-                float x = std::sin((float)i * 12.9898f + salt * 78.233f) * 43758.5453f;
-                return x - std::floor(x);
-            };
-
-            // Escala pelo tamanho da queda (ver g_physics.landing_dust_intensity,
-            // calculado em apply_single_physics_step a partir da velocidade de impacto no
-            // instante da rajada) - um pulo pequeno da so um respingo, uma queda de
-            // verdade da uma onda bem maior. Piso de 0.55 (nao 0, ja que a intensidade
-            // crua ja tem piso 0.25) pra um pulo pequeno ainda deixar algo visivel.
-            float scale = 0.55f + 0.45f * g_physics.landing_dust_intensity;
-
-            // --- Anel da onda: se expande rapido (kWaveLife curto) e some - o "estouro"
-            // do impacto, nao uma nuvem persistente. ---
-            const float kWaveLife = 0.45f;
-            float wave_t = clamp01(t / kWaveLife);
-            if (wave_t < 1.0f) {
-                float wave_radius = (0.20f + wave_t * 2.3f) * scale;
-                float wave_alpha = (1.0f - wave_t) * 0.90f;
-                float wave_y = base.y + 0.02f; // colado no chao
-                const int kWaveChunks = 20;
-                for (int i = 0; i < kWaveChunks; ++i) {
-                    float ang = ((float)i / (float)kWaveChunks) * 6.2831853f + hash01(i, 1.0f) * 0.35f;
-                    float r = wave_radius * (0.85f + hash01(i, 2.0f) * 0.30f);
-                    float dx = std::cos(ang) * r;
-                    float dz = std::sin(ang) * r;
-                    float size = (0.22f + hash01(i, 3.0f) * 0.18f) * (1.0f - wave_t * 0.3f) * scale;
-                    float shade = 0.74f + hash01(i, 4.0f) * 0.18f;
-                    render_plane_3d(base.x + dx, wave_y, base.z + dz, size,
-                        shade, shade * 0.60f, shade * 0.36f, wave_alpha);
-                }
-            }
-
-            // --- Fumaca branca se espalhando JUNTO com a onda (nao so subindo parada no
-            // lugar) - mesma ideia da onda de poeira, um pouco mais alta/mais lenta pra
-            // durar um tico mais e ler como fumaca por cima da poeira, nao afogada nela. ---
-            const float kSmokeWaveLife = kWaveLife * 1.7f;
-            float smoke_wave_t = clamp01(t / kSmokeWaveLife);
-            if (smoke_wave_t < 1.0f) {
-                float smoke_wave_radius = (0.15f + smoke_wave_t * 1.9f) * scale;
-                float smoke_wave_alpha = (1.0f - smoke_wave_t) * 0.55f;
-                const int kSmokeWaveChunks = 16;
-                for (int i = 0; i < kSmokeWaveChunks; ++i) {
-                    float ang = ((float)i / (float)kSmokeWaveChunks) * 6.2831853f + hash01(i, 30.0f) * 0.4f;
-                    float r = smoke_wave_radius * (0.7f + hash01(i, 31.0f) * 0.45f);
-                    float dx = std::cos(ang) * r;
-                    float dz = std::sin(ang) * r;
-                    float smoke_wave_y = base.y + 0.06f + smoke_wave_t * 0.30f; // sobe um pouco enquanto se espalha
-                    float size = (0.24f + hash01(i, 32.0f) * 0.18f) * (0.7f + smoke_wave_t * 0.5f) * scale;
-                    float shade = 0.92f + hash01(i, 33.0f) * 0.08f;
-                    render_cube_3d(base.x + dx, smoke_wave_y, base.z + dz, size,
-                        shade, shade, shade, smoke_wave_alpha, false);
-                }
-            }
-
-            // --- Miolo: poeira baixa preenchendo o centro por um pouco mais de tempo, pra
-            // nao sobrar um buraco vazio dentro do anel enquanto ele se expande/some. ---
-            float core_t = clamp01(t / 0.75f);
-            float core_alpha = (1.0f - core_t) * 0.55f;
-            const int kCorePuffs = 12;
-            for (int i = 0; i < kCorePuffs; ++i) {
-                float ang = hash01(i, 5.0f) * 6.2831853f;
-                float r = hash01(i, 6.0f) * (0.25f + core_t * 1.0f) * scale;
+        // --- Anel da onda: se expande rapido (kWaveLife curto) e some - o "estouro"
+        // do impacto, nao uma nuvem persistente. ---
+        const float kWaveLife = 0.45f;
+        float wave_t = clamp01(t / kWaveLife);
+        if (wave_t < 1.0f) {
+            float wave_radius = (0.20f + wave_t * 2.3f) * scale;
+            float wave_alpha = (1.0f - wave_t) * 0.90f;
+            float wave_y = base.y + 0.02f; // colado no chao
+            const int kWaveChunks = 20;
+            for (int i = 0; i < kWaveChunks; ++i) {
+                float ang = ((float)i / (float)kWaveChunks) * 6.2831853f + hash01(i, 1.0f) * 0.35f;
+                float r = wave_radius * (0.85f + hash01(i, 2.0f) * 0.30f);
                 float dx = std::cos(ang) * r;
                 float dz = std::sin(ang) * r;
-                float size = (0.20f + hash01(i, 7.0f) * 0.14f) * scale;
-                float shade = 0.70f + hash01(i, 8.0f) * 0.16f;
-                render_plane_3d(base.x + dx, base.y + 0.015f, base.z + dz, size,
-                    shade, shade * 0.58f, shade * 0.34f, core_alpha);
+                float size = (0.22f + hash01(i, 3.0f) * 0.18f) * (1.0f - wave_t * 0.3f) * scale;
+                float shade = 0.74f + hash01(i, 4.0f) * 0.18f;
+                render_plane_3d(base.x + dx, wave_y, base.z + dz, size,
+                    shade, shade * 0.60f, shade * 0.36f, wave_alpha);
             }
+        }
 
-            // --- Fumaca: poucos fios discretos subindo pouco - resto secundario, nao o
-            // foco (o foco e a onda no chao). ---
-            const int kSmokeWisps = 4;
-            for (int i = 0; i < kSmokeWisps; ++i) {
-                float phase = hash01(i, 20.0f) * 0.3f;
-                float local_t = clamp01((t - phase) / (1.0f - phase));
-                if (local_t <= 0.0f) continue;
-                float ang = hash01(i, 21.0f) * 6.2831853f;
-                float r = (0.15f + local_t * 0.40f) * scale;
+        // --- Fumaca branca se espalhando JUNTO com a onda (nao so subindo parada no
+        // lugar) - mesma ideia da onda de poeira, um pouco mais alta/mais lenta pra
+        // durar um tico mais e ler como fumaca por cima da poeira, nao afogada nela. ---
+        const float kSmokeWaveLife = kWaveLife * 1.7f;
+        float smoke_wave_t = clamp01(t / kSmokeWaveLife);
+        if (smoke_wave_t < 1.0f) {
+            float smoke_wave_radius = (0.15f + smoke_wave_t * 1.9f) * scale;
+            float smoke_wave_alpha = (1.0f - smoke_wave_t) * 0.55f;
+            const int kSmokeWaveChunks = 16;
+            for (int i = 0; i < kSmokeWaveChunks; ++i) {
+                float ang = ((float)i / (float)kSmokeWaveChunks) * 6.2831853f + hash01(i, 30.0f) * 0.4f;
+                float r = smoke_wave_radius * (0.7f + hash01(i, 31.0f) * 0.45f);
                 float dx = std::cos(ang) * r;
                 float dz = std::sin(ang) * r;
-                float smoke_y = base.y + 0.15f + local_t * 0.55f; // sobe pouco de proposito
-                float smoke_size = (0.14f + local_t * 0.16f) * scale;
-                float smoke_shade = 0.92f + hash01(i, 22.0f) * 0.08f;
-                float smoke_alpha = (1.0f - local_t) * (1.0f - local_t) * 0.55f;
-                render_cube_3d(base.x + dx, smoke_y, base.z + dz,
-                    smoke_size, smoke_shade, smoke_shade, smoke_shade, smoke_alpha, false);
+                float smoke_wave_y = base.y + 0.06f + smoke_wave_t * 0.30f; // sobe um pouco enquanto se espalha
+                float size = (0.24f + hash01(i, 32.0f) * 0.18f) * (0.7f + smoke_wave_t * 0.5f) * scale;
+                float shade = 0.92f + hash01(i, 33.0f) * 0.08f;
+                render_cube_3d(base.x + dx, smoke_wave_y, base.z + dz, size,
+                    shade, shade, shade, smoke_wave_alpha, false);
             }
         }
 
-        // === CORPO (torso branco do astronauta - elipsoide, nao mais cubo. "personagem
-        // muito quadrado", pedido do jogador: um torso e' mais alto/fundo que largo, entao
-        // scale_y>1 (mais alto) e scale_z<1 (um pouco mais fino de frente pra tras) em vez de
-        // uma esfera perfeita) ===
-        render_sphere_3d(px, py + 0.30f + bob, pz, 0.24f, suit_r, suit_g, suit_b, 1.0f, 8, 12, 1.35f, 0.95f);
-
-        // Ombros arredondados (2 esferas pequenas nos cantos superiores do torso) - quebra a
-        // silhueta reta do cubo do torso ("personagem muito quadrado", pedido do jogador) sem
-        // precisar redesenhar o traje inteiro.
-        // Raio+offset pequenos de proposito: um raio de 0.15 a 0.20 do centro deixava a
-        // esfera espiando bem alem da lateral do torso (meia-largura 0.225), lendo como
-        // "gordinho"/ombreira inchada em vez de so' arredondar o canto - jogador reportou
-        // isso depois do primeiro ajuste. Com raio 0.09 a 0.15 do centro, a borda da esfera
-        // (0.15+0.09=0.24) fica só um pouco alem da lateral do torso, um arredondado sutil.
-        float shoulder_side = 0.15f;
-        // perp_x/perp_z de verdade (usado por tubos/mochila/painel) so' e' declarado mais
-        // abaixo nesta funcao - mesma formula (perpendicular a direcao que o jogador olha),
-        // calculada aqui de novo em vez de mover a declaracao original.
-        float shoulder_perp_x = cos_rot, shoulder_perp_z = -sin_rot;
-        render_sphere_3d(px - shoulder_perp_x * shoulder_side, py + 0.46f + bob, pz - shoulder_perp_z * shoulder_side,
-                          0.09f, suit_r * 0.94f, suit_g * 0.94f, suit_b * 0.96f, 1.0f);
-        render_sphere_3d(px + shoulder_perp_x * shoulder_side, py + 0.46f + bob, pz + shoulder_perp_z * shoulder_side,
-                          0.09f, suit_r * 0.94f, suit_g * 0.94f, suit_b * 0.96f, 1.0f);
-
-        // === CABECA (Capacete redondo de verdade, nao mais um cubo - mesmo pedido acima:
-        // um capacete de astronauta e' a peca mais obviamente "deveria ser redonda" do
-        // personagem) ===
-        render_sphere_3d(px, py + 0.68f + bob, pz, 0.21f, suit_r * 0.98f, suit_g * 0.98f, suit_b, 1.0f);
-
-        // Visor (bloco azul na frente da cabeca - vidro plano encaixado no capacete redondo,
-        // continua reto de proposito, visor de capacete de verdade e' uma placa plana).
-        float visor_dist = 0.12f;
-        float vx = px + sin_rot * visor_dist;
-        float vz = pz + cos_rot * visor_dist;
-        render_cube_3d(vx, py + 0.68f + bob, vz, 0.22f, 0.10f, 0.35f, 0.75f, 0.95f, false);
-
-        // Reflexo no visor.
-        float refl_x = vx + sin_rot * 0.03f + cos_rot * 0.03f;
-        float refl_z = vz + cos_rot * 0.03f - sin_rot * 0.03f;
-        render_cube_3d(refl_x, py + 0.73f + bob, refl_z, 0.08f, 0.95f, 0.98f, 1.0f, g_player_visual_cfg.visor_reflect_alpha, false);
-        
-        // === MOCHILA A JATO ===
-        // 3a versao. A 1a era UM cubo cinza ("esta so um quadrado cinza"); a 2a virou um conjunto,
-        // mas TODAS as pecas ainda eram cubos - render_cube_3d so' aceita um `size` unico, e cubos
-        // posicionados por sin/cos continuam alinhados aos EIXOS DO MUNDO, entao a mochila ficava
-        // torta quando o personagem olhava na diagonal. Agora usa render_box_oriented_3d
-        // (render_primitives.h, adicionado pra isto): dimensoes independentes e giro em torno de Y,
-        // igual ao resto do corpo. Isso e' o que permite chassi achatado, ombreiras, aletas e bocais
-        // com proporcao de equipamento em vez de bloquinhos.
-        {
-            const float yaw = std::atan2(sin_rot, cos_rot);   // mesma orientacao do corpo
-            const float perp_x = cos_rot, perp_z = -sin_rot;  // "direita" do personagem
-            const float pack_dist = 0.255f;
-            const float pack_x = px - sin_rot * pack_dist;
-            const float pack_z = pz - cos_rot * pack_dist;
-            const float pack_y = py + 0.36f + bob;
-            const bool  active = g_player.jetpack_active;
-            const float fuel = clamp01(g_player.jetpack_fuel / 100.0f);
-
-            // Ponto no referencial da mochila: (lado, altura, profundidade) -> mundo.
-            auto P = [&](float side, float up, float depth) {
-                return Vec3{pack_x + perp_x * side - sin_rot * depth,
-                            pack_y + up,
-                            pack_z + perp_z * side - cos_rot * depth};
-            };
-
-            // --- 1) Placa de encosto: fina e larga, colada nas costas. E' ela que faz a mochila
-            //        parecer VESTIDA em vez de um bloco flutuando atras do torso. ---
-            render_chamfered_box_3d(P(0.0f, 0.02f, -0.01f), 0.34f, 0.30f, 0.06f, yaw,
-                                   0.62f, 0.63f, 0.66f, 1.0f);
-
-            // --- 2) Chassi principal: ACHATADO (largo e raso), com uma tampa mais clara em cima. ---
-            float body_r = active ? 0.86f : 0.80f;
-            float body_g = active ? 0.83f : 0.81f;
-            float body_b = active ? 0.79f : 0.84f;
-            render_chamfered_box_3d(P(0.0f, 0.00f, 0.085f), 0.30f, 0.34f, 0.16f, yaw,
-                                   body_r, body_g, body_b, 1.0f);
-            render_chamfered_box_3d(P(0.0f, 0.185f, 0.085f), 0.32f, 0.04f, 0.18f, yaw,
-                                   0.62f, 0.64f, 0.68f, 1.0f);
-            // Grade de ventilacao: 3 ripas horizontais na face de tras.
-            for (int k = 0; k < 3; ++k) {
-                render_chamfered_box_3d(P(0.0f, 0.06f - (float)k * 0.055f, 0.17f),
-                                       0.20f, 0.022f, 0.02f, yaw, 0.34f, 0.35f, 0.38f, 1.0f);
-            }
-
-            // --- 3) 2 tanques cilindricos, com cinta escura no meio e valvula em cima. A capsula
-            //        (esfera esticada) le como cilindro melhor que qualquer pilha de caixas. ---
-            for (float sgn : {-1.0f, 1.0f}) {
-                Vec3 t = P(0.145f * sgn, 0.015f, 0.11f);
-                render_sphere_3d(t.x, t.y, t.z, 0.075f, 0.68f, 0.70f, 0.74f, 1.0f, 6, 9, 2.15f, 1.0f);
-                // Cinta de reforco.
-                render_chamfered_box_3d({t.x, t.y, t.z}, 0.17f, 0.032f, 0.17f, yaw,
-                                       0.26f, 0.27f, 0.30f, 1.0f);
-                // Valvula + saida.
-                render_chamfered_box_3d({t.x, t.y + 0.165f, t.z}, 0.07f, 0.05f, 0.07f, yaw,
-                                       0.34f, 0.36f, 0.40f, 1.0f);
-                render_chamfered_box_3d({t.x, t.y + 0.20f, t.z}, 0.035f, 0.035f, 0.035f, yaw,
-                                       0.72f, 0.60f, 0.24f, 1.0f);
-            }
-
-            // --- 4) Coletor: tubo horizontal ligando as valvulas dos 2 tanques. ---
-            render_chamfered_box_3d(P(0.0f, 0.185f, 0.11f), 0.30f, 0.045f, 0.045f, yaw,
-                                   0.40f, 0.42f, 0.46f, 1.0f);
-
-            // --- 5) Aletas de dissipacao nas laterais: 2 de cada lado, finas e salientes. ---
-            for (float sgn : {-1.0f, 1.0f}) {
-                for (int k = 0; k < 2; ++k) {
-                    render_chamfered_box_3d(P(0.185f * sgn, 0.03f - (float)k * 0.09f, 0.075f),
-                                           0.03f, 0.055f, 0.15f, yaw, 0.36f, 0.38f, 0.42f, 1.0f);
-                }
-            }
-
-            // --- 6) BOCAIS: haste + sino flarado (3 aneis de largura crescente pra baixo) e um
-            //        anel interno escuro. E' a peca que mais vende "propulsor". ---
-            for (float sgn : {-1.0f, 1.0f}) {
-                float side = 0.105f * sgn;
-                render_chamfered_box_3d(P(side, -0.185f, 0.09f), 0.075f, 0.07f, 0.075f, yaw,
-                                       0.30f, 0.31f, 0.34f, 1.0f);
-                const float bw[3] = {0.085f, 0.105f, 0.125f};
-                for (int k = 0; k < 3; ++k) {
-                    render_chamfered_box_3d(P(side, -0.225f - (float)k * 0.035f, 0.09f),
-                                           bw[k], 0.035f, bw[k], yaw,
-                                           0.24f - (float)k * 0.03f, 0.25f - (float)k * 0.03f,
-                                           0.28f - (float)k * 0.03f, 1.0f);
-                }
-                // Garganta: escura quando frio, incandescente quando ligado.
-                float th = active ? 1.0f : 0.0f;
-                render_chamfered_box_3d(P(side, -0.30f, 0.09f), 0.075f, 0.022f, 0.075f, yaw,
-                                       lerp(0.10f, 1.00f, th), lerp(0.10f, 0.62f, th),
-                                       lerp(0.12f, 0.22f, th), 1.0f);
-            }
-
-            // --- 7) Alcas: 2 tiras passando por cima dos ombros e descendo pro peito. ---
-            for (float sgn : {-1.0f, 1.0f}) {
-                render_chamfered_box_3d(P(0.115f * sgn, 0.145f, -0.06f), 0.05f, 0.05f, 0.20f, yaw,
-                                       0.42f, 0.44f, 0.48f, 1.0f);
-                render_chamfered_box_3d(P(0.115f * sgn, 0.02f, -0.24f), 0.045f, 0.28f, 0.05f, yaw,
-                                       0.42f, 0.44f, 0.48f, 1.0f);
-            }
-
-            // --- 8) Medidor de combustivel: barra que ENCURTA conforme o tanque baixa, sobre um
-            //        trilho escuro. Le o estado real sem precisar olhar o HUD. ---
-            {
-                const float rail_w = 0.16f;
-                render_chamfered_box_3d(P(-0.02f, 0.115f, 0.175f), rail_w, 0.030f, 0.02f, yaw,
-                                       0.10f, 0.11f, 0.12f, 1.0f);
-                float lit = std::max(0.012f, rail_w * fuel);
-                // Cresce a partir da ponta esquerda do trilho: centro desloca com o comprimento.
-                float cx2 = -0.02f - (rail_w - lit) * 0.5f;
-                bool low = fuel < 0.25f;
-                render_chamfered_box_3d(P(cx2, 0.115f, 0.185f), lit, 0.022f, 0.02f, yaw,
-                                       low ? 0.95f : 0.25f, low ? 0.45f : 0.90f, low ? 0.15f : 0.40f, 1.0f);
-            }
-
-            // --- 9) Luz de estado: verde com combustivel, vermelha piscando quando acaba. ---
-            {
-                bool fuel_ok = g_player.jetpack_fuel > 15.0f;
-                float pulse = fuel_ok ? 1.0f : (0.45f + 0.55f * std::sin(g_player.anim_frame * 9.0f));
-                render_chamfered_box_3d(P(0.10f, 0.115f, 0.185f), 0.035f, 0.035f, 0.02f, yaw,
-                                       fuel_ok ? 0.20f : 0.95f, fuel_ok ? 0.90f : 0.20f, 0.25f, pulse);
-            }
-
-            // --- 10) Calor nos bocais quando ligado: halo aditivo pequeno em cada sino. Separado da
-            //         chama grande (que sai de UM ponto central, mais abaixo) - isto e' o metal
-            //         quente do bocal, e e' o que liga visualmente a mochila a chama. ---
-            if (active) {
-                gfx::begin_glow();
-                float hp2 = 0.7f + 0.3f * std::sin(g_player.jetpack_flame_anim * 7.0f);
-                for (float sgn : {-1.0f, 1.0f}) {
-                    Vec3 n = P(0.105f * sgn, -0.315f, 0.09f);
-                    render_glow_disc_3d(n, 0.085f, 1.0f, 0.58f, 0.20f, 0.75f * hp2, 8);
-                }
-                gfx::end_glow();
-            }
+        // --- Miolo: poeira baixa preenchendo o centro por um pouco mais de tempo, pra
+        // nao sobrar um buraco vazio dentro do anel enquanto ele se expande/some. ---
+        float core_t = clamp01(t / 0.75f);
+        float core_alpha = (1.0f - core_t) * 0.55f;
+        const int kCorePuffs = 12;
+        for (int i = 0; i < kCorePuffs; ++i) {
+            float ang = hash01(i, 5.0f) * 6.2831853f;
+            float r = hash01(i, 6.0f) * (0.25f + core_t * 1.0f) * scale;
+            float dx = std::cos(ang) * r;
+            float dz = std::sin(ang) * r;
+            float size = (0.20f + hash01(i, 7.0f) * 0.14f) * scale;
+            float shade = 0.70f + hash01(i, 8.0f) * 0.16f;
+            render_plane_3d(base.x + dx, base.y + 0.015f, base.z + dz, size,
+                shade, shade * 0.58f, shade * 0.34f, core_alpha);
         }
 
-        // Mangueiras de oxigenio: da lateral BAIXA da mochila, subindo por fora e entrando no peito.
-        // Eram 2 cubos soltos de 0.07 a meia altura, sem ligar nada a nada. Agora sao 3 segmentos por
-        // lado com render_box_oriented_3d, girando com o corpo - le como mangueira ligada de verdade.
-        float perp_x = cos_rot;
-        float perp_z = -sin_rot;
-        {
-            const float hyaw = std::atan2(sin_rot, cos_rot);
-            auto HP = [&](float side, float up, float depth) {
-                return Vec3{px + perp_x * side + sin_rot * depth, py + up + bob,
-                            pz + perp_z * side + cos_rot * depth};
-            };
-            for (float sgn : {-1.0f, 1.0f}) {
-                // 1) sai da mochila pra fora
-                render_chamfered_box_3d(HP(0.175f * sgn, 0.26f, -0.20f), 0.16f, 0.055f, 0.055f, hyaw,
-                                       0.30f, 0.36f, 0.44f, 1.0f);
-                // 2) sobe rente ao flanco
-                render_chamfered_box_3d(HP(0.235f * sgn, 0.33f, -0.06f), 0.055f, 0.055f, 0.30f, hyaw,
-                                       0.32f, 0.38f, 0.46f, 1.0f);
-                // 3) entra no peito
-                render_chamfered_box_3d(HP(0.16f * sgn, 0.33f, 0.115f), 0.20f, 0.05f, 0.05f, hyaw,
-                                       0.30f, 0.36f, 0.44f, 1.0f);
-                // Conector no peito.
-                render_chamfered_box_3d(HP(0.075f * sgn, 0.33f, 0.155f), 0.05f, 0.05f, 0.05f, hyaw,
-                                       0.62f, 0.56f, 0.26f, 1.0f);
-            }
-        }
-
-        // Painel do peito.
-        float chest_x = px + sin_rot * 0.16f;
-        float chest_z = pz + cos_rot * 0.16f;
-        render_cube_3d(chest_x, py + 0.30f + bob, chest_z, 0.12f, 0.10f, 0.14f, 0.18f, 0.98f, false);
-        render_cube_3d(chest_x + perp_x * 0.030f, py + 0.31f + bob, chest_z + perp_z * 0.030f, 0.03f, 0.16f, 0.85f, 0.30f, 1.0f, false);
-        render_cube_3d(chest_x - perp_x * 0.030f, py + 0.29f + bob, chest_z - perp_z * 0.030f, 0.03f, 0.90f, 0.24f, 0.18f, 1.0f, false);
-
-        // Luz frontal do capacete.
-        float lamp_x = px + sin_rot * 0.22f;
-        float lamp_z = pz + cos_rot * 0.22f;
-        float lamp_i = std::clamp(g_player_visual_cfg.headlamp_intensity, 0.0f, 2.0f);
-        render_cube_3d(lamp_x, py + 0.80f + bob, lamp_z, 0.06f, 0.95f * lamp_i, 0.90f * lamp_i, 0.58f * lamp_i, 0.95f, false);
-        rlDisableDepthTest();
-        render_plane_3d(lamp_x + sin_rot * 0.18f, py + 0.70f + bob, lamp_z + cos_rot * 0.18f, 0.42f, 1.0f, 0.92f, 0.68f, 0.20f * lamp_i);
-        rlEnableDepthTest();
-        
-        // === PERNAS (2 blocos pequenos animados) ===
-        float leg_sep = 0.12f;
-        
-        // Perna esquerda
-        float ll_x = px - perp_x * leg_sep + sin_rot * leg_swing + idle_sway * 0.4f;
-        float ll_z = pz - perp_z * leg_sep + cos_rot * leg_swing;
-        render_cube_3d(ll_x, py - 0.10f - walk_weight * 0.25f, ll_z, 0.18f, 0.25f, 0.27f, 0.30f, 1.0f, true);
-        
-        // Perna direita
-        float rl_x = px + perp_x * leg_sep - sin_rot * leg_swing - idle_sway * 0.4f;
-        float rl_z = pz + perp_z * leg_sep - cos_rot * leg_swing;
-        render_cube_3d(rl_x, py - 0.10f - walk_weight * 0.25f, rl_z, 0.18f, 0.25f, 0.27f, 0.30f, 1.0f, true);
-        
-        // === BRACOS (2 blocos pequenos - animados se minerando) ===
-        float arm_bob = g_player.is_mining ? std::sin(g_player.mine_anim * 20.0f + g_player.anim_frame * 4.0f) * 0.14f : breath * 0.35f;
-        float arm_sep = 0.28f;
-        
-        // Braco esquerdo
-        float la_x = px - perp_x * arm_sep;
-        float la_z = pz - perp_z * arm_sep;
-        render_cube_3d(la_x, py + 0.25f + bob - arm_bob, la_z, 0.15f, suit_r * 0.96f, suit_g * 0.96f, suit_b, 1.0f, true);
-        
-        // Braco direito
-        float ra_x = px + perp_x * arm_sep;
-        float ra_z = pz + perp_z * arm_sep;
-        render_cube_3d(ra_x, py + 0.25f + bob + arm_bob + mine_impact * 0.05f, ra_z, 0.15f, suit_r * 0.96f, suit_g * 0.96f, suit_b, 1.0f, true);
-
-        // === PISTOLA DE LASER (segurada na mao direita, so' quando equipada) ===
-        // render_cube_3d so' desenha cubos uniformes (sem caixa alongada) - o "cano" e'
-        // aproximado por 2 cubos pequenos empilhados na direcao que o jogador olha (sin_rot/
-        // cos_rot, mesma tecnica ja usada pro deslocamento da lanterna/antena acima), nao uma
-        // unica caixa esticada. Mesmo estilo "Minicraft" do resto do corpo.
-        if (g_selected == Block::LaserPistol) {
-            // Refeita com render_box_oriented_3d: eram 3 CUBOS em fila (cabo, cano, ponta), e cubo
-            // alinhado ao eixo do mundo fica torto quando o personagem olha na diagonal - o mesmo
-            // problema que a mochila tinha. Com caixa orientada da' pra ter cano fino e comprido,
-            // corpo achatado, mira em cima e uma celula de energia atras, tudo girando com o braco.
-            // NIVEL DA ARMA (1..3, ver weapon_level em creatures.h): as pecas abaixo mudam com ele.
-            // A DISTANCIA DO BOCAL NAO muda em nenhum nivel - o 0.385f do halo esta duplicado em
-            // get_weapon_muzzle_pos (player_physics.cpp), que e' a origem do traco do tiro; move-lo
-            // exigiria editar os dois lugares e o tiro passaria a sair de um ponto errado se um
-            // deles fosse esquecido. Evolucao visual vem de PECAS NOVAS, cor e brilho.
-            const int wlv = weapon_level();
-            const bool mk2 = wlv >= 2, mk3 = wlv >= 3;
-            // Acabamento dourado quando o trilho de legado esta completo (recompensa cosmetica da
-            // missao 13 - puramente visual, nenhum efeito mecanico).
-            const bool legacy_trim = objectives_legacy_complete();
-            const float gyaw = std::atan2(sin_rot, cos_rot);
-            const float gun_y = py + 0.25f + bob + arm_bob + mine_impact * 0.05f;
-            const float gperp_x = cos_rot, gperp_z = -sin_rot;
-            // Ponto na arma: (frente, altura, lado) a partir da mao.
-            auto G = [&](float fwd, float up, float side) {
-                return Vec3{ra_x + sin_rot * fwd + gperp_x * side, gun_y + up,
-                            ra_z + cos_rot * fwd + gperp_z * side};
-            };
-
-            // Cabo inclinado pra tras (2 blocos escalonados dao a leitura de empunhadura).
-            render_chamfered_box_3d(G(0.015f, -0.055f, 0.0f), 0.065f, 0.115f, 0.075f, gyaw,
-                                   0.16f, 0.17f, 0.20f, 1.0f);
-            render_chamfered_box_3d(G(-0.03f, -0.105f, 0.0f), 0.060f, 0.075f, 0.065f, gyaw,
-                                   0.13f, 0.14f, 0.16f, 1.0f);
-            // Guarda-mato sob o cabo.
-            render_chamfered_box_3d(G(0.075f, -0.075f, 0.0f), 0.045f, 0.035f, 0.10f, gyaw,
-                                   0.20f, 0.21f, 0.24f, 1.0f);
-
-            // Corpo/receptor: achatado e mais largo que alto.
-            render_chamfered_box_3d(G(0.085f, 0.015f, 0.0f), 0.085f, 0.085f, 0.19f, gyaw,
-                                   0.26f, 0.28f, 0.32f, 1.0f);
-            // Placa lateral clara de cada lado (contraste, senao a arma inteira le como um borrao).
-            {
-                float pr = 0.52f, pg = 0.55f, pb = 0.60f;
-                if (mk2) { pr = 0.40f; pg = 0.72f; pb = 0.80f; }   // liga clara azulada
-                if (mk3) { pr = 0.62f; pg = 0.88f; pb = 0.96f; }
-                if (legacy_trim) { pr = 0.86f; pg = 0.72f; pb = 0.30f; }
-                for (float sgn : {-1.0f, 1.0f}) {
-                    render_chamfered_box_3d(G(0.085f, 0.015f, 0.046f * sgn), 0.012f, 0.055f, 0.13f, gyaw,
-                                           pr, pg, pb, 1.0f);
-                }
-            }
-
-            // Celula de energia atras do receptor: barra acesa que ENCURTA conforme o cooldown.
-            {
-                float charge = 1.0f - clamp01(laser_cooldown_fraction());
-                render_chamfered_box_3d(G(0.03f, 0.055f, 0.0f), 0.055f, 0.030f, 0.085f, gyaw,
-                                       0.10f, 0.11f, 0.13f, 1.0f);
-                float lit = std::max(0.008f, 0.085f * charge);
-                render_chamfered_box_3d(G(0.03f - (0.085f - lit) * 0.5f, 0.058f, 0.0f),
-                                       0.042f, 0.022f, lit, gyaw,
-                                       0.30f, 0.92f, 1.0f, 1.0f);
-            }
-
-            // Mira em cima (base + 2 postes).
-            render_chamfered_box_3d(G(0.10f, 0.062f, 0.0f), 0.035f, 0.020f, 0.11f, gyaw,
-                                   0.20f, 0.21f, 0.24f, 1.0f);
-            render_chamfered_box_3d(G(0.055f, 0.088f, 0.0f), 0.030f, 0.038f, 0.020f, gyaw,
-                                   0.34f, 0.36f, 0.40f, 1.0f);
-            render_chamfered_box_3d(G(0.155f, 0.082f, 0.0f), 0.026f, 0.028f, 0.020f, gyaw,
-                                   0.34f, 0.36f, 0.40f, 1.0f);
-
-            // Cano: fino e COMPRIDO (era um cubo de 0.09), com 2 aneis de refrigeracao.
-            render_chamfered_box_3d(G(0.245f, 0.020f, 0.0f), 0.050f, 0.050f, 0.17f, gyaw,
-                                   0.22f, 0.24f, 0.27f, 1.0f);
-            for (float fw : {0.195f, 0.275f}) {
-                render_chamfered_box_3d(G(fw, 0.020f, 0.0f), 0.072f, 0.072f, 0.022f, gyaw,
-                                       0.44f, 0.47f, 0.52f, 1.0f);
-            }
-            // ---- PECAS QUE SO' EXISTEM NOS NIVEIS ALTOS ----
-            if (mk2) {
-                // Trilho superior sobre o receptor: silhueta mais tecnica sem alongar a arma.
-                render_chamfered_box_3d(G(0.10f, 0.082f, 0.0f), 0.052f, 0.014f, 0.15f, gyaw,
-                                       0.30f, 0.33f, 0.38f, 1.0f);
-            }
-            if (mk3) {
-                // Segundo par de aneis de arrefecimento (a arma dissipa mais energia agora).
-                for (float fw : {0.225f, 0.305f}) {
-                    render_chamfered_box_3d(G(fw, 0.020f, 0.0f), 0.066f, 0.066f, 0.016f, gyaw,
-                                           0.58f, 0.62f, 0.68f, 1.0f);
-                }
-                // Capacitor sob o cano, com faixa acesa.
-                render_chamfered_box_3d(G(0.215f, -0.032f, 0.0f), 0.048f, 0.036f, 0.13f, gyaw,
-                                       0.12f, 0.13f, 0.15f, 1.0f);
-                render_chamfered_box_3d(G(0.215f, -0.030f, 0.0f), 0.030f, 0.020f, 0.10f, gyaw,
-                                       0.45f, 0.92f, 1.0f, 1.0f);
-                // Pulso de energia percorrendo o cano em direcao ao bocal - uma caixinha clara cujo
-                // `fwd` anda de 0.17 a 0.33 e reinicia. Usa anim_frame (o mesmo relogio do tip_glow),
-                // entao nao precisa de estado novo nem de timer proprio.
-                float pulse_t = std::fmod(g_player.anim_frame * 1.6f, 1.0f);
-                render_chamfered_box_3d(G(0.17f + pulse_t * 0.16f, 0.020f, 0.0f),
-                                       0.056f, 0.056f, 0.020f, gyaw,
-                                       0.55f, 0.95f, 1.0f, 0.85f);
-            }
-
-            // Emissor: bocal escuro + nucleo pulsante, na PONTA (e' de onde o traco do tiro sai -
-            // ver get_weapon_muzzle_pos em player_physics.cpp).
-            render_chamfered_box_3d(G(0.345f, 0.020f, 0.0f), 0.062f, 0.062f, 0.040f, gyaw,
-                                   0.14f, 0.15f, 0.17f, 1.0f);
-            float tip_glow = 0.65f + 0.35f * std::sin(g_player.anim_frame * 6.0f);
-            // Nucleo maior e mais quente a cada nivel (o Mk III fica quase branco).
-            float core_sz = mk3 ? 0.052f : (mk2 ? 0.046f : 0.040f);
-            float core_r = mk3 ? 0.85f : (mk2 ? 0.55f : 0.35f);
-            render_chamfered_box_3d(G(0.372f, 0.020f, 0.0f), core_sz, core_sz, 0.022f, gyaw,
-                                   core_r * tip_glow, 0.92f * tip_glow, 1.0f * tip_glow, 1.0f);
-            // Halo do emissor - o que faz a arma ler como energia e nao como ferro.
-            gfx::begin_glow();
-            float halo_rad = mk3 ? 0.125f : (mk2 ? 0.098f : 0.075f);
-            float halo_a   = mk3 ? 0.62f  : (mk2 ? 0.53f  : 0.45f);
-            float hr = legacy_trim ? 0.95f : (mk3 ? 0.70f : 0.40f);
-            float hg = legacy_trim ? 0.82f : 0.92f;
-            float hb = legacy_trim ? 0.40f : 1.0f;
-            render_glow_disc_3d(G(0.385f, 0.020f, 0.0f), halo_rad, hr, hg, hb, halo_a * tip_glow, 10);
-            gfx::end_glow();
+        // --- Fumaca: poucos fios discretos subindo pouco - resto secundario, nao o
+        // foco (o foco e a onda no chao). ---
+        const int kSmokeWisps = 4;
+        for (int i = 0; i < kSmokeWisps; ++i) {
+            float phase = hash01(i, 20.0f) * 0.3f;
+            float local_t = clamp01((t - phase) / (1.0f - phase));
+            if (local_t <= 0.0f) continue;
+            float ang = hash01(i, 21.0f) * 6.2831853f;
+            float r = (0.15f + local_t * 0.40f) * scale;
+            float dx = std::cos(ang) * r;
+            float dz = std::sin(ang) * r;
+            float smoke_y = base.y + 0.15f + local_t * 0.55f; // sobe pouco de proposito
+            float smoke_size = (0.14f + local_t * 0.16f) * scale;
+            float smoke_shade = 0.92f + hash01(i, 22.0f) * 0.08f;
+            float smoke_alpha = (1.0f - local_t) * (1.0f - local_t) * 0.55f;
+            render_cube_3d(base.x + dx, smoke_y, base.z + dz,
+                smoke_size, smoke_shade, smoke_shade, smoke_shade, smoke_alpha, false);
         }
     }
 
@@ -2951,6 +2435,7 @@ void render_world(int win_w, int win_h) {
     base_exterior_draw(gfx::Pass::Transparent);
     modules_draw(gfx::Pass::Transparent);
     creatures_draw(gfx::Pass::Transparent);
+    player_visual_draw(gfx::Pass::Transparent);
     water_fx_draw(gfx::Pass::Transparent);
     base_interior_draw(gfx::Pass::Transparent);
 
@@ -3533,6 +3018,8 @@ void update_game(float dt) {
         int key = (i < 3) ? ('7' + i) : '0';
         if (key_down(key)) g_selected = module_slots[i];
     }
+
+    aim_camera_update(dt);
 
     // ============= MOVIMENTO 3D (TIMESTEP FIXO) =============
     float cam_yaw_rad = g_camera.yaw * (kPi / 180.0f);

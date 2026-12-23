@@ -1,4 +1,5 @@
 #include "camera.h"
+#include "aim_camera.h"
 
 #include "raylib_platform.h"
 #include "config_types.h" // CameraConfig, PhysicsConfig (types of the extern globals below)
@@ -624,6 +625,7 @@ void update_camera_for_frame() {
         0.0f, 1.0f);
     g_camera_obstruction = lerp(g_camera_obstruction, final_occlusion, 0.24f);
     update_camera_occluder_fade(occ_tiles, frame_dt);
+    aim_camera_apply();
 }
 
 // Ver comentario da declaracao em camera.h.

@@ -5,6 +5,7 @@
 #include "blocks.h"
 #include "world.h"
 #include "player_physics.h"
+#include "player_visual.h"
 #include "modules_building.h"   // g_modules
 #include "game_state.h"         // kDayLength
 #include "base_interior.h"      // kBaseLamps, base_interior_ambient
@@ -135,13 +136,10 @@ void collect_ground_lights(Vec2 around) {
 void collect_lights(Vec2 pos, float pos_y, bool indoors) {
     g_lights.clear();
 
-    // Lanterna do capacete, um passo a' frente do rosto: dentro da cabeca ela so' acenderia o proprio
-    // traje por dentro.
-    const float yaw = g_player.rotation*kPi/180.0f;
-    g_lights.push_back({pos.x + std::sin(yaw)*0.7f, pos.y + std::cos(yaw)*0.7f, pos_y + 1.9f, 11.0f, 0.55f,
-                        1.0f, 0.95f, 0.85f, false, 0.0f});
-    if (g_player.jetpack_active && g_player.jetpack_fuel > 0.0f)
-        g_lights.push_back({pos.x, pos.y, pos_y - 0.2f, 6.0f, 0.85f, 1.0f, 0.6f, 0.15f, true, 20.0f});
+    const PlayerLights body = player_visual_lights();
+    g_lights.push_back({body.headlamp.x, body.headlamp.z, body.headlamp.y, 11.0f, 0.55f, 1.0f, 0.95f, 0.85f, false, 0.0f});
+    if (body.jet_on)
+        g_lights.push_back({body.jet.x, body.jet.z, body.jet.y, 6.0f, 0.85f, 1.0f, 0.6f, 0.15f, true, 20.0f});
 
     if (indoors) {
         collect_interior_lights();

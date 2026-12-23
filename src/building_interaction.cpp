@@ -458,7 +458,7 @@ void update_mining_and_placement(float dt) {
         // Virar na direcao do alvo
         float dx = tile_center(g_target_x) - g_player.pos.x;
         float dz = tile_center(g_target_y) - g_player.pos.y;
-        g_player.target_rotation = std::atan2(-dx, -dz) * (180.0f / kPi);
+        g_player.target_rotation = std::atan2(dx, dz) * (180.0f / kPi);
         if (g_player.target_rotation < 0.0f) g_player.target_rotation += 360.0f;
 
         // Se mudou de bloco alvo, resetar progresso/hits.

@@ -32,7 +32,26 @@ bool key_pressed(int vk, bool& prev) {
     return pressed;
 }
 
+static bool g_captured = false;
+
+void input_capture_mouse(bool captured) {
+    if (captured == g_captured) return;
+    g_captured = captured;
+    if (g_simulated) return;
+    if (captured) DisableCursor();
+    else EnableCursor();
+}
+
+bool input_mouse_captured() { return g_captured; }
+
+Vec2 mouse_delta() {
+    if (g_simulated) return {0.0f, 0.0f};
+    const Vector2 delta = GetMouseDelta();
+    return {delta.x, delta.y};
+}
+
 Vec2 mouse_position() {
+    if (g_captured) return {(float)GetScreenWidth()*0.5f, (float)GetScreenHeight()*0.5f};
     if (g_simulated) return g_sim_mouse;
     Vector2 p = GetMousePosition();
     return {p.x, p.y};
@@ -44,6 +63,7 @@ bool mouse_button_down(int button) {
 
 void input_simulation_start() {
     g_simulated = true;
+    g_captured = false;
     g_sim_keys.clear();
     g_sim_buttons.clear();
 }

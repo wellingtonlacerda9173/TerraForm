@@ -2,10 +2,12 @@
 
 #include "app_options.h"
 #include "game_clock.h"
+#include "input.h"
 #include "raylib_platform.h"
 #include "math_core.h"
 #include "world.h"
 #include "player_physics.h"
+#include "player_visual.h"
 #include "game_state.h"
 #include "config_types.h"
 #include "config_io.h"
@@ -86,16 +88,16 @@ static void process_input_events() {
     // do usuario apos testar a variante "sempre ativo" (girava a camera mesmo sem clicar,
     // o que ele nao queria). DisableCursor()/EnableCursor() hides+trava o cursor no centro
     // so durante o clique, igual ao comportamento original antes desta sessao.
-    if (IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE) && g_state == GameState::Playing) {
+    if (IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE) && g_state == GameState::Playing && !input_mouse_captured()) {
         g_mouse_captured = true;
         DisableCursor();
     }
-    if (IsMouseButtonReleased(MOUSE_BUTTON_MIDDLE)) {
+    if (IsMouseButtonReleased(MOUSE_BUTTON_MIDDLE) && g_mouse_captured) {
         g_mouse_captured = false;
-        EnableCursor();
+        if (!input_mouse_captured()) EnableCursor();
     }
 
-    if (g_mouse_captured) {
+    if (g_mouse_captured && !input_mouse_captured()) {   // mirando, quem gira e' aim_camera
         Vector2 delta = GetMouseDelta();
         // Rotacionar camera (mouse direita = camera gira direita) - mesma matematica de
         // sensitivity de antes.
@@ -114,7 +116,7 @@ static void process_input_events() {
 
     // Sempre atualiza posicao do mouse (equivalente ao antigo WM_MOUSEMOVE, que sempre
     // atualizava g_mouse_x/g_mouse_y mesmo fora da captura de camera).
-    Vector2 mouse_pos = GetMousePosition();
+    const Vec2 mouse_pos = mouse_position();
     g_mouse_x = (int)mouse_pos.x;
     g_mouse_y = (int)mouse_pos.y;
 
@@ -143,6 +145,7 @@ void load_game_systems(bool with_audio) {
     // Atlas pixel-art (Minicraft/Minecraft-like) + fonte padrao da raylib.
     init_texture_atlas();
     draw_loading_screen("Preparando modelos...", 0.30f);
+    player_visual_load();
     prop_meshes_init();   // depende do atlas: as UV dos props sao remapeadas para ele aqui
     init_font();
     if (with_audio) init_game_audio();
@@ -172,6 +175,7 @@ void unload_game_systems() {
 
     terrain_mesh_shutdown();
     prop_meshes_shutdown();
+    player_visual_unload();
     shutdown_frontend_art();
     gfx::shutdown();
     shutdown_game_audio();
