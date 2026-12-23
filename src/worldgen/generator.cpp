@@ -20,8 +20,7 @@ void write_to_world(const Surface& surface, const Layout& layout, World& world, 
             const Block ground = surface.ground.at(from_x, from_z), object = surface.object.at(from_x, from_z);
             world.heightmap[i] = surface.height.at(from_x, from_z);
             world.ground[i] = ground;
-            // Coluna livre repete o solo em `tiles`; rocha nao, porque Stone ali seria um bloco solido.
-            world.tiles[i] = object != Block::Air ? object : (is_ground_like(ground) ? ground : Block::Air);
+            world.tiles[i] = object != Block::Air ? object : ground;   // coluna livre repete o solo em `tiles`
         }
     });
 }

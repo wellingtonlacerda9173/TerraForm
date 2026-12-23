@@ -125,11 +125,9 @@ void lay_soil(Surface& surface, const Terrain& terrain, const Layout& layout, in
             const float cold = coldness(layout, p, level);
             // A neve segura melhor no plano; na encosta ela escorrega e a rocha aparece.
             const float snow = cold - 0.700f + 0.030f * patch.fbm(p.x / 55.0f, p.z / 55.0f, 3) + 0.012f * edge - 0.10f * smooth(0.45f, 1.0f, slope);
-            const float rock = slope - 0.78f + 0.10f * edge;
 
             if (dune > 0.5f) ground = Block::Sand;
             else if (snow > 0.0f) ground = Block::Snow;
-            else if (rock > 0.0f) ground = Block::Stone;
             else if (volcanic + 0.20f * edge > 0.52f) ground = Block::Basalt;
             else {
                 // Areia se junta em baixadas: onde o chao esta abaixo da media do entorno.
