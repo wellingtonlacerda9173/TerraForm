@@ -105,6 +105,41 @@ class Eixo:
         R = self.virado(graus)
         return extrusao(poligono, alcance, self.a + R[:, 2] * alcance / 2, R)
 
+    def plano(self, graus=0.0) -> "Plano":
+        """Prancheta para `chapa` no mesmo referencial de `janela`."""
+        return Plano(self.a, self.virado(graus))
+
+
+class Plano:
+    """Prancheta reta: o contorno (x, y) desce sobre o corpo ao longo de -Z local."""
+
+    def __init__(self, origem, rot=None, alcance=0.2):
+        self.o, self.R, self.alcance = vec(origem), np.eye(3) if rot is None else np.asarray(rot, float), alcance
+
+    def mascara(self, poligono) -> "Campo":
+        return extrusao(poligono, self.alcance, self.o + self.R[:, 2] * self.alcance / 2, self.R)
+
+    def raios(self, Q):
+        """(origem, direção) por ponto 2D; a superfície fica em origem + direção * r."""
+        return self.o[:, None] + self.R[:, :2] @ Q.T, np.repeat(self.R[:, [2]], len(Q), axis=1)
+
+
+class Esfera:
+    """Prancheta radial: o contorno é medido em arco sobre uma esfera de raio `raio`. Abraça mais que o
+    plano sem esticar na beirada (ombreira, elmo, carapaça)."""
+
+    def __init__(self, centro, raio, rot=None):
+        self.o, self.R, self.raio = vec(centro), np.eye(3) if rot is None else np.asarray(rot, float), raio
+        self.alcance = 3.0 * raio
+
+    def mascara(self, poligono) -> "Campo":
+        return contorno_esferico(poligono, self.raio, self.o, self.R)
+
+    def raios(self, Q):
+        a = np.hypot(Q[:, 0], Q[:, 1]) / self.raio
+        s = np.sinc(a / math.pi) / self.raio
+        return np.repeat(self.o[:, None], len(Q), axis=1), self.R @ np.stack([Q[:, 0] * s, Q[:, 1] * s, np.cos(a)])
+
 
 class Campo:
     """Função de distância com caixa delimitadora."""
@@ -427,6 +462,20 @@ def contorno_cilindrico(poligono, raio, centro=(0, 0, 0)) -> Campo:
     return Campo(f, lo, hi, _sig("contorno_cilindrico", V, raio, c))
 
 
+def contorno_esferico(poligono, raio, centro=(0, 0, 0), rot=None) -> Campo:
+    """Contorno desenhado sobre uma esfera e extrudado na radial: coordenadas em arco, a partir de +Z local."""
+    V = [tuple(map(float, p)) for p in poligono]
+    c, R = vec(centro), np.eye(3) if rot is None else np.asarray(rot, float)
+
+    def f(P):
+        Q = _local(P, c, R)
+        h = np.maximum(np.hypot(Q[0], Q[1]), 1e-9)
+        s = np.arctan2(h, Q[2]) * raio / h
+        return _dist_poligono(Q[0] * s, Q[1] * s, V)
+
+    return Campo(f, [-LONGE] * 3, [LONGE] * 3, _sig("contorno_esferico", V, raio, c, R))
+
+
 # --- corpos por estações e tubos ------------------------------------------------------------------
 
 @njit(cache=True, nogil=True)
@@ -608,19 +657,20 @@ def _avaliar_perto(campo, P, limite):
 
 
 def uniao(*campos, k=0.0) -> Campo:
-    """União; `k` é o raio de mistura. Peça longe do ponto não é avaliada."""
+    """União; `k` é o raio de mistura. Peça longe do ponto não é avaliada, mas dentro da caixa dela sim:
+    `placa` recorta por profundidade, então o interior também precisa ser contínuo."""
     def f(P):
         d = None
         for c in campos:
             if d is None:
                 d = _avaliar_perto(c, P, max(0.02, 1.05 * k)) if len(campos) > 1 else c.f(P)
             else:
-                d = suave_min(d, _avaliar_perto(c, P, d + k), k)
+                d = suave_min(d, _avaliar_perto(c, P, np.maximum(d + k, 1e-6)), k)
         return d
 
     lo = np.min([c.lo for c in campos], axis=0) - k * 0.25
     hi = np.max([c.hi for c in campos], axis=0) + k * 0.25
-    return Campo(f, lo, hi, _sig("uniao", *campos, k))
+    return Campo(f, lo, hi, _sig("uniao-2", *campos, k))
 
 
 def intersecao(a, b, k=0.0) -> Campo:

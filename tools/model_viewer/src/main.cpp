@@ -1,7 +1,7 @@
 // Visualizador de personagens: carrega um GLB em janela oculta e grava PNGs.
 //
 //   model_viewer modelo.glb --out pasta [--views arquivo] [--prefix nome] [--size LxA] [--ss N]
-//                           [--mesh N] [--channel final|ao|normal|wear|material|clay] [--wire] [--info]
+//                           [--mesh N] [--channel final|ao|normal|wear|material|clay|gaps] [--wire] [--info]
 //
 // Arquivo de vistas, uma por linha (ver tools/characters/vistas/):
 //   nome  alvo  distancia  azimute  elevacao  campo_de_visao  [pose]
@@ -254,7 +254,7 @@ int main(int argc, char** argv) {
     const Options opt = parse(argc, argv);
     if (opt.model.empty()) {
         puts("uso: model_viewer modelo.glb --out pasta [--views arquivo] [--prefix nome] [--size LxA] [--ss N]\n"
-             "     [--mesh N] [--channel final|ao|normal|wear|material|clay] [--wire] [--info]");
+             "     [--mesh N] [--channel final|ao|normal|wear|material|clay|gaps] [--wire] [--info]");
         return 1;
     }
     SetTraceLogLevel(LOG_WARNING);
@@ -276,9 +276,10 @@ int main(int argc, char** argv) {
     const Shader depth = load_shader(opt.shaders, "shadow.vs", "shadow.fs");
     const Shader post = load_shader(opt.shaders, nullptr, "post.fs");
 
-    const char* channels[] = {"final", "ao", "normal", "wear", "material", "clay"};
+    const char* channels[] = {"final", "ao", "normal", "wear", "material", "clay", "gaps"};
     int channel = 0;
-    for (int i = 0; i < 6; i++) channel = opt.channel == channels[i] ? i : channel;
+    for (int i = 0; i < 7; i++) channel = opt.channel == channels[i] ? i : channel;
+    const bool show_gaps = channel == 6; // desenha o avesso em magenta: qualquer pixel dele e um vao entre pecas
 
     const Vector3 sun = Vector3Normalize({0.55f, 0.95f, 0.78f});
     for (const Shader& s : {character, ground, sky}) {
@@ -355,10 +356,11 @@ int main(int argc, char** argv) {
         rlDisableBackfaceCulling();
         DrawMesh(dome, sky_material, MatrixMultiply(MatrixScale(40, 40, 40), MatrixTranslate(camera.position.x, camera.position.y, camera.position.z)));
         DrawMesh(plane, ground_material, MatrixIdentity());
-        rlEnableBackfaceCulling();
+        if (!show_gaps) rlEnableBackfaceCulling();
         if (opt.wire) rlEnableWireMode();
         DrawMesh(mesh, mesh_material, MatrixIdentity());
         rlDisableWireMode();
+        rlEnableBackfaceCulling();
         EndMode3D();
         EndTextureMode();
 

@@ -17,6 +17,8 @@ class CampoTotal:
 
     def __call__(self, P, teto):
         d = np.broadcast_to(np.asarray(teto, dtype=P.dtype), P.shape[1:]).copy()
+        if d.size == 0:
+            return d
         lo, hi, folga = P.min(axis=1), P.max(axis=1), float(d.max())
         for c in self.campos:
             if (c.lo > hi + folga).any() or (c.hi < lo - folga).any():
