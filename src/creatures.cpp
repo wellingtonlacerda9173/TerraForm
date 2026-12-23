@@ -1194,6 +1194,9 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
             int tx = world_to_tile(p.x);
             int tz = world_to_tile(p.z);
             if (!g_world->in_bounds(tx, tz)) { best_t = t; hit_terrain = true; break; }
+            // O teto da coluna descarta quase todo o caminho do tiro sem calcular a superficie.
+            const float above_soil = get_block_height(object_block_at(*g_world, tx, tz)) + (float)g_world->stack_height_at(tx, tz);
+            if (p.y > terrain_ceiling_y(*g_world, tx, tz) + above_soil) continue;
             if (p.y <= terrain_rest_y(*g_world, p.x, p.z)) { best_t = t; hit_terrain = true; best_idx = -1; break; }
         }
     }

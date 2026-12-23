@@ -401,7 +401,10 @@ TEST(fisica, sai_da_agua_em_qualquer_margem) {
                         play(4.0f, kIdle);
                         CHECK(standing());
                         CHECK(!g_physics.in_water);
-                        CHECK_NEAR(g_player.pos_y, bank, 0.01f);
+                        CHECK_NEAR(g_player.pos_y, terrain_support_y(*g_world, g_player.pos.x, g_player.pos.y), 0.01f);
+                        const float lip = bank_units == 0 ? 0.2f : 0.0f;   // margem rente: a beira sobe para segurar a agua
+                        CHECK_GE(g_player.pos_y, bank - 0.01f);
+                        CHECK_LE(g_player.pos_y, bank + lip + 0.01f);
                     }
                 }
             }

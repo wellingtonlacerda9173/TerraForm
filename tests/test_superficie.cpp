@@ -245,6 +245,31 @@ TEST(superficie, leito_fica_abaixo_da_agua_e_aprofunda_longe_da_margem) {
     for (float x = kMid; x < kMid + 12.0f; x += 0.25f) CHECK_LE(surface(x, kMid), surface(x + 0.25f, kMid) + 1e-4f);
 }
 
+// O mapa so' sabe "agua" ou "terra" por coluna, entao toda margem inclinada e' uma escada. A linha d'agua
+// que se ve tem que seguir a margem, nao os dentes.
+TEST(superficie, margem_em_escada_tem_linha_dagua_suave) {
+    for (float slope : {0.0f, 1.0f / 3.0f, 0.5f, 1.0f}) {
+        for (int bank_units : {0, 1}) {
+            CASE("margem que anda " << slope << " por coluna, " << bank_units << " acima da agua");
+            make_plain();
+            for (int z = 0; z < kSize; ++z) {
+                const int shore = (int)std::floor(24.0f + slope * (float)z);
+                fill(shore + 1, z, kSize - 1, z, Block::Dirt, kFloorUnits + bank_units);
+                fill(0, z, shore, z, Block::Water, kFloorUnits);
+            }
+            float nearest = 1e9f, farthest = -1e9f;
+            for (float z = 20.0f; z < 60.0f; z += 0.1f) {
+                float x = 20.0f, level = 0.0f;
+                while (x < kSize && terrain_water_level(*g_world, x, z, level)) x += 0.02f;
+                const float offset = (x - slope * z) / std::hypot(1.0f, slope);
+                nearest = std::min(nearest, offset);
+                farthest = std::max(farthest, offset);
+            }
+            CHECK_LE(farthest - nearest, 0.45f);
+        }
+    }
+}
+
 TEST(superficie, agua_no_mundo_todo_cobre_um_leito) {
     for (unsigned seed : {1u, 2u, 3u, 4u}) {
         CASE("mundo " << seed);

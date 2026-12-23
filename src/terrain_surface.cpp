@@ -42,27 +42,40 @@ constexpr int kFilterRadius = 2;
 constexpr int kEdgeUnits = 3;
 constexpr float kFilterWeight[kEdgeUnits] = {1.0f, 64.0f / 81.0f, 25.0f / 81.0f};
 
-float smoothed_height(const World& world, int tx, int tz, bool water) {
+struct FilteredColumn {
+    float y;
+    float wet;   // fracao de agua nas colunas em volta: 0,5 na linha d'agua, seja ela reta ou em escada
+};
+
+FilteredColumn filter_column(const World& world, int tx, int tz, bool water) {
     const int height = world.heightmap[column_index(world, tx, tz)];
     float total = 0.0f, weight = 0.0f;
-    int shore = std::numeric_limits<int>::min();
+    int wet = 0, level = std::numeric_limits<int>::min();
     for (int dz = -kFilterRadius; dz <= kFilterRadius; ++dz) {
+        const size_t row = column_index(world, 0, tz + dz);
         for (int dx = -kFilterRadius; dx <= kFilterRadius; ++dx) {
-            const size_t column = column_index(world, tx + dx, tz + dz);
+            const size_t column = row + (size_t)std::clamp(tx + dx, 0, world.w - 1);
+            const bool is_water = world.ground[column] == Block::Water;
+            wet += is_water;
             const int difference = std::abs(world.heightmap[column] - height);
             if (difference >= kEdgeUnits || is_rigid(world, column)) continue;
-            if ((world.ground[column] == Block::Water) != water) {
-                if (std::max(std::abs(dx), std::abs(dz)) == 1) shore = std::max(shore, (int)world.heightmap[column]);
+            if (is_water != water) {
+                if (std::max(std::abs(dx), std::abs(dz)) == 1) level = std::max(level, (int)world.heightmap[column]);
                 continue;
             }
             total += kFilterWeight[difference] * (float)(world.heightmap[column] - height);
             weight += kFilterWeight[difference];
         }
     }
-    float smoothed = (float)height + total / weight;
-    // Margem que segura agua nao pode afundar abaixo dela, senao a agua sobraria no ar.
-    if (!water && shore <= height) smoothed = std::max(smoothed, (float)shore);
-    return smoothed * kHeightScale;
+    constexpr int kColumns = (2 * kFilterRadius + 1) * (2 * kFilterRadius + 1);
+    FilteredColumn result{(float)height + total / weight, (float)wet / (float)kColumns};
+    // Margem que segura agua fica acima dela, senao a agua sobraria no ar; e um pouco mais alta quanto mais
+    // terra tem em volta, para a linha d'agua passar entre as colunas em vez de contornar uma por uma.
+    if (!water && level <= height) {
+        result.y = std::max(result.y, (float)level + std::clamp(5.0f * (0.5f - result.wet), 0.1f, 0.8f));
+    }
+    result.y *= kHeightScale;
+    return result;
 }
 
 // ============= Leito =============
@@ -89,16 +102,21 @@ const std::vector<ShoreOffset> kShoreOffsets = [] {
     return offsets;
 }();
 
-// Praia: 0,34 m na primeira coluna, 1,4 m na terceira, 3 m da quinta em diante.
-float water_depth(const World& world, int tx, int tz) {
+// Praia: 0,26 m na primeira coluna, 1,5 m na terceira, 3 m da quinta em diante. A coluna de margem mais
+// proxima da' a distancia; a fracao molhada corrige os dentes que uma margem em escada deixaria.
+float water_depth(const World& world, int tx, int tz, float wet) {
+    constexpr size_t kInsideFilter = (2 * kFilterRadius + 1) * (2 * kFilterRadius + 1) - 1;   // os primeiros da lista
+    const bool shore_nearby = wet < 1.0f;
     float distance = (float)kShoreSearch;
-    for (const ShoreOffset& offset : kShoreOffsets) {
-        if (world.ground[column_index(world, tx + offset.dx, tz + offset.dz)] != Block::Water) {
-            distance = offset.distance;
-            break;
-        }
+    for (size_t i = shore_nearby ? 0 : kInsideFilter; i < kShoreOffsets.size(); ++i) {
+        const ShoreOffset& offset = kShoreOffsets[i];
+        if (world.ground[column_index(world, tx + offset.dx, tz + offset.dz)] == Block::Water) continue;
+        distance = offset.distance;
+        break;
     }
-    return 0.28f * distance + 0.064f * distance * distance;
+    distance -= 0.5f;   // do centro da coluna ate' a linha d'agua
+    if (shore_nearby) distance += std::clamp(5.0f * (wet - 0.5f) - distance, -0.3f, 0.3f);
+    return 0.5f * distance + 0.0375f * distance * distance;
 }
 
 // ============= Vertices =============
@@ -112,9 +130,10 @@ ColumnTop column_top(const World& world, int tx, int tz) {
     const size_t column = column_index(world, tx, tz);
     if (is_rigid(world, column)) return {(float)world.heightmap[column] * kHeightScale, true};
     if (world.ground[column] == Block::Water) {
-        return {smoothed_height(world, tx, tz, true) - water_depth(world, tx, tz), false};
+        const FilteredColumn surface = filter_column(world, tx, tz, true);
+        return {surface.y - water_depth(world, tx, tz, surface.wet), false};
     }
-    return {smoothed_height(world, tx, tz, false), false};
+    return {filter_column(world, tx, tz, false).y, false};
 }
 
 // Um vertice tem um valor so', seja qual for a coluna de onde se olha: e' o que impede fresta. Coluna
@@ -220,13 +239,14 @@ bool terrain_water_level(const World& world, float x, float z, float& out_y) {
             const size_t column = column_index(world, tx + cx, tz + cz);
             if (world.ground[column] != Block::Water || is_rigid(world, column)) continue;
             const float w = (cx ? u : 1.0f - u) * (cz ? v : 1.0f - v);
-            total += w * smoothed_height(world, tx + cx, tz + cz, true);
+            total += w * filter_column(world, tx + cx, tz + cz, true).y;
             weight += w;
         }
     }
     if (weight <= 0.0f) return false;
     const float level = total / weight;
-    if (world.ground[nearest] != Block::Water && (float)world.heightmap[nearest] * kHeightScale < level) return false;
+    constexpr float kRounding = 0.01f;   // a media dos niveis passa do nivel por um fio e cortaria a margem rasa
+    if (world.ground[nearest] != Block::Water && (float)world.heightmap[nearest] * kHeightScale < level - kRounding) return false;
     if (terrain_surface_y(world, x, z) >= level) return false;
     out_y = level;
     return true;
