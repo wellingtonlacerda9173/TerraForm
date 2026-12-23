@@ -9,6 +9,8 @@
 #include "world.h"
 #include "camera.h"
 #include "game_state.h"
+#include "input.h"
+#include "session_state.h"
 #include "player_physics.h"
 #include "items_particles.h"
 #include "ui_hud.h"             // g_hud_pointer_over_button
@@ -194,6 +196,7 @@ static bool ray_hits_tile(const World& world, Vec3 ray_o, Vec3 ray_d, float ray_
 // de traducao), por isso fica static local em vez de seguir o padrao extern/main.cpp usado
 // pelos outros globais de mira/colocacao acima.
 static bool g_place_is_stack = false;
+SESSION_STATE(g_place_is_stack);
 
 static bool placeable_tile_for_place(Block b) {
     if (is_base_structure(b)) return false;
@@ -220,7 +223,7 @@ static bool placeable_tile_for_place(Block b) {
 // placement action (RMB), and the particle simulation step.
 void update_mining_and_placement(float dt) {
     // Mouse targeting (raylib: mouse position is already client-area-relative, no HWND needed)
-    Vector2 cursor = GetMousePosition();
+    Vec2 cursor = mouse_position();
 
     int win_w = GetScreenWidth();
     int win_h = GetScreenHeight();
@@ -408,8 +411,8 @@ void update_mining_and_placement(float dt) {
     // mouse VK codes too). Use IsMouseButtonDown() directly for just these 2 sites.
     // !g_hud_pointer_over_button: clicar num botao redondo da HUD nao pode minerar/construir no mundo,
     // pelo mesmo motivo que nao pode disparar (ver ui_hud.h).
-    bool lmb = IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button;
-    bool rmb = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
+    bool lmb = mouse_button_down(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button;
+    bool rmb = mouse_button_down(MOUSE_BUTTON_RIGHT);
 
     bool e_key = key_down(KEY_E);
     g_prev_e = e_key;
@@ -433,6 +436,7 @@ void update_mining_and_placement(float dt) {
     // Feedback ao tentar minerar estrutura da base
     if (mine_input && has_mine_target && is_base_structure(mine_block)) {
         static float base_warn_cd = 0.0f;
+        SESSION_STATE(base_warn_cd);
         base_warn_cd -= dt;
         if (base_warn_cd <= 0.0f) {
             show_error("Nao pode destruir estruturas da base!");
@@ -446,6 +450,7 @@ void update_mining_and_placement(float dt) {
         if (h <= 0) mine_ok = false; // bedrock local: evita mineracao infinita
     }
     static float mining_particle_timer = 0.0f;
+    SESSION_STATE(mining_particle_timer);
     if (mine_ok) {
         g_player.is_mining = true;
         g_player.mine_anim = std::max(g_player.mine_anim - dt * 7.5f, 0.0f);

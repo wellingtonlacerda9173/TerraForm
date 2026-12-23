@@ -17,10 +17,15 @@
 
 #include <string>
 
+struct World;
+
 // Uma "semente de agora", no mesmo espirito do que os tres caminhos antigos usavam
 // ((unsigned)(GetTime() * 1000000.0)): microssegundos desde InitWindow(). Fica aqui pra que
 // qualquer caminho novo (slot vazio, "gerar outro mundo") use a mesma fonte.
 unsigned world_seed_now();
+
+// --seed: a partir daqui world_seed_now() devolve sempre esta, inclusive nos "Novo Jogo" do menu.
+void fix_world_seed(unsigned seed);
 
 // Gera um mundo do zero e entra nele. Faz o trabalho completo: destroi o mundo anterior, mostra
 // a tela de carregamento (a geracao e sincrona e leva segundos), constroi o World, chama
@@ -32,6 +37,14 @@ unsigned world_seed_now();
 // "criar slot automatico" - por isso o primeiro modulo nascia fora da base.
 void start_new_world(unsigned seed);
 
+// Mesma entrada em mundo novo, a partir de um World ja gerado (e ainda sem base). Gerar custa
+// segundos e copiar custa milissegundos: e' o que deixa cada cena do modo de verificacao comecar de
+// um mundo intacto. `source` nao e' alterado.
+void start_world_from_copy(const World& source);
+
+// Zera tudo o que e' "coisa acontecendo agora" (filas, criaturas, drops, avisos). start_new_world()
+// ja chama; quem abre um save precisa chamar ANTES de load_game(), que recria g_modules.
+void reset_transient_session_state();
 
 // ---- Slots de mundo ----
 // Cinco mundos independentes, cada um um ARQUIVO. Nao podem ser cinco objetos World vivos: um

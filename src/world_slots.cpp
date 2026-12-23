@@ -13,10 +13,11 @@
 #include "render_primitives.h"
 #include "user_paths.h"
 #include "config_io.h"
-
+#include "game_clock.h"
 
 #include <algorithm>
 #include <cstdio>
+#include <optional>
 #include <vector>
 
 // Globais de main.cpp, por extern local - mesmo padrao que ui_menu.cpp/minimap.cpp/sky.cpp ja
@@ -33,8 +34,12 @@ void clear_falling_meteors();
 void clear_alert_cooldowns();
 
 
+static std::optional<unsigned> g_fixed_world_seed;
+
+void fix_world_seed(unsigned seed) { g_fixed_world_seed = seed; }
+
 unsigned world_seed_now() {
-    return (unsigned)(GetTime() * 1000000.0);
+    return g_fixed_world_seed.value_or((unsigned)(game_time() * 1000000.0));
 }
 
 static bool g_show_world_loading = false;
@@ -44,6 +49,7 @@ void report_world_loading(const char* message, float progress) {
 }
 
 void draw_loading_screen(const char* message, float progress) {
+    if (!IsWindowReady()) return;   // testes geram e carregam mundos sem janela
     int win_w = GetScreenWidth();
     int win_h = GetScreenHeight();
     BeginDrawing();
@@ -68,7 +74,7 @@ void draw_loading_screen(const char* message, float progress) {
 //
 // Cada item aqui e' uma lacuna real medida, nao precaucao: as tres copias antigas de Novo Jogo
 // limpavam so' os sete primeiros vetores.
-static void reset_transient_session_state() {
+void reset_transient_session_state() {
     g_modules.clear();
     g_particles.clear();
     g_shooting_stars.clear();
@@ -102,16 +108,8 @@ static void reset_transient_session_state() {
 }
 
 
-
-void start_new_world(unsigned seed) {
-    delete g_world;
-    // A geracao e' sincrona (World::gen() roda dentro do construtor) e o mapa e' grande, entao um
-    // frame com a mensagem antes da chamada bloqueante - senao parece que o jogo travou.
-    g_show_world_loading = true;
-    draw_loading_screen("Alocando terreno...", 0.05f);
-    g_world = new World(kWorldWidth, kWorldHeight, seed);
-    draw_loading_screen("Montando a base...", 0.95f);
-
+// Tudo o que vem depois de g_world apontar para um mundo recem-gerado.
+static void enter_fresh_world() {
     // Ordem load-bearing: spawn_player_new_game() chama reset_objectives()/reset_creature_state()/
     // reset_poi_discovery() ANTES de generate_base(), e generate_base() marca coisas como
     // construidas. Ver a nota em player_physics.cpp. Por isso o reset transitorio vem DEPOIS -
@@ -133,6 +131,26 @@ void start_new_world(unsigned seed) {
     g_state = GameState::Playing;
     show_tip("WASD para mover, Espaco para pular, ESC para pausar/configuracoes",
              g_onboarding.shown_first_move);
+}
+
+void start_new_world(unsigned seed) {
+    delete g_world;
+    // A geracao e' sincrona (World::gen() roda dentro do construtor) e o mapa e' grande, entao um
+    // frame com a mensagem antes da chamada bloqueante - senao parece que o jogo travou.
+    g_show_world_loading = true;
+    draw_loading_screen("Alocando terreno...", 0.05f);
+    g_world = new World(kWorldWidth, kWorldHeight, seed);
+    draw_loading_screen("Montando a base...", 0.95f);
+    enter_fresh_world();
+}
+
+void start_world_from_copy(const World& source) {
+    // Aloca antes de liberar: terrain_mesh.cpp e interiors.cpp percebem a troca de mundo pelo
+    // PONTEIRO, e liberar primeiro deixaria o novo nascer no mesmo endereco do antigo.
+    World* fresh = new World(source);
+    delete g_world;
+    g_world = fresh;
+    enter_fresh_world();
 }
 
 // ============================================================================

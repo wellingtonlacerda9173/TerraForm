@@ -5,7 +5,10 @@
 #include "textures.h"
 #include "font.h"
 #include "render_primitives.h"
+#include "game_clock.h"
 #include "game_state.h"
+#include "input.h"
+#include "session_state.h"
 #include "modules_building.h"
 #include "inventory_crafting.h"
 #include "world.h"
@@ -62,6 +65,10 @@ float g_focus_pulse = 0.0f;    // brilho curto ao trocar selecao/categoria
 int   g_prev_sel = -1;
 float g_build_button_x = 0.0f, g_build_button_y = 0.0f;
 float g_build_button_w = 0.0f, g_build_button_h = 0.0f;
+SESSION_STATE(g_open_anim);
+SESSION_STATE(g_prev_open);
+SESSION_STATE(g_focus_pulse);
+SESSION_STATE(g_prev_sel);
 
 void tx(float x, float y, const std::string& s, const float c[3], float a = 1.0f) {
     draw_text(x, y, s, c[0], c[1], c[2], a);
@@ -263,7 +270,7 @@ BuildCategory current_category() {
 // ============================================================================
 void render_build_menu(int win_w, int win_h) {
     // --- animacao de abertura/fechamento (curta: interface tem que continuar rapida) ---
-    float dt = GetFrameTime();
+    float dt = game_frame_time();
     if (dt > 0.1f) dt = 0.1f;
     bool open = (g_show_build_menu && g_state == GameState::Playing);
     if (open != g_prev_open) { g_prev_open = open; g_focus_pulse = 1.0f; }
@@ -662,6 +669,11 @@ bool update_build_menu_input() {
     if (!g_show_build_menu) return false;
 
     static bool prev_w = false, prev_s = false, prev_a = false, prev_d = false, prev_enter = false;
+    SESSION_STATE(prev_w);
+    SESSION_STATE(prev_s);
+    SESSION_STATE(prev_a);
+    SESSION_STATE(prev_d);
+    SESSION_STATE(prev_enter);
     bool w_now = key_down(KEY_W) || key_down(KEY_UP);
     bool s_now = key_down(KEY_S) || key_down(KEY_DOWN);
     bool a_now = key_down(KEY_A) || key_down(KEY_LEFT);

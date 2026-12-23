@@ -6,6 +6,7 @@
 #include "game_state.h"       // set_toast
 #include "math_core.h"        // kHeightScale, kPi, clamp01
 #include "modules_building.h" // g_build_slots, BuildSlotInfo
+#include "session_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -282,6 +283,7 @@ int interior_exit_at(float wx, float wz) {
 // ============= TRANSICAO =============
 static char s_prompt[96] = {0};
 static bool s_has_prompt = false;
+SESSION_STATE(s_has_prompt);
 
 const char* interior_prompt() { return s_has_prompt ? s_prompt : nullptr; }
 
@@ -307,6 +309,8 @@ static void face_player(float deg) {
 // parede lisa e NADA acontece, sem explicacao.
 static const World* s_probed = nullptr;
 static bool s_has_district = false;
+SESSION_STATE(s_probed);
+SESSION_STATE(s_has_district);
 static bool district_exists() {
     if (!g_world) return false;
     if (s_probed != g_world) {

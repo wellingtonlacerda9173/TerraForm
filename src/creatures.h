@@ -95,6 +95,11 @@ struct EnemyArchetype {
 
 const EnemyArchetype& enemy_archetype(EnemyType t);
 
+struct Creature;
+
+// Criatura pronta para entrar em g_creatures, pousada no terreno de (x, z), com a vida do arquetipo.
+Creature make_creature(EnemyType type, float x, float z);
+
 
 // ============= PROJETIL DE CRIATURA =============
 // Um vetor efemero, nao salvo - mesmo padrao de g_creatures e dos meteoros. Tudo que define o

@@ -12,6 +12,7 @@
 #include "creatures.h"          // notify_player_respawned, reset_creature_state (novo jogo)
 #include "minimap.h"            // reset_poi_discovery (novo jogo)
 #include "interiors.h"          // interior_ceiling_at (o unico teto do jogo)
+#include "session_state.h"
 
 #include <algorithm>
 #include <array>
@@ -76,6 +77,8 @@ Player g_player;
 
 // ============= Physics Runtime =============
 PhysicsRuntime g_physics = {};
+SESSION_STATE(g_player);
+SESSION_STATE(g_physics);
 
 Vec2 get_player_render_pos() { return g_physics.render_pos; }
 float get_player_render_y() { return g_physics.render_pos_y; }

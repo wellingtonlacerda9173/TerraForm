@@ -14,6 +14,7 @@
 #include "base_interior.h"     // kFurniture/base_interior_stamp_furniture (mobilia com fisica)
 #include "interiors.h"         // kInteriors (alcovas de porta) / build_interiors (distrito)
 #include "base_exterior.h"     // base_exterior_stamp (casca de colisao do modelo do exterior)
+#include "session_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -94,6 +95,14 @@ std::vector<Module> g_modules;
 // Ver comentarios das declaracoes em modules_building.h.
 float g_greenhouse_output = 0.0f;
 float g_rate_energy = 0.0f, g_rate_water = 0.0f, g_rate_oxygen = 0.0f, g_rate_food = 0.0f;
+SESSION_STATE(g_construction_queue);
+SESSION_STATE(g_build_slots);
+SESSION_STATE(g_modules);
+SESSION_STATE(g_greenhouse_output);
+SESSION_STATE(g_rate_energy);
+SESSION_STATE(g_rate_water);
+SESSION_STATE(g_rate_oxygen);
+SESSION_STATE(g_rate_food);
 
 bool base_annex_contains(float dx, float dy) {
     // "Anexo" = a pegada das pecas do exterior. Le a MESMA tabela kExterior[] que desenha o modelo e
@@ -601,6 +610,7 @@ bool try_upgrade_module(int tx, int ty) {
 static constexpr int kRefineBatchSize = 5;
 static constexpr float kRefineCooldownSeconds = 4.0f;
 static float g_refine_cooldown = 0.0f;
+SESSION_STATE(g_refine_cooldown);
 
 bool try_refine_at_workshop(int tx, int ty) {
     if (g_refine_cooldown > 0.0f) {
@@ -646,6 +656,7 @@ bool try_refine_at_workshop(int tx, int ty) {
 static constexpr int kComponentsBatchSize = 8;
 static constexpr float kComponentsCooldownSeconds = 4.0f;
 static float g_components_cooldown = 0.0f;
+SESSION_STATE(g_components_cooldown);
 
 bool try_fabricate_components(int tx, int ty) {
     if (g_components_cooldown > 0.0f) {
@@ -1337,6 +1348,7 @@ void update_modules(World& world, float dt) {
     // HP regeneration when well fed (faster regeneration)
     if (g_player_food > 40.0f && g_player.hp < 100) {
         static float regen_timer = 0.0f;
+        SESSION_STATE(regen_timer);
         regen_timer += dt;
         // Regenerate 2 HP every 1.2 seconds (was 1 HP every 2s)
         if (regen_timer >= 1.2f) {
@@ -1363,6 +1375,7 @@ void update_modules(World& world, float dt) {
 
     // Melt ice globally when temperature rises above freezing
     static float melt_timer = 0.0f;
+    SESSION_STATE(melt_timer);
     melt_timer += dt;
     if (melt_timer >= 2.0f && g_temperature >= kTempThawing) {
         melt_timer = 0.0f;

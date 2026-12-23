@@ -11,6 +11,7 @@
 #include "base_exterior.h"       // kBaseFloods (holofotes externos da base)
 #include "interiors.h"           // interior_at/interior_district_center (luminarias por ambiente)
 #include "sky.h"                 // sky_moonlight/sky_moonlight_azimuth (a Lua ilumina o chao)
+#include "session_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -66,6 +67,18 @@ LightingSettings g_lighting;
 bool g_debug_lightmap = false;
 static bool g_debug_bloom = false;
 bool g_debug_lights = false;
+SESSION_STATE(g_lights);
+SESSION_STATE(g_lightmap_r);
+SESSION_STATE(g_lightmap_g);
+SESSION_STATE(g_lightmap_b);
+SESSION_STATE(g_bloom_r);
+SESSION_STATE(g_bloom_g);
+SESSION_STATE(g_bloom_b);
+SESSION_STATE(g_lightmap_center_x);
+SESSION_STATE(g_lightmap_center_z);
+SESSION_STATE(g_lighting);
+SESSION_STATE(g_debug_lightmap);
+SESSION_STATE(g_debug_lights);
 
 // ============= SISTEMA DE ILUMINACAO 2D - FUNCOES =============
 

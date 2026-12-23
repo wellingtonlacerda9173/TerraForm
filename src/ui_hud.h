@@ -20,6 +20,10 @@
 // handles those).
 void render_hud(int win_w, int win_h);
 
+// --no-hud: capturas de mundo sem a interface de jogo por cima (barras, minimapa, avisos). A vinheta
+// fica, porque e' efeito de imagem; menus e mapa-mundi tambem continuam aparecendo.
+extern bool g_hide_hud;
+
 // Geometria do painel direito (Fase/terraformacao) - exposta pra outros arquivos (hoje so
 // minimap.cpp) poderem ancorar elementos em relacao a ele sem duplicar os mesmos numeros
 // magicos numa 2a copia independente. Bug real corrigido por causa disso: o minimapa

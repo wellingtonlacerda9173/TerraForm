@@ -4,6 +4,7 @@
 #include "config_types.h" // CameraConfig, PhysicsConfig (types of the extern globals below)
 #include "noise.h"        // lerp
 #include "world.h"        // World, g_world, world_to_tile, kHeightScale, object_block_at, get_block_height
+#include "session_state.h"
 
 // Globais de estado de jogo ainda definidas em main.cpp (extracao completa para
 // config_io/game_state/player_physics e uma fase posterior ou paralela do plano de
@@ -39,6 +40,16 @@ float g_camera_hidden_time = 0.0f;
 static std::unordered_map<int, float> g_camera_occluder_alpha;
 std::array<CameraDebugRay, 96> g_camera_debug_rays = {};
 int g_camera_debug_ray_count = 0;
+SESSION_STATE(g_camera);
+SESSION_STATE(g_camera_adapt_pitch);
+SESSION_STATE(g_camera_adapt_distance_scale);
+SESSION_STATE(g_camera_adapt_target_lift);
+SESSION_STATE(g_camera_mode);
+SESSION_STATE(g_camera_mode_reason);
+SESSION_STATE(g_camera_obstruction);
+SESSION_STATE(g_camera_enclosed);
+SESSION_STATE(g_camera_hidden_time);
+SESSION_STATE(g_camera_occluder_alpha);
 
 const char* camera_mode_name(GameCameraMode mode) {
     switch (mode) {
@@ -390,6 +401,8 @@ void update_camera_for_frame() {
     // angulos) somava esses solavancos numa tremida perceptivel.
     static float s_cam_smooth_y = 0.0f;
     static bool s_cam_smooth_y_init = false;
+    SESSION_STATE(s_cam_smooth_y);
+    SESSION_STATE(s_cam_smooth_y_init);
     // Teletransportes (respawn, porta da cupula) movem o jogador dezenas/centenas de
     // unidades num unico frame - sem esse snap, o lerp abaixo faria a camera "alcancar"
     // visivelmente o jogador ao longo de varios frames em vez de acompanhar na hora.

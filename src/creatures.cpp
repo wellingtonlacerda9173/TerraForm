@@ -8,10 +8,12 @@
 #include "font.h"             // draw_text / estimate_text_w_px (barra de vida)
 #include "interiors.h"      // interior_at (nao spawnar criatura dentro de uma sala)
 #include "game_state.h"        // set_toast, rng_next_f01, kDayLength
+#include "input.h"             // key_down / mouse_button_down / mouse_position (gatilho e mira)
 #include "items_particles.h"   // spawn_block_particles (o drop de loot foi removido a pedido)
 #include "inventory_crafting.h" // g_inventory - carrega o NIVEL da arma (ver weapon_level em creatures.h)
 #include "render_primitives.h"
 #include "audio.h"              // play_laser_fire_sound, play_laser_impact_sound
+#include "session_state.h"
 
 #include <cmath>
 #include <algorithm>
@@ -20,9 +22,7 @@
 // add_alert() nao tem header proprio (padrao ja usado por modules_building.cpp/
 // minimap.cpp) - so' declaracao local, definida em main.cpp.
 void add_alert(const std::string& msg, float r, float g, float b, float duration = 3.0f, float cooldown = 5.0f);
-// key_down()/g_day_time idem: definidos em main.cpp, extern local (mesmo padrao de
-// building_interaction.cpp).
-bool key_down(int vk);
+// g_day_time idem: definido em main.cpp, extern local (mesmo padrao de building_interaction.cpp).
 extern float g_day_time;
 // Fase da terraformacao: define QUAIS criaturas podem aparecer (pick_spawn_type). Definida em
 // main.cpp, extern local - mesmo padrao de g_day_time acima.
@@ -34,6 +34,10 @@ std::vector<CreatureProjectile> g_creature_projectiles;
 float g_player_hit_timer = 0.0f;
 float g_player_hit_dir_x = 0.0f, g_player_hit_dir_z = 0.0f;
 int   g_player_hit_amount = 0;
+SESSION_STATE(g_player_hit_timer);
+SESSION_STATE(g_player_hit_dir_x);
+SESSION_STATE(g_player_hit_dir_z);
+SESSION_STATE(g_player_hit_amount);
 
 namespace {
 
@@ -85,6 +89,12 @@ float g_laser_trace_timer = 0.0f;
 Vec3 g_laser_trace_a{};
 Vec3 g_laser_trace_b{};
 float g_muzzle_flash_timer = 0.0f;
+SESSION_STATE(g_respawn_grace);
+SESSION_STATE(g_fire_cooldown);
+SESSION_STATE(g_laser_trace_timer);
+SESSION_STATE(g_laser_trace_a);
+SESSION_STATE(g_laser_trace_b);
+SESSION_STATE(g_muzzle_flash_timer);
 
 // Efeito de impacto (faiscas + explosao de verdade: anel de estilhacos + flash central,
 // mesma tecnica ja aprovada da onda de choque de pouso do jetpack, main.cpp) + marca de
@@ -329,18 +339,9 @@ void spawn_creature() {
     if (!g_world->in_bounds(tx, tz)) return;
     if (tile_is_wet_or_lava(*g_world, tx, tz)) return;
 
-    Creature c;
-    c.x = tile_center(tx);
-    c.z = tile_center(tz);
-    c.y = stack_top_height_at(*g_world, tx, tz);
-    c.wander_target_x = c.x;
-    c.wander_target_z = c.z;
-    c.yaw = rng_next_f01() * 2.0f * kPi;
-    c.type = pick_spawn_type();
-    // HP vem do arquetipo, nao de um literal na struct - adicionar um tipo novo nao exige tocar aqui.
-    const EnemyArchetype& a = kArchetypes[(int)c.type];
-    c.hp = a.max_hp;
-    c.max_hp = a.max_hp;
+    const float yaw = rng_next_f01() * 2.0f * kPi;
+    Creature c = make_creature(pick_spawn_type(), tile_center(tx), tile_center(tz));
+    c.yaw = yaw;
     g_creatures.push_back(c);
 }
 
@@ -407,6 +408,9 @@ void update_creatures(float dt) {
     static float spawn_timer = 0.0f;
     static float spawn_next = kSpawnMinInterval + 0.0f; // primeiro sorteio real logo abaixo
     static bool spawn_seeded = false;
+    SESSION_STATE(spawn_timer);
+    SESSION_STATE(spawn_next);
+    SESSION_STATE(spawn_seeded);
     if (!spawn_seeded) {
         spawn_next = kSpawnMinInterval + rng_next_f01() * (kSpawnMaxInterval - kSpawnMinInterval);
         spawn_seeded = true;
@@ -1156,7 +1160,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
     // g_hud_pointer_over_button: clicar no icone da arma na HUD nao pode disparar. O tiro usa o botao
     // SEGURADO, entao consumir o flag de clique no botao (o que a HUD fazia) nao impedia nada - bug
     // reportado ("quando clico na arma ela sempre dispara").
-    bool fire_input = (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button)
+    bool fire_input = (mouse_button_down(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button)
                       || key_down(KEY_E);
     if (!fire_input || g_fire_cooldown > 0.0f) return;
 
@@ -1353,7 +1357,7 @@ int creature_under_aim() {
     // Mesmo teste de acerto do tiro (raio da camera pelo cursor), pra a barra mostrar exatamente
     // quem levaria o proximo disparo - nao um alvo "proximo o suficiente" diferente.
     Vec3 ray_o = g_camera.position;
-    Vector2 mp = GetMousePosition();
+    Vec2 mp = mouse_position();
     Vec3 ray_d = get_mouse_ray_direction((int)mp.x, (int)mp.y, GetScreenWidth(), GetScreenHeight());
     const WeaponTier& wt = cur_tier();
     float best_t = wt.range;
@@ -1520,4 +1524,18 @@ const EnemyArchetype& enemy_archetype(EnemyType t) {
     int i = (int)t;
     if (i < 0 || i >= kEnemyTypeCount) i = 0;
     return kArchetypes[i];
+}
+
+Creature make_creature(EnemyType type, float x, float z) {
+    Creature c;
+    c.type = type;
+    c.x = x;
+    c.z = z;
+    c.y = stack_top_height_at(*g_world, world_to_tile(x), world_to_tile(z));
+    c.wander_target_x = x;
+    c.wander_target_z = z;
+    // HP vem do arquetipo, nao de um literal na struct - adicionar um tipo novo nao exige tocar aqui.
+    c.max_hp = enemy_archetype(type).max_hp;
+    c.hp = c.max_hp;
+    return c;
 }

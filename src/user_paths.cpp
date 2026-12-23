@@ -2,9 +2,13 @@
 
 #include <windows.h>
 
+#include <io.h>
+
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
+#include <filesystem>
 
 namespace {
 
@@ -19,6 +23,9 @@ bool ensure_dir(const std::string& path_with_slash) {
     if (CreateDirectoryA(dir.c_str(), nullptr)) return true;
     return GetLastError() == ERROR_ALREADY_EXISTS;
 }
+
+std::string g_custom_data_dir;       // com barra final; vazio = %APPDATA%\TerraForm
+bool g_data_dir_in_use = false;      // user_data_dir() ja entregou um caminho a alguem
 
 std::string env_var(const char* name) {
     char buf[MAX_PATH * 2];
@@ -49,11 +56,33 @@ const std::string& exe_dir() {
     return cached;
 }
 
+bool set_user_data_dir(const std::string& dir) {
+    if (g_data_dir_in_use || dir.empty()) return false;
+    std::error_code ec;
+    std::filesystem::path full = std::filesystem::absolute(dir, ec);
+    if (ec) return false;
+    std::filesystem::create_directories(full, ec);
+    if (!std::filesystem::is_directory(full, ec)) return false;
+
+    std::string text = full.make_preferred().string();
+    if (text.back() != '\\') text += '\\';
+    g_custom_data_dir = text;
+    return true;
+}
+
+bool user_data_dir_is_custom() { return !g_custom_data_dir.empty(); }
+
 const std::string& user_data_dir() {
     static std::string cached;
     static bool done = false;
     if (done) return cached;
     done = true;
+    g_data_dir_in_use = true;
+
+    if (user_data_dir_is_custom()) {
+        cached = g_custom_data_dir;
+        return cached;
+    }
 
     std::string base = env_var("APPDATA");
     if (base.empty()) {
@@ -121,4 +150,17 @@ bool move_file_replace(const std::string& from, const std::string& to, bool repl
 
 unsigned long last_os_error() {
     return (unsigned long)GetLastError();
+}
+
+void attach_parent_console() {
+    if (_fileno(stdout) >= 0 && _get_osfhandle(_fileno(stdout)) != -2) return;
+    if (!AttachConsole(ATTACH_PARENT_PROCESS)) return;
+    std::freopen("CONOUT$", "w", stdout);
+    std::freopen("CONOUT$", "w", stderr);
+}
+
+void silence_crash_dialogs() {
+    SetErrorMode(SetErrorMode(0) | SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+    _set_error_mode(_OUT_TO_STDERR);
 }

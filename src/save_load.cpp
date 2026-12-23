@@ -84,7 +84,12 @@ static constexpr float kEnergyMax = 500.0f;
 // se separarem de novo.
 static constexpr uint32_t kSaveVersion = 12;
 
+static bool g_saving_blocked = false;
+
+void block_saving() { g_saving_blocked = true; }
+
 bool save_game(const char* path) {
+    if (g_saving_blocked) { log_line("save recusado: mundo aberto com --load, so' leitura"); return false; }
     if (!g_world) { log_line("save cancelado: nenhum mundo carregado"); return false; }
     std::ofstream f(path, std::ios::binary | std::ios::trunc);
     if (!f) { log_line("FALHA ao abrir save para escrita: '%s'", path); return false; }

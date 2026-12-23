@@ -80,6 +80,9 @@ bool parse_json_bool(const std::string& text, const char* key, bool& out_value) 
 //                        steamapps\ - um JSON solto ali seria carregado. Por isso ficam DEPOIS do
 //                        diretorio do exe, e nao antes, como era.
 //
+// Com --data-dir o degrau 3 nao existe (ver set_user_data_dir): um terrain_config.json solto no
+// diretorio de trabalho geraria OUTRO mundo para a mesma semente.
+//
 // Se nada e' encontrado o jogo cai nos defaults compilados (reload_config usa `Cfg cfg = Cfg{}`).
 // Isso acontecia em SILENCIO; agora fica no log, porque "o jogo esta com tuning diferente do
 // esperado" e' exatamente o tipo de sintoma que ninguem consegue diagnosticar sem essa linha.
@@ -89,10 +92,12 @@ std::string find_or_seed_config_path(const char* filename, bool create_if_missin
     int n = 0;
     if (!exe_dir().empty())       candidates[n++] = exe_dir() + filename;
     if (!user_data_dir().empty()) candidates[n++] = user_data_dir() + filename;
-    candidates[n++] = std::string(filename);
-    candidates[n++] = std::string("..\\") + filename;
-    candidates[n++] = std::string("..\..\\") + filename;
-    candidates[n++] = std::string("..\..\..\\") + filename;
+    if (!user_data_dir_is_custom()) {
+        candidates[n++] = std::string(filename);
+        candidates[n++] = std::string("..\\") + filename;
+        candidates[n++] = std::string("..\..\\") + filename;
+        candidates[n++] = std::string("..\..\..\\") + filename;
+    }
 
     for (int i = 0; i < n; ++i) {
         if (file_exists(candidates[i])) return candidates[i];
@@ -880,7 +885,7 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
 // - as preferencias de quem ja jogava nao se perdem.
 static std::string resolve_game_settings_path() {
     std::string canonical = user_data_path("game_settings.json");
-    if (file_exists(canonical)) return canonical;
+    if (file_exists(canonical) || user_data_dir_is_custom()) return canonical;
 
     const std::string legacy[] = {std::string("game_settings.json"),
                                   exe_dir().empty() ? std::string() : (exe_dir() + "game_settings.json")};

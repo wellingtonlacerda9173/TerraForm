@@ -10,3 +10,8 @@
 // is gone now that this header supplies the real one.
 bool save_game(const char* path);
 bool load_game(const char* path);
+
+// --load: desliga o "Salvar" na execucao inteira (save_game() passa a devolver false). O menu grava
+// sempre no mundo 1, entao deixa-lo ligado trocaria o mundo do jogador pelo arquivo que so' foi
+// aberto para olhar.
+void block_saving();

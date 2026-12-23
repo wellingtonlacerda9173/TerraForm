@@ -4,6 +4,8 @@
 #include "math_core.h"
 #include "blocks.h"
 #include "game_state.h"
+#include "input.h"
+#include "session_state.h"
 #include "world.h"
 #include "player_physics.h"
 #include "modules_building.h"
@@ -456,8 +458,9 @@ bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
             return true;
         }
         // Tecla 'O' abre configuracoes
-        if (IsKeyDown(KEY_O)) {
+        if (key_down(KEY_O)) {
             static bool o_was_pressed = false;
+            SESSION_STATE(o_was_pressed);
             if (!o_was_pressed) {
                 g_state = GameState::Settings;
                 g_settings_selection = 0;
@@ -490,11 +493,15 @@ bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
         static bool key_s_held = false;
         static bool key_a_held = false;
         static bool key_d_held = false;
+        SESSION_STATE(key_w_held);
+        SESSION_STATE(key_s_held);
+        SESSION_STATE(key_a_held);
+        SESSION_STATE(key_d_held);
 
-        bool w_now = IsKeyDown(KEY_W);
-        bool s_now = IsKeyDown(KEY_S);
-        bool a_now = IsKeyDown(KEY_A);
-        bool d_now = IsKeyDown(KEY_D);
+        bool w_now = key_down(KEY_W);
+        bool s_now = key_down(KEY_S);
+        bool a_now = key_down(KEY_A);
+        bool d_now = key_down(KEY_D);
 
         // Navegar para cima
         if (w_now && !key_w_held) {
@@ -510,7 +517,8 @@ bool update_menu_input(float dt, bool esc_pressed, bool enter_pressed,
 
         // F3 para debug lightmap
         static bool f3_held = false;
-        bool f3_now = IsKeyDown(KEY_F3);
+        SESSION_STATE(f3_held);
+        bool f3_now = key_down(KEY_F3);
         if (f3_now && !f3_held) {
             g_debug_lightmap = !g_debug_lightmap;
         }

@@ -27,6 +27,80 @@ esfera raytraçada por pixel, com relevo em fBm 3D, oceanos, calotas e nuvens):
 python tools/make_icon.py
 ```
 
+Arquivo novo em `src/`, `tests/` ou `assets/` entra no build sozinho: o CMake procura as fontes a
+cada compilação e copia `assets/` para a pasta do executável.
+
+## Verificação e testes
+
+```bash
+cd build
+ctest --output-on-failure       # todos os testes
+./terraforma_tests fisica/      # só os testes com este trecho no nome (--list mostra todos)
+```
+
+`--verify` monta cenas do jogo numa janela oculta e sem som, grava `<cena>.png` e mede o tempo por
+quadro em `report.json`. No PowerShell, o `| Out-Host` faz o terminal esperar o fim:
+
+```powershell
+build\TerraForma.exe --verify all --out C:\temp\antes | Out-Host
+build\TerraForma.exe --verify lago,base_dia --out C:\temp\depois --size 1920x1080 --no-hud | Out-Host
+```
+
+| Opção | |
+|---|---|
+| `--verify all` ou `--verify cena1,cena2` | cenas a fotografar; `--list` mostra quais existem |
+| `--out PASTA` | onde ficam as imagens e o `report.json` |
+| `--no-hud` | sem painéis, para comparar só o mundo |
+| `--size LxA` | tamanho da janela e da imagem (padrão 1280x720) |
+| `--seed N` | semente do mundo |
+| `--load ARQUIVO` | usa um save em vez de gerar mundo; o arquivo só é lido |
+| `--data-dir PASTA` | pasta de saves e configurações, no lugar de `%APPDATA%\TerraForm` |
+
+Sem `--verify`, as quatro últimas também valem para o jogo normal. O código de saída é 0 quando todas
+as cenas saíram, 1 quando alguma falhou e 2 para uso errado.
+
+Duas execuções com o mesmo executável geram imagens idênticas byte a byte. Para saber o que uma
+mudança alterou, compare as pastas:
+
+```powershell
+Get-ChildItem antes\*.png | Where-Object { (Get-FileHash $_).Hash -ne (Get-FileHash "depois\$($_.Name)").Hash }
+```
+
+O tempo por quadro depende do que mais estiver rodando na máquina. Compare medidas feitas em
+condições parecidas; `min` é o valor que menos sofre com isso. `total_ms` inclui a espera pela GPU, e
+`total_refazendo_terreno_ms` é o mesmo enquanto o jogo refaz as malhas do terreno, o que ele faz em
+rodízio o tempo todo.
+
+**Cena nova:** em `src/verify_scenes.cpp`, uma função de preparo e uma linha na tabela do fim do
+arquivo.
+
+```cpp
+void prepare_canyon() {
+    stage(find_viewpoint(nearest_patch(Block::Sand, 3000), {0.0f, 60.0f}), 12.0f, 5.5f);
+    set_time_of_day(0.5f);   // meio-dia
+}
+// na tabela:
+{"canion", "canion visto da borda", prepare_canyon},
+```
+
+**Teste novo:** em `tests/test_<grupo>.cpp`. Um arquivo novo vira um grupo do `ctest` sozinho.
+
+```cpp
+TEST(fisica, parado_nao_se_move) {
+    make_plain();
+    play(10.0f, kIdle);
+    CHECK_NEAR(g_player.pos.x, kMid, 1e-4f);
+}
+```
+
+Defeito encontrado e ainda não corrigido entra como `KNOWN_FAILURE(grupo, nome, "explicação")`, com o
+corpo descrevendo o comportamento certo. A bateria passa enquanto ele falhar e avisa quando for
+corrigido, para trocar por `TEST`.
+
+Estado novo do jogo (global mutável ou `static` dentro de função) precisa de
+`SESSION_STATE(variavel);` ao lado da declaração, senão uma cena ou um teste vaza para o seguinte. O
+relógio é `game_time()`/`game_frame_time()` (`src/game_clock.h`), nunca `GetTime()`.
+
 ## Identidade
 
 Nome, versão e metadados do executável têm **uma fonte só**: o `project(TerraForma VERSION ...)`

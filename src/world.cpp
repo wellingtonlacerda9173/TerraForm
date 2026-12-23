@@ -8,6 +8,7 @@
 #include "render_primitives.h"  // render_plane_3d/render_glow_disc_3d (efeitos de agua/vapor)
 #include "raylib_platform.h"    // rlSetTexture/rlSetBlendMode (efeitos)
 #include "audio.h"              // play_steam_hiss_sound (chiado ao apagar lava)
+#include "session_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1729,6 +1730,20 @@ size_t g_lava_head = 0;
 constexpr int16_t kLavaSpillBudget = 1200;
 int g_lava_spill_left = 0;   // tiles restantes no vazamento ATUAL (ver a nota do orcamento acima)
 float g_lava_flow_timer = 0.0f;
+SESSION_STATE(g_water_flow);
+SESSION_STATE(g_water_head);
+SESSION_STATE(g_water_flow_timer);
+SESSION_STATE(g_water_spill_left);
+SESSION_STATE(g_water_fx);
+SESSION_STATE(g_lava_flow);
+SESSION_STATE(g_lava_head);
+SESSION_STATE(g_lava_flow_timer);
+SESSION_STATE(g_lava_spill_left);
+SESSION_STATE(g_lava_quench);
+SESSION_STATE(g_lava_quench_timer);
+SESSION_STATE(g_lava_cooling);
+SESSION_STATE(g_lava_cool_head);
+SESSION_STATE(g_lava_cool_timer);
 // 1 tile a cada 0.85s contra 0.09s da agua - ~9x mais lenta. E' o que faz ela "escorrer" em vez de
 // preencher. Pedido do jogador: "bem mais espessa que a agua".
 constexpr float kLavaFlowTick = 0.42f;   // 0.85 -> 0.42 a pedido do jogador ("acelere um pouco"):

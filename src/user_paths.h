@@ -41,6 +41,15 @@ const std::string& exe_dir();
 // perder o save.
 const std::string& user_data_dir();
 
+// Troca user_data_dir() por outra pasta (--data-dir), criando-a se faltar. So' vale antes do primeiro
+// uso de user_data_dir()/saves_dir(), que guardam o caminho; devolve false se a pasta nao puder ser
+// criada ou se ja for tarde.
+//
+// Com pasta propria a execucao fica ISOLADA: nada e' procurado no diretorio de trabalho (configs,
+// save antigo), senao o resultado dependeria da pasta de onde o jogo foi chamado.
+bool set_user_data_dir(const std::string& dir);
+bool user_data_dir_is_custom();
+
 // user_data_dir() + "saves\", criada se nao existir. E' o diretorio que a Steam Cloud aponta.
 const std::string& saves_dir();
 
@@ -63,3 +72,12 @@ bool move_file_replace(const std::string& from, const std::string& to, bool repl
 
 // Codigo do ultimo erro do Win32 (GetLastError), para registrar no log sem incluir windows.h.
 unsigned long last_os_error();
+
+// Liga stdout/stderr ao console de quem chamou o jogo. O exe e' /SUBSYSTEM:WINDOWS, entao aberto de
+// um terminal ele nao tem console e um --help nao apareceria. Saida redirecionada (arquivo, pipe)
+// fica como esta.
+void attach_parent_console();
+
+// Uma queda do processo termina so' com codigo de erro, sem a janela "parou de funcionar" do Windows por
+// cima do que o dono da maquina esta fazendo. Para os modos que rodam sem ninguem olhando.
+void silence_crash_dialogs();

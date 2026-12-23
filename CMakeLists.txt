@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 
+# Sem isto, usar $<TARGET_FILE_DIR:TerraForma> no alvo que copia os assets faria esse alvo depender do
+# proprio executavel - que ja depende dele.
+if(POLICY CMP0112)
+  cmake_policy(SET CMP0112 NEW)
+endif()
+
 # TERRAFORMA. Uma so' identidade, e ela nasce aqui: o nome e o numero de versao deste project()
 # alimentam src/version.h (menu, titulo da janela) e src/version_rc.h (VERSIONINFO do executavel),
 # ambos gerados por configure_file mais abaixo. Antes disto o jogo tinha cinco grafias diferentes do
@@ -37,58 +43,29 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(raylib)
 
-add_executable(TerraForma WIN32
-  src/frontend_art.cpp
-  src/scene_effects.cpp
-  src/main.cpp
-  src/math_core.cpp
-  src/noise.cpp
-  src/blocks.cpp
-  src/textures.cpp
-  src/config_io.cpp
-  src/game_state.cpp
-  src/world.cpp
-  src/camera.cpp
-  src/player_physics.cpp
-  src/items_particles.cpp
-  src/inventory_crafting.cpp
-  src/modules_building.cpp
-  src/font.cpp
-  src/save_load.cpp
-  src/minimap.cpp
-  src/render_primitives.cpp
-  src/render_player.cpp
-  src/lighting.cpp
-  src/sky.cpp
-  src/ui_hud.cpp
-  src/ui_menu.cpp
-  src/building_interaction.cpp
-  src/ui_build_menu.cpp
-  src/input.cpp
-  src/win32_platform.cpp
-  src/objectives.cpp
-  src/creatures.cpp
-  src/audio.cpp
-  src/terrain_mesh.cpp
-  src/prop_meshes.cpp
-  src/base_interior.cpp
-  src/interiors.cpp
-  src/base_exterior.cpp
-  src/module_models.cpp
-  src/world_slots.cpp
-  src/user_paths.cpp
-  src/resource_geology.cpp
-)
+# ---- Fontes ----
+# O jogo inteiro mora na biblioteca terraforma_core, usada por dois executaveis: o jogo e os testes.
+# So' o ponto de entrada (app_main.cpp) fica de fora, senao os testes teriam dois main().
+#
+# GLOB com CONFIGURE_DEPENDS no lugar da lista manual: um .cpp novo em src/ (ou numa subpasta) entra
+# na proxima build sozinho, sem ninguem editar este arquivo.
+file(GLOB_RECURSE TERRAFORMA_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp")
+list(REMOVE_ITEM TERRAFORMA_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/app_main.cpp")
 
+add_library(terraforma_core STATIC ${TERRAFORMA_CORE_SOURCES})
+# generated/ = header de versao (src/version.h.in -> build/generated/version.h)
+target_include_directories(terraforma_core PUBLIC
+  "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  "${CMAKE_CURRENT_BINARY_DIR}/generated")
+
+add_executable(TerraForma WIN32 src/app_main.cpp)
+target_link_libraries(TerraForma PRIVATE terraforma_core)
 if(WIN32)
   target_sources(TerraForma PRIVATE terraforma.rc)
 endif()
 
-# Header de versao gerado (src/version.h.in -> build/generated/version.h)
-target_include_directories(TerraForma PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
-
 if(MSVC)
-  target_compile_definitions(TerraForma PRIVATE _CRT_SECURE_NO_WARNINGS)
+  target_compile_definitions(terraforma_core PUBLIC _CRT_SECURE_NO_WARNINGS)
   # opengl32/gdi32/user32/kernel32 removed: raylib's own CMake target already provides these
   # as transitive/interface link dependencies (confirmed via an actual build in this session -
   # they appear in the real link command even without an explicit entry here). Keeping our own
@@ -100,17 +77,50 @@ if(MSVC)
   # MERGE upstream: a versao do upstream reintroduzia esses quatro libs explicitamente. Nao foi
   # aceita justamente por causa do LNK2005 acima - o erro e' reproduzivel e a remocao e' o
   # conserto. O que a versao do upstream tinha de novo e util era o ramo Linux, preservado abaixo.
-  target_link_libraries(TerraForma PRIVATE raylib)
+  target_link_libraries(terraforma_core PUBLIC raylib)
   # main() replaces WinMain now; these flags keep the console window from appearing on
   # Windows, matching the WIN32 keyword above on add_executable().
   target_link_options(TerraForma PRIVATE "/SUBSYSTEM:WINDOWS" "/ENTRY:mainCRTStartup")
 elseif(WIN32)
   # Windows sem MSVC (MinGW): tambem depende so' do alvo do raylib.
-  target_link_libraries(TerraForma PRIVATE raylib)
+  target_link_libraries(terraforma_core PUBLIC raylib)
 else()
   # Linux/Unix - vem do upstream. O lado deste branch so' tinha `raylib` aqui, o que nao basta
   # fora do Windows: sem GL/X11 o link falha em Linux.
-  target_link_libraries(TerraForma PRIVATE raylib GL X11)
+  target_link_libraries(terraforma_core PUBLIC raylib GL X11)
 endif()
+
+# ---- Assets ao lado do executavel ----
+# Alvo proprio em vez de POST_BUILD do TerraForma: POST_BUILD so' roda quando o exe e' linkado de
+# novo, e trocar apenas uma textura nao relinka nada - o jogo abriria com a versao antiga dela.
+# Copia a pasta inteira, entao subpasta que ainda nao existe nao e' erro.
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
+  set(TERRAFORMA_COPY_ASSETS copy_directory_if_different)
+else()
+  set(TERRAFORMA_COPY_ASSETS copy_directory)
+endif()
+add_custom_target(terraforma_assets ALL
+  COMMAND ${CMAKE_COMMAND} -E ${TERRAFORMA_COPY_ASSETS}
+          "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:TerraForma>/assets"
+  COMMENT "Copiando assets alterados"
+  VERBATIM)
+add_dependencies(TerraForma terraforma_assets)
+
+# ---- Testes ----
+# Um executavel de console so', e um teste do ctest por arquivo tests/test_<grupo>.cpp: o grupo e' o
+# filtro passado ao executavel. Arquivo novo entra sozinho nas duas coisas.
+enable_testing()
+file(GLOB TERRAFORMA_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
+add_executable(terraforma_tests ${TERRAFORMA_TEST_SOURCES})
+target_link_libraries(terraforma_tests PRIVATE terraforma_core)
+target_compile_definitions(terraforma_tests PRIVATE
+  TERRAFORMA_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_dependencies(terraforma_tests terraforma_assets)
+foreach(test_source IN LISTS TERRAFORMA_TEST_SOURCES)
+  get_filename_component(test_file "${test_source}" NAME_WE)
+  if(test_file MATCHES "^test_(.+)$")
+    add_test(NAME ${CMAKE_MATCH_1} COMMAND terraforma_tests "${CMAKE_MATCH_1}/")
+  endif()
+endforeach()
 
 message(STATUS "Configured ${PROJECT_NAME} ${PROJECT_VERSION} - raylib")

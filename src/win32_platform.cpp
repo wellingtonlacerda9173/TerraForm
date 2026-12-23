@@ -1,5 +1,7 @@
 #include "win32_platform.h"
 
+#include "app_options.h"
+#include "game_clock.h"
 #include "raylib_platform.h"
 #include "math_core.h"
 #include "world.h"
@@ -9,6 +11,7 @@
 #include "config_io.h"
 #include "user_paths.h"
 #include "world_slots.h"
+#include "save_load.h"
 #include "frontend_art.h"
 #include "scene_effects.h"
 #include "camera.h"
@@ -21,6 +24,8 @@
 #include "ui_hud.h"             // g_hud_pointer_over_elements / hud_elements_scroll_by (roda na barra)
 #include "lighting.h"
 #include "terrain_mesh.h"
+
+#include <cstdio>
 
 // ============= Platform Layer (raylib main loop) =============
 // Migrated from Win32 (WindowProc/WinMain/WGL context setup) to raylib's InitWindow()/
@@ -43,14 +48,6 @@ extern MapConfig g_map_cfg;
 extern GameSettings g_settings;
 
 // kWorldWidth/kWorldHeight agora vem de world.h (era uma copia local aqui).
-
-// render_world()/update_game() stay DEFINED in main.cpp per the refactor plan - they are the
-// two intentional final orchestrators left there. They lost their HWND/HDC parameters in this
-// stage (raylib has no window handle/device context to hand them) - this file forward-declares
-// the new signatures itself, mirroring the "own local declaration" pattern used throughout this
-// codebase's extraction stages.
-void render_world(int win_w, int win_h);
-void update_game(float dt);
 
 // ============= Mouse / keyboard polling (raylib) =============
 // Migrated from WindowProc's WM_MOUSEWHEEL/WM_MBUTTONDOWN/WM_MBUTTONUP/WM_MOUSEMOVE/
@@ -130,20 +127,17 @@ static void process_input_events() {
     }
 }
 
-// ============= main() =============
-int main() {
-    // FLAG_WINDOW_RESIZABLE precisa ser setado ANTES de InitWindow() - por padrao a raylib
-    // cria uma janela de tamanho fixo (diferente da janela Win32 original, que era
-    // redimensionavel via WS_OVERLAPPEDWINDOW).
-    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
-    InitWindow(1280, 720, kGameName);   // nome vem de version.h (fonte unica)
-    SetWindowMinSize(640, 360);
-    // raylib por padrao trata ESC como "tecla de saida" (WindowShouldClose() vira true na
-    // hora) - isso corria em paralelo com o nosso proprio tratamento de ESC (abrir o menu de
-    // pausa, main.cpp), entao a janela fechava no mesmo aperto de tecla antes do menu
-    // aparecer. Desliga esse atalho embutido - fechar o jogo agora so' acontece via g_quit
-    // (botao "Sair" do menu principal).
-    SetExitKey(KEY_NULL);
+// ============= Abertura e fechamento dos sistemas =============
+void load_game_configs() {
+    reload_physics_config(true);
+    reload_terrain_config(true);
+    reload_sky_config(true);
+    reload_camera_config(true);
+    reload_mining_config(true);
+    reload_player_visual_config(true);
+}
+
+void load_game_systems(bool with_audio) {
     draw_loading_screen("Iniciando interface...", 0.05f);
 
     // Atlas pixel-art (Minicraft/Minecraft-like) + fonte padrao da raylib.
@@ -151,15 +145,10 @@ int main() {
     draw_loading_screen("Preparando modelos...", 0.30f);
     prop_meshes_init();   // depende do atlas: as UV dos props sao remapeadas para ele aqui
     init_font();
-    init_game_audio();
+    if (with_audio) init_game_audio();
     draw_loading_screen("Carregando configuracoes...", 0.65f);
 
-    reload_physics_config(true);
-    reload_terrain_config(true);
-    reload_sky_config(true);
-    reload_camera_config(true);
-    reload_mining_config(true);
-    reload_player_visual_config(true);
+    load_game_configs();
 
     // GameSettings (sensibilidade/brilho/iluminacao/audio) - unico config desta lista que o
     // jogador altera em jogo e espera que persista entre sessoes (antes, resetava sempre pro
@@ -168,12 +157,6 @@ int main() {
     // "ao vivo" desses valores (g_camera.sensitivity, g_lighting.*, o estado interno de
     // audio.cpp) - reload_game_settings() so' preenche g_settings, nao empurra sozinho.
     reload_game_settings(true);
-
-    // Saves e settings agora vivem em %APPDATA%\TerraForm\ (ver user_paths.h). Antes ficavam no
-    // diretorio de trabalho do processo, entao quem ja jogava tem um "save_slot0.tf2d" em
-    // BuildAgent\ ou ao lado do exe - move para o mundo 1 antes de qualquer coisa ler slots.
-    migrate_legacy_save();
-    log_line("--- inicio de sessao --- dados do jogador em '%s'", user_data_dir().c_str());
     g_camera.sensitivity = g_settings.camera_sensitivity;
     g_lighting.enabled = g_settings.lighting_enabled;
     g_lighting.shadows_enabled = g_settings.lighting_shadows_enabled;
@@ -182,15 +165,62 @@ int main() {
     g_lighting.vignette_intensity = g_settings.lighting_vignette_intensity;
     apply_audio_settings(g_settings.music_volume, g_settings.music_enabled,
                           g_settings.sfx_volume, g_settings.sfx_enabled);
+}
+
+void unload_game_systems() {
+    delete g_world;
+    g_world = nullptr;
+
+    terrain_mesh_shutdown();
+    prop_meshes_shutdown();
+    shutdown_frontend_art();
+    shutdown_scene_effects();
+    shutdown_game_audio();
+    CloseWindow();
+}
+
+// ============= O jogo =============
+int run_game(const AppOptions& options) {
+    // FLAG_WINDOW_RESIZABLE precisa ser setado ANTES de InitWindow() - por padrao a raylib
+    // cria uma janela de tamanho fixo (diferente da janela Win32 original, que era
+    // redimensionavel via WS_OVERLAPPEDWINDOW).
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+    InitWindow(options.width, options.height, kGameName);   // nome vem de version.h (fonte unica)
+    SetWindowMinSize(640, 360);
+    // raylib por padrao trata ESC como "tecla de saida" (WindowShouldClose() vira true na
+    // hora) - isso corria em paralelo com o nosso proprio tratamento de ESC (abrir o menu de
+    // pausa, main.cpp), entao a janela fechava no mesmo aperto de tecla antes do menu
+    // aparecer. Desliga esse atalho embutido - fechar o jogo agora so' acontece via g_quit
+    // (botao "Sair" do menu principal).
+    SetExitKey(KEY_NULL);
+    load_game_systems(true);
+
+    // Saves e settings agora vivem em %APPDATA%\TerraForm\ (ver user_paths.h). Antes ficavam no
+    // diretorio de trabalho do processo, entao quem ja jogava tem um "save_slot0.tf2d" em
+    // BuildAgent\ ou ao lado do exe - move para o mundo 1 antes de qualquer coisa ler slots.
+    // Com --data-dir nao: levaria o mundo antigo do jogador para uma pasta que costuma ser temporaria.
+    if (!user_data_dir_is_custom()) migrate_legacy_save();
+    log_line("--- inicio de sessao --- dados do jogador em '%s'", user_data_dir().c_str());
+    if (options.has_seed) fix_world_seed(options.seed);
 
     // The title screen uses lightweight artwork. A world is allocated only
     // when the player starts or loads a session.
     g_state = GameState::Menu;
 
+    if (!options.load_path.empty()) {
+        block_saving();
+        if (!load_game(options.load_path.c_str())) {
+            std::fprintf(stderr, "TERRAFORMA: nao foi possivel abrir o save %s\n", options.load_path.c_str());
+            unload_game_systems();
+            return 1;
+        }
+        g_state = GameState::Playing;
+    }
+
     // Main loop - raylib's own GetFrameTime() replaces the old manual QueryPerformanceCounter
     // delta-time timing (idiomatic raylib, removes another chunk of Win32-specific code).
     while (!WindowShouldClose() && !g_quit) {
-        float dt = std::clamp(GetFrameTime(), 0.0001f, 0.1f); // Clamp to avoid huge jumps
+        float dt = std::clamp(game_frame_time(), 0.0001f, 0.1f); // Clamp to avoid huge jumps
 
         process_input_events();
 
@@ -204,15 +234,6 @@ int main() {
         EndDrawing();
     }
 
-    // Cleanup
-    delete g_world;
-    g_world = nullptr;
-
-    terrain_mesh_shutdown();
-    prop_meshes_shutdown();
-    shutdown_frontend_art();
-    shutdown_scene_effects();
-    shutdown_game_audio();
-    CloseWindow();
+    unload_game_systems();
     return 0;
 }

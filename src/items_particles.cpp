@@ -7,6 +7,7 @@
 #include "player_physics.h" // g_player
 #include "modules_building.h" // check_unlocks
 #include "inventory_crafting.h" // g_inventory
+#include "session_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -28,6 +29,9 @@ extern UnlockProgress g_unlocks;
 std::vector<Particle> g_particles;
 std::vector<ItemDrop> g_drops;
 int g_target_drop = -1; // indice em g_drops sob a mira (se houver)
+SESSION_STATE(g_particles);
+SESSION_STATE(g_drops);
+SESSION_STATE(g_target_drop);
 
 // ============= Effects =============
 void spawn_block_particles(Block b, float cx, float cy, int world_h) {

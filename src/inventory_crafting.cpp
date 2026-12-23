@@ -1,5 +1,7 @@
 #include "inventory_crafting.h"
 
+#include "session_state.h"
+
 #include <string>
 
 // ============= Inventory / Crafting (state) =============
@@ -9,6 +11,8 @@
 // natural do tipo CraftCost/da logica de inventario.
 std::array<int, kBlockTypeCount> g_inventory = {};
 Block g_selected = Block::Dirt;
+SESSION_STATE(g_inventory);
+SESSION_STATE(g_selected);
 
 // Module build costs (updated with new resources)
 CraftCost get_module_cost(Block b) {

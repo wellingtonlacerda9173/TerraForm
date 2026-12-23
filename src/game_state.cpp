@@ -1,5 +1,7 @@
 #include "game_state.h"
 
+#include "session_state.h"
+
 // ============= RNG =============
 // Extracted verbatim from main.cpp (original lines ~1550-1561).
 static uint32_t g_rng = 0xA341316Cu;
@@ -41,6 +43,20 @@ std::string g_unlock_popup_subtitle = "";
 
 // ============= SISTEMA DE ONBOARDING =============
 OnboardingState g_onboarding;
+
+SESSION_STATE(g_rng);
+SESSION_STATE(g_state);
+SESSION_STATE(g_toast_time);
+SESSION_STATE(g_toast);
+SESSION_STATE(g_screen_flash_red);
+SESSION_STATE(g_screen_flash_green);
+SESSION_STATE(g_hotbar_bounce);
+SESSION_STATE(g_hotbar_bounce_slot);
+SESSION_STATE(g_collect_popups);
+SESSION_STATE(g_unlock_popup_timer);
+SESSION_STATE(g_unlock_popup_text);
+SESSION_STATE(g_unlock_popup_subtitle);
+SESSION_STATE(g_onboarding);
 
 void set_toast(const std::string& msg, float seconds) {
     g_toast = msg;

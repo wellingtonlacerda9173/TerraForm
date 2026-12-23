@@ -18,6 +18,7 @@
 #include "camera.h"
 #include "objectives.h"
 #include "creatures.h"           // weapon_level_name (indicador de nivel da arma)
+#include "session_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,6 +36,7 @@ static constexpr float kRightPanelTopY = 18.0f;
 static constexpr float kRightPanelH = kRightPanelBarGap * 6.0f + 90.0f;
 // Ver comentario da declaracao em ui_hud.h.
 bool g_hud_pointer_over_button = false;
+bool g_hide_hud = false;
 
 
 float hud_right_panel_right_x(int win_w) {
@@ -290,6 +292,8 @@ void render_hud(int win_w, int win_h) {
         }
     }
     
+    if (g_hide_hud) return;
+
     // === DEBUG: VISUALIZAR LIGHTMAP ===
     if (g_debug_lightmap && g_lighting.enabled) {
         float debug_size = 150.0f;
@@ -923,6 +927,7 @@ void render_hud(int win_w, int win_h) {
         // ativo ao desequipar) em vez de um icone fixo de punho (sem asset pra isso).
         {
             static Block s_last_non_weapon = Block::Dirt;
+            SESSION_STATE(s_last_non_weapon);
             if (g_selected != Block::LaserPistol) s_last_non_weapon = g_selected;
             bool has_pistol = g_inventory[(int)Block::LaserPistol] > 0;
 
@@ -1341,6 +1346,9 @@ const Block kElementSlots[kElementSlotCount] = {
 bool g_hud_pointer_over_elements = false;
 
 static int g_elem_scroll = 0;
+SESSION_STATE(g_elem_scroll);
+SESSION_STATE(g_hud_pointer_over_button);
+SESSION_STATE(g_hud_pointer_over_elements);
 
 int hud_elements_scroll() { return g_elem_scroll; }
 

@@ -25,7 +25,7 @@
 #include "building_interaction.h" // update_mining_and_placement (building_interaction extraction stage)
 #include "ui_build_menu.h"        // render_build_menu/update_build_menu_input (menu de construcao)
 #include "input.h"                // key_down/key_pressed (input extraction stage)
-#include "win32_platform.h"       // WindowProc/WinMain (win32_platform extraction stage - see there for why it declares nothing)
+#include "game_clock.h"           // game_frame_time/game_fps (relogio unico do jogo)
 #include "objectives.h"           // objectives_victory_celebration_remaining (player objectives feature)
 #include "creatures.h"            // update_creatures/render_creatures/try_craft_laser_pistol call site
 #include "audio.h"                // play_meteor_impact_sound
@@ -35,6 +35,7 @@
 #include "interiors.h"             // interiors_update/interior_at (exterior selado + interiores)
 #include "base_exterior.h"         // render_base_exterior (o modelo proprio do exterior)
 #include "module_models.h"         // render_module_models (geometria propria de cada modulo)
+#include "session_state.h"
 
 // ===========================
 // TERRAFORMA - o nome e a versao vivem em src/version.h (gerado do project() do CMake).
@@ -500,6 +501,67 @@ static float g_stats_timer = 0.0f;
 // (extracted from this file) need external linkage to write it from another translation
 // unit - same pattern as g_oxygen/g_water_res/etc. in textures.cpp.
 bool g_surface_dirty = true;
+
+// Estado deste arquivo que muda durante a partida (ver session_state.h). Os configs ficam de fora: sao
+// os mesmos do inicio ao fim.
+SESSION_STATE(g_base_energy);
+SESSION_STATE(g_base_water);
+SESSION_STATE(g_base_oxygen);
+SESSION_STATE(g_base_food);
+SESSION_STATE(g_base_integrity);
+SESSION_STATE(g_player_oxygen);
+SESSION_STATE(g_player_water);
+SESSION_STATE(g_player_food);
+SESSION_STATE(g_suit_integrity);
+SESSION_STATE(g_energy);
+SESSION_STATE(g_water_res);
+SESSION_STATE(g_oxygen);
+SESSION_STATE(g_food);
+SESSION_STATE(g_terraform);
+SESSION_STATE(g_victory);
+SESSION_STATE(g_temperature);
+SESSION_STATE(g_co2_level);
+SESSION_STATE(g_atmosphere);
+SESSION_STATE(g_phase);
+SESSION_STATE(g_unlocks);
+SESSION_STATE(g_settings);
+SESSION_STATE(g_base_x);
+SESSION_STATE(g_base_y);
+SESSION_STATE(g_show_build_menu);
+SESSION_STATE(g_build_menu_selection);
+SESSION_STATE(g_settings_selection);
+SESSION_STATE(g_pause_selection);
+SESSION_STATE(g_menu_selection);
+SESSION_STATE(g_mouse_x);
+SESSION_STATE(g_mouse_y);
+SESSION_STATE(g_mouse_left_clicked);
+SESSION_STATE(g_mouse_right_clicked);
+SESSION_STATE(g_minimap);
+SESSION_STATE(g_cam_pos);
+SESSION_STATE(g_debug);
+SESSION_STATE(g_place_cd);
+SESSION_STATE(g_drown_accum);
+SESSION_STATE(g_render_quality);
+SESSION_STATE(g_render_quality_timer);
+SESSION_STATE(g_mine_block_x);
+SESSION_STATE(g_mine_block_y);
+SESSION_STATE(g_mine_progress);
+SESSION_STATE(g_mine_hits);
+SESSION_STATE(g_mine_hit_timer);
+SESSION_STATE(g_has_target);
+SESSION_STATE(g_target_x);
+SESSION_STATE(g_target_y);
+SESSION_STATE(g_target_in_range);
+SESSION_STATE(g_has_place_target);
+SESSION_STATE(g_place_x);
+SESSION_STATE(g_place_y);
+SESSION_STATE(g_place_in_range);
+SESSION_STATE(g_shooting_stars);
+SESSION_STATE(g_meteors);
+SESSION_STATE(g_alerts);
+SESSION_STATE(g_day_time);
+SESSION_STATE(g_stats_timer);
+SESSION_STATE(g_surface_dirty);
 
 // ============= Font =============
 // init_font()/draw_text()/estimate_text_w_px() (and the file-local g_font_base) moved to
@@ -1252,10 +1314,12 @@ void render_world(int win_w, int win_h) {
     // frame - GetFPS() ja e' uma media do raylib, checar com mais frequencia so reagiria a
     // ruido) e ajusta a escala com passos pequenos + zona morta entre os limiares de descida
     // e subida (24 vs 50) pra nao ficar oscilando o raio de visao pra frente e pra tras.
-    g_render_quality_timer += GetFrameTime();
+    // Com relogio de passo fixo (modo de verificacao) a escala fica parada: reagir a velocidade da
+    // maquina faria a mesma cena sair com um alcance diferente em cada execucao.
+    if (!game_clock_is_fixed()) g_render_quality_timer += game_frame_time();
     if (g_render_quality_timer >= 0.5f) {
         g_render_quality_timer = 0.0f;
-        int fps_now = GetFPS();
+        int fps_now = game_fps();
         if (fps_now > 0 && fps_now < 24) {
             g_render_quality = std::max(0.40f, g_render_quality - 0.10f);
         } else if (fps_now > 50) {
@@ -3084,7 +3148,7 @@ void render_world(int win_w, int win_h) {
     // HUD de combate (painel de ameacas + numeros de dano). Tem que vir DEPOIS de render_hud: e'
     // render_hud que troca a projecao pra ortho 2D. Chamado antes, o painel era desenhado com a
     // projecao PERSPECTIVA ainda ativa - por isso a barra de vida "nao aparecia corretamente".
-    render_creature_hud(win_w, win_h);
+    if (!g_hide_hud) render_creature_hud(win_w, win_h);
 
     // Linha de diagnostico de desempenho: FPS real, raio de visao/paredes, paredes desenhadas
     // neste frame e a escala adaptativa de qualidade. Foi o que identificou a causa raiz do
@@ -3094,7 +3158,7 @@ void render_world(int win_w, int win_h) {
     // amarelo de debug por cima de um plano de areia de instrumentacao esquecida.
     if (g_debug) {
         DrawText(TextFormat("[DEBUG] FPS:%d  view_r:%d  wall_r:%d  near_walls:%d  quality:%.2f  far_chunks:%d  props:%d  ore:%d",
-                             GetFPS(), g_debug_view_radius, g_debug_wall_radius, g_debug_wall_draws, g_render_quality, g_debug_far_chunks_drawn, g_debug_props_drawn, g_debug_ore_meshes),
+                             game_fps(), g_debug_view_radius, g_debug_wall_radius, g_debug_wall_draws, g_render_quality, g_debug_far_chunks_drawn, g_debug_props_drawn, g_debug_ore_meshes),
                  10, win_h - 26, 18, YELLOW);
     }
 
@@ -3108,7 +3172,7 @@ void render_world(int win_w, int win_h) {
     // away once triggered - the objectives HUD panel (ui_hud.cpp) now shows a permanent
     // "Marte Terraformado!" line once all milestones are done, so this overlay only needs
     // to cover the initial celebratory moment.
-    float victory_celebration = objectives_victory_celebration_remaining();
+    float victory_celebration = g_hide_hud ? 0.0f : objectives_victory_celebration_remaining();
     if (victory_celebration > 0.0f) {
         float alpha = std::min(1.0f, victory_celebration / 2.0f);  // fade out over the last 2s
         render_quad(0.0f, 0.0f, (float)win_w, (float)win_h, 0.0f, 0.0f, 0.0f, 0.30f * alpha);
@@ -3120,7 +3184,7 @@ void render_world(int win_w, int win_h) {
 
     // Overlay de "Legado Completo!" (mesmo padrao do overlay de vitoria acima, so pro
     // trilho de legado pos-vitoria - ver objectives.h/.cpp).
-    float legacy_celebration = objectives_legacy_celebration_remaining();
+    float legacy_celebration = g_hide_hud ? 0.0f : objectives_legacy_celebration_remaining();
     if (legacy_celebration > 0.0f) {
         float alpha = std::min(1.0f, legacy_celebration / 2.0f);
         render_quad(0.0f, 0.0f, (float)win_w, (float)win_h, 0.0f, 0.0f, 0.0f, 0.30f * alpha);
@@ -3138,7 +3202,7 @@ void render_world(int win_w, int win_h) {
     render_build_menu(win_w, win_h);
 
     // ============= ALERTS DISPLAY =============
-    if (!g_alerts.empty() && g_state == GameState::Playing && !g_show_build_menu) {
+    if (!g_alerts.empty() && g_state == GameState::Playing && !g_show_build_menu && !g_hide_hud) {
         float alert_y = 150.0f;
         for (const auto& alert : g_alerts) {
             float alpha = std::min(1.0f, alert.time_remaining);
@@ -3186,7 +3250,10 @@ void render_world(int win_w, int win_h) {
 // particulas (spawn_block_particles, ja usado pra minerar) marcando o local.
 static void update_meteors(float dt) {
     static float meteor_timer = 0.0f;
-    static float meteor_next = 60.0f + rng_next_f01() * 120.0f;
+    static float meteor_next = 0.0f;   // 0 = ainda nao sorteado
+    SESSION_STATE(meteor_timer);
+    SESSION_STATE(meteor_next);
+    if (meteor_next <= 0.0f) meteor_next = 60.0f + rng_next_f01() * 120.0f;
 
     if (g_meteors.empty() && g_world) {
         meteor_timer += dt;
@@ -3738,6 +3805,9 @@ void update_game(float dt) {
     static float dehydration_timer = 0.0f;  // Time without water
     static float suffocation_timer = 0.0f;  // Time without oxygen
     static float damage_tick = 0.0f;
+    SESSION_STATE(dehydration_timer);
+    SESSION_STATE(suffocation_timer);
+    SESSION_STATE(damage_tick);
 
     const float kDamageDelay = 15.0f;  // 15 seconds before damage starts (was 30s)
     // NOTA: frio extremo NAO mata mais o jogador (removido a pedido do usuario - "ele tem
@@ -3769,6 +3839,8 @@ void update_game(float dt) {
     {
         static float lava_burn_accum = 0.0f;   // fracao de HP acumulada (dano e' int)
         static float lava_warn_timer = 0.0f;
+        SESSION_STATE(lava_burn_accum);
+        SESSION_STATE(lava_warn_timer);
         lava_warn_timer = std::max(0.0f, lava_warn_timer - dt);
 
         int lava_tx = world_to_tile(g_player.pos.x);
@@ -3850,6 +3922,7 @@ void update_game(float dt) {
     // Warnings when resources are empty (before damage starts)
     // Increased interval from 3s to 5s to reduce spam
     static float warn_timer = 0.0f;
+    SESSION_STATE(warn_timer);
     warn_timer += dt;
     if (warn_timer >= 5.0f) {
         warn_timer = 0.0f;
@@ -3986,7 +4059,5 @@ void update_game(float dt) {
 // ============= Window Procedure / WinMain =============
 // g_last_mouse_x/g_last_mouse_y/g_mouse_captured, setup_opengl(), WindowProc(), and
 // WinMain() all moved to win32_platform.h/.cpp (verbatim) - the win32_platform extraction
-// stage, the LAST stage of this whole refactor. win32_platform.h (included at the top of
-// this file) declares nothing (see there for why); WinMain calls render_world()/
-// update_game() above via its own forward declarations instead. This is the end of
-// main.cpp: nothing follows WinMain() in win32_platform.cpp either.
+// stage, the LAST stage of this whole refactor. win32_platform.h declara render_world()/
+// update_game() acima para quem roda o laco (o jogo, o modo de verificacao e os testes).

@@ -14,6 +14,7 @@
 #include "creatures.h"            // g_creatures / enemy_archetype (pontos de ameaca no mapa)
 #include "render_primitives.h"   // render_quad, render_circle (render_primitives extraction stage)
 #include "ui_hud.h"              // hud_right_panel_right_x/bottom_y (ancora o minimapa sem duplicar geometria)
+#include "session_state.h"
 
 #include <algorithm>
 #include <string>
@@ -67,6 +68,9 @@ int g_geo_debug_mode = 0;   // ver comentario em minimap.h - so' desenvolvimento
 // predicado triplo que scan_for_points_of_interest() usa pra distinguir POI da propria base. Colocar
 // a deteccao em objectives.cpp exigiria replicar todos esses externs.
 static bool g_poi_found = false;
+SESSION_STATE(g_scan_cooldown);
+SESSION_STATE(g_geo_debug_mode);
+SESSION_STATE(g_poi_found);
 
 bool poi_ever_found() { return g_poi_found; }
 void poi_discovery_load(bool found) { g_poi_found = found; }

@@ -8,6 +8,7 @@
 #include "world.h"        // World, g_world, surface_block_at
 #include "render_primitives.h" // FrameFogParams, g_frame_fog
 #include "camera.h"       // GameCamera, g_camera
+#include "game_clock.h"   // game_time
 #include "lighting.h"     // LightingSettings, g_lighting, sample_lightmap, compute_depth_factor, apply_color_grading
 #include "player_physics.h" // get_player_render_y (for compute_depth_factor's player_height param)
 
@@ -44,6 +45,8 @@ bool g_material_ready = false;
 // Reconstroi no maximo isso por frame - evita um soluco visivel quando muitos chunks ficam
 // obsoletos de uma vez (ex.: acabou de decolar de jetpack e o raio de visao cresceu rapido).
 constexpr int kMaxRebuildsPerFrame = 4;
+int g_rebuild_budget = kMaxRebuildsPerFrame;
+int g_pending_rebuilds = 0;
 // Nevoa/iluminacao dependem de posicao da camera/hora do dia (mudam todo frame) - um chunk
 // distante e' reconstruido de novo depois desse tempo OU se o jogador andou o bastante perto
 // dele, pra nao "congelar" a neblina/luz no valor de quando foi construido pela ultima vez.
@@ -381,7 +384,7 @@ void build_chunk(TerrainChunk& chunk, int cx, int cz, int player_tile_x, int pla
         // geometria nenhuma pra enviar.
         chunk.mesh = Mesh{};
         chunk.dirty = false;
-        chunk.built_time = GetTime();
+        chunk.built_time = game_time();
         chunk.built_player_tx = player_tile_x;
         chunk.built_player_tz = player_tile_z;
         return;
@@ -413,7 +416,7 @@ void build_chunk(TerrainChunk& chunk, int cx, int cz, int player_tile_x, int pla
     chunk.mesh = mesh;
     chunk.has_mesh = true;
     chunk.dirty = false;
-    chunk.built_time = GetTime();
+    chunk.built_time = game_time();
     chunk.built_player_tx = player_tile_x;
     chunk.built_player_tz = player_tile_z;
 }
@@ -421,7 +424,7 @@ void build_chunk(TerrainChunk& chunk, int cx, int cz, int player_tile_x, int pla
 bool chunk_needs_rebuild(const TerrainChunk& c, int player_tile_x, int player_tile_z) {
     if (!c.has_mesh) return true;
     if (c.dirty) return true;
-    if (GetTime() - c.built_time > kChunkRefreshSeconds) return true;
+    if (game_time() - c.built_time > kChunkRefreshSeconds) return true;
     float dx = (float)(player_tile_x - c.built_player_tx);
     float dz = (float)(player_tile_z - c.built_player_tz);
     if (dx * dx + dz * dz > kChunkRefreshPlayerMoveTiles * kChunkRefreshPlayerMoveTiles) return true;
@@ -523,7 +526,8 @@ int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radiu
     std::sort(pending.begin(), pending.end(), [](const PendingRebuild& a, const PendingRebuild& b) {
         return a.d2 < b.d2;
     });
-    int rebuild_count = std::min((int)pending.size(), kMaxRebuildsPerFrame);
+    int rebuild_count = std::min((int)pending.size(), g_rebuild_budget);
+    g_pending_rebuilds = (int)pending.size() - rebuild_count;
     for (int i = 0; i < rebuild_count; ++i) {
         TerrainChunk& chunk = g_chunks[chunk_index(pending[i].cx, pending[i].cz)];
         build_chunk(chunk, pending[i].cx, pending[i].cz, player_tile_x, player_tile_z);
@@ -541,6 +545,13 @@ int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radiu
     }
 
     return drawn;
+}
+
+int terrain_mesh_pending() { return g_pending_rebuilds; }
+
+void terrain_mesh_set_rebuild_budget(int per_frame) {
+    g_rebuild_budget = per_frame > 0 ? per_frame : kMaxRebuildsPerFrame;
+    g_pending_rebuilds = 0;   // conta de novo a partir do proximo quadro que desenhar terreno
 }
 
 void terrain_mesh_shutdown() {

@@ -44,6 +44,14 @@ void terrain_mesh_mark_dirty(int tile_x, int tile_y);
 // Retorna quantos chunks foram desenhados neste frame (usado pelo overlay de diagnostico).
 int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radius, int far_radius);
 
+// Quantos chunks visiveis ficaram para os proximos quadros na ultima chamada de
+// terrain_mesh_render_far(). Zero = o terreno na tela esta completo.
+int terrain_mesh_pending();
+
+// Reconstrucoes permitidas por quadro. Zero devolve o padrao do jogo; o modo de verificacao sobe o
+// limite no aquecimento para nao gastar centenas de quadros so' esperando o terreno aparecer.
+void terrain_mesh_set_rebuild_budget(int per_frame);
+
 // Descarta todas as malhas em cache (chamar antes de fechar o jogo, ou se precisar forcar
 // reconstrucao total). terrain_mesh_render_far ja detecta sozinho quando g_world foi trocado
 // (Novo Jogo/Carregar) e reconstroi tudo automaticamente - isso aqui e so' pra shutdown.

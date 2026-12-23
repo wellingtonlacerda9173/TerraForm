@@ -1,0 +1,363 @@
+#include "verify_mode.h"
+
+#include "app_options.h"
+#include "game_clock.h"
+#include "game_state.h"
+#include "input.h"
+#include "raylib_platform.h"
+#include "save_load.h"
+#include "session_state.h"
+#include "terrain_mesh.h"
+#include "ui_hud.h"
+#include "user_paths.h"
+#include "verify_scenes.h"
+#include "version.h"
+#include "win32_platform.h"
+#include "world.h"
+#include "world_slots.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <vector>
+
+// A raylib nao expoe estas duas. Declaradas a mao porque <GL/gl.h> exige <windows.h>, que colide com
+// raylib.h (ver user_paths.h).
+#ifdef _WIN32
+#define VERIFY_GL_IMPORT extern "C" __declspec(dllimport)
+#define VERIFY_GL_CALL __stdcall
+#else
+#define VERIFY_GL_IMPORT extern "C"
+#define VERIFY_GL_CALL
+#endif
+VERIFY_GL_IMPORT void VERIFY_GL_CALL glFinish();
+VERIFY_GL_IMPORT const unsigned char* VERIFY_GL_CALL glGetString(unsigned int name);
+static constexpr unsigned kGlRenderer = 0x1F01;
+static constexpr unsigned kGlVersion = 0x1F02;
+
+extern int g_mouse_x;
+extern int g_mouse_y;
+
+namespace {
+
+constexpr float kStepSeconds = 1.0f / 60.0f;
+constexpr int kMeasuredFrames = 120;
+
+// O jogo refaz o terreno em rodizio: cada pedaco a cada 8 s, alguns por quadro. No fim do aquecimento
+// todos sao novos e os quadros acima nao pagam por isso. Estes pagam: o relogio salta para todos
+// vencerem de uma vez.
+constexpr int kTerrainRefreshFrames = 30;
+constexpr float kTerrainRefreshAge = 9.0f;
+
+// Mundo com lago, montanha, areia e vulcao todos perto da base.
+constexpr unsigned kDefaultSeed = 42;
+
+// No aquecimento nao ha ninguem olhando: reconstruir muitos pedacos de terreno por quadro troca
+// alguns quadros lentos por centenas de quadros de espera.
+constexpr int kWarmupTerrainRebuilds = 64;
+
+// Uma cena que ainda nao ficou pronta depois disto nao vai ficar (10 s de jogo).
+constexpr int kMaxWarmupSteps = 600;
+
+using Clock = std::chrono::steady_clock;
+
+double elapsed_ms(Clock::time_point from, Clock::time_point to) {
+    return std::chrono::duration<double, std::milli>(to - from).count();
+}
+
+struct FrameStats {
+    double mean = 0.0, min = 0.0, p50 = 0.0, p95 = 0.0, max = 0.0;
+};
+
+FrameStats summarize(std::vector<double> samples) {
+    std::sort(samples.begin(), samples.end());
+    auto percentile = [&](double p) { return samples[(size_t)(p * (double)(samples.size() - 1) + 0.5)]; };
+    double sum = 0.0;
+    for (double sample : samples) sum += sample;
+    return {sum / (double)samples.size(), samples.front(), percentile(0.50), percentile(0.95), samples.back()};
+}
+
+struct SceneResult {
+    std::string name;
+    std::string error;      // vazio = deu certo
+    int warmup_steps = 0;
+    FrameStats cpu;         // simular + montar e enviar os comandos
+    FrameStats total;       // idem + esperar a GPU terminar
+    FrameStats refreshing;  // total, enquanto o terreno e' refeito
+};
+
+// De onde vem o mundo de cada cena: copia de um mundo recem-gerado, ou o save de --load.
+struct WorldSource {
+    std::unique_ptr<World> generated;
+    std::string save_path;
+    double generation_ms = 0.0;
+};
+
+void enter_world(const WorldSource& source) {
+    if (source.generated) {
+        start_world_from_copy(*source.generated);
+    } else {
+        reset_transient_session_state();
+        if (!load_game(source.save_path.c_str())) throw SceneError("nao foi possivel abrir o save");
+        g_state = GameState::Playing;
+    }
+
+    // Avisos de abertura e dicas de primeiro contato tampariam a cena que interessa.
+    g_toast_time = 0.0f;
+    g_onboarding = OnboardingState{true, true, true, true, true, true, true, true};
+}
+
+void simulate_step(const VerifyScene& scene) {
+    game_clock_advance();
+    if (scene.step) scene.step();
+    // No jogo quem copia o mouse para estas globais e' process_input_events(), que aqui nao roda.
+    const Vec2 mouse = mouse_position();
+    g_mouse_x = (int)mouse.x;
+    g_mouse_y = (int)mouse.y;
+    update_game(kStepSeconds);
+}
+
+void draw_frame(const AppOptions& options) {
+    BeginDrawing();
+    render_world(options.width, options.height);
+    rlDrawRenderBatchActive();
+}
+
+void save_screenshot(const AppOptions& options, const std::string& path) {
+    Image image{};
+    image.data = rlReadScreenPixels(options.width, options.height);
+    image.width = options.width;
+    image.height = options.height;
+    image.mipmaps = 1;
+    image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    const bool saved = image.data && ExportImage(image, path.c_str());
+    UnloadImage(image);
+    if (!saved) throw SceneError("nao foi possivel gravar " + path);
+}
+
+void warm_up_and_capture(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
+    terrain_mesh_set_rebuild_budget(kWarmupTerrainRebuilds);
+    for (;;) {
+        simulate_step(scene);
+        draw_frame(options);
+        ++result.warmup_steps;
+
+        const bool ready = result.warmup_steps >= scene.warmup_steps && terrain_mesh_pending() == 0 &&
+                           (!scene.ready || scene.ready());
+        if (ready) save_screenshot(options, options.out_dir + scene.name + ".png");
+        EndDrawing();
+        if (ready) return;
+        if (result.warmup_steps >= kMaxWarmupSteps) throw SceneError("a cena nao ficou pronta a tempo");
+    }
+}
+
+struct Timing {
+    FrameStats cpu, total;
+};
+
+Timing time_frames(const VerifyScene& scene, const AppOptions& options, int frames) {
+    std::vector<double> cpu, total;
+    for (int i = 0; i < frames; ++i) {
+        const auto start = Clock::now();
+        simulate_step(scene);
+        draw_frame(options);
+        const auto submitted = Clock::now();
+        glFinish();
+        const auto finished = Clock::now();
+        EndDrawing();   // fora da medida: a troca de quadro espera o compositor do Windows
+        cpu.push_back(elapsed_ms(start, submitted));
+        total.push_back(elapsed_ms(start, finished));
+    }
+    return {summarize(cpu), summarize(total)};
+}
+
+void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
+    terrain_mesh_set_rebuild_budget(0);
+    const Timing steady = time_frames(scene, options, kMeasuredFrames);
+    result.cpu = steady.cpu;
+    result.total = steady.total;
+
+    for (float skipped = 0.0f; skipped < kTerrainRefreshAge; skipped += kStepSeconds) game_clock_advance();
+    result.refreshing = time_frames(scene, options, kTerrainRefreshFrames).total;
+}
+
+SceneResult run_scene(const VerifyScene& scene, const WorldSource& source, const AppOptions& options) {
+    SceneResult result;
+    result.name = scene.name;
+    try {
+        session_state_restore();
+        input_simulation_start();
+        simulate_mouse_position(options.width * 0.5f, 0.0f);   // no alto da tela, onde nao mira em nada
+        game_clock_use_fixed_step(kStepSeconds);
+        if (scene.in_world) {
+            enter_world(source);
+        } else {
+            delete g_world;
+            g_world = nullptr;
+        }
+        scene.prepare();
+        warm_up_and_capture(scene, options, result);
+        measure(scene, options, result);
+    } catch (const SceneError& error) {
+        result.error = error.what();
+    }
+    return result;
+}
+
+std::string json_string(const std::string& text) {
+    std::string out = "\"";
+    for (char c : text) {
+        if (c == '"' || c == '\\') out += '\\';
+        out += c;
+    }
+    return out + "\"";
+}
+
+std::string json_stats(const FrameStats& stats) {
+    char text[160];
+    std::snprintf(text, sizeof(text),
+                  "{\"media\": %.2f, \"min\": %.2f, \"p50\": %.2f, \"p95\": %.2f, \"max\": %.2f}",
+                  stats.mean, stats.min, stats.p50, stats.p95, stats.max);
+    return text;
+}
+
+bool write_report(const std::string& path, const AppOptions& options, const WorldSource& source,
+                  const std::vector<SceneResult>& results) {
+    std::ofstream file(path);
+    file << "{\n"
+         << "  \"jogo\": " << json_string(std::string(kGameName) + " " + kGameVersion) << ",\n"
+         << "  \"resolucao\": \"" << options.width << "x" << options.height << "\",\n"
+         << "  \"gpu\": " << json_string((const char*)glGetString(kGlRenderer)) << ",\n"
+         << "  \"opengl\": " << json_string((const char*)glGetString(kGlVersion)) << ",\n";
+    if (source.generated) {
+        file << "  \"semente\": " << source.generated->seed << ",\n"
+             << "  \"geracao_mundo_ms\": " << (long long)source.generation_ms << ",\n";
+    } else {
+        file << "  \"save\": " << json_string(source.save_path) << ",\n";
+    }
+    file << "  \"hud\": " << (options.no_hud ? "false" : "true") << ",\n"
+         << "  \"quadros_medidos\": " << kMeasuredFrames << ",\n"
+         << "  \"cenas\": [\n";
+    for (size_t i = 0; i < results.size(); ++i) {
+        const SceneResult& result = results[i];
+        file << "    {\"nome\": " << json_string(result.name);
+        if (result.error.empty()) {
+            file << ", \"ok\": true, \"aquecimento_passos\": " << result.warmup_steps
+                 << ", \"cpu_ms\": " << json_stats(result.cpu)
+                 << ", \"total_ms\": " << json_stats(result.total)
+                 << ", \"total_refazendo_terreno_ms\": " << json_stats(result.refreshing);
+        } else {
+            file << ", \"ok\": false, \"erro\": " << json_string(result.error);
+        }
+        file << "}" << (i + 1 < results.size() ? "," : "") << "\n";
+    }
+    file << "  ]\n}\n";
+    return file.good();
+}
+
+bool select_scenes(const AppOptions& options, std::vector<VerifyScene>& out) {
+    if (options.scenes.empty()) {
+        out = verify_scenes();
+        return true;
+    }
+    for (const std::string& name : options.scenes) {
+        const auto& all = verify_scenes();
+        auto found = std::find_if(all.begin(), all.end(),
+                                  [&](const VerifyScene& scene) { return name == scene.name; });
+        if (found == all.end()) {
+            std::fprintf(stderr, "cena inexistente: %s (use --list)\n", name.c_str());
+            return false;
+        }
+        out.push_back(*found);
+    }
+    return true;
+}
+
+// Uma pasta de dados so' desta verificacao. Os configs gravados por uma execucao anterior saem antes:
+// eles guardam os valores de fabrica daquela versao do jogo e ganhariam dos valores de fabrica atuais.
+bool use_isolated_data_dir(const std::string& out_dir) {
+    const std::string data_dir = out_dir + "_dados_verificacao";
+    if (!set_user_data_dir(data_dir)) return false;
+    std::error_code ignored;
+    for (const auto& entry : std::filesystem::directory_iterator(data_dir, ignored)) {
+        if (entry.path().extension() == ".json") std::filesystem::remove(entry.path(), ignored);
+    }
+    return true;
+}
+
+bool open_hidden_window(const AppOptions& options) {
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(FLAG_WINDOW_HIDDEN | FLAG_WINDOW_UNDECORATED | FLAG_WINDOW_UNFOCUSED);
+    InitWindow(options.width, options.height, kGameName);
+    if (!IsWindowReady()) {
+        std::fprintf(stderr, "nao foi possivel abrir a janela com OpenGL 3.3\n");
+        return false;
+    }
+    if (GetRenderWidth() != options.width || GetRenderHeight() != options.height) {
+        std::fprintf(stderr, "o Windows limitou a janela a %dx%d (pedido: %dx%d)\n", GetRenderWidth(),
+                     GetRenderHeight(), options.width, options.height);
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+void list_verify_scenes() {
+    for (const VerifyScene& scene : verify_scenes()) std::printf("%-26s %s\n", scene.name, scene.shows);
+}
+
+int run_verify_mode(const AppOptions& requested) {
+    std::vector<VerifyScene> scenes;
+    if (!select_scenes(requested, scenes)) return 2;
+
+    AppOptions options = requested;
+    std::error_code error;
+    std::filesystem::create_directories(options.out_dir, error);
+    options.out_dir = std::filesystem::absolute(options.out_dir, error).string() + "\\";
+    if (error || (!user_data_dir_is_custom() && !use_isolated_data_dir(options.out_dir))) {
+        std::fprintf(stderr, "nao foi possivel usar a pasta %s\n", options.out_dir.c_str());
+        return 1;
+    }
+
+    if (!open_hidden_window(options)) return 1;
+    block_saving();
+    g_hide_hud = options.no_hud;
+    load_game_systems(false);
+    session_state_capture();
+
+    WorldSource source;
+    source.save_path = options.load_path;
+    if (source.save_path.empty()) {
+        const auto start = Clock::now();
+        source.generated = std::make_unique<World>(kWorldWidth, kWorldHeight,
+                                                   options.has_seed ? options.seed : kDefaultSeed);
+        source.generation_ms = elapsed_ms(start, Clock::now());
+        std::printf("mundo %u gerado em %.1f s\n", source.generated->seed, source.generation_ms / 1000.0);
+    }
+
+    std::vector<SceneResult> results;
+    int failures = 0;
+    for (const VerifyScene& scene : scenes) {
+        const SceneResult result = run_scene(scene, source, options);
+        if (result.error.empty()) {
+            std::printf("%-26s %6.1f ms por quadro (p95 %.1f)\n", scene.name, result.total.mean, result.total.p95);
+        } else {
+            ++failures;
+            std::fprintf(stderr, "%-26s FALHOU: %s\n", scene.name, result.error.c_str());
+        }
+        std::fflush(stdout);
+        results.push_back(result);
+    }
+
+    if (!write_report(options.out_dir + "report.json", options, source, results)) {
+        std::fprintf(stderr, "nao foi possivel gravar o report.json\n");
+        ++failures;
+    }
+    unload_game_systems();
+    return failures == 0 ? 0 : 1;
+}

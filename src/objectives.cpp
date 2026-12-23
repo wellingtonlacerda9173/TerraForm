@@ -3,6 +3,7 @@
 #include "game_state.h"
 #include "modules_building.h"    // Module, g_modules (UpgradeThreeModules)
 #include "inventory_crafting.h"  // g_inventory (BankRefinedAlloy)
+#include "session_state.h"
 
 #include <algorithm>
 #include <array>
@@ -36,6 +37,10 @@ static int g_current = 0;
 static std::array<bool, kBlockTypeCount> g_ever_built = {};
 static float g_victory_celebration = 0.0f;
 static float g_legacy_celebration = 0.0f;
+SESSION_STATE(g_current);
+SESSION_STATE(g_ever_built);
+SESSION_STATE(g_victory_celebration);
+SESSION_STATE(g_legacy_celebration);
 
 const ObjectiveDef& objective_def(int index) {
     index = std::clamp(index, 0, kObjectiveCount - 1);

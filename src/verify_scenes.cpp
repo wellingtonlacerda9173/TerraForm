@@ -1,0 +1,336 @@
+#include "verify_scenes.h"
+
+#include "camera.h"
+#include "config_types.h"        // MiniMapRuntime
+#include "creatures.h"
+#include "game_state.h"
+#include "input.h"
+#include "interiors.h"
+#include "inventory_crafting.h"
+#include "math_core.h"
+#include "modules_building.h"
+#include "objectives.h"
+#include "player_physics.h"
+#include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
+#include "verify_places.h"
+#include "world.h"
+
+#include <cmath>
+#include <cstring>
+
+extern float g_day_time;
+extern float g_base_energy, g_base_water, g_base_oxygen, g_base_food;
+extern float g_temperature, g_co2_level, g_atmosphere;
+extern TerraPhase g_phase;
+extern int g_base_x, g_base_y;
+extern bool g_show_build_menu;
+extern MiniMapRuntime g_minimap;
+
+namespace {
+
+// ============= Montagem =============
+
+// Fracao do dia: 0 = meia-noite, 0.25 = amanhecer, 0.5 = meio-dia, 0.75 = anoitecer.
+void set_time_of_day(float phase) { g_day_time = kDayLength * phase; }
+
+// Jogador parado em `spot`, de frente para `heading`, e a camera atras dele olhando para o mesmo lado.
+void stage(Spot spot, float heading, float camera_pitch, float camera_distance) {
+    g_player.rotation = heading;
+    g_player.target_rotation = heading;
+    teleport_player_to(spot.x, spot.z);
+    g_camera.yaw = heading + 180.0f;
+    g_camera.pitch = camera_pitch;
+    g_camera.distance = camera_distance;
+}
+
+void stage(const Viewpoint& view, float camera_pitch, float camera_distance) {
+    stage(view.stand, view.heading, camera_pitch, camera_distance);
+}
+
+// Gira so' a camera em volta do jogador: 0 = pelas costas, 180 = de frente para o rosto.
+void orbit_camera(float degrees) { g_camera.yaw += degrees; }
+
+Spot south_of_base(int tiles) { return {g_base_x, g_base_y + tiles}; }
+
+constexpr float kNorth = 180.0f;   // olhando para a base a partir do sul
+
+Spot offset_from_player(float forward, float right) {
+    const float radians = g_player.rotation * (kPi / 180.0f);
+    return {world_to_tile(g_player.pos.x + std::sin(radians) * forward - std::cos(radians) * right),
+            world_to_tile(g_player.pos.y + std::cos(radians) * forward + std::sin(radians) * right)};
+}
+
+void install_module(Block type, size_t slot_index) {
+    if (slot_index >= g_build_slots.size()) throw SceneError("a base tem menos vagas do que a cena usa");
+    BuildSlotInfo& slot = g_build_slots[slot_index];
+    slot.assigned_module = type;
+    g_world->set(slot.x, slot.y, type);
+    Module module;
+    module.type = type;
+    module.x = slot.x;
+    module.y = slot.y;
+    g_modules.push_back(module);
+}
+
+// Uma colonia em funcionamento: um modulo em cada vaga e reservas folgadas, para nao haver alerta.
+void furnish_base() {
+    const Block modules[] = {
+        Block::SolarPanel, Block::WaterExtractor, Block::OxygenGenerator, Block::EnergyGenerator,
+        Block::CO2Factory, Block::Habitat, Block::TerraformerBeacon, Block::SolarPanel,
+        Block::Workshop, Block::EnergyGenerator, Block::Greenhouse, Block::Greenhouse, Block::Workshop,
+    };
+    size_t slot = 0;
+    bool built[kBlockTypeCount] = {};
+    for (const Block type : modules) {
+        install_module(type, slot++);
+        built[(int)type] = true;
+    }
+    // Direto no objetivo que falta: passar por todos abriria um "Objetivo concluido!" atras do outro.
+    objectives_load_state((int)ObjectiveId::AwakenPlanet, built, kBlockTypeCount);
+    g_base_energy = 400.0f;
+    g_base_water = 150.0f;
+    g_base_oxygen = 150.0f;
+    g_base_food = 150.0f;
+}
+
+void place_creature(EnemyType type, Spot spot, float heading) {
+    Creature creature = make_creature(type, tile_center(spot.x), tile_center(spot.z));
+    creature.yaw = (90.0f - heading) * (kPi / 180.0f);   // a criatura anda para (cos yaw, sin yaw)
+    creature.wander_timer = 60.0f;                       // parada no lugar enquanto nao persegue
+    g_creatures.push_back(creature);
+}
+
+void hold_pistol() { g_selected = Block::LaserPistol; }
+
+void aim_mouse_at(const Vec3& point) {
+    float x = 0.0f, y = 0.0f;
+    if (world_to_screen(point, GetScreenWidth(), GetScreenHeight(), x, y)) simulate_mouse_position(x, y);
+}
+
+void aim_at_first_creature() {
+    if (g_creatures.empty()) throw SceneError("a criatura da cena sumiu");
+    const Creature& target = g_creatures.front();
+    aim_mouse_at({target.x, target.y + 0.45f * enemy_archetype(target.type).scale, target.z});
+}
+
+const InteriorDef& interior_named(const char* name) {
+    for (int i = 0; i < kInteriorCount; ++i) {
+        if (std::strcmp(kInteriors[i].name, name) == 0) return kInteriors[i];
+    }
+    throw SceneError(std::string("ambiente interno inexistente: ") + name);
+}
+
+Spot inside_district(int x, int z) {
+    int center_x = 0, center_z = 0;
+    interior_district_center(center_x, center_z);
+    return {center_x + x, center_z + z};
+}
+
+// ============= Base =============
+
+void prepare_title() { g_state = GameState::Menu; }
+
+void prepare_base_day() {
+    furnish_base();
+    set_time_of_day(0.5f);
+    stage(south_of_base(50), kNorth, 14.0f, 7.0f);
+}
+
+void prepare_base_night() {
+    prepare_base_day();
+    set_time_of_day(1.0f);
+}
+
+void prepare_base_interior() {
+    furnish_base();
+    set_time_of_day(0.5f);
+    stage(inside_district(0, 3), kNorth, 12.0f, 5.0f);   // logo atras fica o balcao
+}
+
+void prepare_greenhouse() {
+    furnish_base();
+    set_time_of_day(0.5f);
+    const InteriorDef& greenhouse = interior_named("Estufa");
+    stage(inside_district(greenhouse.spawn_x - 3, greenhouse.spawn_z), greenhouse.spawn_facing_deg, 14.0f, 4.5f);
+}
+
+// ============= Terreno =============
+
+void prepare_mountain_day() {
+    stage(find_mountain_view(), 6.0f, 5.5f);
+    set_time_of_day(0.5f);
+}
+
+// O sol se poe no oeste (-x) e um pouco ao norte: render_alien_sky(), sky.cpp.
+constexpr float kSunsetHeading = -97.0f;
+
+void prepare_mountain_sunset() {
+    stage(find_mountain_view(kSunsetHeading, 25.0f), 6.0f, 5.5f);
+    set_time_of_day(0.70f);
+}
+
+void prepare_lake() {
+    stage(find_viewpoint(nearest_patch(Block::Water, 400), {10.0f, 40.0f}), 14.0f, 6.0f);
+    set_time_of_day(0.5f);
+}
+
+void prepare_volcano() {
+    stage(find_viewpoint(nearest_patch(Block::Lava, 100), {30.0f, 64.0f}), 8.0f, 6.0f);
+    set_time_of_day(0.5f);
+}
+
+void prepare_sand() {
+    stage(find_viewpoint(nearest_patch(Block::Sand, 3000), {0.0f, 60.0f, 4, Block::Sand}), 12.0f, 5.5f);
+    set_time_of_day(0.5f);
+}
+
+void prepare_ores() {
+    stage(find_viewpoint(richest_ore_outcrop(), {4.0f, 8.0f, 1}), 20.0f, 4.2f);
+    set_time_of_day(0.5f);
+}
+
+void prepare_high_flight() {
+    furnish_base();
+    set_time_of_day(0.5f);
+    const std::vector<Spot> lake = nearest_patch(Block::Water, 400);
+    stage(south_of_base(50), heading_between(south_of_base(50), lake.front()), 22.0f, 7.0f);
+    g_player.pos_y += 45.0f;
+    g_player.on_ground = false;
+    reset_player_physics_runtime(true);
+}
+
+void prepare_terraformed() {
+    const std::vector<Spot> lake = nearest_patch(Block::Water, 400);
+    g_temperature = 30.0f;
+    g_co2_level = 100.0f;
+    g_atmosphere = 100.0f;
+    recompute_terraform_score(*g_world);
+    update_phase();
+    if (g_phase != TerraPhase::Terraformed) throw SceneError("o planeta nao chegou a fase Terraformado");
+
+    // Os mesmos passos que os Terraformadores dao ao longo da campanha, em volta do lago inteiro.
+    constexpr int kRadius = 110, kSpacing = 8, kPasses = 90;
+    const Spot center = lake[lake.size() / 2];
+    for (int z = -kRadius; z <= kRadius; z += kSpacing) {
+        for (int x = -kRadius; x <= kRadius; x += kSpacing) {
+            for (int pass = 0; pass < kPasses; ++pass) terraform_step(*g_world, center.x + x, center.z + z);
+        }
+    }
+    melt_ice_around(*g_world, center.x, center.z, kRadius);
+
+    stage(find_viewpoint(lake, {10.0f, 40.0f, 2}), 14.0f, 6.0f);
+    set_time_of_day(0.5f);
+    g_toast_time = 0.0f;
+}
+
+// ============= Personagem e criaturas =============
+
+void prepare_player_front() {
+    stage(nearest_open_ground(south_of_base(44), 5), 0.0f, 4.0f, 3.0f);
+    orbit_camera(180.0f);
+    set_time_of_day(0.5f);
+}
+
+void prepare_jetpack() {
+    stage(nearest_open_ground(south_of_base(60), 5), kNorth, 6.0f, 3.6f);
+    set_time_of_day(0.5f);
+}
+
+void hold_jetpack() { simulate_key(KEY_SPACE, true); }
+
+bool jetpack_burning() { return g_player.jetpack_active; }
+
+void prepare_pistol() {
+    stage(nearest_open_ground(south_of_base(60), 7), 0.0f, 8.0f, 2.6f);
+    set_time_of_day(0.5f);
+    hold_pistol();
+    notify_player_respawned();
+    place_creature(EnemyType::Stalker, offset_from_player(9.0f, 2.0f), kNorth);
+}
+
+void prepare_creatures() {
+    stage(nearest_open_ground(south_of_base(60), 8), 0.0f, 12.0f, 6.0f);
+    set_time_of_day(0.5f);
+    notify_player_respawned();   // elas ignoram o jogador e ficam na pose
+    const EnemyType types[] = {EnemyType::Crawler, EnemyType::Stalker, EnemyType::Brute, EnemyType::Alpha};
+    float right = -5.0f;
+    for (const EnemyType type : types) {
+        place_creature(type, offset_from_player(4.0f, right), kNorth);
+        right += right < 0.0f && right > -3.0f ? 4.0f : 3.0f;
+    }
+}
+
+void prepare_combat() {
+    stage(nearest_open_ground(south_of_base(60), 8), 0.0f, 14.0f, 4.2f);
+    set_time_of_day(0.5f);
+    hold_pistol();
+    place_creature(EnemyType::Brute, offset_from_player(9.0f, 2.0f), kNorth);
+    place_creature(EnemyType::Crawler, offset_from_player(8.0f, -3.0f), kNorth);
+    place_creature(EnemyType::Stalker, offset_from_player(12.0f, 5.0f), kNorth);
+}
+
+void shoot_first_creature() {
+    aim_at_first_creature();
+    simulate_key(KEY_E, true);
+}
+
+bool just_fired() { return laser_cooldown_fraction() > 0.85f; }
+
+// ============= Telas =============
+
+void prepare_world_map() {
+    furnish_base();
+    g_minimap.world_map_open = true;
+}
+
+void prepare_build_menu() {
+    prepare_base_day();
+    g_show_build_menu = true;
+}
+
+void prepare_pause() {
+    prepare_base_day();
+    g_state = GameState::Paused;
+}
+
+void prepare_settings() {
+    prepare_base_day();
+    g_state = GameState::Settings;
+}
+
+void prepare_death() {
+    prepare_base_day();
+    g_state = GameState::Dead;
+}
+
+}  // namespace
+
+const std::vector<VerifyScene>& verify_scenes() {
+    static const std::vector<VerifyScene> scenes = {
+        // nome                        o que a imagem mostra                                    preparo
+        {"menu_titulo",                "tela de titulo",                                        prepare_title, nullptr, nullptr, 75, false},
+        {"base_dia",                   "exterior da base com todos os modulos, meio-dia",       prepare_base_day},
+        {"base_noite",                 "a mesma vista, a noite",                                prepare_base_night},
+        {"base_interior",              "saguao central, por dentro",                            prepare_base_interior},
+        {"estufa",                     "estufa produzindo, por dentro",                         prepare_greenhouse},
+        {"montanha_dia",               "a montanha mais imponente, meio-dia",                   prepare_mountain_day},
+        {"montanha_por_do_sol",        "montanha contra o por do sol",                          prepare_mountain_sunset},
+        {"lago",                       "lago de agua liquida mais perto da base",               prepare_lake},
+        {"vulcao",                     "vulcao com lava mais perto da base",                    prepare_volcano},
+        {"areia",                      "campo de areia mais perto da base",                     prepare_sand},
+        {"minerios_perto",             "afloramento com varios minerios, de perto",             prepare_ores},
+        {"personagem_frente",          "rosto e visor do traje, a 3 m",                         prepare_player_front},
+        {"personagem_costas_jetpack",  "costas do traje, voando com o jetpack aceso",           prepare_jetpack, hold_jetpack, jetpack_burning},
+        {"pistola_mira",               "pistola na mao, mirando uma criatura",                  prepare_pistol, aim_at_first_creature},
+        {"criaturas",                  "os 4 tipos lado a lado",                                prepare_creatures},
+        {"combate",                    "criaturas atacando e o tiro da pistola no ar",          prepare_combat, shoot_first_creature, just_fired},
+        {"voo_alto",                   "a base e o lago vistos de 45 m de altura",              prepare_high_flight, hold_jetpack},
+        {"terraformado_dia",           "planeta terraformado: lago, grama e arvores",           prepare_terraformed},
+        {"mapa_mundi",                 "mapa-mundi aberto (tecla M)",                           prepare_world_map},
+        {"menu_construcao",            "menu de construcao (Tab)",                              prepare_build_menu},
+        {"pausa",                      "menu de pausa (ESC)",                                   prepare_pause},
+        {"configuracoes",              "tela de configuracoes",                                 prepare_settings},
+        {"morte",                      "tela de morte",                                         prepare_death},
+    };
+    return scenes;
+}
