@@ -1,0 +1,8 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - fim da campanha</title><body><script src="icones.js"></script><script src="ui.js"></script><script>
+iniciar({ fundo: 'titulo', desenha() {
+  ret(0, 0, UI.VW, UI.VH, COR.tinta, .30); degH(0, 0, 1500, UI.VH, COR.tinta, .92, 0); marca(96, 220, 72, 100); txt('Primeira chuva', 96, 330, { t: TX.titulo }); txt('Marte respira. As cápsulas da Aurora estão descendo.', 96, 376, { t: TX.corpo, c: COR.osso2 });
+  let y = 480; for (const [ic, a, b] of [['capsula', '312 de 312', 'pessoas acordaram'], ['sol', '41', 'sols em Marte'], ['registro', '8 de 8', 'registros da Aurora'], ['cacada', '2 de 3', 'caçadas concluídas']]) { icone(ic, 114, y - 9, 34, COR.lume); const w = txt(a, 152, y, { t: TX.item }); txt(b, 152 + w + 14, y, { t: TX.apoio, c: COR.osso2 }); y += 58; }
+  const x = 900; y = 480; for (const [a, l] of [['FEITO COM', ['raylib']], ['TEXTURAS E ROCHAS', ['Poly Haven', 'ambientCG']], ['TIPOGRAFIA', ['Bahnschrift, Microsoft']]]) { txt(a, x, y, { t: TX.rotulo, esp: 2, c: COR.osso2 }); y += 34; for (const s of l) { txt(s, x, y, { t: TX.corpo }); y += 32; } y += 26; }
+  rodape([['Enter', 'continuar em jogo livre'], ['Esc', 'menu principal']]);
+} });
+</script></body></html>

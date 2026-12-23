@@ -1,0 +1,13 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - exploração</title><body><script src="icones.js"></script><script src="ui.js"></script><script>
+// ?estado=calmo (padrao) | pulso (tecla Q) | elementos | critico
+const E = Q.get('estado') || 'calmo', alvo = [1118, 330];
+const marcas = [{ dx: -324, dy: -275, c: COR.lume }, { dx: -70, dy: -115, borda: false }, { dx: 34, dy: 22, ic: 'marcador', t: 14, c: COR.ambar }];
+iniciar({ fundo: 'dia', mini: 'mini_dia', desenha() {
+  mostrador({ o2: E === 'critico' ? 9 : 82, o2n: E !== 'calmo', yaw: -49.7, marcas });
+  marcadorMundo(...alvo, 425);
+  if (E === 'calmo') { satelites({}); emMaos({ item: 'pedra', qtd: 124 }); }
+  if (E === 'pulso') { planeta({ sol: 6, hora: '10:40', temp: '–41 °C', fase: 'Congelado', terra: 4 }); satelites({ vida: { v: 92, n: 1 }, traje: { v: 78, n: 1 }, agua: { v: 61, n: 1 }, comida: { v: 47, n: 1 }, jato: { v: 100, n: 1 } }); emMaos({ item: 'pedra', qtd: 124, nome: 'Pedra' }); rastreador({ titulo: 'Caixa-preta', obj: 'Alcance a seção de comando da Aurora' }); base({ energia: [312, 500, 5.2], agua: [88, 200, 1.5], oxigenio: [140, 200, 2], comida: [36, 200, -0.8], integridade: 100 }); }
+  if (E === 'elementos') { barraElementos({ rol: 2, sel: 'ferro', qtd: { ferro: 86, cobre: 31, carvao: 12, madeira: 0, areia: 208, gelo: 34 } }); emMaos({}); coleta([{ n: 3, nome: 'Ferro', ic: 'ferro' }, { n: 1, nome: 'Cobre', ic: 'cobre' }]); }
+  if (E === 'critico') { satelites({ vida: 38, traje: 72, agua: 22, jato: 8 }); emMaos({ item: 'pedra', qtd: 124 }); aviso('Oxigênio acabando. A base está a 135 m.', 'critico', COR.sinal); }
+} });
+</script></body></html>
