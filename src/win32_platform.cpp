@@ -13,7 +13,7 @@
 #include "world_slots.h"
 #include "save_load.h"
 #include "frontend_art.h"
-#include "scene_effects.h"
+#include "gfx/gfx.h"
 #include "camera.h"
 #include "prop_meshes.h"
 #include "version.h"
@@ -174,7 +174,7 @@ void unload_game_systems() {
     terrain_mesh_shutdown();
     prop_meshes_shutdown();
     shutdown_frontend_art();
-    shutdown_scene_effects();
+    gfx::shutdown();
     shutdown_game_audio();
     CloseWindow();
 }

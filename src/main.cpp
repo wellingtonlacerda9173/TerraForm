@@ -1,5 +1,5 @@
 #include "raylib_platform.h"
-#include "scene_effects.h"
+#include "gfx/gfx.h"
 #include "math_core.h"
 #include "noise.h"
 #include "blocks.h"
@@ -1235,6 +1235,18 @@ static void render_physics_debug_3d() {
     rlSetLineWidth(1.0f);
 }
 
+// Resolucao interna por nivel de qualidade grafica (GameSettings::graphics_quality).
+static gfx::Options render_options() {
+    constexpr float kScale[] = {0.70f, 0.85f, 1.0f};
+    gfx::Options options;
+    options.enabled = g_lighting.enabled;
+    options.shadows = g_lighting.shadows_enabled;
+    options.scale = kScale[std::clamp(g_settings.graphics_quality, 0, 2)];
+    options.bloom = g_lighting.bloom_intensity;
+    options.vignette = g_lighting.vignette_intensity;
+    return options;
+}
+
 // ============= Rendering =============
 // render_world() loses "static" here for the same reason update_game() does just below in
 // this file: win32_platform.cpp's WinMain() (the win32_platform extraction stage) calls it
@@ -1246,29 +1258,12 @@ void render_world(int win_w, int win_h) {
         return;
     }
     if (!g_world) return;
-    bool scene_effects_active = g_lighting.enabled &&
-        begin_scene_effects(win_w, win_h, g_lighting.bloom_intensity, g_lighting.vignette_intensity);
-
-    // === SETUP 3D ===
-    rlViewport(0, 0, win_w, win_h);
-    rlEnableDepthTest(); // GL_LESS e o depth func padrao da raylib/rlgl, nao precisa setar.
-    // IMPORTANTE: rlglInit() (chamado dentro de InitWindow) habilita GL_CULL_FACE por padrao
-    // (glCullFace(GL_BACK)/glFrontFace(GL_CCW)/glEnable(GL_CULL_FACE) - ver rlgl.h). O jogo
-    // original (OpenGL 1.x fixo) NUNCA usava GL_CULL_FACE em lugar nenhum - toda a geometria
-    // manual deste arquivo/render_primitives.cpp/sky.cpp (glVertex3f/rlVertex3f por face) foi
-    // desenhada sem se preocupar com winding/orientacao consistente, contando com o default
-    // real do OpenGL (culling desabilitado). Sem este disable, ~metade das faces manuais
-    // (chao/paredes do terreno, cubos do player e dos modulos da base, dome do ceu) somem
-    // dependendo do angulo de camera, porque o winding delas nunca foi pensado para culling.
-    rlDisableBackfaceCulling();
-    rlClearColor(13, 15, 20, 255); // 0.05,0.06,0.08 * 255 - cor de fundo inicial (antes do ceu)
-    rlClearScreenBuffers();
-
     // Projecao perspectiva
     rlMatrixMode(RL_PROJECTION);
     rlLoadIdentity();
     float aspect = (float)win_w / (float)win_h;
-    apply_perspective(kCameraFovDegrees, aspect, 0.1f, 2200.0f);
+    constexpr float kNearPlane = 0.1f, kFarPlane = 2200.0f;
+    apply_perspective(kCameraFovDegrees, aspect, kNearPlane, kFarPlane);
 
     // Atualizar camera (target + colisao) para o frame atual
     update_camera_for_frame();
@@ -1376,14 +1371,20 @@ void render_world(int win_w, int win_h) {
     float sky_g = lerp(sky_palette.hz_g, sky_palette.zn_g, 0.35f);
     float sky_b = lerp(sky_palette.hz_b, sky_palette.zn_b, 0.35f);
 
-    // Clear com cor do ceu alienigena
-    rlClearColor((unsigned char)std::clamp((int)(sky_r * 255.0f), 0, 255),
-                 (unsigned char)std::clamp((int)(sky_g * 255.0f), 0, 255),
-                 (unsigned char)std::clamp((int)(sky_b * 255.0f), 0, 255), 255);
-    rlClearScreenBuffers();
+    gfx::View view;
+    view.width = win_w;
+    view.height = win_h;
+    view.eye = {g_camera.position.x, g_camera.position.y, g_camera.position.z};
+    view.focus = {rpos.x, rpy, rpos.y};
+    view.near_plane = kNearPlane;
+    view.far_plane = kFarPlane;
+    gfx::begin_frame(view, gfx::Environment{}, render_options());
+    gfx::begin_scene();
 
     // === RENDERIZAR ELEMENTOS DO CEU (sol, luas, estrelas, anel) ===
     render_alien_sky(g_camera.position.x, g_camera.position.y, g_camera.position.z, g_player.ground_height, day_phase, atmos_factor);
+
+    gfx::begin_pass(gfx::Pass::Opaque);
 
     // === COMPUTAR LIGHTMAP 2D (RTX FAKE) ===
     compute_lightmap();
@@ -3142,7 +3143,7 @@ void render_world(int win_w, int win_h) {
         break;
     }
     
-    if (scene_effects_active) end_scene_effects();
+    gfx::end_frame();
     render_hud(win_w, win_h);
 
     // HUD de combate (painel de ameacas + numeros de dano). Tem que vir DEPOIS de render_hud: e'

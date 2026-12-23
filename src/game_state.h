@@ -97,6 +97,10 @@ struct GameSettings {
     bool lighting_shadows_enabled = true;
     float lighting_bloom_intensity = 0.55f;
     float lighting_vignette_intensity = 0.30f;
+
+    // Baixa, Media, Alta: resolucao interna da cena (ver render_options, main.cpp). g_render_quality
+    // e' outra coisa: o alcance de visao, que o jogo ajusta sozinho pela velocidade da maquina.
+    int graphics_quality = 1;
 };
 
 // ---- Floating collect popup (g_collect_popups vector now owned by game_state.cpp) ----

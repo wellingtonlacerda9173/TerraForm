@@ -245,53 +245,6 @@ void render_hud(int win_w, int win_h) {
     rlMatrixMode(RL_MODELVIEW);
     rlLoadIdentity();
 
-    // === VINHETA (RTX FAKE - efeito cinematico) ===
-    if (g_lighting.enabled && g_lighting.vignette_intensity > 0.0f) {
-        rlSetBlendMode(RL_BLEND_ALPHA);
-
-        // Desenhar vinheta como gradiente radial usando quads
-        float cx = win_w * 0.5f;
-        float cy = win_h * 0.5f;
-        float max_dist = std::sqrt(cx * cx + cy * cy);
-        float vignette_start = g_lighting.vignette_radius * max_dist;
-
-        // Criar overlay de vinheta com gradiente
-        int segments = 32;
-        for (int ring = 0; ring < 8; ++ring) {
-            float inner_r = vignette_start + ring * (max_dist - vignette_start) / 8.0f;
-            float outer_r = vignette_start + (ring + 1) * (max_dist - vignette_start) / 8.0f;
-            float inner_alpha = (float)ring / 8.0f * g_lighting.vignette_intensity;
-            float outer_alpha = (float)(ring + 1) / 8.0f * g_lighting.vignette_intensity;
-
-            // GL_QUAD_STRIP -> RL_QUADS: buffer o par de vertices anterior (outer,inner) e,
-            // a partir da 2a iteracao, emite o quad (prev_outer, prev_inner, cur_inner,
-            // cur_outer) na mesma ordem que a strip original produziria.
-            rlBegin(RL_QUADS);
-            float prev_ox = 0, prev_oy = 0, prev_oa = 0;
-            float prev_ix = 0, prev_iy = 0, prev_ia = 0;
-            bool have_prev = false;
-            for (int i = 0; i <= segments; ++i) {
-                float angle = (float)i / segments * 2.0f * kPi;
-                float cos_a = std::cos(angle);
-                float sin_a = std::sin(angle);
-
-                float ox = cx + outer_r * cos_a, oy = cy + outer_r * sin_a;
-                float ix = cx + inner_r * cos_a, iy = cy + inner_r * sin_a;
-
-                if (have_prev) {
-                    rlColor4f(0.0f, 0.0f, 0.0f, prev_oa); rlVertex2f(prev_ox, prev_oy);
-                    rlColor4f(0.0f, 0.0f, 0.0f, prev_ia); rlVertex2f(prev_ix, prev_iy);
-                    rlColor4f(0.0f, 0.0f, 0.0f, inner_alpha); rlVertex2f(ix, iy);
-                    rlColor4f(0.0f, 0.0f, 0.0f, outer_alpha); rlVertex2f(ox, oy);
-                }
-                prev_ox = ox; prev_oy = oy; prev_oa = outer_alpha;
-                prev_ix = ix; prev_iy = iy; prev_ia = inner_alpha;
-                have_prev = true;
-            }
-            rlEnd();
-        }
-    }
-    
     if (g_hide_hud) return;
 
     // === DEBUG: VISUALIZAR LIGHTMAP ===

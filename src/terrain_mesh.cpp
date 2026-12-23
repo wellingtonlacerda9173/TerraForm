@@ -1,5 +1,6 @@
 #include "terrain_mesh.h"
 
+#include "gfx/gfx.h"
 #include "raylib_platform.h"
 #include "math_core.h"    // Vec3, kPi, clamp01, kHeightScale
 #include "noise.h"        // lerp
@@ -534,6 +535,7 @@ int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radiu
     }
 
     // Passo 2: desenhar tudo que ja tem malha pronta (inclusive as recem-reconstruidas acima).
+    g_terrain_material.shader = gfx::mesh_shader();
     int drawn = 0;
     Matrix identity = { 1,0,0,0,  0,1,0,0,  0,0,1,0,  0,0,0,1 };
     for (const auto& v : visible) {

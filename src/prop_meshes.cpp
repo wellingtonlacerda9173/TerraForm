@@ -1,5 +1,6 @@
 #include "prop_meshes.h"
 
+#include "gfx/gfx.h"
 #include "raylib_platform.h"
 #include "raymath.h"          // MatrixScale/RotateY/Translate/Multiply - unico uso no projeto,
                               // mantido local a este arquivo para nao espalhar os nomes de
@@ -101,6 +102,7 @@ int prop_meshes_render(int player_tile_x, int player_tile_z, int radius) {
     const int r2 = radius * radius;
     const float rpy = get_player_render_y();
     int drawn = 0;
+    g_prop_material.shader = gfx::mesh_shader();
 
     for (int tz = player_tile_z - radius; tz <= player_tile_z + radius; ++tz) {
         for (int tx = player_tile_x - radius; tx <= player_tile_x + radius; ++tx) {

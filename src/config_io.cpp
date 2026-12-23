@@ -836,7 +836,8 @@ static void write_default_game_settings(const std::string& path) {
 "  \"lighting_enabled\": true,\n"
 "  \"lighting_shadows_enabled\": true,\n"
 "  \"lighting_bloom_intensity\": 0.55,\n"
-"  \"lighting_vignette_intensity\": 0.30\n"
+"  \"lighting_vignette_intensity\": 0.30,\n"
+"  \"graphics_quality\": 1\n"
 "}\n";
 }
 
@@ -863,6 +864,9 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     setb("lighting_shadows_enabled", cfg.lighting_shadows_enabled);
     setf("lighting_bloom_intensity", cfg.lighting_bloom_intensity);
     setf("lighting_vignette_intensity", cfg.lighting_vignette_intensity);
+    float quality = (float)cfg.graphics_quality;
+    setf("graphics_quality", quality);
+    cfg.graphics_quality = std::clamp((int)std::lround(quality), 0, 2);
 
     cfg.ui_scale = std::clamp(cfg.ui_scale, 0.75f, 1.5f);
     cfg.camera_sensitivity = std::clamp(cfg.camera_sensitivity, 0.05f, 0.5f);
@@ -941,6 +945,7 @@ void save_game_settings() {
 "  \"lighting_enabled\": " << (g_settings.lighting_enabled ? "true" : "false") << ",\n"
 "  \"lighting_shadows_enabled\": " << (g_settings.lighting_shadows_enabled ? "true" : "false") << ",\n"
 "  \"lighting_bloom_intensity\": " << g_settings.lighting_bloom_intensity << ",\n"
-"  \"lighting_vignette_intensity\": " << g_settings.lighting_vignette_intensity << "\n"
+"  \"lighting_vignette_intensity\": " << g_settings.lighting_vignette_intensity << ",\n"
+"  \"graphics_quality\": " << g_settings.graphics_quality << "\n"
 "}\n";
 }
