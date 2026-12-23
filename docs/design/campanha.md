@@ -1,0 +1,83 @@
+# Campanha
+
+O que transforma o jogo de caixa de areia em jogo com começo, meio e fim. Construir e minerar
+continuam existindo, como meio para cumprir missão.
+
+## Premissa
+
+2147. A nave-colônia **Aurora** traz 312 pessoas em hibernação. Ao entrar em órbita de Marte, um pulso
+vindo da superfície a parte ao meio. A metade com as cápsulas continua em órbita, com energia contada.
+Você, no comando da equipe de superfície, cai com o módulo de pouso perto da base automática. Só há um
+jeito de salvar os 312: tornar o planeta habitável antes que a energia acabe.
+
+O que derrubou a nave é a **Sementeira**: uma usina planetária antiga, enterrada, feita para dar vida a
+Marte e abandonada no meio do trabalho. As criaturas são o sistema de defesa dela. A história leva o
+jogador de vítima do planeta a quem termina o que os antigos começaram.
+
+Vozes no rádio:
+- **LIA**, sistema da base. Precisa, seca, com humor contido. Guia o começo.
+- **Dra. Helena Prado**, geóloga, sobrevivente isolada no Posto Vésper. Curiosa, teimosa, calorosa.
+- **Registros da Aurora**: gravações de quem não sobreviveu, espalhadas pelos destroços.
+
+Tom: aventura séria com respiro. Frases curtas. Sem piada em momento de tensão.
+
+## Missões principais
+
+Cada missão tem mecânica dominante própria e muda algo no mundo. Texto exato das falas fica na tabela
+de dados do código.
+
+| # | Ato | Missão | O que o jogador faz | O que muda |
+|---|---|---|---|---|
+| 1 | I | **Impacto** | Acorda ao lado do módulo caído, pega a pistola nos destroços, anda até a base, religa a energia com um painel solar | Aprende a andar, olhar, interagir, construir |
+| 2 | I | **Fôlego** | Extrai gelo com oxigênio contado, monta extrator de água e gerador de oxigênio | Base sustenta vida |
+| 3 | I | **Caixa-preta** | Conserta o rover, dirige até um pedaço da Aurora, recupera a caixa-preta, escapa de uma emboscada | **Rover** liberado |
+| 4 | I | **A primeira noite** | Religa 3 postes do perímetro e segura 3 ondas até o amanhecer | Projeto da pistola Mk II |
+| 5 | II | **Voz no ruído** | Sobe a montanha mais alta da região e alinha a antena retransmissora | Contato com Helena; mapa revela locais |
+| 6 | II | **Posto Vésper** | Rompe o cerco ao abrigo, traz Helena no rover, constrói o habitat | Helena passa a viver na base |
+| 7 | II | **Respirar fundo** | Instala cargas em 3 fendas vulcânicas, se afasta e detona; liga a fábrica de CO2 | Atmosfera engrossa, céu muda de cor, começam tempestades de poeira |
+| 8 | II | **Sob a areia** | Acha as ruínas dentro da tempestade usando o scanner, ativa 3 obeliscos na ordem dos símbolos, enfrenta um Alfa | Consegue a **Semente**; entende a Sementeira |
+| 9 | III | **O grande degelo** | Finca 3 sondas térmicas no lago congelado e protege cada uma | Gelo vira água líquida, primeiros rios |
+| 10 | III | **O ninho** | Destrói 4 ninhos numa cratera com explosivos e a pistola | Menos criaturas na região |
+| 11 | III | **Coração de fogo** | Sobe o vulcão com o jato, retira o núcleo da cratera com o traje superaquecendo, foge da erupção | Núcleo para os faróis |
+| 12 | IV | **Três faróis** | Leva e ativa 3 terraformadores em pontos distantes; cada um atrai um ataque | Vegetação começa, nuvens |
+| 13 | IV | **O Guardião** | Chefe em 3 fases na entrada da Sementeira | Usina ligada |
+| 14 | IV | **Primeira chuva** | Sai da base sob chuva, vê as cápsulas da Aurora descendo | Fim, créditos, jogo livre continua |
+
+## Atividades secundárias
+
+- **Registros da Aurora**: 8 gravações, uma em cada destroço do mapa. Contam a queda pelo lado de quem
+  estava dentro. Todas reunidas: melhoria do traje.
+- **Caçadas**: 3 Alfas com nome e território marcado. Rendem liga refinada.
+- **Prospecção**: LIA aponta jazidas raras. Rendem cristal e componentes.
+
+## Progressão
+
+- Pistola Mk I -> II -> III (já existe) ganha papel na campanha: II na missão 4, III na 10.
+- Traje: oxigênio, blindagem, jato e térmico, 3 níveis cada, na Oficina.
+- Rover: motor, bateria e blindagem, 2 níveis cada.
+- Dificuldade: Fácil, Normal, Difícil (dano recebido, quantidade de inimigos, consumo de recursos).
+
+## Regras de projeto
+
+1. Toda missão diz **o quê**, **onde** e **por quê** em uma linha. O marcador no mundo e no mapa sempre
+   aponta para a etapa atual.
+2. Nunca pedir "colete 50". Quantidade máxima em missão: 12 de algo que se acha no caminho.
+3. Nenhuma missão pode travar. Construiu antes da hora? Conta. Perdeu o item? Reaparece. Morreu?
+   Volta ao último ponto de controle, no máximo 3 minutos atrás.
+4. Mudança do planeta é evento, não espera: ao fim da missão, clima e céu se transformam em cerca de 60
+   segundos, à vista do jogador.
+5. Depois de combate, trecho calmo. Depois de trecho longo, paisagem que valha a subida.
+6. Fala de rádio nunca trava o controle do jogador, exceto na abertura e no fim, que podem ser puladas.
+7. Duração alvo da campanha: 3 a 4 horas. Missão: 8 a 20 minutos.
+
+## Contratos técnicos
+
+- `src/campaign/`: dados das missões em tabela, separados do motor que os executa.
+- Tipos de etapa: ir até, interagir (segurar), coletar, construir, eliminar, defender (tempo ou ondas),
+  proteger objeto, dirigir, escolher, chefe, cena.
+- Eventos recebidos: construção, eliminação, coleta, interação, entrada em veículo, onda vencida, morte.
+- Locais (`campaign_sites`): calculados a partir do mundo já existente (pico mais alto, destroço, lago,
+  vulcão, área plana), sem depender de gerar mundo novo, e gravados no save.
+- Save versão 13: missão, etapa, contadores, locais, coletáveis, melhorias, rover. Mundos antigos entram
+  na campanha na primeira missão ainda não cumprida; quem já terraformou entra em jogo livre com as
+  missões disponíveis para repetir.
