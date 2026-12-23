@@ -144,7 +144,7 @@ Sons de meteoro, vapor e criaturas seguem como hoje (`audio.h`).
 | Jogo | Tremor de câmera | Desligado, Ligado | Ligado | novo |
 | Jogo | Interface na tela | Automática, Sempre visível | Automática | novo |
 | Jogo | Legendas | Desligadas, Normais, Grandes | Normais | novo |
-| Vídeo | Qualidade gráfica | Baixa, Média, Alta | Média | `g_render_quality` |
+| Vídeo | Qualidade gráfica | Baixa, Média, Alta | Média | novo (em `GameSettings`; `g_render_quality` é o raio de visão adaptativo, outra coisa) |
 | Vídeo | Tela cheia | Não, Sim | Sim | novo |
 | Vídeo | Sincronia vertical | Desligada, Ligada | Ligada | novo |
 | Vídeo | Brilho | 50% a 150%, passo 10% | 100% | `brightness` |
