@@ -433,7 +433,7 @@ bool load_game(const char* path) {
             nw->tiles[i] = (tv < (uint8_t)kBlockTypeCount) ? (Block)tv : Block::Air;
 
             int16_t hh = raw_h[i];
-            nw->heightmap[i] = (int16_t)std::clamp((int)hh, 0, 256);
+            nw->heightmap[i] = (int16_t)std::clamp((int)hh, 0, kMaxTerrainUnits);
         }
     } else {
         // v1..v4: apenas tiles (mundo era "plano").
