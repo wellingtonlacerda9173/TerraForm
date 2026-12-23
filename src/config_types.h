@@ -16,50 +16,13 @@
 // write_default_*_config) and the global instances (g_terrain_cfg, etc.) stay in
 // main.cpp for now — that is a separate later extraction step (config_io / game_state).
 
+// O que da para ajustar no gerador de mundos (src/worldgen/). Vale so' para mundos novos.
 struct TerrainConfig {
-    // NOTA: esses defaults ficavam desatualizados em relacao ao JSON real ha varias sessoes
-    // (so importam no raro caso de escrever E reler o default falharem no mesmo boot) - agora
-    // sincronizados com terrain_config.json/write_default_terrain_config de proposito, ja que
-    // uma dessincronia exatamente assim contribuiu pra uma regressao de terreno nesta sessao.
-    float macro_scale = 0.00045f;
-    float ridge_scale = 0.0032f;
-    float valley_scale = 0.0013f;
-    float detail_scale = 0.0095f;
-    float warp_scale = 0.0022f;
-    float warp_strength = 34.0f;
-
-    float macro_weight = 0.50f;
-    float ridge_weight = 0.62f;
-    float valley_weight = 0.64f;
-    float detail_weight = 0.06f;
-
-    float plateau_level = 0.57f;
-    float plateau_flatten = 0.35f;
-
-    float min_height = 2.0f;
-    float max_height = 130.0f;
-    float sea_height = 20.0f;
-    float snow_height = 98.0f;
-
-    int thermal_erosion_passes = 4;
-    int hydraulic_erosion_passes = 4;
-    int smooth_passes = 2;
-    float erosion_strength = 0.38f;
-    float thermal_talus = 0.021f;
-
-    float temp_scale = 0.0016f;
-    float moisture_scale = 0.0019f;
-    float biome_blend = 0.16f;
-
-    float fissure_scale = 0.0080f;
-    float fissure_depth = 0.060f;
-    float crater_scale = 0.0022f;
-    float crater_depth = 0.11f;
-    float detail_object_density = 0.060f;
-
-    // Rios/vulcoes: quantidade de sementes geradas pro mapa (ver World::gen() Passo 3.5).
-    int river_seed_count = 16;
-    int volcano_seed_count = 5;
+    float sea_height = 20.0f;        // em passos de 0,25 m: abaixo disto o degelo inunda
+    float mountain_height = 185.0f;  // metros do pico mais alto sobre a planicie
+    float volcano_height = 130.0f;
+    float canyon_depth = 76.0f;
+    float ore_coverage = 0.005f;     // fracao das colunas com minerio
 };
 
 struct SkyConfig {
