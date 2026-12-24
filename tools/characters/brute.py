@@ -187,20 +187,21 @@ def paves(m: Bicho):
     molde = elipsoide(a + vec(-0.150, -0.020, -0.075), (0.350, 0.420, 0.400))
     n = unitario((0.80, 0.34, 0.50))
     cima = (0, 1, -0.15)
-    escudo = chanfrar([(-0.215, 0.235), (-0.110, 0.345), (0.120, 0.325), (0.235, 0.205), (0.225, -0.070), (0.105, -0.205), (0.0, -0.265), (-0.115, -0.195), (-0.225, -0.040)], 0.016)
+    escudo = chanfrar([(-0.215, 0.235), (-0.110, 0.345), (0.120, 0.325), (0.235, 0.205), (0.225, -0.060), (0.110, -0.170), (0.0, -0.215), (-0.115, -0.165), (-0.225, -0.030)], 0.016)
     R = base(cima, n)
     eixo_x = R[:, 0]
     nervuras = [quilha(a + eixo_x * s, unitario(eixo_x), 0.030, 0.026) for s in (-0.090, 0.010, 0.110)]
-    m.blindagem("paves", "leg0_hip", molde, janela(a - n * 0.16, n, cima, escudo, 0.6), somar(rampa(a + vec(0, 0.28, 0), (0, -1, 0), 0.50, 0.030, 0.074), *nervuras), 0.050, 0.013, voxel=0.008, peso=1.8, minimo=760,
+    m.blindagem("paves", "leg0_hip", molde, janela(a - n * 0.16, n, cima, escudo, 0.6), somar(rampa(a + vec(0, 0.28, 0), (0, -1, 0), 0.46, 0.040, 0.092), *nervuras), 0.050, 0.013, voxel=0.008, peso=1.8, minimo=760,
                 lascas=0.25, esconder=None, cor=manchado(CASCO, topo=(0.7, 1.2, CASCO_CLARO)))
+    # Gira com a coxa por baixo do pavês: a diferença de altura é a folga da passada.
     baixa = chanfrar([(-0.150, -0.060), (0.170, -0.060), (0.190, -0.180), (0.110, -0.285), (0.0, -0.325), (-0.110, -0.275), (-0.170, -0.180)], 0.018)
     molde2 = elipsoide(a + vec(-0.120, -0.060, -0.060), (0.310, 0.480, 0.330))
-    m.blindagem("paves_baixo", "leg0_upper", molde2, janela(a - n * 0.16, n, cima, baixa, 0.6), somar(rampa(a + vec(0, -0.06, 0), (0, -1, 0), 0.30, 0.004, 0.050), *nervuras[:2]), 0.038, 0.011, voxel=0.008, peso=1.4, minimo=380,
+    m.blindagem("paves_baixo", "leg0_upper", molde2, janela(a - n * 0.16, n, cima, baixa, 0.6), somar(rampa(a + vec(0, -0.06, 0), (0, -1, 0), 0.30, -0.020, 0.026), *nervuras[:2]), 0.030, 0.011, voxel=0.008, peso=1.4, minimo=380,
                 lascas=0.15, esconder=None)
     # Cravos: o que prende a placa ao bicho.
     for i, (x, y) in enumerate(((-0.155, 0.195), (-0.060, 0.265), (0.070, 0.255), (0.175, 0.165))):
         q = pousar(molde, a + eixo_x * x + R[:, 1] * y + R[:, 2] * 0.4, -R[:, 2])[0]
-        m.casca(f"cravo{i}", 0.006, "lado", "leg0_hip", OSSO, manchado(OSSO_VELHO), quina=40, esconder=None).disco(q + R[:, 2] * 0.020, q + R[:, 2] * 0.068, 0.024, 8, 0.010)
+        m.casca(f"cravo{i}", 0.006, "lado", "leg0_hip", OSSO, manchado(OSSO_VELHO), quina=40, esconder=None).disco(q + R[:, 2] * 0.030, q + R[:, 2] * 0.086, 0.024, 8, 0.010)
 
 
 def pata(m, n, pontos, pele_raiz, raios, frente_calha, dedos, larga):
@@ -208,8 +209,8 @@ def pata(m, n, pontos, pele_raiz, raios, frente_calha, dedos, larga):
     e = m.esq
     a, b, c, d = pontos
     u, v, w = b - a, c - b, d - c
-    pele = corrente(e, [n + "_hip", n + "_upper", n + "_lower", n + "_foot"], [0.09, 0.085, 0.055])
-    linha = curva([pele_raiz, a, a + u * 0.45, b - u * 0.10, b + v * 0.08, b + v * 0.50, c, c + w * 0.35], 18)
+    pele = corrente(e, [n + "_hip", n + "_upper", n + "_lower", n + "_foot"], [0.15, 0.085, 0.055])
+    linha = curva([pele_raiz, a, a + u * 0.45, b - u * 0.10, b + v * 0.08, b + v * 0.50, c, c + w * 0.35], 21)
     m.varrida(f"{n}_carne", pele, linha, feixes(14, 4, 0.07, 0.5), raios, (0, 0, 1), CARNE, manchado(MUSCULO), quina=75, esconder=None)
     lo = Eixo(b, c, frente_calha)
     r = larga
