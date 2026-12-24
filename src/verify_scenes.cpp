@@ -343,7 +343,7 @@ void prepare_mining() {
     const Spot beside{block.x + std::clamp(world_to_tile(g_player.pos.x) - block.x, -1, 1),
                       block.z + std::clamp(world_to_tile(g_player.pos.y) - block.z, -1, 1)};
     stage(beside, heading_between(beside, block), 16.0f, 3.0f);
-    orbit_camera(-120.0f);
+    orbit_camera(110.0f);
     set_time_of_day(0.5f);
 }
 void mine_ahead() {
