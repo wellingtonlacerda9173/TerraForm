@@ -1061,6 +1061,7 @@ void draw_shot_glows() {
     const WeaponTier& wt = cur_tier();
     if (g_laser_trace_timer > 0.0f) {
         const float alpha = clamp01(g_laser_trace_timer / wt.trace_duration);
+        g_laser_trace_a = get_weapon_muzzle_pos();      // o cano se mexe com o recuo
         render_beam_3d(g_laser_trace_a, g_laser_trace_b, wt.beam_halo_w, wt.halo_r, wt.halo_g, wt.halo_b, alpha * 0.38f);
         render_beam_3d(g_laser_trace_a, g_laser_trace_b, wt.beam_core_w, wt.core_r, wt.core_g, wt.core_b, alpha * 0.9f);
     }

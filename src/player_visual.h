@@ -18,5 +18,4 @@ struct PlayerLights {
 };
 PlayerLights player_visual_lights();
 
-// Milissegundos de CPU por quadro com pose e desenho do jogador, em média, desde a última leitura.
-double player_visual_take_cpu_ms();
+float player_visual_stride();           // fase do passo, 0..1; 0 = o pé esquerdo toca o chão

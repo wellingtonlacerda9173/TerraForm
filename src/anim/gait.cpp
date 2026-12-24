@@ -31,6 +31,16 @@ Vector3 tip_on_heel(const Foot& foot, Vector3 at, float heel) {
 
 }  // namespace
 
+float Foot::toe_pitch() const {
+    if (pitch <= 0.0f) return pitch;
+    return planted ? 0.0f : pitch*(1.0f - load)*(1.0f - smooth(0.6f, 0.9f, swing));
+}
+
+// De frente pousa o calcanhar; de costas, a ponta; de lado, o pé inteiro.
+float Gait::touchdown_pitch() const {
+    return -m_spec.heel_strike*m_ahead*(m_ahead > 0.0f ? 1.0f - 0.7f*m_run : 1.3f);
+}
+
 Vector3 Gait::home(int i, Vector3 body, float yaw) const {
     const Vector3 h = m_spec.home[i], f = heading(yaw);
     return {body.x + h.x*f.z + h.z*f.x, body.y, body.z - h.x*f.x + h.z*f.z};
@@ -41,7 +51,7 @@ void Gait::ground_foot(Vector3& at, float body_y, GroundHeight ground) const {
     at.y = std::fabs(y - body_y) <= m_spec.max_climb ? y : body_y;
 }
 
-void Gait::feel_slope(Foot& foot, GroundHeight ground) const {
+void Gait::feel_slope(Foot& foot, GroundHeight ground, float blend) const {
     const Vector3 f = heading(foot.yaw), at = foot.plant;
     constexpr float kToe = 0.06f, kSide = 0.05f;
     const float length = m_spec.heel + kToe;
@@ -50,8 +60,8 @@ void Gait::feel_slope(Foot& foot, GroundHeight ground) const {
     // Mais que isto é quina de degrau, não ladeira: o pé fica reto.
     const float pitch = std::fabs(rise) < 0.75f*length ? std::atan2(rise, length)*RAD2DEG : 0.0f;
     const float roll = std::fabs(tilt) < 1.2f*kSide ? std::atan2(tilt, 2.0f*kSide)*RAD2DEG : 0.0f;
-    foot.slope_pitch += (pitch - foot.slope_pitch)*0.35f;
-    foot.slope_roll += (roll - foot.slope_roll)*0.35f;
+    foot.slope_pitch += (pitch - foot.slope_pitch)*blend;
+    foot.slope_roll += (roll - foot.slope_roll)*blend;
 }
 
 void Gait::lift(Foot& foot, bool timed) {
@@ -63,13 +73,12 @@ void Gait::lift(Foot& foot, bool timed) {
     foot.from_pitch = std::max(foot.pitch, 0.0f);
 }
 
-void Gait::land(Foot& foot, Vector3 at, float yaw, GroundHeight ground) {
+void Gait::land(Foot& foot, Vector3 at, float yaw) {
     foot.plant = at;
     foot.yaw = yaw;
     foot.planted = true;
     foot.timed = false;
     foot.swing = 0.0f;
-    feel_slope(foot, ground);
 }
 
 void Gait::reset(Vector3 body, float yaw, GroundHeight ground) {
@@ -78,7 +87,8 @@ void Gait::reset(Vector3 body, float yaw, GroundHeight ground) {
         foot = {};
         Vector3 at = home(i, body, yaw);
         ground_foot(at, body.y, ground);
-        land(foot, at, yaw, ground);
+        land(foot, at, yaw);
+        feel_slope(foot, ground, 1.0f);
         foot.position = at;
     }
     m_body = body;
@@ -92,18 +102,22 @@ void Gait::advance_swing(int i, Vector3 target, float yaw, float body_y, GroundH
     const float scale = m_spec.leg/kLegReference;
     const float gait = foot.timed ? 0.0f : 1.0f, s = foot.swing, e = smooth(0.0f, 1.0f, s);
 
-    const float height = scale*(0.055f + gait*(0.02f*m_moving + 0.17f*m_run));
+    // Só quem corre para a frente recolhe o calcanhar; de lado e de costas o pé vai rente ao chão.
+    const float tuck = std::clamp(0.25f + 0.75f*m_ahead, 0.15f, 1.0f);
+    const float height = scale*(0.055f + gait*tuck*(0.02f*m_moving + 0.17f*m_run));
     foot.yaw = foot.from_yaw + angle_delta(foot.from_yaw, yaw)*e;
-    const float peak = m_spec.push_off*(foot.timed ? 14.0f : 40.0f + 34.0f*m_run);
-    const float strike = -gait*m_spec.heel_strike*(1.0f - 0.7f*m_run);
+    const float peak = m_spec.push_off*(foot.timed ? 14.0f : tuck*(40.0f + 34.0f*m_run));
+    const float strike = gait*touchdown_pitch();
     foot.pitch = s < 0.3f ? foot.from_pitch + (peak - foot.from_pitch)*smooth(0.0f, 0.3f, s)
                           : peak + (strike - peak)*smooth(0.3f, 0.95f, s);
 
     Vector3 at = Vector3Lerp(foot.from, target, e);
     at.y = std::max(at.y, std::min(ground(at.x, at.z), body_y + m_spec.max_climb));
-    at.y += height*std::sin(PI*std::pow(s, 0.8f));
+    // A ponta aponta para baixo no começo do passo: o pé sobe o bastante para ela não raspar.
+    const float tip = m_spec.toe*std::sin(std::max(foot.toe_pitch(), 0.0f)*DEG2RAD);
+    at.y += std::max(height*std::sin(PI*std::pow(s, 0.8f)), tip);
     foot.position = tip_on_heel(foot, at, m_spec.heel);
-    if (s >= 1.0f) land(foot, target, yaw, ground);
+    if (s >= 1.0f) land(foot, target, yaw);
 }
 
 void Gait::update(float dt, Vector3 body, float yaw, GroundHeight ground, bool sliding) {
@@ -126,13 +140,13 @@ void Gait::update(float dt, Vector3 body, float yaw, GroundHeight ground, bool s
     // De lado e de costas o passo é mais curto: as pernas não se cruzam.
     const Vector3 front = heading(yaw);
     const Vector3 way = marching ? Vector3Scale(m_velocity, 1.0f/m_speed) : front;
-    const float ahead = Vector3DotProduct(way, front);
-    const float shorten = (ahead < 0.0f ? 0.78f : 1.0f)*(0.62f + 0.38f*std::fabs(ahead));
+    const float ahead = m_ahead = Vector3DotProduct(way, front);
+    const float shorten = (ahead < 0.0f ? 0.72f : 1.0f)*(0.62f + 0.38f*std::fabs(ahead));
     const float walk_stride = 0.62f + 0.55f*pace, run_stride = 1.20f + 0.36f*pace;
     m_stride = scale*shorten*(walk_stride + (run_stride - walk_stride)*m_run);
     const float stance = scale*shorten*(0.34f + 0.36f*std::min(pace/1.4f, 1.0f) + 0.04f*m_run);
     m_duty = std::clamp(stance/m_stride, 0.16f, 0.70f);
-    const float reach_ahead = stance*(0.46f - 0.09f*ahead);
+    const float reach_ahead = stance*(0.41f - 0.04f*ahead);
 
     if (starting) {
         // Sai com o pé que ficou mais para trás.
@@ -172,6 +186,7 @@ void Gait::update(float dt, Vector3 body, float yaw, GroundHeight ground, bool s
             }
         }
 
+        foot.load = approach_value(foot.load, foot.planted ? 1.0f : 0.0f, 0.02f, dt);
         if (!foot.planted) {
             Vector3 target = rest;
             if (foot.timed || !marching) {
@@ -195,16 +210,16 @@ void Gait::update(float dt, Vector3 body, float yaw, GroundHeight ground, bool s
             if (marching && !swing_time) {
                 const float u = p/m_duty, rise = 0.50f - 0.10f*m_run;
                 const float fraction = std::clamp((u - rise)/(1.0f - rise), 0.0f, 1.0f);
-                pitch = m_spec.push_off*(34.0f + 18.0f*m_run)*fraction*fraction*std::max(0.35f, ahead);
-                if (ahead > 0.0f) pitch -= m_spec.heel_strike*(1.0f - 0.7f*m_run)*(1.0f - smooth(0.0f, 0.18f, u));
+                pitch = m_spec.push_off*(34.0f + 18.0f*m_run)*fraction*fraction*std::max(0.25f, ahead);
+                pitch += touchdown_pitch()*(1.0f - smooth(0.0f, ahead > 0.0f ? 0.18f : 0.40f, u));
             }
             foot.pitch = approach_value(foot.pitch, pitch, marching ? 0.006f : 0.04f, dt);
+            feel_slope(foot, ground, ease_rate(0.012f, dt));
             foot.position = tip_on_heel(foot, foot.plant, m_spec.heel);
         } else {
             foot.slope_pitch = approach_value(foot.slope_pitch, 0.0f, 0.06f, dt);
             foot.slope_roll = approach_value(foot.slope_roll, 0.0f, 0.06f, dt);
         }
-        foot.load = approach_value(foot.load, foot.planted ? 1.0f : 0.0f, 0.02f, dt);
     }
 }
 

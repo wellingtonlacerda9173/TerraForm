@@ -6,7 +6,7 @@ namespace anim {
 namespace {
 
 constexpr float kTeleport = 1.5f;
-constexpr float kStandDrop = 0.022f;        // ninguém fica de pé com o joelho travado
+constexpr float kStandDrop = 0.012f;        // ninguém fica de pé com o joelho travado
 constexpr float kLegReach = 0.985f;         // parcela da perna esticada que o quadril pode exigir
 constexpr float kDeathKneel = 0.55f, kDeathFall = 1.25f;    // segundos
 
@@ -69,6 +69,7 @@ bool Biped::setup(const Skeleton& skeleton) {
     }
     spec.leg = m_side[0].leg.length;
     spec.heel = 0.247f*spec.leg;
+    spec.toe = 0.16f*spec.leg;
     m_gait.setup(spec);
 
     const Socket* grip = skeleton.socket("socket_weapon_r");
@@ -107,8 +108,8 @@ bool Biped::setup(const Skeleton& skeleton) {
         {"pelvis", {8, 0, 0}}, {"spine", {4, 0, 0}}, {"head", {-10, 0, 0}},
         {"thigh_l", {30, 0, 9}}, {"shin_l", {-52, 0, 0}}, {"foot_l", {-24, 0, 0}},
         {"thigh_r", {30, 0, -9}}, {"shin_r", {-52, 0, 0}}, {"foot_r", {-24, 0, 0}},
-        {"upperarm_l", {34, 0, 26}}, {"forearm_l", {44, 0, 0}},
-        {"upperarm_r", {34, 0, -26}}, {"forearm_r", {44, 0, 0}}});
+        {"upperarm_l", {16, 0, 12}}, {"forearm_l", {46, 0, 0}},
+        {"upperarm_r", {16, 0, -12}}, {"forearm_r", {46, 0, 0}}});
     m_glide = make_pose(skeleton, {
         {"spine", {-5, 0, 0}}, {"chest", {-6, 0, 0}}, {"neck", {-22, 0, 0}}, {"head", {-30, 0, 0}},
         {"thigh_l", {2, 0, 0}}, {"shin_l", {-12, 0, 0}}, {"foot_l", {-46, 0, 0}},
@@ -122,7 +123,7 @@ bool Biped::setup(const Skeleton& skeleton) {
         {"spine", {-4, 6, 0}}, {"chest", {-3, 5, 0}}, {"neck", {-6, 0, 0}}, {"head", {-6, 24, 0}},
         {"thigh_l", {6, 0, 8}}, {"shin_l", {-20, 0, 0}}, {"foot_l", {-50, 0, 0}},
         {"thigh_r", {-2, 0, -5}}, {"shin_r", {-8, 0, 0}}, {"foot_r", {-52, 0, 0}},
-        {"upperarm_l", {18, 0, 66}}, {"forearm_l", {74, 0, 0}}, {"upperarm_r", {-8, 0, 6}}, {"forearm_r", {10, 0, 0}}});
+        {"upperarm_l", {6, 0, 86}}, {"forearm_l", {22, 0, 0}}, {"upperarm_r", {-8, 0, 6}}, {"forearm_r", {10, 0, 0}}});
     m_skeleton = &skeleton;
     reset();
     return true;
@@ -132,12 +133,13 @@ void Biped::reset() { m_fresh = true; }
 
 void Biped::recoil(float strength) { m_kick.velocity += 26.0f*strength; }
 
-void Biped::strike(float strength) { m_kick.velocity += 9.0f*strength; }
+void Biped::strike(float strength) { m_kick.velocity += 17.0f*strength; }
 
 void Biped::hurt(Vector3 direction, float strength) {
     const Vector3 front = heading(m_yaw);
-    m_hit_pitch.velocity += 260.0f*strength*(direction.x*front.x + direction.z*front.z);
-    m_hit_roll.velocity += 220.0f*strength*(direction.z*front.x - direction.x*front.z);
+    m_hit_pitch.velocity += 620.0f*strength*(direction.x*front.x + direction.z*front.z);
+    m_crouch.velocity += 0.7f*strength;
+    m_hit_roll.velocity += 520.0f*strength*(direction.z*front.x - direction.x*front.z);
 }
 
 Joint Biped::socket(const char* name) const {
@@ -281,7 +283,7 @@ void Biped::pose_ground(float) {
         const float out = i == 0 ? 1.0f : -1.0f;
         const float swing = -out*cycle;                                                 // 1: este braço à frente
         const float amplitude = moving*(17.0f + 19.0f*run);
-        const float elbow = moving*(10.0f + 58.0f*run) + moving*(7.0f + 12.0f*run)*swing + 30.0f*m_crouch.value;
+        const float elbow = moving*(10.0f + 52.0f*run) + moving*(7.0f + 3.0f*run)*swing + 30.0f*m_crouch.value;
         rotate(m_pose, side.clavicle, {moving*(3.0f + 4.0f*run)*swing, 0.0f, 0.0f});
         rotate(m_pose, side.arm.upper, {amplitude*swing - 9.0f*moving*run + 0.8f*breath, 0.0f,
                                         out*(3.0f*moving + 60.0f*m_crouch.value + 26.0f*m_slide + 0.5f*breath)});
@@ -391,7 +393,7 @@ void Biped::place_body(const BipedInput& input) {
     if (m_dead_time > 0.0f) {
         const float kneel = smooth(0.0f, kDeathKneel, m_dead_time);
         const float t = std::clamp((m_dead_time - kDeathKneel)/(kDeathFall - kDeathKneel), 0.0f, 1.0f);
-        shift = Vector3Lerp(shift, Vector3Lerp({0.0f, -0.43f, 0.0f}, {0.0f, -0.74f, 0.16f}, t*t), kneel);
+        shift = Vector3Lerp(shift, Vector3Lerp({0.0f, -0.43f, 0.0f}, {0.0f, -0.79f, 0.16f}, t*t), kneel);
     }
     Joint& pelvis = m_pose.local[m_pelvis];
     pelvis.position = Vector3Add(m_skeleton->rest.local[m_pelvis].position, shift);
@@ -430,8 +432,7 @@ void Biped::place_legs() {
         const Foot& foot = m_gait.foot(i);
         const Quaternion level = QuaternionMultiply(turn_y(foot.yaw), QuaternionMultiply(turn_x(-foot.slope_pitch), turn_z(foot.slope_roll)));
         foot_turn[i] = QuaternionMultiply(level, turn_x(foot.pitch));
-        // Calcanhar no ar com o pé apoiado: os dedos continuam deitados no chão.
-        toe_turn[i] = foot.pitch > 0.0f ? QuaternionMultiply(level, turn_x(foot.pitch*(1.0f - foot.load))) : foot_turn[i];
+        toe_turn[i] = QuaternionMultiply(level, turn_x(foot.toe_pitch()));
         const Vector3 up = Vector3RotateByQuaternion({0.0f, m_ball_height, 0.0f}, toe_turn[i]);
         const Vector3 ball = Vector3Add(Vector3Subtract(foot.position, m_origin), up);
         ankle[i] = Vector3Add(ball, Vector3RotateByQuaternion(m_side[i].ankle_from_ball, foot_turn[i]));
@@ -478,13 +479,13 @@ void Biped::hold(const BipedInput& input) {
     const Vector3 aside = Vector3Normalize(Vector3CrossProduct(aim, up));        // para a direita
     const Vector3 above = Vector3CrossProduct(aside, aim);
 
-    const float forward = mix(0.43f, 0.30f, m_two_handed) - 0.055f*m_kick.value;
+    const float forward = mix(0.43f, 0.30f, m_two_handed) - 0.10f*m_kick.value;
     Vector3 grip = Vector3Add(center, Vector3Scale(aim, forward));
-    grip = Vector3Add(grip, Vector3Scale(above, mix(-0.03f, -0.24f, m_two_handed) + 0.012f*m_kick.value));
+    grip = Vector3Add(grip, Vector3Scale(above, mix(-0.03f, -0.24f, m_two_handed) + 0.03f*m_kick.value));
     grip = Vector3Add(grip, Vector3Scale(aside, mix(0.045f, 0.12f, m_two_handed)));
     if (input.raised) aim = Vector3Normalize(Vector3Subtract(target, grip));
     if (Vector3DotProduct(aim, chest) < 0.1f) aim = chest;
-    aim = Vector3Normalize(Vector3Add(aim, Vector3Scale(above, mix(0.16f, 0.02f, m_two_handed)*m_kick.value)));
+    aim = Vector3Normalize(Vector3Add(aim, Vector3Scale(above, mix(0.42f, 0.05f, m_two_handed)*m_kick.value)));
 
     Pose arms = m_pose;
     Joint world[kMaxBones];

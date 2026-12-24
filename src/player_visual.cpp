@@ -16,8 +16,6 @@
 #include "session_state.h"
 #include "world.h"
 
-#include <chrono>
-
 extern PlayerVisualConfig g_player_visual_cfg;
 extern int g_target_x, g_target_y;          // bloco sob a mira
 extern float g_player_oxygen, g_temperature;
@@ -41,14 +39,6 @@ struct Visual {
 };
 Visual s_visual;
 SESSION_STATE(s_visual);
-
-double s_cpu_ms = 0.0;
-int s_cpu_frames = 0;
-
-struct CpuTimer {
-    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-    ~CpuTimer() { s_cpu_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(); }
-};
 
 Vector3 to_vector3(const Vec3& v) { return {v.x, v.y, v.z}; }
 
@@ -195,12 +185,11 @@ void player_visual_load() {
 
 void player_visual_unload() {
     s_model.unload();
+    unload_gear();
     gfx::shutdown_models();
 }
 
 void player_visual_update() {
-    const CpuTimer timer;
-    ++s_cpu_frames;
     if (!s_model.ready()) return;
     // O relógio recomeça quando uma cena nova da verificação começa: aí não há quadro anterior.
     const double now = game_time();
@@ -220,7 +209,6 @@ void player_visual_update() {
 }
 
 void player_visual_draw(gfx::Pass pass) {
-    const CpuTimer timer;
     rlSetTexture(rlGetTextureIdDefault());
     draw_body(pass);
     if (!s_model.ready()) return;
@@ -228,8 +216,8 @@ void player_visual_draw(gfx::Pass pass) {
     const bool pistol = holding_pistol(), tool = !pistol && s_visual.tool > 0.35f;
     const float fuel = clamp01(g_player.jetpack_fuel/100.0f);
     if (pass != gfx::Pass::Transparent) {
-        if (pistol) draw_pistol(at("socket_weapon_r"));
-        if (tool) draw_tool(at("socket_tool_r"), s_visual.drill_angle);
+        if (pistol) draw_pistol(pass, at("socket_weapon_r"));
+        if (tool) draw_tool(pass, at("socket_tool_r"), s_visual.drill_angle);
         if (pass == gfx::Pass::Shadow) return;
         // Verde com combustível, vermelha piscando quando acaba.
         const bool fuel_ok = g_player.jetpack_fuel > 15.0f;
@@ -238,7 +226,14 @@ void player_visual_draw(gfx::Pass pass) {
         return;
     }
 
+    // Sem olhar o combustível: a rajada de pouso liga o propulsor mesmo com o tanque vazio, e é aí que o
+    // jogador mais espera ver a chama (defeito já relatado por ele).
+    const char* const nozzles[] = {"socket_nozzle_l", "socket_nozzle_r"};
+    const bool burning = g_player.jetpack_active;
+    const float phase = g_player.jetpack_flame_anim;
     draw_ground_marks();
+    for (const char* nozzle : nozzles)
+        if (burning) draw_flame(at(nozzle), phase, g_player.landing_assist_active);
     gfx::begin_glow();
     const float lamp = std::clamp(g_player_visual_cfg.headlamp_intensity, 0.0f, 2.0f);
     draw_headlamp_glow(at("socket_headlamp_l"), lamp);
@@ -246,12 +241,8 @@ void player_visual_draw(gfx::Pass pass) {
     if (pistol) draw_pistol_glow(at("socket_weapon_r"));
     if (tool && g_player.is_mining)
         draw_tool_glow(at("socket_tool_r"), s_visual.cut, clamp01(0.45f + 2.6f*g_player.mine_anim)*s_visual.tool);
-    // Sem olhar o combustível: a rajada de pouso liga o propulsor mesmo com o tanque vazio, e é aí que o
-    // jogador mais espera ver a chama (defeito já relatado por ele).
-    if (g_player.jetpack_active) {
-        draw_flame_glow(at("socket_nozzle_l"), g_player.jetpack_flame_anim, g_player.landing_assist_active);
-        draw_flame_glow(at("socket_nozzle_r"), g_player.jetpack_flame_anim, g_player.landing_assist_active);
-    }
+    for (const char* nozzle : nozzles)
+        if (burning) draw_flame_glow(at(nozzle), phase, g_player.landing_assist_active);
     gfx::end_glow();
 }
 
@@ -276,12 +267,7 @@ PlayerLights player_visual_lights() {
     return lights;
 }
 
-double player_visual_take_cpu_ms() {
-    const double mean = s_cpu_frames ? s_cpu_ms/s_cpu_frames : 0.0;
-    s_cpu_ms = 0.0;
-    s_cpu_frames = 0;
-    return mean;
-}
+float player_visual_stride() { return s_visual.body.gait().phase(); }
 
 // Ponta do cano: é de onde sai o traço do tiro (creatures.cpp).
 Vec3 get_weapon_muzzle_pos() {

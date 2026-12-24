@@ -22,9 +22,10 @@ struct GaitSpec {
     Vector3 home[kMaxFeet] = {};            // planta do pé em repouso, no espaço do personagem
     float offset[kMaxFeet] = {};            // atraso no ciclo, 0..1
     float heel = 0.17f;                     // da planta ao calcanhar
+    float toe = 0.13f;                      // da planta à ponta, com folga para não raspar
     float leg = 0.81f;                      // comprimento da perna: todas as medidas saem dele
     float max_climb = 0.45f;                // degrau maior que isto é parede, não chão
-    float heel_strike = 16.0f;              // graus; 0 para quem pisa com a ponta
+    float heel_strike = 16.0f;              // graus; 0 para quem pisa com o pé reto
     float push_off = 1.0f;                  // quanto o calcanhar sobe no fim do apoio
 };
 
@@ -36,6 +37,10 @@ struct Foot {
     float slope_pitch = 0.0f, slope_roll = 0.0f;    // inclinação do chão sob o pé
     bool planted = true;
     float load = 1.0f;                      // 0 no ar, 1 apoiado: quem segura o corpo
+
+    // Com o calcanhar no ar os dedos continuam deitados no chão; soltam-se quando o pé sai e voltam a
+    // ficar deitados antes de ele pousar.
+    float toe_pitch() const;
 
     Vector3 from{};                         // de onde saiu o passo em curso
     float from_yaw = 0.0f, from_pitch = 0.0f;
@@ -64,15 +69,17 @@ public:
 private:
     Vector3 home(int i, Vector3 body, float yaw) const;
     void ground_foot(Vector3& at, float body_y, GroundHeight ground) const;
-    void feel_slope(Foot& foot, GroundHeight ground) const;
+    void feel_slope(Foot& foot, GroundHeight ground, float blend) const;
+    float touchdown_pitch() const;
     void lift(Foot& foot, bool timed);
-    void land(Foot& foot, Vector3 at, float yaw, GroundHeight ground);
+    void land(Foot& foot, Vector3 at, float yaw);
     void advance_swing(int i, Vector3 target, float yaw, float body_y, GroundHeight ground);
 
     GaitSpec m_spec;
     std::array<Foot, kMaxFeet> m_feet;
     Vector3 m_body{}, m_velocity{};
     float m_phase = 0.0f, m_duty = 0.6f, m_stride = 1.0f, m_speed = 0.0f, m_run = 0.0f, m_moving = 0.0f;
+    float m_ahead = 1.0f;                           // 1 de frente, 0 de lado, -1 de costas
 };
 
 }  // namespace anim
