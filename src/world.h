@@ -35,7 +35,21 @@ constexpr int kMaxTerrainUnits = 4000;
 void terrain_mesh_mark_dirty(int tile_x, int tile_y);
 void report_world_loading(const char* message, float progress);
 
+// Numero de cada World vivo; copia tambem ganha o seu. Quem guarda malha percebe a troca de mundo por
+// aqui: o endereco nao serve, porque o novo pode nascer onde o antigo morreu.
+struct WorldIdentity {
+    WorldIdentity() : number(next()) {}
+    WorldIdentity(const WorldIdentity&) : number(next()) {}
+    WorldIdentity& operator=(const WorldIdentity&) { number = next(); return *this; }
+    unsigned long long number;
+
+private:
+    static unsigned long long next();
+};
+
 struct World {
+    WorldIdentity identity;
+
     // Empilhamento de blocos construidos (torres/paredes) - aditivo sobre o modelo de
     // heightmap+objeto-unico existente, ver plano salvo em
     // C:\Users\9173\.claude\plans\quero-refatorar-todo-o-serene-kazoo.md. Cada coluna pode

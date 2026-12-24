@@ -1,0 +1,443 @@
+#include "terrain/terrain.h"
+
+#include "game_clock.h"
+#include "gfx/gl.h"
+#include "terrain/materials.h"
+#include "terrain/schedule.h"
+#include "terrain/workers.h"
+#include "world.h"
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <optional>
+
+namespace terrain {
+namespace {
+
+// Onde cada nível termina, em metros, por qualidade. O seguinte começa pelo menos 45 m (a diagonal de um
+// bloco) depois do começo do deslize: assim os dois lados de uma borda têm a mesma altura.
+struct Ranges { float end[kLevels - 1]; };
+constexpr Ranges kRanges[] = {{{48, 100, 200, 350}}, {{64, 128, 256, 550}}, {{80, 160, 320, 800}}};
+constexpr float kBlockDiagonal = 46.0f;
+constexpr float kAhead = 48.0f;             // monta a malha de perto antes de precisar dela
+constexpr float kKeep = 96.0f;              // e só a larga bem depois
+constexpr int kUploadsPerFrame = 2;
+constexpr int kInFlight = 8, kInFlightLoading = 96;
+
+struct Cell {
+    float low = 0.0f, high = 0.0f;
+    int slot = -1;                          // na malha de perto
+};
+
+// Faixas de um desenho múltiplo, uma por nível.
+struct Batch {
+    std::vector<int> counts, bases;
+    std::vector<const void*> offsets;
+    void clear() { counts.clear(); bases.clear(); offsets.clear(); }
+};
+
+struct IndexRange { int first = 0, count = 0, surface_count = 0; };
+
+class Renderer {
+public:
+    Renderer() : m_workers(std::clamp((int)std::thread::hardware_concurrency() - 1, 2, 7)) {}
+    ~Renderer();
+
+    void mark_dirty(int tx, int tz) { m_schedule.mark_dirty(tx, tz); }
+    void update(const World& world, Vector3 eye, const Look& look);
+    void draw(gfx::Pass pass);
+    Stats stats;
+
+private:
+    void adopt(const World& world);
+    void create_buffers();
+    void create_maps(int width, int height);
+    void resize_detail(int quality);
+    void release_far_detail(Vec2 eye);
+    int free_slot(Vec2 eye);
+    void submit(const World& world, Vec2 eye, int limit);
+    void accept(const Result& result, Vec2 eye);
+    void write_maps(int block, const Maps& maps);
+    void flush_staging();
+    void select(const float (&copy)[4]);
+    int level_of(const Cell& cell, float x, float z) const;
+    float detail_radius() const { return kRanges[m_look.quality].end[kFineLevels - 1] + kAhead; }
+
+    Workers m_workers;
+    Schedule m_schedule;
+    std::optional<unsigned long long> m_identity;
+    std::vector<Cell> m_cells;
+    std::vector<int> m_free_slots;
+    int m_slots = 0, m_quality = -1;
+    Look m_look;
+    Vector3 m_eye{};
+
+    Materials m_materials;
+    Program m_ground, m_shadow, m_plain;
+    bool m_loaded = false, m_textured = false;
+    unsigned m_vertex_arrays[2] = {}, m_buffers[2] = {}, m_indices = 0;     // [0] perto, [1] longe
+    unsigned m_maps[3] = {}, m_floor = 0;
+    int m_map_width = 0, m_map_height = 0;
+    std::vector<uint32_t> m_staging[3][kMapMips];       // mundo recém-carregado: sobe de uma vez só
+    std::vector<uint8_t> m_staging_floor;
+    IndexRange m_ranges[kLevels];
+    Batch m_batches[kLevels];
+};
+
+std::unique_ptr<Renderer> s_renderer;
+Stats s_last_stats;
+
+void describe_vertices(unsigned vertex_array, unsigned buffer, unsigned indices) {
+    glBindVertexArray(vertex_array);
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(GroundVertex), (const void*)offsetof(GroundVertex, y));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(GroundVertex), (const void*)offsetof(GroundVertex, normal));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof(GroundVertex), (const void*)offsetof(GroundVertex, gx));
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
+    glBindVertexArray(0);
+}
+
+Renderer::~Renderer() {
+    glDeleteVertexArrays(2, m_vertex_arrays);
+    glDeleteBuffers(2, m_buffers);
+    glDeleteBuffers(1, &m_indices);
+    glDeleteTextures(3, m_maps);
+    glDeleteTextures(1, &m_floor);
+    m_materials.unload();
+    for (Program* program : {&m_ground, &m_shadow, &m_plain}) program->unload();
+}
+
+void Renderer::create_buffers() {
+    std::vector<uint16_t> indices;
+    for (int level = 0; level < kLevels; ++level) {
+        const bool fine = level < kFineLevels;
+        const Topology topology = make_topology(fine ? kFineCells : kFarCells, 1 << (fine ? level : level - kFineLevels));
+        m_ranges[level] = {(int)indices.size(), (int)topology.indices.size(), topology.surface_count};
+        indices.insert(indices.end(), topology.indices.begin(), topology.indices.end());
+    }
+    glGenBuffers(1, &m_indices);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_indices);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(indices.size()*sizeof(uint16_t)), indices.data(), GL_STATIC_DRAW);
+    glGenBuffers(2, m_buffers);
+    glGenVertexArrays(2, m_vertex_arrays);
+    for (int i = 0; i < 2; ++i) describe_vertices(m_vertex_arrays[i], m_buffers[i], m_indices);
+}
+
+void Renderer::create_maps(int width, int height) {
+    if (m_map_width == width && m_map_height == height) return;
+    m_map_width = width;
+    m_map_height = height;
+    glDeleteTextures(3, m_maps);
+    glDeleteTextures(1, &m_floor);
+    glGenTextures(3, m_maps);
+    glGenTextures(1, &m_floor);
+    for (int i = 0; i < 3; ++i) {
+        glBindTexture(GL_TEXTURE_2D, m_maps[i]);
+        for (int mip = 0; mip < kMapMips; ++mip)
+            glTexImage2D(GL_TEXTURE_2D, mip, GL_RGBA8, width >> mip, height >> mip, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, kMapMips - 1);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(GL_TEXTURE_2D, m_floor);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+// Mundo novo: descarta tudo o que era do anterior, inclusive o que as threads ainda montam.
+void Renderer::adopt(const World& world) {
+    m_identity = world.identity.number;
+    m_workers.discard();
+    m_schedule.reset(world.w, world.h);
+    m_cells.assign((size_t)m_schedule.count(), Cell{});
+    m_quality = -1;
+    const int width = m_schedule.columns()*kBlockTiles, height = m_schedule.rows()*kBlockTiles;
+    create_maps(width, height);
+    for (auto& map : m_staging)
+        for (int mip = 0; mip < kMapMips; ++mip) map[mip].assign((size_t)(width >> mip)*(size_t)(height >> mip), 0);
+    m_staging_floor.assign((size_t)width*(size_t)height, 0);
+    glBindBuffer(GL_ARRAY_BUFFER, m_buffers[1]);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)m_schedule.count()*kFarVertices*sizeof(GroundVertex)), nullptr, GL_STATIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void Renderer::resize_detail(int quality) {
+    if (m_quality == quality) return;
+    m_quality = quality;
+    const float reach = (detail_radius() + kKeep)/(float)kBlockTiles + 1.5f;
+    m_slots = std::min((int)std::ceil(kPi*reach*reach), m_schedule.count());
+    m_free_slots.clear();
+    for (int slot = m_slots - 1; slot >= 0; --slot) m_free_slots.push_back(slot);
+    for (int i = 0; i < (int)m_cells.size(); ++i) {
+        m_cells[(size_t)i].slot = -1;
+        m_schedule.forget_detail(i);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, m_buffers[0]);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)((size_t)m_slots*kFineVertices*sizeof(GroundVertex)), nullptr, GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+    const size_t texels = (size_t)m_map_width*(size_t)m_map_height;
+    stats.gpu_bytes = ((size_t)m_slots*kFineVertices + (size_t)m_schedule.count()*kFarVertices)*sizeof(GroundVertex) +
+                      texels*4*3*4/3 + texels + m_materials.bytes();
+}
+
+void Renderer::release_far_detail(Vec2 eye) {
+    for (int i = 0; i < (int)m_cells.size(); ++i) {
+        Cell& cell = m_cells[(size_t)i];
+        if (cell.slot < 0 || m_schedule.distance(i, eye) < detail_radius() + kKeep) continue;
+        m_free_slots.push_back(cell.slot);
+        cell.slot = -1;
+        m_schedule.forget_detail(i);
+    }
+}
+
+void Renderer::submit(const World& world, Vec2 eye, int limit) {
+    for (const Schedule::Job& job : m_schedule.next(eye, detail_radius(), limit - m_workers.in_flight())) {
+        auto region = std::make_unique<Region>(world, job.block % m_schedule.columns(), job.block / m_schedule.columns());
+        m_workers.submit({job.block, job.version, job.detail, std::move(region)});
+    }
+}
+
+void Renderer::write_maps(int block, const Maps& maps) {
+    const int x = block % m_schedule.columns()*kBlockTiles, z = block / m_schedule.columns()*kBlockTiles;
+    const std::array<uint32_t, kMapTexels>* sources[3] = {&maps.surface, &maps.soil_a, &maps.soil_b};
+    const bool staged = !m_staging_floor.empty();
+    for (int i = 0; i < 3; ++i) {
+        const uint32_t* texels = sources[i]->data();
+        if (!staged) glBindTexture(GL_TEXTURE_2D, m_maps[i]);
+        for (int mip = 0; mip < kMapMips; ++mip) {
+            const int side = kBlockTiles >> mip, width = m_map_width >> mip;
+            if (staged) {
+                for (int row = 0; row < side; ++row)
+                    std::copy_n(texels + row*side, side, m_staging[i][mip].begin() + (std::ptrdiff_t)((z >> mip) + row)*width + (x >> mip));
+            } else {
+                glTexSubImage2D(GL_TEXTURE_2D, mip, x >> mip, z >> mip, side, side, GL_RGBA, GL_UNSIGNED_BYTE, texels);
+            }
+            texels += side*side;
+        }
+    }
+    if (staged) {
+        for (int row = 0; row < kBlockTiles; ++row)
+            std::copy_n(maps.floor.begin() + row*kBlockTiles, kBlockTiles, m_staging_floor.begin() + (std::ptrdiff_t)(z + row)*m_map_width + x);
+    } else {
+        glBindTexture(GL_TEXTURE_2D, m_floor);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, x, z, kBlockTiles, kBlockTiles, GL_RED, GL_UNSIGNED_BYTE, maps.floor.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+}
+
+void Renderer::flush_staging() {
+    if (m_staging_floor.empty()) return;
+    for (int i = 0; i < 3; ++i) {
+        glBindTexture(GL_TEXTURE_2D, m_maps[i]);
+        for (int mip = 0; mip < kMapMips; ++mip) {
+            glTexSubImage2D(GL_TEXTURE_2D, mip, 0, 0, m_map_width >> mip, m_map_height >> mip, GL_RGBA, GL_UNSIGNED_BYTE, m_staging[i][mip].data());
+            m_staging[i][mip] = {};
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, m_floor);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_map_width, m_map_height, GL_RED, GL_UNSIGNED_BYTE, m_staging_floor.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+    m_staging_floor = {};
+}
+
+// Vaga na malha de perto; sem nenhuma livre, toma a do bloco mais longe.
+int Renderer::free_slot(Vec2 eye) {
+    if (m_free_slots.empty()) {
+        int farthest = -1;
+        for (int i = 0; i < (int)m_cells.size(); ++i)
+            if (m_cells[(size_t)i].slot >= 0 && (farthest < 0 || m_schedule.distance(i, eye) > m_schedule.distance(farthest, eye))) farthest = i;
+        m_free_slots.push_back(m_cells[(size_t)farthest].slot);
+        m_cells[(size_t)farthest].slot = -1;
+        m_schedule.forget_detail(farthest);
+    }
+    const int slot = m_free_slots.back();
+    m_free_slots.pop_back();
+    return slot;
+}
+
+void Renderer::accept(const Result& result, Vec2 eye) {
+    write_maps(result.block, result.maps);
+    Cell& cell = m_cells[(size_t)result.block];
+    auto upload = [&](unsigned buffer, int place, const Ground& ground) {
+        const size_t bytes = ground.vertices.size()*sizeof(GroundVertex);
+        glBindBuffer(GL_ARRAY_BUFFER, buffer);
+        glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)((size_t)place*bytes), (GLsizeiptr)bytes, ground.vertices.data());
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+    };
+    upload(m_buffers[1], result.block, result.far_ground);
+    cell.low = result.far_ground.low;
+    cell.high = result.far_ground.high;
+    if (result.has_detail) {
+        if (cell.slot < 0) cell.slot = free_slot(eye);
+        upload(m_buffers[0], cell.slot, result.fine_ground);
+        cell.low = std::min(cell.low, result.fine_ground.low);
+        cell.high = std::max(cell.high, result.fine_ground.high);
+    }
+    m_schedule.accept(result.block, result.version, result.has_detail);
+    ++stats.built;
+}
+
+void Renderer::update(const World& world, Vector3 eye, const Look& look) {
+    m_eye = eye;
+    m_look = look;
+    if (!m_loaded) {
+        m_loaded = true;
+        create_buffers();
+        m_plain.load("terrain_plain.vs", "terrain_plain.fs");
+        m_shadow.load("terrain_shadow.vs", "shadow.fs");
+        m_ground.load("terrain.vs", "terrain.fs");
+        m_textured = m_materials.load() && m_ground.ready() && m_shadow.ready();
+    }
+    const Vec2 at{eye.x, eye.z};
+    const bool new_world = m_identity != world.identity.number;
+    if (new_world) adopt(world);
+    resize_detail(look.quality);
+    release_far_detail(at);
+
+    // Mundo novo monta inteiro aqui, com todas as threads, enquanto a tela é de carregamento. Com relógio
+    // de passo fixo (modo de verificação) nada pode depender da pressa das threads: cada quadro espera a fila.
+    if (new_world || game_clock_is_fixed()) {
+        for (;;) {
+            submit(world, at, kInFlightLoading);
+            const std::unique_ptr<Result> result = m_workers.wait();
+            if (!result) break;
+            accept(*result, at);
+        }
+        flush_staging();
+    } else {
+        for (int i = 0; i < kUploadsPerFrame; ++i) {
+            const std::unique_ptr<Result> result = m_workers.take();
+            if (!result) break;
+            accept(*result, at);
+        }
+        submit(world, at, kInFlight);
+    }
+    stats.waiting = m_schedule.waiting(at, detail_radius());
+}
+
+// Nível pela distância até a caixa do bloco. Sem a malha de perto na placa, serve a distante.
+int Renderer::level_of(const Cell& cell, float x, float z) const {
+    const float half = 0.5f*(float)kBlockTiles;
+    const float dx = std::max(std::fabs(m_eye.x - x) - half, 0.0f), dz = std::max(std::fabs(m_eye.z - z) - half, 0.0f);
+    const float dy = std::max({cell.low - m_eye.y, m_eye.y - cell.high, 0.0f});
+    const float away = std::sqrt(dx*dx + dy*dy + dz*dz);
+    int level = 0;
+    while (level < kLevels - 1 && away >= kRanges[m_quality].end[level]) ++level;
+    return cell.slot < 0 ? std::max(level, kFineLevels) : level;
+}
+
+void Renderer::select(const float (&copy)[4]) {
+    constexpr int kGroup = 8;                   // descarta de 256 em 256 m antes de olhar bloco a bloco
+    for (Batch& batch : m_batches) batch.clear();
+    const int columns = m_schedule.columns(), rows = m_schedule.rows();
+    for (int gz = 0; gz < rows; gz += kGroup) {
+        for (int gx = 0; gx < columns; gx += kGroup) {
+            const float half = 0.5f*(float)(kGroup*kBlockTiles);
+            const float cx = ((float)(gx*kBlockTiles) + half)*copy[0] + copy[2], cz = ((float)(gz*kBlockTiles) + half)*copy[1] + copy[3];
+            const float reach = half*1.42f;
+            if (std::hypot(cx - m_eye.x, cz - m_eye.z) > kHorizon + reach) continue;
+            if (!gfx::visible({cx, 100.0f, cz}, std::hypot(reach, 130.0f))) continue;
+            for (int bz = gz; bz < std::min(gz + kGroup, rows); ++bz) {
+                for (int bx = gx; bx < std::min(gx + kGroup, columns); ++bx) {
+                    const int index = bz*columns + bx;
+                    const Cell& cell = m_cells[(size_t)index];
+                    const float x = ((float)bx + 0.5f)*(float)kBlockTiles*copy[0] + copy[2], z = ((float)bz + 0.5f)*(float)kBlockTiles*copy[1] + copy[3];
+                    const float rise = 0.5f*(cell.high - cell.low);
+                    if (!gfx::visible({x, cell.low + rise, z}, std::sqrt(512.0f + rise*rise))) continue;
+                    const int level = level_of(cell, x, z);
+                    m_batches[level].bases.push_back(level < kFineLevels ? cell.slot*kFineVertices : index*kFarVertices);
+                }
+            }
+        }
+    }
+}
+
+void Renderer::draw(gfx::Pass pass) {
+    if (m_cells.empty() || pass == gfx::Pass::Transparent) return;
+    const bool simple = gfx::mesh_shader().id == rlGetShaderIdDefault(), shadow = pass == gfx::Pass::Shadow;
+    const Program& program = simple || !m_textured ? m_plain : shadow ? m_shadow : m_ground;
+    if (!program.ready() || (shadow && &program != &m_shadow)) return;
+    if (!shadow) stats.drawn = stats.triangles = 0;
+
+    rlDrawRenderBatchActive();
+    glUseProgram(program.shader.id);
+    const Matrix mvp = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
+    glUniformMatrix4fv(program.mvp, 1, GL_FALSE, MatrixToFloatV(mvp).v);
+    glUniform1f(program.thaw, m_look.thaw);
+    glUniform2f(program.water_fade, 0.0f, 0.001f);
+    if (!shadow) {
+        m_materials.bind();
+        const unsigned maps[] = {m_maps[0], m_maps[1], m_maps[2], m_floor};
+        for (int i = 0; i < 4; ++i) {
+            glActiveTexture(GL_TEXTURE0 + kSurfaceUnit + (unsigned)i);
+            glBindTexture(GL_TEXTURE_2D, maps[i]);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        rlDisableBackfaceCulling();             // a saia é vista dos dois lados
+    }
+
+    const float width = (float)m_map_width, height = (float)m_map_height;
+    for (int mz = -1; mz <= 1; ++mz) {
+        for (int mx = -1; mx <= 1; ++mx) {
+            const float copy[4] = {mx ? -1.0f : 1.0f, mz ? -1.0f : 1.0f, mx > 0 ? 2.0f*width : 0.0f, mz > 0 ? 2.0f*height : 0.0f};
+            select(copy);
+            glUniform4fv(program.copy, 1, copy);
+            for (int level = 0; level < kLevels; ++level) {
+                Batch& batch = m_batches[level];
+                if (batch.bases.empty()) continue;
+                const IndexRange& range = m_ranges[level];
+                const int count = shadow ? range.surface_count : range.count;
+                batch.counts.assign(batch.bases.size(), count);
+                batch.offsets.assign(batch.bases.size(), (const void*)((size_t)range.first*sizeof(uint16_t)));
+                const float end = level < kLevels - 1 ? kRanges[m_quality].end[level] : 1e9f;
+                const float start = level < kLevels - 1 ? std::max(0.70f*end, level ? kRanges[m_quality].end[level - 1] + kBlockDiagonal : 0.0f) : 1e8f;
+                glUniform1i(program.level, level);
+                glUniform2f(program.slide, std::min(start, end - 4.0f), end);
+                glBindVertexArray(m_vertex_arrays[level < kFineLevels ? 0 : 1]);
+                glMultiDrawElementsBaseVertex(GL_TRIANGLES, batch.counts.data(), GL_UNSIGNED_SHORT, batch.offsets.data(), (GLsizei)batch.bases.size(),
+                                              batch.bases.data());
+                if (!shadow) {
+                    stats.drawn += (int)batch.bases.size();
+                    stats.triangles += (int)batch.bases.size()*count/3;
+                }
+            }
+        }
+    }
+    glBindVertexArray(0);
+    glUseProgram(0);
+    if (!shadow) rlEnableBackfaceCulling();
+}
+
+}  // namespace
+
+void update(const World& world, Vector3 eye, const Look& look) {
+    if (!s_renderer) s_renderer = std::make_unique<Renderer>();
+    s_renderer->update(world, eye, {std::clamp(look.quality, 0, 2), look.thaw});
+}
+
+void draw(gfx::Pass pass) {
+    if (s_renderer) s_renderer->draw(pass);
+}
+
+void shutdown() { s_renderer.reset(); }
+
+const Stats& stats() {
+    if (s_renderer) s_last_stats = s_renderer->stats;
+    return s_last_stats;
+}
+
+}  // namespace terrain
+
+// Contrato com World: toda mudança de solo, altura ou pilha passa por aqui. Sem mundo na placa não faz nada.
+void terrain_mark_dirty(int tile_x, int tile_z) {
+    if (terrain::s_renderer) terrain::s_renderer->mark_dirty(tile_x, tile_z);
+}

@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <atomic>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -50,6 +51,11 @@ static constexpr float kTempTarget = 22.0f;     // Ideal Earth-like
 
 // O unico World do jogo (ver comentario em world.h).
 World* g_world = nullptr;
+
+unsigned long long WorldIdentity::next() {
+    static std::atomic<unsigned long long> last{0};
+    return ++last;
+}
 
 // O mundo em si nasce em src/worldgen/.
 void World::gen() {
