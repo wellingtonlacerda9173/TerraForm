@@ -98,6 +98,7 @@ std::string read_save_bytes(const std::string& path);
 struct SaveSummary {
     float day_time = 0.0f;
     float terraform = 0.0f;
-    int objective = -1;   // -1 = o save nao diz
+    int objective = -1;   // meta da colonia; -1 = o save nao diz
+    int mission = -1;     // missao da historia; -1 = jogo livre
 };
 bool read_save_summary(const std::string& path, SaveSummary& summary);

@@ -9,7 +9,10 @@
 #include "inventory_crafting.h"
 #include "math_core.h"
 #include "modules_building.h"
-#include "objectives.h"
+#include "campaign/campaign.h"
+#include "campaign/campaign_state.h"
+#include "campaign/colony.h"
+#include "campaign/death.h"
 #include "player_physics.h"
 #include "ui/hud.h"
 #include "ui/ui_theme.h"
@@ -97,7 +100,7 @@ void furnish_base() {
         built[(int)type] = true;
     }
     // Direto no objetivo que falta: passar por todos abriria um "Objetivo concluido!" atras do outro.
-    objectives_load_state((int)ObjectiveId::AwakenPlanet, built, kBlockTypeCount);
+    colony::restore((int)colony::Goal::AwakenPlanet, built, kBlockTypeCount);
     g_base_energy = 400.0f;
     g_base_water = 150.0f;
     g_base_oxygen = 150.0f;
@@ -525,7 +528,91 @@ void prepare_settings_controls() { prepare_settings(); menu_preview_settings(3, 
 void prepare_death() {
     prepare_base_day();
     g_player_oxygen = 0.0f;
-    g_state = GameState::Dead;
+    player_died(DeathCause::Oxygen);
+}
+
+// ============= Campanha: o Ato I em seis momentos =============
+
+using campaign::Site;
+
+// Jogador a `away` metros do lugar, do lado de `from`, olhando para ele com o corpo fora do meio.
+void stage_at(Site site, Spot from, float away, float pitch, float distance) {
+    const campaign::SitePos at = campaign::site(site);
+    const float dx = (float)(from.x - at.x), dz = (float)(from.z - at.z), length = std::max(1.0f, std::hypot(dx, dz));
+    const Spot stand = nearest_open_ground({at.x + (int)std::lround(dx / length * away), at.z + (int)std::lround(dz / length * away)}, 1);
+    stage(stand, heading_between(stand, {at.x, at.z}), pitch, distance);
+}
+
+// Etapa do Ato I ja' na hora certa do dia, sem fala na fila nem anuncio na frente.
+void campaign_at(int mission, int step, float day) {
+    campaign::jump_to(mission, step);
+    set_time_of_day(day);
+    ui::hud_reiniciar();
+}
+
+void hold_interact() { simulate_key(KEY_E, true); }
+
+void prepare_camp_wake() { campaign::start_new_game(); }
+
+void prepare_camp_dark_base() {
+    campaign::start_new_game();
+    campaign_at(0, 4, 0.195f);
+    stage(nearest_open_ground(south_of_base(72), 3), kNorth, 14.0f, 6.0f);
+}
+
+void prepare_camp_power() {
+    campaign::start_new_game();
+    campaign_at(0, 5, 0.200f);
+    const campaign::SitePos panel = campaign::site(Site::Panel);
+    stage(nearest_open_ground({panel.x + 1, panel.z + 2}, 1), kNorth, 12.0f, 6.0f);
+}
+bool base_waking() { return campaign::has(campaign::kBaseLit) && campaign::g_run.lit > 1.7f; }
+
+// O mais perto que se chega a pe', do lado da base: com o casco ao fundo.
+Spot arm_reach(Site site) {
+    const campaign::SitePos at = campaign::site(site);
+    Spot best{at.x, at.z + 2};
+    float best_distance = 1e9f;
+    const float to_base = std::atan2((float)(g_base_y - at.z), (float)(g_base_x - at.x));
+    for (int dz = -3; dz <= 3; ++dz)
+        for (int dx = -3; dx <= 3; ++dx) {
+            const float turn = std::cos(std::atan2((float)dz, (float)dx) - to_base);
+            const float d = std::fabs(std::hypot((float)dx, (float)dz) - 2.2f) + 1.5f * (1.0f - turn);
+            if (d >= best_distance || !campaign::walkable(*g_world, at.x + dx, at.z + dz)) continue;
+            best_distance = d;
+            best = {at.x + dx, at.z + dz};
+        }
+    return best;
+}
+
+void prepare_camp_black_box() {
+    campaign::start_new_game();
+    campaign_at(2, 1, 0.57f);
+    const campaign::SitePos box = campaign::site(Site::Aurora);
+    const Spot stand = arm_reach(Site::Aurora);
+    stage(stand, heading_between(stand, {box.x, box.z}), 16.0f, 5.0f);
+    orbit_camera(-20.0f);
+}
+bool half_held() { return campaign::prompt() && campaign::prompt()->progress > 0.55f; }
+
+void prepare_camp_night() {
+    campaign::start_new_game();
+    for (int i = 0; i < 3; ++i) campaign::apply(campaign::Effect::LightPost, (Site)((int)Site::Post1 + i));
+    campaign_at(3, 2, 0.84f);
+    stage_at(Site::Post1, {g_base_x, g_base_y}, 7.0f, 14.0f, 6.0f);
+    hold_pistol();
+    campaign::g_run.pause = 0.2f;
+}
+bool wave_arrived() {
+    return std::any_of(g_creatures.begin(), g_creatures.end(), [](const Creature& c) {
+        return std::hypot(c.x - g_player.pos.x, c.z - g_player.pos.y) < 11.0f;
+    });
+}
+
+void prepare_camp_death() {
+    prepare_camp_night();
+    g_player_oxygen = 47.0f;
+    player_died(DeathCause::Creature, enemy_archetype(EnemyType::Crawler).name);
 }
 
 // ============= HUD da campanha (dados de exemplo das maquetes) =============
@@ -627,6 +714,12 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"configuracoes_video",        "configuracoes, aba Video",                              prepare_settings_video, nullptr, nullptr, 75},
         {"configuracoes_audio",        "configuracoes, aba Audio",                              prepare_settings_audio, nullptr, nullptr, 75},
         {"configuracoes_controles",    "configuracoes, aba Controles",                          prepare_settings_controls, nullptr, nullptr, 75},
+        {"camp_acordar",               "abertura: o modulo caido, o alarme e a fala de LIA",    prepare_camp_wake, nullptr, nullptr, 330},
+        {"camp_base_escura",           "a base apagada, vista de quem chega",                   prepare_camp_dark_base},
+        {"camp_religar",               "painel da eclusa e as luzes acendendo em sequencia",    prepare_camp_power, hold_interact, base_waking},
+        {"camp_caixa_preta",           "destroco da Aurora, anel de quem retira a caixa-preta", prepare_camp_black_box, hold_interact, half_held, 45},
+        {"camp_noite",                 "primeira onda chegando sob a luz do poste",             prepare_camp_night, nullptr, wave_arrived},
+        {"camp_morte",                 "morte por criatura: causa e volta ao ultimo ponto",     prepare_camp_death, nullptr, nullptr, 90},
         {"hud_radio",                  "HUD: fala de radio com legenda",                        prepare_hud_radio, nullptr, nullptr, 180},
         {"hud_anuncio",                "HUD: anuncio de missao concluida",                      prepare_hud_anuncio, nullptr, nullptr, 75},
         {"hud_escolha",                "HUD: escolha com duas opcoes",                          prepare_hud_escolha, nullptr, nullptr, 60},

@@ -2,6 +2,7 @@
 
 #include "hud_interno.h"
 
+#include "campaign/campaign.h"
 #include "camera.h"
 #include "config_types.h"
 #include "game_state.h"
@@ -157,6 +158,19 @@ void desenhar_obras() {
 void desenhar_interacao() {
     if (!g_world) return;
     float x = 0, y = 0;
+    if (const campaign::Prompt* p = campaign::prompt()) {
+        if (!projetar({p->x, chao((int)p->x, (int)p->z) + 1.7f, p->z}, x, y)) return;
+        x = std::clamp(x, 220.0f, vw() - 220.0f);
+        y = std::clamp(y, 160.0f, vh() - 260.0f);
+        if (p->progress > 0.0f) {
+            Instr segurando;
+            segurando.nivel = p->progress;
+            segurando.cor = kLume;
+            instrumento(x, y - 58, 30, "interagir", segurando);
+        }
+        capsula_de_teclas(x, y, {{"E", std::string(p->progress > 0.0f ? "" : "Segure: ") + p->action}}, kOsso, true);
+        return;
+    }
     // Porta tem prioridade sobre modulo.
     if (const char* porta = interior_prompt()) {
         const bool tecla_v = porta[0] == 'V' && porta[1] == ' ';

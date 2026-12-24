@@ -6,6 +6,8 @@
 #include "ui_hud.h"          // g_hud_pointer_over_button (nao atirar clicando na HUD)
 #include "camera.h"           // g_camera / get_mouse_ray_direction (mira e projecao do HUD)
 #include "ui/hud.h"
+#include "campaign/campaign.h"
+#include "campaign/death.h"
 #include "interiors.h"      // interior_at (nao spawnar criatura dentro de uma sala)
 #include "game_state.h"        // set_toast, rng_next_f01, kDayLength
 #include "input.h"             // key_down / mouse_button_down / mouse_position (gatilho e mira)
@@ -151,7 +153,7 @@ const WeaponTier kWeaponTiers[kWeaponMaxLevel] = {
 };
 
 // Abates acumulados. `static` aqui (nao global exposto) pelo mesmo motivo de g_current em
-// objectives.cpp: so' este arquivo escreve, todo mundo le pelo acessor.
+// campanha: so' este arquivo escreve, todo mundo le pelo acessor.
 int g_kills = 0;
 // Abates POR TIPO. Nao ha missao usando isto ainda, mas o pedido foi deixar a arquitetura
 // preparada pra objetivos como "derrote 3 Brutes" / "derrote 1 Alpha" - sem isso, adicionar essa
@@ -409,7 +411,7 @@ void update_creatures(float dt) {
         spawn_next = kSpawnMinInterval + rng_next_f01() * (kSpawnMaxInterval - kSpawnMinInterval);
         float day_phase = std::fmod(g_day_time, kDayLength) / kDayLength;
         float night_alpha = compute_night_alpha(day_phase);
-        if ((int)g_creatures.size() < kMaxCreatures && night_alpha > kNightSpawnGate &&
+        if (campaign::wild_creatures() && (int)g_creatures.size() < kMaxCreatures && night_alpha > kNightSpawnGate &&
             interior_at(g_player.pos.x, g_player.pos.y) < 0) {
             // Nunca dentro de um interior: o spawn e' a 20-45 tiles do JOGADOR, entao estando numa
             // sala do distrito a criatura nasceria dentro do proprio laboratorio/dormitorio.
@@ -454,7 +456,8 @@ void update_creatures(float dt) {
 
         // ---- DETECCAO: alcance por arquetipo (o Alpha ve de 24, o Brute so' de 13) ----
         bool graced = g_respawn_grace > 0.0f;
-        float det2 = a.detect_range * a.detect_range;
+        const float detect = c.hunting ? kDespawnDist : a.detect_range;
+        float det2 = detect * detect;
         if (!graced && dist2 <= det2) {
             c.state = Creature::State::Chasing;
         } else if (graced || dist2 > det2 * 1.4f) {
@@ -630,6 +633,7 @@ void update_creatures(float dt) {
                         p.gravity = a.projectile_gravity;
                         p.radius = a.projectile_radius;
                         p.damage = a.ranged_damage;
+                        p.shooter = a.name;
                         p.life = tof * 2.4f + 1.0f;   // folga pra errar sem ficar eterno
                         p.r = a.eye_r; p.g = a.eye_g; p.b = a.eye_b;
                         p.spin = rng_next_f01() * 6.2831853f;
@@ -663,7 +667,8 @@ void update_creatures(float dt) {
                              (g_player.pos.y - c.z) * (g_player.pos.y - c.z);
                 if (!graced && now2 <= contact_reach(c, a) * contact_reach(c, a) &&
                     contact_contains(c, a, g_player.pos.x - c.x, g_player.pos.y - c.z)) {
-                    g_player.hp -= a.contact_damage;
+                    const int damage = campaign::scaled_damage(a.contact_damage);
+                    g_player.hp -= damage;
                     // Feedback de dano no jogador: som + flash direcional no HUD (ver
                     // g_player_hit_* abaixo), nao apenas o numero de HP caindo.
                     play_creature_attack_hit_sound(a.sound_pitch);
@@ -672,10 +677,10 @@ void update_creatures(float dt) {
                     g_player_hit_dir_x = ddx / dl;
                     g_player_hit_dir_z = ddz / dl;
                     g_player_hit_timer = kPlayerHitFlashSeconds;
-                    g_player_hit_amount = a.contact_damage;
+                    g_player_hit_amount = damage;
                     if (g_player.hp <= 0) {
                         g_player.hp = 0;
-                        respawn_player_at_base(a.name);   // o nome do arquetipo ja diz o que matou
+                        player_died(DeathCause::Creature, a.name);
                     }
                 }
             }
@@ -714,7 +719,8 @@ void update_creatures(float dt) {
             float ddy = p.y - (g_player.pos_y + 0.90f);
             float hit_r = p.radius + 0.55f;
             if (ddx * ddx + ddz * ddz <= hit_r * hit_r && std::fabs(ddy) <= 1.05f) {
-                g_player.hp -= p.damage;
+                const int damage = campaign::scaled_damage(p.damage);
+                g_player.hp -= damage;
                 play_creature_attack_hit_sound(1.0f);
                 // Mesmo feedback do golpe corpo-a-corpo: flash direcional no HUD, nao so' o numero
                 // de HP caindo. Reusa g_player_hit_*.
@@ -722,10 +728,10 @@ void update_creatures(float dt) {
                 g_player_hit_dir_x = ddx / dl;
                 g_player_hit_dir_z = ddz / dl;
                 g_player_hit_timer = kPlayerHitFlashSeconds;
-                g_player_hit_amount = p.damage;
+                g_player_hit_amount = damage;
                 if (g_player.hp <= 0) {
                     g_player.hp = 0;
-                    respawn_player_at_base("Tiro de criatura");
+                    player_died(DeathCause::Creature, p.shooter);
                 }
                 gone = true;
             }
@@ -1116,7 +1122,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
     // SEGURADO, entao consumir o flag de clique no botao (o que a HUD fazia) nao impedia nada - bug
     // reportado ("quando clico na arma ela sempre dispara").
     bool fire_input = (mouse_button_down(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button)
-                      || key_down(KEY_E);
+                      || (key_down(KEY_E) && !campaign::interact_in_reach());
     if (!fire_input || g_fire_cooldown > 0.0f) return;
 
     const WeaponTier& wt = cur_tier();
@@ -1229,6 +1235,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
     float dead_scale = ha.scale;
     float dead_pitch = ha.sound_pitch;
     const char* dead_name = ha.name;
+    campaign::on_creature_killed(hit);
     g_creatures.erase(g_creatures.begin() + best_idx);
 
     // ---- MORTE: som proprio + explosao proporcional ao porte ----

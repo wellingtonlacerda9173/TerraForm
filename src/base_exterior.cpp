@@ -12,6 +12,7 @@
 #include "sky.h"                // compute_night_alpha (vigias acesas de noite)
 #include "interiors.h"          // kInteriors (as escotilhas ficam onde as portas estao)
 #include "game_state.h"         // kDayLength
+#include "campaign/campaign.h"  // base as escuras
 
 #include <algorithm>
 #include <cmath>
@@ -412,7 +413,7 @@ void draw_hull(gfx::Pass pass, float cx, float base_y, float cz) {
             case ExtShape::Drum:
                 draw_drum(wx, wz, base_y, p.radius, p.height, p.dome_ratio, r, g, b,
                           std::max(20, (int)(p.radius * 4.0f)));
-                if (pass != gfx::Pass::Shadow) draw_drum_openings(p, wx, wz, base_y, night);
+                if (pass != gfx::Pass::Shadow) draw_drum_openings(p, wx, wz, base_y, night * campaign::base_light(p.dx, p.dz));
                 break;
             case ExtShape::Tube:
                 draw_tube(wx, wz, base_y, p.radius, p.height, p.len, p.axis_deg, r, g, b);
@@ -454,7 +455,7 @@ void base_exterior_draw(gfx::Pass pass) {
             const ExtPiece& p = kExterior[i];
             if (p.shape != ExtShape::Mast) continue;
             render_glow_disc_3d({cx + p.dx, base_y + p.height + 1.45f, cz + p.dz}, 0.55f,
-                                1.0f, 0.22f, 0.18f, blink * 0.75f, 10);
+                                1.0f, 0.22f, 0.18f, blink * 0.75f * campaign::base_light(p.dx, p.dz), 10);
         }
         gfx::end_glow();
         return;

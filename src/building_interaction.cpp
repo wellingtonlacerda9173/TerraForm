@@ -19,7 +19,7 @@
 #include "inventory_crafting.h"
 #include "render_primitives.h"
 #include "font.h"
-#include "objectives.h"         // notify_module_built
+#include "campaign/campaign.h"
 #include "terrain_surface.h"
 #include "creatures.h"          // try_fire_laser_pistol
 
@@ -410,7 +410,7 @@ void update_mining_and_placement(float dt) {
     bool lmb = mouse_button_down(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button;
     bool rmb = mouse_button_down(MOUSE_BUTTON_RIGHT);
 
-    bool e_key = key_down(KEY_E);
+    bool e_key = key_down(KEY_E) && !campaign::interact_in_reach();
     g_prev_e = e_key;
 
     // Mining com progresso (segurar LMB ou E)
@@ -696,7 +696,7 @@ void update_mining_and_placement(float dt) {
                             if (cur == Block::Water) g_world->set_ground(g_place_x, g_place_y, Block::Dirt);
                             g_world->set(g_place_x, g_place_y, g_selected);
                             g_modules.push_back(Module{g_place_x, g_place_y, g_selected, 0.0f});
-                            notify_module_built(g_selected);
+                            campaign::on_module_built(g_selected);
                             g_surface_dirty = true;
                             g_place_cd = 0.25f;
 
