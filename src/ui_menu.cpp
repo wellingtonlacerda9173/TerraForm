@@ -161,12 +161,13 @@ void avisar(const char* texto) {
 
 bool carregar_mundo(int slot) {
     const std::string caminho = world_slot_path(slot);
-    if (!file_exists(caminho)) {
+    if (!file_exists(caminho) && !file_exists(world_slot_backup_path(slot))) {
         avisar("Nenhum mundo salvo ainda.");
         return false;
     }
     reset_transient_session_state();
-    if (!load_game(caminho.c_str())) {
+    bool da_copia = false;
+    if (!load_game(caminho.c_str(), &da_copia)) {
         if (g_world) rebuild_modules_from_world();
         avisar("Não deu para carregar este mundo.");
         return false;
@@ -177,7 +178,8 @@ bool carregar_mundo(int slot) {
     g_menu.mundos_aberto = false;
     g_menu.mundo_atual = slot;
     g_menu.salvo_em = g_day_time;
-    set_toast("Jogo carregado.");
+    if (da_copia) set_toast("O último salvamento estava danificado. Voltamos ao anterior.", 6.0f);
+    else set_toast("Jogo carregado.");
     return true;
 }
 

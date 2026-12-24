@@ -1,5 +1,6 @@
 #include "save_load.h"
 #include "user_paths.h"
+#include "session_state.h"
 
 #include "blocks.h"              // Block, kBlockTypeCount, is_ground_like
 #include "math_core.h"           // Vec2
@@ -21,7 +22,10 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
+#include <sstream>
+#include <string>
 #include <vector>
 
 // Globais de estado de jogo ainda definidas em main.cpp (dono continua sendo main.cpp -
@@ -88,11 +92,59 @@ static bool g_saving_blocked = false;
 
 void block_saving() { g_saving_blocked = true; }
 
+static SaveStep g_interrupt = SaveStep::None;
+SESSION_STATE(g_interrupt);
+
+void save_interrupt_at(SaveStep step) { g_interrupt = step; }
+
+static std::string sibling(const std::string& path, const char* extension) {
+    return std::filesystem::path(path).replace_extension(extension).string();
+}
+
+// So' um principal legivel vira .bak: um estragado por cima apagaria a copia boa.
+static bool worth_keeping(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    char magic[4] = {};
+    f.read(magic, 4);
+    return f && magic[0] == 'T' && magic[1] == 'F' && magic[3] == 'D';
+}
+
+static bool write_atomically(const std::string& path, const std::string& bytes) {
+    const std::string temp = sibling(path, ".tmp"), backup = sibling(path, ".bak");
+    auto fail = [&](const char* step) {
+        log_line("FALHA ao gravar '%s' (%s, erro %lu)", path.c_str(), step, last_os_error());
+        std::error_code ignored;
+        std::filesystem::remove(temp, ignored);
+        return false;
+    };
+
+    if (g_interrupt == SaveStep::Writing) {
+        write_file_durable(temp, bytes.substr(0, bytes.size() / 2));
+        return false;
+    }
+    if (!write_file_durable(temp, bytes)) return fail("escrita");
+    if (g_interrupt == SaveStep::Backup) return false;
+    const bool keep = worth_keeping(path);
+    if (keep && !move_file_replace(path, backup, true)) return fail("copia de seguranca");
+    if (g_interrupt == SaveStep::Rename) return false;
+    if (!move_file_replace(temp, path, true)) {
+        if (keep) move_file_replace(backup, path, false);
+        return fail("troca");
+    }
+    return true;
+}
+
+static void write_save(std::ostream& f);
+
 bool save_game(const char* path) {
     if (g_saving_blocked) { log_line("save recusado: mundo aberto com --load, so' leitura"); return false; }
     if (!g_world) { log_line("save cancelado: nenhum mundo carregado"); return false; }
-    std::ofstream f(path, std::ios::binary | std::ios::trunc);
-    if (!f) { log_line("FALHA ao abrir save para escrita: '%s'", path); return false; }
+    std::ostringstream f(std::ios::binary);
+    write_save(f);
+    return f && write_atomically(path, f.str());
+}
+
+static void write_save(std::ostream& f) {
 
     const char magic[4] = {'T', 'F', '3', 'D'};  // Atualizado para 3D
     uint32_t version = kSaveVersion;  // v11 - adds creature kills + wreck-discovery latch (missoes)
@@ -262,21 +314,9 @@ bool save_game(const char* path) {
     // E' a mesma classe de bug dos g_shelter_door_x/y: global preenchido so' no world-gen.
     int32_t sea_level_v = g_world ? (int32_t)g_world->sea_level : 0;
     f.write((const char*)&sea_level_v, sizeof(sea_level_v));
-
-    // Fecho EXPLICITO antes de avaliar o estado do stream. O `return (bool)f` anterior era
-    // avaliado antes de o destrutor do ofstream fechar o arquivo, entao uma falha que so aparece
-    // no flush final (disco cheio, cota, rede) era reportada como SUCESSO - e o jogador recebia
-    // "Jogo salvo!" com um arquivo truncado.
-    f.flush();
-    f.close();
-    if (!f) {
-        log_line("FALHA ao gravar save '%s' (erro no flush/close - disco cheio ou sem cota?)", path);
-        return false;
-    }
-    return true;
 }
 
-bool load_game(const char* path) {
+static bool load_file(const char* path) {
     std::ifstream f(path, std::ios::binary);
     // Nao logar aqui: "arquivo ausente" e o caso NORMAL de um slot vazio, e um log por slot vazio
     // a cada abertura de menu seria ruido. As falhas abaixo, sim, sao anomalias.
@@ -682,5 +722,15 @@ bool load_game(const char* path) {
         g_world->sea_level = (int)g_terrain_cfg.sea_height;
     }
 
+    return (bool)f;   // um arquivo cortado no meio cai na copia
+}
+
+bool load_game(const char* path, bool* from_backup) {
+    if (from_backup) *from_backup = false;
+    if (load_file(path)) return true;
+    const std::string backup = sibling(path, ".bak");
+    if (backup == path || !load_file(backup.c_str())) return false;
+    log_line("save '%s' ausente ou estragado: carregada a copia anterior", path);
+    if (from_backup) *from_backup = true;
     return true;
 }

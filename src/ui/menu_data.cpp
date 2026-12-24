@@ -28,11 +28,11 @@ T ler(std::ifstream& f) {
 void pular(std::ifstream& f, long long n) { f.seekg(n, std::ios::cur); }
 
 // So' o que a lista precisa, na ordem de save_game(): abrir o mundo inteiro custaria segundos.
-void espiar(const std::string& caminho, Mundo& m) {
+bool espiar(const std::string& caminho, Mundo& m) {
     std::ifstream f(caminho, std::ios::binary);
     char magica[4] = {};
     f.read(magica, 4);
-    if (!f || std::memcmp(magica, "TF3D", 4) != 0) return;
+    if (!f || std::memcmp(magica, "TF3D", 4) != 0) return false;
     const auto versao = ler<uint32_t>(f);
     const auto w = ler<uint32_t>(f), h = ler<uint32_t>(f);
     pular(f, 4 + 2 * sizeof(Vec2) + 4 + 1);               // semente, posicao, velocidade, hp, selecionado
@@ -41,10 +41,10 @@ void espiar(const std::string& caminho, Mundo& m) {
     const float hora = ler<float>(f);
     pular(f, 24);                                         // base, comida, temperatura, co2, atmosfera
     const float terra = ler<float>(f);
-    if (!f) return;
+    if (!f) return false;
     m.sol = dado_sol(hora);
     m.terraformacao = (int)std::clamp(terra, 0.0f, 100.0f);
-    if (versao < 7 || w > 4096 || h > 4096) return;
+    if (versao < 7 || w > 4096 || h > 4096) return true;
 
     pular(f, 1 + 5 * 4 + 1 + 5 * 4);                      // fase, desbloqueios, camera e rotacao
     pular(f, 4LL * w * h);                                // solo, relevo e topo
@@ -56,6 +56,7 @@ void espiar(const std::string& caminho, Mundo& m) {
     }
     const auto objetivo = ler<uint32_t>(f);
     if (f) m.objetivo = (int)objetivo;
+    return true;
 }
 
 std::string formatar_data(long long quando) {
@@ -72,14 +73,19 @@ std::string formatar_data(long long quando) {
 std::vector<Mundo> ler_mundos() {
     std::vector<Mundo> mundos(kMaxWorldSlots);
     for (int i = 0; i < kMaxWorldSlots; ++i) {
-        const std::string caminho = world_slot_path(i + 1);
+        std::string caminho = world_slot_path(i + 1);
+        const std::string copia = world_slot_backup_path(i + 1);
+        std::remove(world_slot_temp_path(i + 1).c_str());   // sobra de uma gravacao interrompida
         struct _stat64 info{};
-        if (_stat64(caminho.c_str(), &info) != 0) continue;
+        if (_stat64(caminho.c_str(), &info) != 0) {
+            caminho = copia;
+            if (_stat64(caminho.c_str(), &info) != 0) continue;
+        }
         Mundo& m = mundos[i];
         m.existe = true;
         m.gravado = (long long)info.st_mtime;
         m.data = formatar_data(m.gravado);
-        espiar(caminho, m);
+        if (!espiar(caminho, m)) espiar(copia, m);
     }
     return mundos;
 }

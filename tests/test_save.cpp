@@ -16,11 +16,13 @@
 #include "player_physics.h"
 #include "save_load.h"
 #include "session_state.h"
+#include "ui/menu_data.h"
 #include "world.h"
 #include "world_slots.h"
 
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -275,6 +277,83 @@ TEST(save, arquivo_estragado_e_recusado_sem_mexer_na_partida) {
         check_same_state(before, saved_state());
     }
     CHECK(!load_game(save_path("inexistente").c_str()));
+}
+
+// Marca a partida pela vida do jogador, para saber qual gravacao voltou.
+void save_with_hp(const std::string& path, int hp) {
+    g_player.hp = hp;
+    REQUIRE(save_game(path.c_str()));
+}
+
+TEST(save, queda_em_qualquer_etapa_da_gravacao_preserva_o_anterior) {
+    start_small_game();
+    const std::string path = save_path("atomico");
+    for (SaveStep step : {SaveStep::Writing, SaveStep::Backup, SaveStep::Rename}) {
+        CASE("etapa " << (int)step);
+        save_with_hp(path, 40);
+        save_interrupt_at(step);
+        g_player.hp = 90;
+        CHECK(!save_game(path.c_str()));
+        save_interrupt_at(SaveStep::None);
+        bool from_backup = false;
+        REQUIRE(load_game(path.c_str(), &from_backup));
+        CHECK_EQ(g_player.hp, 40);
+        CHECK_EQ(from_backup, step == SaveStep::Rename);
+    }
+}
+
+TEST(save, gravacao_que_falha_de_verdade_mantem_o_arquivo) {
+    start_small_game();
+    for (const char* blocked : {".tmp", ".bak"}) {
+        CASE(blocked);
+        const std::string path = save_path("sem_espaco");
+        save_with_hp(path, 40);
+        const std::string before = read_file(path);
+        const auto obstacle = std::filesystem::path(path).replace_extension(blocked);
+        std::filesystem::remove_all(obstacle);
+        std::filesystem::create_directories(obstacle / "ocupado");
+        g_player.hp = 90;
+        CHECK(!save_game(path.c_str()));
+        CHECK(read_file(path) == before);
+        std::filesystem::remove_all(obstacle);
+    }
+}
+
+TEST(save, sem_arquivo_principal_ou_com_ele_estragado_carrega_a_copia) {
+    start_small_game();
+    const std::string path = save_path("com_copia");
+    save_with_hp(path, 40);
+    save_with_hp(path, 90);
+    const std::string good = read_file(path);
+    const struct { const char* name; std::string content; } bad_files[] = {
+        {"vazio", ""},
+        {"pela metade", good.substr(0, good.size() / 2)},
+        {"sem o fim", good.substr(0, good.size() - 1)},
+    };
+    for (const auto& bad : bad_files) {
+        CASE(bad.name);
+        std::ofstream(path, std::ios::binary) << bad.content;
+        bool from_backup = false;
+        REQUIRE(load_game(path.c_str(), &from_backup));
+        CHECK(from_backup);
+        CHECK_EQ(g_player.hp, 40);
+    }
+    std::filesystem::remove(path);
+    REQUIRE(load_game(path.c_str()));
+    CHECK_EQ(g_player.hp, 40);
+}
+
+TEST(save, lista_de_mundos_limpa_o_temporario_orfao_e_mostra_o_mundo_so_com_copia) {
+    std::ofstream(world_slot_temp_path(2), std::ios::binary) << "lixo";
+    start_small_game();
+    save_with_hp(world_slot_path(3), 40);
+    save_with_hp(world_slot_path(3), 40);
+    std::filesystem::remove(world_slot_path(3));
+    const auto worlds = ui::ler_mundos();
+    CHECK(!worlds[1].existe);
+    CHECK(worlds[2].existe);
+    CHECK(!std::filesystem::exists(world_slot_temp_path(2)));
+    std::filesystem::remove(world_slot_backup_path(3));
 }
 
 // Defina TERRAFORMA_TEST_SAVE com um save de verdade. O arquivo so' e' lido.
