@@ -502,14 +502,16 @@ void prepare_camp_power() {
 }
 bool base_waking() { return campaign::has(campaign::kBaseLit) && campaign::g_run.lit > 1.7f; }
 
-// O mais perto que se chega a pe', do lado de fora do casco.
+// O mais perto que se chega a pe', do lado da base: com o casco ao fundo.
 Spot arm_reach(Site site) {
     const campaign::SitePos at = campaign::site(site);
     Spot best{at.x, at.z + 2};
     float best_distance = 1e9f;
+    const float to_base = std::atan2((float)(g_base_y - at.z), (float)(g_base_x - at.x));
     for (int dz = -3; dz <= 3; ++dz)
         for (int dx = -3; dx <= 3; ++dx) {
-            const float d = std::fabs(std::hypot((float)dx, (float)dz) - 2.2f);
+            const float turn = std::cos(std::atan2((float)dz, (float)dx) - to_base);
+            const float d = std::fabs(std::hypot((float)dx, (float)dz) - 2.2f) + 1.5f * (1.0f - turn);
             if (d >= best_distance || !campaign::walkable(*g_world, at.x + dx, at.z + dz)) continue;
             best_distance = d;
             best = {at.x + dx, at.z + dz};
@@ -523,7 +525,7 @@ void prepare_camp_black_box() {
     const campaign::SitePos box = campaign::site(Site::Aurora);
     const Spot stand = arm_reach(Site::Aurora);
     stage(stand, heading_between(stand, {box.x, box.z}), 16.0f, 5.0f);
-    orbit_camera(35.0f);
+    orbit_camera(-20.0f);
 }
 bool half_held() { return campaign::prompt() && campaign::prompt()->progress > 0.55f; }
 

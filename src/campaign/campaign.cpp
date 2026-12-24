@@ -325,8 +325,13 @@ bool update(float dt) {
         return false;
     }
     colony::update(true);
-    // A bateria de emergencia nunca deixa a obra da missao parar no meio.
-    if (has(kBaseLit)) g_base_energy = std::max(g_base_energy, 24.0f);
+    // Reserva de emergencia: a obra da missao nao para no meio, e quem volta sem ar sempre enche o tanque.
+    if (has(kBaseLit)) {
+        g_base_energy = std::max(g_base_energy, 24.0f);
+        g_base_oxygen = std::max(g_base_oxygen, 12.0f);
+        g_base_water = std::max(g_base_water, 12.0f);
+        g_base_integrity = std::max(g_base_integrity, 30.0f);
+    }
     update_checkpoint(dt);
 
     if (g_progress.intro > 0.0f) {

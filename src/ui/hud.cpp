@@ -99,8 +99,10 @@ void atualizar(float dt, const Objetivo& objetivo) {
     }
     const bool combate = g_hud.sem_combate < 4.0f;
 
-    const std::string chave = objetivo.titulo + '|' + objetivo.contador;
-    if (!g_hud.chave_objetivo.empty() && chave != g_hud.chave_objetivo) g_hud.rastreador_resta = 6;
+    // Missao aparece tambem ao entrar no mundo; meta secundaria so' quando muda.
+    const std::string chave = objetivo.titulo + '|' + objetivo.texto + '|' + objetivo.contador;
+    const bool missao = objetivo.ativo && !objetivo.secundario;
+    if (chave != g_hud.chave_objetivo && (missao || !g_hud.chave_objetivo.empty())) g_hud.rastreador_resta = missao ? 9.0f : 6.0f;
     g_hud.chave_objetivo = chave;
 
     if (g_hud.fase >= 0 && g_hud.fase != (int)g_phase) g_hud.planeta_resta = 5;

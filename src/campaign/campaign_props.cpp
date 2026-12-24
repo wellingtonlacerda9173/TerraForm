@@ -178,7 +178,34 @@ void draw_black_box(const Placed& o, bool taken, bool transparent) {
     o.lamp(0.0f, 0.92f, 0.25f, 0.18f, 0.08f, 0.04f, kRed, alarm_pulse());
 }
 
-struct Solid { Site site; float radius; };
+// Um pedaco da fuselagem da Aurora, meio enterrado: casco em arco, cavernas a' mostra e a ala C rasgada.
+void draw_hull_section(const Placed& o) {
+    constexpr float kBack = -4.6f, kRadius = 2.7f;
+    constexpr int kRings = 5, kPlates = 7;
+    for (int ring = 0; ring < kRings; ++ring) {
+        const float right = -4.4f + 2.2f * (float)ring;
+        for (int i = 0; i < kPlates; ++i) {
+            const bool torn = (ring == 0 && i > 3) || (ring == 4 && i < 3) || (ring == 2 && i == 5);
+            const float a = kPi * ((float)i + 0.5f) / kPlates;             // 0 = frente, pi = costas
+            const float front = kBack + std::cos(a) * kRadius, up = std::sin(a) * kRadius - 0.35f;
+            const Rgb skin = (ring + i) % 5 == 0 ? kBurn : ring == 1 ? kOrange : kHull;
+            if (!torn) o.box(right, up, front, 2.05f, 0.34f + 0.80f * std::fabs(std::cos(a)), 0.34f + 0.80f * std::sin(a), skin);
+            o.box(right + 1.08f, up, front, 0.16f, 0.55f + 0.70f * std::fabs(std::cos(a)), 0.55f + 0.70f * std::sin(a), kDark);
+        }
+    }
+    o.box(0.0f, 0.10f, kBack, 9.4f, 0.24f, 4.2f, kDark);                   // o piso da ala
+    for (int i = 0; i < 4; ++i) {                                           // bercos das capsulas, vazios
+        const float right = -3.1f + 2.1f * (float)i;
+        o.box(right, 0.55f, kBack - 0.9f, 0.90f, 0.70f, 1.60f, kSteel, i == 2 ? 0.25f : 0.0f);
+        o.box(right, 0.94f, kBack - 0.9f, 0.66f, 0.10f, 1.30f, kDark, i == 2 ? 0.25f : 0.0f);
+    }
+    o.box(5.6f, 0.12f, kBack + 2.4f, 1.6f, 0.18f, 0.9f, kHull, 0.7f);
+    o.box(-5.9f, 0.10f, kBack + 1.0f, 1.1f, 0.16f, 1.4f, kBurn, 2.0f);
+}
+
+struct Solid { Site site; float radius; float right = 0.0f, front = 0.0f; };
+constexpr Solid kHullSection[] = {{Site::Aurora, 2.3f, -3.6f, -4.6f}, {Site::Aurora, 2.3f, -1.2f, -4.6f},
+                                  {Site::Aurora, 2.3f, 1.2f, -4.6f}, {Site::Aurora, 2.3f, 3.6f, -4.6f}};
 constexpr Solid kSolids[] = {{Site::Lander, 1.95f}, {Site::Cargo, 1.15f}, {Site::Panel, 0.55f}, {Site::Supplies, 0.75f},
                              {Site::Weapon, 0.75f}, {Site::Aurora, 0.75f}, {Site::AuroraCrate, 0.75f},
                              {Site::Post1, 0.45f}, {Site::Post2, 0.45f}, {Site::Post3, 0.45f}};
@@ -206,7 +233,7 @@ void campaign_props_draw(gfx::Pass pass) {
         if (away > std::min(190.0f, g_frame_terrain_horizon)) continue;
         const float yaw = facing_base(solid.site) + (solid.site == Site::Panel || solid.site == Site::Supplies ? kPi : 0.0f);
         const Placed o(solid.site, yaw);
-        if (!o.visible(6.0f)) continue;
+        if (!o.visible(solid.site == Site::Aurora ? 12.0f : 6.0f)) continue;
         const bool used = campaign::site_used(solid.site);
         const int mission = campaign::story() ? campaign::progress().mission : 99;
         switch (solid.site) {
@@ -215,7 +242,10 @@ void campaign_props_draw(gfx::Pass pass) {
             case Site::Panel:       draw_panel(o, transparent); break;
             case Site::Supplies:    draw_crate(o, !campaign::crate_ready(), transparent); break;
             case Site::Weapon:      draw_crate(o, mission > 0 || used, transparent); break;
-            case Site::Aurora:      draw_black_box(o, campaign::has(campaign::kBlackBox), transparent); break;
+            case Site::Aurora:
+                draw_black_box(o, campaign::has(campaign::kBlackBox), transparent);
+                if (!transparent) draw_hull_section(o);
+                break;
             case Site::AuroraCrate: draw_crate(o, campaign::has(campaign::kHasPostParts), transparent); break;
             default:                draw_post(o, campaign::post_lit((int)solid.site - (int)Site::Post1), transparent); break;
         }
@@ -225,16 +255,23 @@ void campaign_props_draw(gfx::Pass pass) {
 
 namespace campaign {
 
+namespace {
+void push_out(const Solid& solid) {
+    const SitePos at = site(solid.site);
+    const float yaw = facing_base(solid.site), s = std::sin(yaw), c = std::cos(yaw);
+    const float x = at.x + solid.right * c + solid.front * s, z = at.z - solid.right * s + solid.front * c;
+    const float dx = g_player.pos.x - x, dz = g_player.pos.y - z, d = std::hypot(dx, dz), reach = solid.radius + 0.3f;
+    if (d >= reach || d < 0.01f || g_player.pos_y > terrain_surface_y(*g_world, x, z) + 3.0f) return;
+    g_player.pos.x = x + dx / d * reach;
+    g_player.pos.y = z + dz / d * reach;
+}
+}  // namespace
+
 void keep_out_of_props() {
-    for (const Solid& solid : kSolids) {
-        if (!standing(solid.site)) continue;
-        const SitePos at = site(solid.site);
-        const float dx = g_player.pos.x - at.x, dz = g_player.pos.y - at.z, d = std::hypot(dx, dz);
-        const float reach = solid.radius + 0.3f;
-        if (d >= reach || d < 0.01f || g_player.pos_y > terrain_surface_y(*g_world, (float)at.x, (float)at.z) + 3.0f) continue;
-        g_player.pos.x = at.x + dx / d * reach;
-        g_player.pos.y = at.z + dz / d * reach;
-    }
+    if (!site(Site::Panel).valid()) return;
+    for (const Solid& solid : kSolids)
+        if (standing(solid.site)) push_out(solid);
+    for (const Solid& solid : kHullSection) push_out(solid);
 }
 
 }  // namespace campaign

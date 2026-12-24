@@ -94,6 +94,7 @@ public:
     // O menu de morte: um segundo de guarda e Enter em "Voltar ao ultimo ponto".
     void come_back() {
         ++deaths;
+        if (std::getenv("CAMPANHA_DIARIO")) std::printf("      %6.1f s  morreu: %s\n", played, death_text(0).c_str());
         release();
         REQUIRE(deaths < 12);
         for (int i = 0; i < 300 && g_state == GameState::Dead; ++i) {
@@ -135,6 +136,7 @@ public:
                         best_x = x + dx;
                         best_z = z + dz;
                     }
+            if (ahead > 0 && !clear_line((float)best_x, (float)best_z)) break;   // nao corta caminho por dentro da pedra
             x = best_x;
             z = best_z;
         }
@@ -296,6 +298,16 @@ public:
         release();
     }
 
+    bool clear_line(float x, float z) const {
+        const float dx = x - g_player.pos.x, dz = z - g_player.pos.y, length = std::hypot(dx, dz);
+        for (float t = 0.0f; t < length; t += 0.25f)
+            for (const float side : {-0.35f, 0.35f}) {
+                const float px = g_player.pos.x + (dx * t - dz * side) / length, pz = g_player.pos.y + (dz * t + dx * side) / length;
+                if (m_field.at(world_to_tile(px), world_to_tile(pz)) == WalkField::kFar) return false;
+            }
+        return true;
+    }
+
     // Relevo e distancia ao alvo em volta do robo parado, para achar o que o prendeu.
     void print_surroundings() const {
         const int px = world_to_tile(g_player.pos.x), pz = world_to_tile(g_player.pos.y);
@@ -396,6 +408,7 @@ TEST(campanha, locais_das_14_missoes_em_20_sementes) {
 
 namespace {
 void play_act_one(unsigned seed, int level) {
+    if (const char* only = std::getenv("CAMPANHA_NIVEL"); only && std::atoi(only) != level) return;
     CASE("semente " << seed << " dificuldade " << level);
     g_settings.difficulty = level;
     begin(seed);
