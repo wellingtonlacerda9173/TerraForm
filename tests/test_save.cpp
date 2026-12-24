@@ -363,7 +363,12 @@ TEST(save, sem_arquivo_principal_ou_com_ele_estragado_carrega_a_copia) {
     const std::string good = read_file(path);
     const struct { const char* name; std::string content; } bad_files[] = {
         {"vazio", ""},
+        {"so a assinatura", good.substr(0, 4)},
+        {"cabecalho sem os blocos", good.substr(0, 20)},
+        {"no meio do primeiro bloco", good.substr(0, 30)},
+        {"um terco", good.substr(0, good.size() / 3)},
         {"pela metade", good.substr(0, good.size() / 2)},
+        {"sem a soma", good.substr(0, good.size() - kSaveTrailerSize)},
         {"sem o fim", good.substr(0, good.size() - 1)},
     };
     for (const auto& bad : bad_files) {
@@ -425,6 +430,21 @@ std::string sealed(std::string bytes) {
     out.bytes = std::move(bytes);
     out.finish();
     return out.bytes;
+}
+
+// Soma correta e dimensoes absurdas: recusa antes de alocar o mundo.
+TEST(save, mundo_maior_que_o_arquivo_e_recusado) {
+    start_small_game();
+    const std::string path = save_path("enorme");
+    save_with_hp(path, 40);
+    std::string body = read_file(path).substr(0, 20);
+    for (uint32_t side : {kMaxSaveSide, 0xFFFFFFFFu}) {
+        CASE("lado " << side);
+        std::memcpy(body.data() + 8, &side, 4);
+        std::memcpy(body.data() + 12, &side, 4);
+        std::ofstream(path, std::ios::binary) << sealed(body);
+        CHECK(!load_game(path.c_str()));
+    }
 }
 
 TEST(save, bloco_desconhecido_e_pulado_e_bloco_ausente_usa_o_padrao) {
@@ -495,6 +515,14 @@ TEST(save, carrega_save_real) {
     const auto before = saved_state();
     save_and_reopen("copia_do_real");
     check_same_state(before, saved_state());
+
+    const std::string real = read_file(path), cut = save_path("real_cortado");
+    for (size_t size : {size_t{0}, size_t{20}, real.size() / 2, real.size() - 1}) {
+        CASE("cortado em " << size);
+        std::ofstream(cut, std::ios::binary) << real.substr(0, size);
+        CHECK(!load_game(cut.c_str()));
+        check_same_state(before, saved_state());
+    }
 }
 
 // ==================================================================== o que o save ja perdeu

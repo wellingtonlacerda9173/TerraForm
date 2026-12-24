@@ -46,7 +46,10 @@ void read_stacks(SaveReader& in, World& world) {
             return;
         }
         world.stack_height[column] = height;
-        in.get_bytes(&world.stack_blocks[(size_t)column * World::kMaxStackExtra], height);
+        Block* layers = &world.stack_blocks[(size_t)column * World::kMaxStackExtra];
+        in.get_bytes(layers, height);
+        // Os saves antigos nao tem soma: um byte estragado nao pode virar um bloco que nao existe.
+        std::replace_if(layers, layers + height, [](Block b) { return (int)b >= kBlockTypeCount; }, Block::Stone);
     }
 }
 

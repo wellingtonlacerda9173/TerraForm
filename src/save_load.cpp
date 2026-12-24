@@ -53,9 +53,12 @@ static SaveRead decode_save(const std::string& bytes, SaveData& data) {
     if (!save_checksum_matches(bytes)) return SaveRead::Corrupt;
     // Integro, mas de um jogo mais novo: nao cai na copia, senao o proximo salvar passaria por cima.
     if (header.version > kSaveVersion) return SaveRead::Newer;
+    // Antes de alocar o mundo: as tres camadas do terreno ocupam 4 bytes por tile.
+    if (in.left() < (size_t)header.w * header.h * 4) return SaveRead::Corrupt;
     data.world = std::make_unique<World>((int)header.w, (int)header.h, header.seed, false);
     SaveReader blocks = in.slice(in.left() - kSaveTrailerSize);
-    return read_blocks(blocks, data) ? SaveRead::Ok : SaveRead::Corrupt;
+    const bool ok = read_blocks(blocks, data) && std::isfinite(data.pos.x) && std::isfinite(data.pos.y);
+    return ok ? SaveRead::Ok : SaveRead::Corrupt;
 }
 
 static std::string sibling(const std::string& path, const char* extension) {

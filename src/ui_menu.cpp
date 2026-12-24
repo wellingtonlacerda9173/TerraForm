@@ -165,10 +165,8 @@ bool carregar_mundo(int slot) {
         avisar("Nenhum mundo salvo ainda.");
         return false;
     }
-    reset_transient_session_state();
     bool da_copia = false;
     if (!load_game(caminho.c_str(), &da_copia)) {
-        if (g_world) rebuild_modules_from_world();
         avisar("Não deu para carregar este mundo.");
         return false;
     }
@@ -265,9 +263,11 @@ void confirmar_mundo() {
 }
 
 void apagar_mundo(int i) {
-    std::error_code ignorado;
-    std::filesystem::remove(world_slot_path(i + 1), ignorado);
-    std::filesystem::remove(world_slot_backup_path(i + 1), ignorado);
+    std::error_code erro;
+    std::filesystem::remove(world_slot_path(i + 1), erro);
+    // Se o principal ficou, a copia tambem fica.
+    if (!erro) std::filesystem::remove(world_slot_backup_path(i + 1), erro);
+    if (erro) avisar("Não deu para apagar o mundo. Tente de novo.");
     g_menu.mundos = ler_mundos();
 }
 
