@@ -2,7 +2,9 @@
 //
 //   model_viewer modelo.glb --out pasta [--views arquivo] [--prefix nome] [--size LxA] [--ss N]
 //                           [--mesh N] [--channel final|ao|normal|wear|material|clay|gaps] [--wire] [--info]
+//                           [--with outro.glb@x,z[,giro]]...
 //
+// --with poe outro modelo na cena, parado, para comparar tamanhos.
 // Arquivo de vistas, uma por linha (ver tools/characters/vistas/):
 //   nome  alvo  distancia  azimute  elevacao  campo_de_visao  [pose]
 // `alvo` é um osso ou "x,y,z". Azimute 0 = de frente, 90 = lado esquerdo do personagem, 180 = costas.
@@ -13,6 +15,7 @@
 #include "rlgl.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -23,7 +26,14 @@
 
 namespace {
 
+// Outro personagem na mesma cena: posicao no chao (m) e giro (graus).
+struct Companion {
+    std::string path;
+    float x = 0, z = 0, turn = 0;
+};
+
 struct Options {
+    std::vector<Companion> companions;
     std::string model, out = ".", views, prefix, channel = "final", shaders = SHADER_DIR;
     int width = 900, height = 1200, supersample = 2, mesh = 0;
     bool wire = false, info = false;
@@ -212,6 +222,16 @@ Vector3 orbit(float azimuth, float elevation) {
     return {sinf(a)*cosf(e), sinf(e), cosf(a)*cosf(e)};
 }
 
+Companion parse_companion(const std::string& text) {
+    Companion c;
+    const size_t at = text.rfind('@');
+    c.path = text.substr(0, at);
+    if (at != std::string::npos) sscanf(text.c_str() + at + 1, "%f,%f,%f", &c.x, &c.z, &c.turn);
+    return c;
+}
+
+BoundingBox join(const BoundingBox& a, const BoundingBox& b) { return {Vector3Min(a.min, b.min), Vector3Max(a.max, b.max)}; }
+
 // --- programa ---------------------------------------------------------------------------------------
 
 Options parse(int argc, char** argv) {
@@ -227,6 +247,7 @@ Options parse(int argc, char** argv) {
         else if (a == "--mesh") o.mesh = atoi(next().c_str());
         else if (a == "--channel") o.channel = next();
         else if (a == "--shaders") o.shaders = next();
+        else if (a == "--with") o.companions.push_back(parse_companion(next()));
         else if (a == "--wire") o.wire = true;
         else if (a == "--info") o.info = true;
         else o.model = a;
@@ -254,7 +275,8 @@ int main(int argc, char** argv) {
     const Options opt = parse(argc, argv);
     if (opt.model.empty()) {
         puts("uso: model_viewer modelo.glb --out pasta [--views arquivo] [--prefix nome] [--size LxA] [--ss N]\n"
-             "     [--mesh N] [--channel final|ao|normal|wear|material|clay|gaps] [--wire] [--info]");
+             "     [--mesh N] [--channel final|ao|normal|wear|material|clay|gaps] [--wire] [--info]\n"
+             "     [--with outro.glb@x,z[,giro]]...");
         return 1;
     }
     SetTraceLogLevel(LOG_WARNING);
@@ -269,6 +291,18 @@ int main(int argc, char** argv) {
     }
     const BoundingBox box = GetMeshBoundingBox(model.meshes[opt.mesh]);
     if (opt.info) print_info(model, box);
+
+    std::vector<Model> others;
+    std::vector<Matrix> places;
+    BoundingBox scene = box;
+    for (const Companion& c : opt.companions) {
+        others.push_back(LoadModel(c.path.c_str()));
+        places.push_back(MatrixMultiply(MatrixRotateY(c.turn*DEG2RAD), MatrixTranslate(c.x, 0, c.z)));
+        apply_pose(others.back(), {});
+        const BoundingBox b = GetMeshBoundingBox(others.back().meshes[0]);
+        const float r = std::max({-b.min.x, b.max.x, -b.min.z, b.max.z});
+        scene = join(scene, {{c.x - r, b.min.y, c.z - r}, {c.x + r, b.max.y, c.z + r}});
+    }
 
     const Shader character = load_shader(opt.shaders, "character.vs", "character.fs");
     const Shader ground = load_shader(opt.shaders, "scene.vs", "ground.fs");
@@ -307,19 +341,29 @@ int main(int argc, char** argv) {
     mesh_material.shader = character;
     depth_material.shader = depth;
     const Mesh& mesh = model.meshes[opt.mesh];
-    rlSetClipPlanes(0.05, 40.0);
+    const Vector3 extent = Vector3Subtract(scene.max, scene.min);
+    const float footprint = std::max(box.max.x - box.min.x, box.max.z - box.min.z);
+    const float shadow_span = std::max({2.6f, extent.y*1.7f, std::hypot(extent.x, extent.z)*1.15f});
+    set(ground, "contact", std::max(1.0f, footprint*0.9f));
+    const auto draw_others = [&](const Material& material) {
+        for (size_t i = 0; i < others.size(); i++) DrawMesh(others[i].meshes[0], material, places[i]);
+    };
 
     const std::vector<View> views = opt.views.empty() ? default_views(box) : load_views(opt.views);
     for (const View& view : views) {
         const Pose pose = view.pose.empty() ? Pose{} : load_pose(parent_dir(opt.views) + "/" + view.pose + ".pose");
         const std::vector<Rigid> world = apply_pose(model, pose);
         const Vector3 target = resolve_target(view.target, model, world);
+        // Personagem grande ou visto de longe: chao, ceu e planos de corte crescem juntos.
+        const float reach = std::max({1.0f, view.distance/8.0f, shadow_span/5.5f});
+        rlSetClipPlanes(0.05*reach, 40.0*reach);
+        set(ground, "reach", reach);
 
         Camera3D light{};
-        light.target = {0, (box.min.y + box.max.y)*0.5f, 0};
-        light.position = Vector3Add(light.target, Vector3Scale(sun, 8.0f));
+        light.target = {(scene.min.x + scene.max.x)*0.5f*(others.empty() ? 0.0f : 1.0f), (scene.min.y + scene.max.y)*0.5f, 0};
+        light.position = Vector3Add(light.target, Vector3Scale(sun, std::max(8.0f, shadow_span)));
         light.up = {0, 1, 0};
-        light.fovy = std::max(2.6f, (box.max.y - box.min.y)*1.7f);
+        light.fovy = shadow_span;
         light.projection = CAMERA_ORTHOGRAPHIC;
         BeginTextureMode(shadow_map);
         ClearBackground(WHITE);
@@ -327,6 +371,7 @@ int main(int argc, char** argv) {
         const Matrix light_matrix = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
         rlDisableBackfaceCulling();
         DrawMesh(mesh, depth_material, MatrixIdentity());
+        draw_others(depth_material);
         rlEnableBackfaceCulling();
         EndMode3D();
         EndTextureMode();
@@ -354,11 +399,12 @@ int main(int argc, char** argv) {
         rlClearScreenBuffers();
         BeginMode3D(camera);
         rlDisableBackfaceCulling();
-        DrawMesh(dome, sky_material, MatrixMultiply(MatrixScale(40, 40, 40), MatrixTranslate(camera.position.x, camera.position.y, camera.position.z)));
-        DrawMesh(plane, ground_material, MatrixIdentity());
+        DrawMesh(dome, sky_material, MatrixMultiply(MatrixScale(40*reach, 40*reach, 40*reach), MatrixTranslate(camera.position.x, camera.position.y, camera.position.z)));
+        DrawMesh(plane, ground_material, MatrixScale(reach, 1, reach));
         if (!show_gaps) rlEnableBackfaceCulling();
         if (opt.wire) rlEnableWireMode();
         DrawMesh(mesh, mesh_material, MatrixIdentity());
+        draw_others(mesh_material);
         rlDisableWireMode();
         rlEnableBackfaceCulling();
         EndMode3D();
@@ -377,6 +423,7 @@ int main(int argc, char** argv) {
         UnloadImage(image);
     }
 
+    for (const Model& other : others) UnloadModel(other);
     UnloadModel(model);
     CloseWindow();
     return 0;
