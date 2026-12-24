@@ -59,7 +59,7 @@ Smoking smoking_share(const LavaBlocks& whole_world) {
             tip += p.kind == LavaPoint::Tip;
         }
     }
-    return {std::min(0.12f, 22.0f/(float)std::max(crater, 1)), std::min(1.0f, 16.0f/(float)std::max(tip, 1))};
+    return {std::min(0.12f, 30.0f/(float)std::max(crater, 1)), std::min(1.0f, 16.0f/(float)std::max(tip, 1))};
 }
 
 void LavaFx::draw(const LavaBlocks& visible, const Smoking& smoking, Vector3 eye) {
@@ -91,7 +91,7 @@ void LavaFx::draw(const LavaBlocks& visible, const Smoking& smoking, Vector3 eye
             const bool crater = p.kind == LavaPoint::Crater;
             if (p.kind == LavaPoint::Flow || hash >= (crater ? smoking.crater : smoking.tip) || away > kSmokeReach) continue;
             const int count = crater ? 6 : 3;
-            const float plume = crater ? 1.0f : 0.35f;
+            const float plume = crater ? 1.0f : 0.6f;
             for (int i = 0; i < count; ++i) {
                 const float t = std::fmod(time*0.055f + hash*5.0f + (float)i/(float)count, 1.0f);
                 const float drift = t*t*(4.0f + 16.0f*plume), sway = std::sin(time*0.35f + hash*12.0f + 5.0f*t)*(0.3f + 1.4f*t)*plume;
@@ -100,7 +100,7 @@ void LavaFx::draw(const LavaBlocks& visible, const Smoking& smoking, Vector3 eye
                 puff.size = (0.6f + 3.4f*t)*(0.45f + 1.1f*plume);
                 puff.turn = hash*6.28f + (float)i*1.7f + 0.5f*t;
                 puff.grey = 0.20f + 0.20f*t;
-                puff.alpha = 0.42f*smoothstep01(0.0f, 0.12f, t)*(1.0f - smoothstep01(0.35f, 1.0f, t));
+                puff.alpha = 0.50f*smoothstep01(0.0f, 0.12f, t)*(1.0f - smoothstep01(0.35f, 1.0f, t));
                 puff.depth = Vector3DistanceSqr(puff.at, eye);
                 puffs.push_back(puff);
             }

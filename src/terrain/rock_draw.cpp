@@ -141,13 +141,11 @@ void RockDraw::draw_outcrops(bool shadow, float reach) {
     glUseProgram(program.shader.id);
     glUniformMatrix4fv(program.mvp, 1, GL_FALSE, MatrixToFloatV(MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection())).v);
     glUniform2f(program.slide, 0.78f*reach, 0.94f*reach);
-    rlDisableBackfaceCulling();
     for (const Block& block : m_blocks) {
         if (!block.indices || !gfx::visible(block.center, block.radius)) continue;
         glBindVertexArray(block.vertex_array);
         glDrawElements(GL_TRIANGLES, block.indices, GL_UNSIGNED_INT, nullptr);
     }
-    rlEnableBackfaceCulling();
 }
 
 void RockDraw::draw_stones(bool shadow, Vector3 eye, float reach) {
@@ -183,6 +181,7 @@ void RockDraw::draw_stones(bool shadow, Vector3 eye, float reach) {
     glBindBuffer(GL_ARRAY_BUFFER, m_instances);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(total*sizeof(Instance)), nullptr, GL_STREAM_DRAW);
     size_t offset = 0;
+    rlEnableBackfaceCulling();          // pedra é fechada; o resto da cena é desenhado sem descarte de faces
     for (int model = 0; model < kModels; ++model) {
         if (!shadow) {
             const MaterialMap* maps = m_models[model].materials[m_models[model].meshMaterial[0]].maps;
@@ -208,6 +207,7 @@ void RockDraw::draw_stones(bool shadow, Vector3 eye, float reach) {
             offset += bytes;
         }
     }
+    rlDisableBackfaceCulling();
     glActiveTexture(GL_TEXTURE0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 }

@@ -23,7 +23,7 @@ constexpr int kLayerCount = (int)std::size(kLayers);
 constexpr int kLayerSize = 1024, kNoiseSize = 512, kWaveSize = 256;
 
 // De extensões que a glad da raylib não declara; toda placa de OpenGL 3.3 em uso tem.
-constexpr unsigned kMaxAnisotropy = 0x84FE, kSrgbDxt1 = 0x8C4C, kBptc = 0x8E8C;
+constexpr unsigned kMaxAnisotropy = 0x84FE, kSrgbDxt1 = 0x8C4C, kDxt5 = 0x83F3;
 
 uint32_t hash(uint32_t x, uint32_t y, uint32_t seed) {
     uint32_t h = x*374761393u ^ y*668265263u ^ seed*2246822519u;
@@ -141,6 +141,9 @@ unsigned compress_atlas(unsigned source, unsigned format) {
     for (int size = kLayerSize; size > 0; size /= 2, ++mip) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, source);
         glGetTexImage(GL_TEXTURE_2D_ARRAY, mip, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        // O bloco DXT5 guarda o alfa à parte e com mais precisão: é onde vai o x da normal.
+        if (format == kDxt5)
+            for (size_t i = 0; i < (size_t)size*size*kLayerCount*4; i += 4) std::swap(pixels[i], pixels[i + 3]);
         glBindTexture(GL_TEXTURE_2D_ARRAY, id);
         glTexImage3D(GL_TEXTURE_2D_ARRAY, mip, (int)format, size, size, kLayerCount, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     }
@@ -148,6 +151,10 @@ unsigned compress_atlas(unsigned source, unsigned format) {
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_COMPRESSED, &compressed);
     const bool worked = glGetError() == GL_NO_ERROR && compressed;
     if (!worked) log_line("formato comprimido 0x%X recusado: materiais do solo ficam por extenso", format);
+    if (worked && format == kDxt5) {
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_SWIZZLE_R, GL_ALPHA);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_SWIZZLE_A, GL_RED);
+    }
     glDeleteTextures(1, worked ? &source : &id);
     return worked ? id : source;
 }
@@ -161,7 +168,7 @@ unsigned make_atlas(const std::vector<Image>& images, bool color) {
     for (int layer = 0; layer < kLayerCount; ++layer)
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, kLayerSize, kLayerSize, 1, GL_RGBA, GL_UNSIGNED_BYTE, images[(size_t)layer].data);
     glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
-    id = compress_atlas(id, color ? kSrgbDxt1 : kBptc);
+    id = compress_atlas(id, color ? kSrgbDxt1 : kDxt5);
     glBindTexture(GL_TEXTURE_2D_ARRAY, id);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

@@ -110,6 +110,10 @@ public:
         m_mesh.vertexCount = (int)m_points.size();
         m_mesh.triangleCount = m_mesh.vertexCount/3;
         m_mesh.vertices = (float*)MemAlloc((unsigned)(m_points.size()*sizeof(Vector3)));
+        // Zeradas, e não ausentes: a raylib cria a memória da coordenada de textura mesmo sem ela, e o lixo que
+        // estiver lá vira brilho infinito em lit.fs. Normal zero pede ao shader a do plano da face.
+        m_mesh.texcoords = (float*)MemAlloc((unsigned)(m_points.size()*sizeof(Vector2)));
+        m_mesh.normals = (float*)MemAlloc((unsigned)(m_points.size()*sizeof(Vector3)));
         m_mesh.colors = (unsigned char*)MemAlloc((unsigned)(m_colors.size()*sizeof(Color)));
         std::memcpy(m_mesh.vertices, m_points.data(), m_points.size()*sizeof(Vector3));
         std::memcpy(m_mesh.colors, m_colors.data(), m_colors.size()*sizeof(Color));

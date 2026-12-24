@@ -579,7 +579,6 @@ void Renderer::draw(gfx::Pass pass) {
             glBindTexture(GL_TEXTURE_2D, maps[i]);
         }
         glActiveTexture(GL_TEXTURE0);
-        rlDisableBackfaceCulling();             // a saia é vista dos dois lados, e a água também por baixo
     }
     m_clock.begin(water ? GpuClock::Water : shadow ? GpuClock::ShadowGround : GpuClock::Ground);
     if (water) draw_water(program);
@@ -592,7 +591,6 @@ void Renderer::draw(gfx::Pass pass) {
     }
     glBindVertexArray(0);
     glUseProgram(0);
-    if (!shadow) rlEnableBackfaceCulling();
     if (water) draw_lava();
 }
 
