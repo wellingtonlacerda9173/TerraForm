@@ -92,6 +92,22 @@ std::map<std::string, std::string> saved_state() {
     add("jogador vida", g_player.hp);
     add("jogador rotacao", g_player.rotation);
     add("traje integridade", g_suit_integrity);
+    add("mochila", g_player.jetpack_fuel);
+    add("tanque oxigenio", g_player_oxygen);
+    add("tanque agua", g_player_water);
+    add("tanque comida", g_player_food);
+    add("base energia", g_base_energy);
+    add("base agua", g_base_water);
+    add("base oxigenio", g_base_oxygen);
+    add("base comida", g_base_food);
+    add("base integridade", g_base_integrity);
+    add("obras", g_construction_queue.size());
+    for (const ConstructionJob& job : g_construction_queue) {
+        const BuildSlotInfo& slot = g_build_slots[job.slot_index];
+        add("obra em " + std::to_string(slot.x) + "," + std::to_string(slot.y),
+            describe(job.module_type) + " " + describe(job.time_remaining) + "/" + describe(job.total_time) + " vaga " +
+                describe(slot.assigned_module));
+    }
     add("item selecionado", g_selected);
     for (int i = 0; i < kBlockTypeCount; ++i) add("inventario " + std::to_string(i), g_inventory[(size_t)i]);
 
@@ -161,7 +177,7 @@ std::map<std::string, std::string> saved_state() {
     add("modulos", g_modules.size());
     for (const Module& module : g_modules) {
         add("modulo em " + std::to_string(module.x) + "," + std::to_string(module.y),
-            describe(module.type) + (module.upgraded ? " aprimorado" : ""));
+            describe(module.type) + (module.upgraded ? " aprimorado" : "") + " vida " + describe(module.health));
     }
     return state;
 }
@@ -172,6 +188,15 @@ void play_a_little_of_everything() {
     g_player.hp = 63;
     g_player.rotation = 77.0f;
     g_suit_integrity = 41.0f;
+    g_player.jetpack_fuel = 12.0f;
+    g_player_oxygen = 31.0f;
+    g_player_water = 42.0f;
+    g_player_food = 53.0f;
+    g_base_energy = 321.0f;
+    g_base_water = 111.0f;
+    g_base_oxygen = 122.0f;
+    g_base_food = 133.0f;
+    g_base_integrity = 74.0f;
     g_selected = Block::Crystal;
     for (int i = 0; i < kBlockTypeCount; ++i) g_inventory[(size_t)i] = 3 * i + 1;
 
@@ -195,8 +220,7 @@ void play_a_little_of_everything() {
     }
     g_unlocks.solar_unlocked = g_unlocks.o2_generator_unlocked = g_unlocks.habitat_unlocked = true;
 
-    // O zoom ainda nao sobrevive ao save (ver o defeito conhecido no fim do arquivo).
-    g_camera.distance = g_camera_cfg.spawn_distance;
+    g_camera.distance = 17.0f;
     g_camera.yaw = 131.0f;
     g_camera.pitch = 28.0f;
     g_camera.sensitivity = 0.4f;
@@ -224,6 +248,16 @@ void play_a_little_of_everything() {
     rebuild_modules_from_world();
     REQUIRE(g_modules.size() == 2);
     g_modules[1].upgraded = true;
+    g_modules[0].health = 64.0f;
+
+    // Obra em andamento numa vaga da base.
+    g_world->set(x + 14, z, Block::BuildSlot);
+    rebuild_build_slots_from_world();
+    REQUIRE(!g_build_slots.empty());
+    const int slot = (int)g_build_slots.size() - 1;
+    REQUIRE(g_build_slots[slot].assigned_module == Block::Air);
+    g_build_slots[slot].assigned_module = Block::Habitat;
+    g_construction_queue.push_back({Block::Habitat, slot, 11.0f, 30.0f, true});
 }
 
 void check_same_state(const std::map<std::string, std::string>& before,
@@ -434,6 +468,17 @@ TEST(save, save_de_versao_mais_nova_nao_cai_na_copia) {
     CHECK(!load_game(path.c_str()));
 }
 
+TEST(save, ida_e_volta_com_o_terreno_acima_de_256_unidades) {
+    start_small_game();
+    std::fill(g_world->heightmap.begin(), g_world->heightmap.end(), (int16_t)900);
+    play_a_little_of_everything();
+    g_world->set_height(g_base_x + 90, g_base_y, (int16_t)kMaxTerrainUnits);
+    teleport_player_to(g_base_x + 90, g_base_y);
+    const auto before = saved_state();
+    save_and_reopen("alto");
+    check_same_state(before, saved_state());
+}
+
 // Defina TERRAFORMA_TEST_SAVE com um save de verdade. O arquivo so' e' lido.
 TEST(save, carrega_save_real) {
     const char* path = std::getenv("TERRAFORMA_TEST_SAVE");
@@ -452,11 +497,9 @@ TEST(save, carrega_save_real) {
     check_same_state(before, saved_state());
 }
 
-// ==================================================================== o que o save ainda perde
+// ==================================================================== o que o save ja perdeu
 
-KNOWN_FAILURE(save, reservas_do_traje_sobrevivem,
-              "o save grava g_oxygen/g_water_res/g_food, que cairam em desuso, e nao os tanques g_player_*: "
-              "reabrir o jogo enche os tanques do traje") {
+TEST(save, reservas_do_traje_sobrevivem) {
     start_small_game();
     g_player_oxygen = 31.0f;
     g_player_water = 42.0f;
@@ -467,9 +510,7 @@ KNOWN_FAILURE(save, reservas_do_traje_sobrevivem,
     CHECK_NEAR(g_player_food, 53.0f, 0.01f);
 }
 
-KNOWN_FAILURE(save, reservas_da_base_sobrevivem,
-              "energia, agua, oxigenio, comida e integridade da base nao entram no save: reabrir o jogo "
-              "volta tudo ao valor inicial") {
+TEST(save, reservas_da_base_sobrevivem) {
     start_small_game();
     g_base_energy = 321.0f;
     g_base_water = 111.0f;
@@ -484,25 +525,21 @@ KNOWN_FAILURE(save, reservas_da_base_sobrevivem,
     CHECK_NEAR(g_base_integrity, 74.0f, 0.01f);
 }
 
-KNOWN_FAILURE(save, combustivel_da_mochila_sobrevive, "o combustivel da mochila nao entra no save") {
+TEST(save, combustivel_da_mochila_sobrevive) {
     start_small_game();
     g_player.jetpack_fuel = 12.0f;
     save_and_reopen("mochila");
     CHECK_NEAR(g_player.jetpack_fuel, 12.0f, 0.01f);
 }
 
-KNOWN_FAILURE(save, zoom_da_camera_sobrevive,
-              "load_game() le a distancia da camera e em seguida chama reset_camera_near_player(), que a "
-              "troca pela distancia inicial: o zoom do jogador se perde ao reabrir") {
+TEST(save, zoom_da_camera_sobrevive) {
     start_small_game();
     g_camera.distance = 17.0f;
     save_and_reopen("zoom");
     CHECK_NEAR(g_camera.distance, 17.0f, 0.01f);
 }
 
-KNOWN_FAILURE(save, carregar_esquece_a_agua_que_escorria,
-              "load_game() nao chama reset_fluid_state(): a agua que escorria na partida anterior alaga "
-              "o mundo carregado") {
+TEST(save, carregar_esquece_a_agua_que_escorria) {
     start_small_game();
     // O mundo salvo tem um buraco seco; o lago ao lado dele so' existe na partida abandonada.
     const int x = g_base_x + 80, z = g_base_y + 80;
@@ -515,15 +552,13 @@ KNOWN_FAILURE(save, carregar_esquece_a_agua_que_escorria,
     }
     water_flood_from(*g_world, x + 4, z);
 
-
     REQUIRE(load_game(path.c_str()));
     const std::string ground = digest(g_world->ground);
     for (int frame = 0; frame < 10 * 60; ++frame) update_water_flow(*g_world, 1.0f / 60.0f);
     CHECK(digest(g_world->ground) == ground);
 }
 
-KNOWN_FAILURE(save, carregar_descarta_a_obra_da_partida_anterior,
-              "load_game() nao limpa g_construction_queue: a obra em andamento passa para o mundo carregado") {
+TEST(save, carregar_descarta_a_obra_da_partida_anterior) {
     start_small_game();
     const std::string path = save_path("sem_obra");
     REQUIRE(save_game(path.c_str()));

@@ -9,7 +9,6 @@
 #include "camera.h"
 #include "creatures.h"
 #include "inventory_crafting.h"
-#include "items_particles.h"
 #include "minimap.h"
 #include "modules_building.h"
 #include "noise.h"
@@ -25,13 +24,11 @@ extern bool g_victory;
 extern bool g_show_build_menu;
 extern bool g_surface_dirty;
 extern Vec2 g_cam_pos;
-extern std::vector<ShootingStar> g_shooting_stars;
 extern TerrainConfig g_terrain_cfg;
 
-// Definida em main.cpp: o tipo do meteoro nao esta' em header nenhum.
-void clear_falling_meteors();
-
+// Mesmos tetos de modules_building.cpp.
 static constexpr float kEnergyMax = 500.0f;
+static constexpr float kStoreMax = 200.0f;
 
 static bool g_saving_blocked = false;
 
@@ -132,13 +129,6 @@ static void apply_world(SaveData& data) {
     g_base_y = data.base_y;
 }
 
-static void discard_transient() {
-    g_particles.clear();
-    g_shooting_stars.clear();
-    g_drops.clear();
-    clear_falling_meteors();
-}
-
 static void apply_resources(const SaveData& data) {
     g_energy = std::clamp(data.old_energy, 0.0f, kEnergyMax);
     g_water_res = std::clamp(data.old_water, 0.0f, 100.0f);
@@ -147,6 +137,14 @@ static void apply_resources(const SaveData& data) {
     g_inventory = data.inventory;
     g_selected = data.selected >= 0 && data.selected < kBlockTypeCount ? (Block)data.selected : Block::Dirt;
     g_unlocks = data.unlocks;
+    g_base_energy = std::clamp(data.base_energy, 0.0f, kEnergyMax);
+    g_base_water = std::clamp(data.base_water, 0.0f, kStoreMax);
+    g_base_oxygen = std::clamp(data.base_oxygen, 0.0f, kStoreMax);
+    g_base_food = std::clamp(data.base_food, 0.0f, kStoreMax);
+    g_base_integrity = std::clamp(data.base_integrity, 0.0f, 100.0f);
+    g_player_oxygen = std::clamp(data.tank_oxygen, 0.0f, 100.0f);
+    g_player_water = std::clamp(data.tank_water, 0.0f, 100.0f);
+    g_player_food = std::clamp(data.tank_food, 0.0f, 100.0f);
 }
 
 static void apply_environment(const SaveData& data) {
@@ -166,15 +164,16 @@ static void apply_player(const SaveData& data) {
     g_player.rotation = data.rotation;
     g_player.target_rotation = data.rotation;
     g_suit_integrity = std::clamp(data.suit_integrity, 0.0f, 100.0f);
+    g_player.jetpack_fuel = std::clamp(data.jetpack_fuel, 0.0f, 100.0f);
 }
 
 static void apply_camera(const SaveData& data) {
+    reset_camera_near_player(false);   // antes: ele repoe a distancia inicial
     g_camera.distance = std::clamp(data.cam_distance, g_camera.min_distance, g_camera.max_distance);
     g_camera.effective_distance = g_camera.distance;
     g_camera.yaw = data.cam_yaw;
     g_camera.pitch = std::clamp(data.cam_pitch, g_camera.min_pitch, g_camera.max_pitch);
     g_camera.sensitivity = std::clamp(data.cam_sensitivity, 0.05f, 1.0f);
-    reset_camera_near_player(false);
     g_cam_pos = g_player.pos;
 }
 
@@ -185,6 +184,23 @@ static void apply_modules(const SaveData& data) {
     for (const auto& [x, y] : data.upgraded) {
         for (Module& module : g_modules) {
             if (module.x == x && module.y == y) module.upgraded = true;
+        }
+    }
+    for (const SavedHealth& saved : data.damaged) {
+        for (Module& module : g_modules) {
+            if (module.x == saved.x && module.y == saved.y) module.health = std::clamp(saved.health, 0.0f, 100.0f);
+        }
+    }
+}
+
+static void apply_jobs(const SaveData& data) {
+    for (SavedJob saved : data.jobs) {
+        for (int i = 0; i < (int)g_build_slots.size(); ++i) {
+            if (g_build_slots[i].x != saved.x || g_build_slots[i].y != saved.y) continue;
+            saved.job.slot_index = i;
+            g_build_slots[i].assigned_module = saved.job.module_type;
+            g_construction_queue.push_back(saved.job);
+            break;
         }
     }
 }
@@ -220,13 +236,15 @@ static void apply_progress(const SaveData& data) {
 }
 
 static void apply_save(SaveData& data) {
+    // Nada da partida anterior passa: agua escorrendo, obra, meteoro, criaturas.
+    reset_transient_session_state();
     apply_world(data);
-    discard_transient();
     apply_resources(data);
     apply_environment(data);
     apply_player(data);
     apply_camera(data);
     apply_modules(data);
+    apply_jobs(data);
     apply_map(data);
     apply_progress(data);
     reset_player_physics_runtime(true);

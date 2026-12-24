@@ -75,6 +75,10 @@ void write_player(SaveWriter& out) {
     out.put(g_player.rotation);
     out.put((uint8_t)g_selected);
     out.put(g_suit_integrity);
+    out.put(g_player.jetpack_fuel);
+    out.put(g_player_oxygen);
+    out.put(g_player_water);
+    out.put(g_player_food);
 }
 void read_player(SaveReader& in, SaveData& data) {
     in.get(data.pos);
@@ -83,6 +87,10 @@ void read_player(SaveReader& in, SaveData& data) {
     in.get(data.rotation);
     data.selected = in.read<uint8_t>((uint8_t)data.selected);
     in.get(data.suit_integrity);
+    in.get(data.jetpack_fuel);
+    in.get(data.tank_oxygen);
+    in.get(data.tank_water);
+    in.get(data.tank_food);
 }
 
 void write_inventory(SaveWriter& out) {
@@ -119,10 +127,20 @@ void read_environment(SaveReader& in, SaveData& data) {
 void write_base(SaveWriter& out) {
     out.put((int32_t)g_base_x);
     out.put((int32_t)g_base_y);
+    out.put(g_base_energy);
+    out.put(g_base_water);
+    out.put(g_base_oxygen);
+    out.put(g_base_food);
+    out.put(g_base_integrity);
 }
 void read_base(SaveReader& in, SaveData& data) {
     in.get(data.base_x);
     in.get(data.base_y);
+    in.get(data.base_energy);
+    in.get(data.base_water);
+    in.get(data.base_oxygen);
+    in.get(data.base_food);
+    in.get(data.base_integrity);
 }
 
 void write_old_resources(SaveWriter& out) {
@@ -275,6 +293,49 @@ void read_upgrades(SaveReader& in, SaveData& data) {
     }
 }
 
+void write_damage(SaveWriter& out) {
+    for (const Module& module : g_modules) {
+        if (module.health >= 100.0f) continue;
+        out.put((int32_t)module.x);
+        out.put((int32_t)module.y);
+        out.put(module.health);
+    }
+}
+void read_damage(SaveReader& in, SaveData& data) {
+    while (in.left() >= 12) {
+        SavedHealth module;
+        in.get(module.x);
+        in.get(module.y);
+        in.get(module.health);
+        data.damaged.push_back(module);
+    }
+}
+
+void write_jobs(SaveWriter& out) {
+    for (const ConstructionJob& job : g_construction_queue) {
+        if (job.slot_index < 0 || job.slot_index >= (int)g_build_slots.size()) continue;
+        out.put((int32_t)g_build_slots[job.slot_index].x);
+        out.put((int32_t)g_build_slots[job.slot_index].y);
+        out.put((uint8_t)job.module_type);
+        out.put(job.time_remaining);
+        out.put(job.total_time);
+    }
+}
+void read_jobs(SaveReader& in, SaveData& data) {
+    while (in.left() >= 17) {
+        SavedJob saved;
+        in.get(saved.x);
+        in.get(saved.y);
+        const auto type = in.read<uint8_t>();
+        in.get(saved.job.time_remaining);
+        in.get(saved.job.total_time);
+        if (type >= kBlockTypeCount) continue;
+        saved.job.module_type = (Block)type;
+        saved.job.active = true;
+        data.jobs.push_back(saved);
+    }
+}
+
 struct SaveBlock {
     char tag[5];
     void (*write)(SaveWriter&);
@@ -298,6 +359,8 @@ constexpr SaveBlock kBlocks[] = {
     {"OBJE", write_objectives, read_objectives},
     {"MISS", write_missions, read_missions},
     {"APRI", write_upgrades, read_upgrades},
+    {"DANO", write_damage, read_damage},
+    {"OBRA", write_jobs, read_jobs},
 };
 
 }  // namespace
