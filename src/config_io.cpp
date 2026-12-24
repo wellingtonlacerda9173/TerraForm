@@ -1,4 +1,5 @@
 #include "config_io.h"
+#include <vector>
 #include "user_paths.h"
 #include "game_state.h" // GameSettings, g_settings (reload_game_settings/save_game_settings)
 
@@ -65,6 +66,13 @@ bool parse_json_bool(const std::string& text, const char* key, bool& out_value) 
     return false;
 }
 
+// Onde procurar um config a partir do diretorio de trabalho (conveniencia de desenvolvimento).
+std::vector<std::string> config_dev_candidates(const char* filename) {
+    std::vector<std::string> out;
+    for (const char* pasta : {"", "..\\", "..\\..\\", "..\\..\\..\\"}) out.push_back(std::string(pasta) + filename);
+    return out;
+}
+
 // Resolucao de caminho de config. A ordem importa e cada degrau tem uma razao:
 //
 //   1. exe_dir()       - os configs distribuidos junto do jogo. E' o unico candidato que funciona
@@ -88,19 +96,15 @@ bool parse_json_bool(const std::string& text, const char* key, bool& out_value) 
 // esperado" e' exatamente o tipo de sintoma que ninguem consegue diagnosticar sem essa linha.
 std::string find_or_seed_config_path(const char* filename, bool create_if_missing,
                                       const std::function<void(const std::string&)>& write_default) {
-    std::string candidates[6];
-    int n = 0;
-    if (!exe_dir().empty())       candidates[n++] = exe_dir() + filename;
-    if (!user_data_dir().empty()) candidates[n++] = user_data_dir() + filename;
+    std::vector<std::string> candidates;
+    if (!exe_dir().empty())       candidates.push_back(exe_dir() + filename);
+    if (!user_data_dir().empty()) candidates.push_back(user_data_dir() + filename);
     if (!user_data_dir_is_custom()) {
-        candidates[n++] = std::string(filename);
-        candidates[n++] = std::string("..\\") + filename;
-        candidates[n++] = std::string("..\..\\") + filename;
-        candidates[n++] = std::string("..\..\..\\") + filename;
+        for (const std::string& c : config_dev_candidates(filename)) candidates.push_back(c);
     }
 
-    for (int i = 0; i < n; ++i) {
-        if (file_exists(candidates[i])) return candidates[i];
+    for (const std::string& c : candidates) {
+        if (file_exists(c)) return c;
     }
 
     // Nada encontrado. O default vai para o diretorio do usuario, nunca para o diretorio de
