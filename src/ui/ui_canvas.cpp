@@ -338,6 +338,22 @@ void anel(float cx, float cy, float r0, float r1, float a0, float a1, Color cor,
     rlEnd();
 }
 
+void anel_suave(float cx, float cy, float r0, float r1, float g0, float g1, Color cor, float a0, float a1) {
+    const int n = segmentos(r1, g1 - g0);
+    const Color c0 = tinta(cor, a0), c1 = tinta(cor, a1);
+    auto ponto = [&](float r, int i) {
+        const float ang = (g0 + (g1 - g0) * i / n - 90.0f) * kGrau;
+        return Vector2{cx + std::cos(ang) * r, cy + std::sin(ang) * r};
+    };
+    rlBegin(RL_TRIANGLES);
+    for (int i = 0; i < n; ++i) quad(ponto(r0, i), c0, ponto(r0, i + 1), c0, ponto(r1, i + 1), c1, ponto(r1, i), c1);
+    rlEnd();
+}
+
+void cone(float cx, float cy, float r, float graus, float abertura, Color cor, float a) {
+    anel_suave(cx, cy, 0, r, graus - abertura * 0.5f, graus + abertura * 0.5f, cor, a, 0.0f);
+}
+
 void tri(float x0, float y0, float x1, float y1, float x2, float y2, Color cor, float a) {
     convexo({{x0, y0}, {x1, y1}, {x2, y2}}, tinta(cor, a));
 }

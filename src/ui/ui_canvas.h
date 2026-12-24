@@ -31,6 +31,10 @@ void caixa(float x, float y, float w, float h, float raio, Color cor, float a, f
 void linha(float x0, float y0, float x1, float y1, float e, Color cor, float a = 1.0f);
 void disco(float cx, float cy, float r, Color cor, float a = 1.0f);
 void anel(float cx, float cy, float r0, float r1, float a0, float a1, Color cor, float a = 1.0f);  // 0 = 12h
+// Anel com o alfa indo de a0 (raio de dentro) a a1 (de fora): vinheta do mostrador.
+void anel_suave(float cx, float cy, float r0, float r1, float g0, float g1, Color cor, float a0, float a1);
+// Cone de visao: `graus` = direcao (0 = 12h), alfa do centro ate' zero na borda.
+void cone(float cx, float cy, float r, float graus, float abertura, Color cor, float a);
 void tri(float x0, float y0, float x1, float y1, float x2, float y2, Color cor, float a = 1.0f);
 void losango(float cx, float cy, float r, Color cor, float a = 1.0f, float borda = 0.0f);
 void imagem_cobrindo(Texture2D textura);
