@@ -1,0 +1,10 @@
+{
+  "model": "crawler.glb",
+  "sockets": [
+    {"name": "socket_eye_l", "bone": "head", "bone_index": 4, "position": [-0.04167, 0.09978, 0.02706], "rotation": [-0.165386, 0.52603, 0.818844, -0.15948]},
+    {"name": "socket_eye_r", "bone": "head", "bone_index": 4, "position": [0.04167, 0.09978, 0.02706], "rotation": [0.165386, 0.52603, 0.818844, 0.15948]},
+    {"name": "socket_muzzle", "bone": "head", "bone_index": 4, "position": [0.0, 0.15766, -0.00034], "rotation": [0.0, 0.620296, 0.784368, 0.0]},
+    {"name": "socket_core", "bone": "spine", "bone_index": 2, "position": [0.0, -0.01156, 0.04966], "rotation": [0.015619, 0.0, 0.0, 0.999878], "radius": 0.06667},
+    {"name": "socket_hit", "bone": "spine", "bone_index": 2, "position": [0.0, -0.01, -0.00031], "rotation": [0.0, 0.695976, 0.718065, 0.0], "radius": 0.15}
+  ]
+}

@@ -96,6 +96,7 @@ class Casca:
     quina: float
     eps: float
     minimo: int = 0
+    minimo_tecida: int = 0
     ops: list = field(default_factory=list)
     pinturas: list = field(default_factory=list)
 
@@ -503,7 +504,7 @@ class Modelo:
             if nivel > 0:
                 finas = [j + 1 for j, p in enumerate(c.pinturas) if p.fina]
                 r1, r2 = (np.where(np.isin(r % 64, finas), r // 64 * 64, r) for r in (r1, r2))
-            minimo[2 * i] = round(c.minimo * escala)
+            minimo[2 * i], minimo[2 * i + 1] = round(c.minimo * escala), round(c.minimo_tecida * escala)
             grupo = np.full(len(V), 2 * i)
             grupo[F[tecida]] = 2 * i + 1
             grupos.append(grupo)

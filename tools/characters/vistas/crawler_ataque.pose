@@ -1,0 +1,25 @@
+# bote: frente erguida, patas dianteiras no ar, mandíbulas e leque abertos
+pelvis      22   0  0   0 0 0.135
+spine       10   0  0
+neck       -12   0  0
+head        -8   0  0
+jaw_l        0   0 40
+jaw_r        0   0 -40
+fan_l       14   0  0
+fan_r       14   0  0
+tail0      -20   0  0
+tail1       34   0  0
+leg0_hip     0   0 -20
+leg0_upper  34   0  0
+leg0_lower  40   0  0
+leg1_hip     0   0  20
+leg1_upper  34   0  0
+leg1_lower  40   0  0
+leg2_upper -34   0  0
+leg2_lower  20   0  0
+leg3_upper -34   0  0
+leg3_lower  20   0  0
+leg4_upper  30   0  0
+leg4_lower  -6   0  0
+leg5_upper  30   0  0
+leg5_lower  -6   0  0
