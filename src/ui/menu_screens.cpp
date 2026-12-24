@@ -44,6 +44,10 @@ void area(float x, float y, float w, float h, Alvo alvo, int indice, int valor =
     g_areas.push_back({{x, y, w, h}, alvo, indice, valor});
 }
 
+// Os menus foram desenhados para 1080 de altura. Com a escala acima de 100% a tela logica encolhe: as
+// posicoes verticais encolhem junto, e so' o que e' desenhado (texto, icones) cresce.
+float alt(float y) { return y * std::min(1.0f, vh() / 1080.0f); }
+
 // Lista com escala lateral dos menus; `descricao` e' a do item focado ou armado.
 void lista_de_itens(float y, const std::vector<ItemMenu>& itens, int foco, float passo, const std::string& descricao) {
     std::vector<ItemLista> l;
@@ -63,9 +67,9 @@ void tela_titulo() {
     deg_v(0, vh() - 260, vw(), 260, kTinta, 0, 0.55f);
 
     const int recente = mundo_mais_recente(g_menu.mundos);
-    marca(96, 296, kTxMarca, recente >= 0 ? (float)g_menu.mundos[recente].terraformacao : 0.0f);
-    regua(96, 344, 800, 80, 10, [](int i) { return Marca{kOsso, 0.8f * (1 - i / 84.0f)}; }, 7, 13);
-    txt("312 pessoas em hibernação. Um planeta para acordar.", 96, 396, {kTxCorpo, kOsso2});
+    marca(96, alt(296), kTxMarca, recente >= 0 ? (float)g_menu.mundos[recente].terraformacao : 0.0f);
+    regua(96, alt(344), 800, 80, 10, [](int i) { return Marca{kOsso, 0.8f * (1 - i / 84.0f)}; }, 7, 13);
+    txt("312 pessoas em hibernação. Um planeta para acordar.", 96, alt(396), {kTxCorpo, kOsso2});
 
     const std::vector<ItemMenu> itens = itens_da_tela(Tela::Titulo);
     std::string descricao;
@@ -74,7 +78,7 @@ void tela_titulo() {
         descricao = "Mundo " + std::to_string(recente + 1) + "  ·  " + dado_missao(m.objetivo) + "  ·  Sol " +
                     std::to_string(m.sol);
     }
-    lista_de_itens(520, itens, g_menu.foco_titulo, 72, descricao);
+    lista_de_itens(alt(520), itens, g_menu.foco_titulo, alt(72), descricao);
 
     txt(kGameVersion, vw() - kMargemHud, vh() - 54, {kTxRotulo, kOsso2, 1});
     rodape({{"W S", "escolher"}, {"Enter", "confirmar"}});
@@ -129,8 +133,8 @@ void tela_mundos(bool em_jogo) {
     if (!em_jogo) fundo_titulo();
     ret(0, 0, vw(), vh(), kTinta, 0.30f);
     deg_h(0, 0, 1760, vh(), kTinta, 0.93f, 0);
-    txt(g_menu.mundos_novo ? "Novo mundo" : "Carregar mundo", 96, 130, {kTxTela});
-    for (int i = 0; i < (int)g_menu.mundos.size(); ++i) linha_de_mundo(i, 250.0f + i * 122, i == g_menu.foco_mundo);
+    txt(g_menu.mundos_novo ? "Novo mundo" : "Carregar mundo", 96, alt(130), {kTxTela});
+    for (int i = 0; i < (int)g_menu.mundos.size(); ++i) linha_de_mundo(i, alt(250.0f + i * 122), i == g_menu.foco_mundo);
     if (g_menu.mundos_novo) {
         rodape({{"W S", "escolher"}, {"A D", "dificuldade"}, {"Enter", "começar"}, {"Esc", "voltar"}});
     } else {
@@ -144,16 +148,16 @@ void tela_pausa() {
     deg_h(vw() - 900, 0, 900, vh(), kTinta, 0, 0.84f);
 
     const int objetivo = objectives_current_index();
-    txt("Pausa", 96, 130, {kTxTela});
-    txt(dado_etapa(objetivo), 96, 170, {kTxApoio, kOsso2});
-    txt(dado_missao(objetivo), 96, 200, {kTxApoio, kOsso2});
-    lista_de_itens(300, itens_da_tela(Tela::Pausa), g_menu.foco_pausa, 66,
+    txt("Pausa", 96, alt(130), {kTxTela});
+    txt(dado_etapa(objetivo), 96, alt(170), {kTxApoio, kOsso2});
+    txt(dado_missao(objetivo), 96, alt(200), {kTxApoio, kOsso2});
+    lista_de_itens(alt(300), itens_da_tela(Tela::Pausa), g_menu.foco_pausa, alt(66),
                    g_menu.confirmar == (int)Acao::MenuPrincipal ? aviso_de_perda("Enter de novo para sair.") : "");
 
     const float cx = vw() - 330;
-    medidor(cx, 310, 160, (int)g_terraform, "terraformado", false);
-    txt(dado_fase((int)g_phase), cx, 552, {kTxCorpo, kOsso, 0.5f});
-    txt("Sol " + std::to_string(dado_sol(g_day_time)) + "  ·  " + dado_relogio(g_day_time), cx, 584,
+    medidor(cx, alt(310), alt(160), (int)g_terraform, "terraformado", false);
+    txt(dado_fase((int)g_phase), cx, alt(552), {kTxCorpo, kOsso, 0.5f});
+    txt("Sol " + std::to_string(dado_sol(g_day_time)) + "  ·  " + dado_relogio(g_day_time), cx, alt(584),
         {kTxApoio, kOsso2, 0.5f});
 
     char temperatura[24];
@@ -166,9 +170,9 @@ void tela_pausa() {
     };
     for (int i = 0; i < 3; ++i) {
         const float x = cx + (i - 1) * 168;
-        icone_sombra(quadro[i].ic, x, 652, 30, kOsso);
-        num(quadro[i].valor, x, 700, {kTxCorpo, kOsso, 0.5f});
-        txt(quadro[i].nome, x, 728, {kTxRotulo, kOsso2, 0.5f});
+        icone_sombra(quadro[i].ic, x, alt(652), 30, kOsso);
+        num(quadro[i].valor, x, alt(700), {kTxCorpo, kOsso, 0.5f});
+        txt(quadro[i].nome, x, alt(728), {kTxRotulo, kOsso2, 0.5f});
     }
     rodape({{"W S", "escolher"}, {"Enter", "confirmar"}, {"Esc", "voltar ao jogo"}});
 }
@@ -187,9 +191,12 @@ void quadro_de_controles() {
         {"T", "Scanner"}, {"B", "Construção"}, {"M", "Mapa"}, {"H", "Voltar à base"},
         {"F", "Reparar o traje"}, {"G", "Refinar"}, {"N", "Fabricar componentes"}, {"F5  F9", "Salvar e carregar"},
         {"R", "Aprimorar módulo"}, {"U", "Aprimorar a pistola"}, {"+  -", "Zoom do mapa local"}};
+    const bool estreita = vw() < 1850.0f;
+    const int linhas = estreita ? 12 : 8;
+    const float coluna = estreita ? 600.0f : 620.0f, passo = estreita ? alt(52.0f) : alt(60.0f);
     int i = 0;
     for (const Comando& c : kTeclas) {
-        dica(96.0f + (i / 8) * 620.0f, 310.0f + (i % 8) * 60.0f, c.tecla, c.texto, kOsso);
+        dica(96.0f + (i / linhas) * coluna, alt(310.0f) + (i % linhas) * passo, c.tecla, c.texto, kOsso);
         ++i;
     }
 }
@@ -212,7 +219,7 @@ void linha_de_ajuste(const Ajuste& a, int i, float y, float passo, bool foco) {
         tri(132, y - 6, 142, y, 132, y + 6, kLume);
     }
     txt(a.rotulo, foco ? 156.0f : 96.0f, y + 9, {kTxCorpo + 2, cor});
-    const float alto = std::max(48.0f, passo);
+    const float alto = std::max(alt(48.0f), passo);
     if (a.opcoes.empty()) {
         const int n = (int)std::lround((a.max - a.min) / a.passo);
         controle(kX, y + 6, kW, n, n == 22 ? 11 : n == 12 ? 4 : 5, (*a.f - a.min) / (a.max - a.min), foco);
@@ -246,17 +253,18 @@ void tela_configuracoes(bool em_jogo) {
     if (!em_jogo) fundo_titulo();
     ret(0, 0, vw(), vh(), kTinta, 0.34f);
     deg_h(0, 0, controles ? 2800.0f : 1720.0f, vh(), kTinta, 0.93f, 0);
-    txt("Configurações", 96, 130, {kTxTela});
+    txt("Configurações", 96, alt(130), {kTxTela});
 
     float x = 96;
     for (int i = 0; i < kAbas; ++i) {
         const bool e = i == g_menu.aba;
         const float w = 40 + medir(kNomesAbas[i].nome, kTxCorpo);
-        icone(kNomesAbas[i].ic, x + 14, 198, 28, e ? kLume : kOsso2);
-        txt(kNomesAbas[i].nome, x + 40, 207, {kTxCorpo, e ? kOsso : kOsso2});
-        if (e) regua(x, 236, w, 12, 12, [](int) { return Marca{kLume, 1}; }, 6, 6, 2.4f);
-        else linha(x, 235, x + w, 235, 2, kOsso, 0.25f);
-        area(x, 176, w, 60, Alvo::Aba, i);
+        const float y = alt(198);
+        icone(kNomesAbas[i].ic, x + 14, y, 28, e ? kLume : kOsso2);
+        txt(kNomesAbas[i].nome, x + 40, y + 9, {kTxCorpo, e ? kOsso : kOsso2});
+        if (e) regua(x, y + 38, w, 12, 12, [](int) { return Marca{kLume, 1}; }, 6, 6, 2.4f);
+        else linha(x, y + 37, x + w, y + 37, 2, kOsso, 0.25f);
+        area(x, y - 22, w, 60, Alvo::Aba, i);
         x += w + 52;
     }
 
@@ -265,10 +273,11 @@ void tela_configuracoes(bool em_jogo) {
         rodape({{"Q E", "trocar de aba"}, {"Esc", "voltar"}});
     } else {
         const std::vector<Ajuste> linhas = ajustes(g_menu.aba);
-        const float passo = std::min(88.0f, std::floor(616.0f / linhas.size()));
+        const float passo = alt(std::min(88.0f, std::floor(616.0f / linhas.size())));
+        const float topo = alt(310);
         const int foco = g_menu.foco_config[g_menu.aba];
-        for (int i = 0; i < (int)linhas.size(); ++i) linha_de_ajuste(linhas[i], i, 310 + i * passo, passo, i == foco);
-        if (foco < (int)linhas.size()) txt(linhas[foco].ajuda, 96, 310 + linhas.size() * passo + 18, {kTxApoio, kOsso2});
+        for (int i = 0; i < (int)linhas.size(); ++i) linha_de_ajuste(linhas[i], i, topo + i * passo, passo, i == foco);
+        if (foco < (int)linhas.size()) txt(linhas[foco].ajuda, 96, topo + linhas.size() * passo + alt(18), {kTxApoio, kOsso2});
         rodape({{"Q E", "trocar de aba"}, {"W S", "escolher"}, {"A D", "ajustar"}, {"Esc", "voltar"}});
     }
     txt("Tudo é salvo na hora", vw() - 96, vh() - 55, {kTxApoio, kOsso2, 1});
@@ -277,7 +286,7 @@ void tela_configuracoes(bool em_jogo) {
 void tela_morte() {
     ret(0, 0, vw(), vh(), kTinta, 0.30f);
     deg_h(0, 0, 1240, vh(), kTinta, 0.90f, 0);
-    const float cx = 190, cy = 250;
+    const float cx = 190, cy = alt(250);
     const int ar = (int)std::max(0.0f, g_player_oxygen);
     aro(cx, cy, 80, 60, 5, aceso(ar / 100.0f, 60, kOsso, 0.95f, 0.34f), {0, 360, 2.2f, 8, 13, true});
     tri(cx - 7, cy - 90, cx + 7, cy - 90, cx, cy - 74, kSinal);
@@ -285,13 +294,13 @@ void tela_morte() {
     num(std::to_string(ar), cx, cy + 36, {kTxItem, kOsso, 0.5f});
 
     const float dx = g_player.pos.x - g_base_x, dy = g_player.pos.y - g_base_y;
-    txt("Você não voltou", 96, 432, {kTxTitulo});
-    txt(dado_causa_da_morte((int)std::sqrt(dx * dx + dy * dy)), 96, 478, {kTxCorpo, kOsso2});
+    txt("Você não voltou", 96, alt(432), {kTxTitulo});
+    txt(dado_causa_da_morte((int)std::sqrt(dx * dx + dy * dy)), 96, alt(478), {kTxCorpo, kOsso2});
 
     std::string ponto;
     const int slot = g_menu.mundo_atual - 1;
     if (g_menu.foco_morte == 0 && slot < (int)g_menu.mundos.size()) ponto = dado_ponto_de_retorno(g_menu.mundos[slot]);
-    lista_de_itens(580, itens_da_tela(Tela::Morte), g_menu.foco_morte, 78, ponto);
+    lista_de_itens(alt(580), itens_da_tela(Tela::Morte), g_menu.foco_morte, alt(78), ponto);
     rodape({{"W S", "escolher"}, {"Enter", "confirmar"}});
 }
 

@@ -36,7 +36,7 @@ EstadoMenu g_menu;
 SESSION_STATE(g_menu);
 std::vector<Area> g_areas;
 
-float escala_menu() { return std::min(g_settings.ui_scale, 1.0f); }
+float escala_menu() { return g_settings.ui_scale; }
 
 bool progresso_nao_salvo() { return g_day_time != g_menu.salvo_em; }
 
@@ -94,7 +94,7 @@ std::vector<Ajuste> ajustes(int aba) {
     }
     if (aba == 1) {
         return {
-            opcao("Qualidade gráfica", "Muda a distância de visão e o nível de detalhe.", {"Baixa", "Média", "Alta"},
+            opcao("Qualidade gráfica", "Muda a nitidez da imagem e o alcance das sombras.", {"Baixa", "Média", "Alta"},
                   &s.graphics_quality),
             chave("Tela cheia", "Ocupa o monitor inteiro.", "Não", "Sim", &s.fullscreen),
             chave("Sincronia vertical", "Evita cortes na imagem ao girar a câmera.", "Desligada", "Ligada", &s.vsync),

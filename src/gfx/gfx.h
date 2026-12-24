@@ -57,6 +57,8 @@ struct Options {
     bool enabled = true;                    // falso força o caminho simples
     bool shadows = true;
     float scale = 0.85f;                    // resolução interna
+    int cascades = kCascades;               // 1 = só a cascata próxima faz sombra
+    float brightness = 1.0f;                // multiplica a exposição final, no pós
     float bloom = 0.0f, vignette = 0.0f;
 };
 

@@ -2,7 +2,9 @@
 
 #include "test_framework.h"
 
+#include "camera.h"
 #include "config_io.h"
+#include "player_physics.h"
 #include "game_state.h"
 #include "input.h"
 #include "ui/hud_estado.h"
@@ -193,4 +195,23 @@ TEST(interface, vida_de_inimigo_some_4s_apos_o_combate) {
     CHECK_NEAR(ui::alfa_vida_inimigo(3.0f, 10.0f), 1.0f, 0.01f);
     CHECK_NEAR(ui::alfa_vida_inimigo(4.0f, 10.0f), 0.0f, 0.01f);
     CHECK_NEAR(ui::alfa_vida_inimigo(0.0f, 41.0f), 0.0f, 0.01f);
+}
+
+TEST(interface, tremor_ao_tomar_dano_respeita_a_opcao) {
+    const bool antes = g_settings.camera_shake;
+    const int hp = g_player.hp;
+
+    for (const bool ligado : {true, false}) {
+        g_settings.camera_shake = ligado;
+        g_player.hp = 100;
+        camera_shake_update(kDt);
+        g_player.hp = 80;
+        camera_shake_update(kDt);
+        CHECK(ligado ? camera_shake_amount() > 0.0f : camera_shake_amount() == 0.0f);
+        for (int i = 0; i < 60; ++i) camera_shake_update(kDt);
+        CHECK(camera_shake_amount() == 0.0f);   // curto: some em menos de um segundo
+    }
+
+    g_settings.camera_shake = antes;
+    g_player.hp = hp;
 }

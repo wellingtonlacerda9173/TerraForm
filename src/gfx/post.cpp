@@ -17,6 +17,7 @@ constexpr float kOcclusion = 0.9f;
 
 Shader s_ssao{}, s_ssao_blur{}, s_bloom_down{}, s_bloom_up{}, s_composite{}, s_present{};
 int s_threshold_loc = -1, s_amount_loc = -1;
+int s_brightness_loc = -1;
 unsigned s_empty_vao = 0, s_depth = 0;
 Target s_scene, s_image, s_ao, s_ao_blurred, s_bloom[kBloomLevels];
 
@@ -96,6 +97,7 @@ bool load() {
     if (!s_ssao.id || !s_ssao_blur.id || !s_bloom_down.id || !s_bloom_up.id || !s_composite.id || !s_present.id) return false;
     s_threshold_loc = glGetUniformLocation(s_bloom_down.id, "uThreshold");
     s_amount_loc = glGetUniformLocation(s_composite.id, "uAmount");
+    s_brightness_loc = glGetUniformLocation(s_composite.id, "uBrightness");
     glGenVertexArrays(1, &s_empty_vao);
     return true;
 }
@@ -143,7 +145,7 @@ bool resize(int width, int height) {
 
 unsigned scene_target() { return s_scene.fbo; }
 
-void run(int window_width, int window_height, float bloom, float vignette) {
+void run(int window_width, int window_height, float bloom, float vignette, float brightness) {
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glBindVertexArray(s_empty_vao);
@@ -160,6 +162,7 @@ void run(int window_width, int window_height, float bloom, float vignette) {
     glUseProgram(s_composite.id);
     // Cada nível da cadeia soma o seu: dividido pelo número deles, `bloom` é a parcela total.
     glUniform3f(s_amount_loc, kOcclusion, bloom / (float)kBloomLevels, vignette);
+    glUniform1f(s_brightness_loc, brightness);
     fill(s_composite, s_image);
 
     bind(0, s_image.texture);

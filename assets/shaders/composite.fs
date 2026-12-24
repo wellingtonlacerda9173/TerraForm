@@ -11,6 +11,7 @@ uniform sampler2D depthMap;
 uniform sampler2D aoMap;
 uniform sampler2D bloomMap;
 uniform vec3 uAmount;           // oclusão, brilho, vinheta; zero desliga
+uniform float uBrightness;      // opção "Brilho" do jogador
 
 // Dos quatro texels de meia resolução em volta, vale quem está na mesma distância que o pixel.
 float occlusion()
@@ -35,7 +36,7 @@ float occlusion()
 
 void main()
 {
-    vec3 c = texelFetch(sceneMap, ivec2(gl_FragCoord.xy), 0).rgb*uExposure;
+    vec3 c = texelFetch(sceneMap, ivec2(gl_FragCoord.xy), 0).rgb*uExposure*uBrightness;
     if (uAmount.x > 0.0)
     {
         // Contato escurece a luz do ambiente, não a do sol: onde já está claro a oclusão pesa menos.
