@@ -1,7 +1,9 @@
 #pragma once
 
 #include "textures.h"    // Tile, UvRect, atlas_uv - used by the *_tex primitive signatures
-#include "math_core.h"   // Vec3 - used by render_geodesic_dome's signature
+#include "math_core.h"   // Vec3
+
+#include <cstdint>
 
 // ============= Render Primitives (2D quads/bars/circles + 3D cubes/walls/sphere) =============
 // Extracted verbatim from main.cpp (original lines ~697-1033, plus the wall-texture cluster
@@ -9,8 +11,7 @@
 // helpers used by HUD, menus, minimap and the 3D world renderer. render_quad() had already
 // lost its "static" in an earlier stage (minimap.cpp needs it); the rest lose it now for the
 // same reason - main.cpp's render_world()/update_game()/HUD code (out of scope for this
-// stage) and render_cube_3d_tex() (stays in main.cpp, not part of this stage's list, but
-// calls render_cube_outline_3d()) all call these from another translation unit now.
+// stage) all call these from another translation unit now.
 //
 // render_player.cpp (a sibling module extracted in the same stage) includes this header
 // too: render_player_topdown() draws itself out of render_circle()/render_ellipse()/
@@ -62,10 +63,7 @@ void render_sphere_3d(float x, float y, float z, float radius, float r, float g,
 //   center       - centro do vidro no mundo (o chamador ja empurra pra fora do raio da parede)
 //   glass_radius - raio do vidro; frame_width - espessura do aro em volta dele
 //   bolts        - quantos parafusos ao redor do aro (0 = nenhum)
-//   glow         - 0..1, "interior aceso visto de fora": aplicado como COR (lerp pra um branco
-//                  quente + alpha maior), NAO como blend aditivo - trocar blend mode dentro de um
-//                  primitivo obrigaria todo call site a salvar/restaurar esse estado. Quem quiser
-//                  bloom de verdade chama render_glow_disc_3d por fora, em ADDITIVE.
+//   glow         - 0..1, "interior aceso visto de fora": o vidro passa a emitir, na cor quente da luz.
 void render_porthole_3d(Vec3 center, float wall_angle_rad, float glass_radius, float frame_width,
                         float gr, float gg, float gb, float galpha,
                         float fr, float fg, float fb,
@@ -141,7 +139,7 @@ enum class WallFace { XPos, XNeg, ZPos, ZNeg };
 // uma cor solida de verdade, sem gradiente nenhum pra "tremer" com o movimento da camera.
 void render_wall_3d_tex(WallFace face, float x, float z, float y0, float y1, Tile tile,
                          float tint_r, float tint_g, float tint_b, float a, float shade,
-                         bool flat = false);
+                         bool flat = false, float glow = 0.0f);
 
 // Caixa orientada com YAW **e PITCH**. render_box_oriented_3d so' gira no eixo Y, o que basta pra
 // tronco/braco/cano, mas nao pra nada INCLINADO - e um painel solar sem inclinacao nao le como
@@ -153,3 +151,25 @@ void render_wall_3d_tex(WallFace face, float x, float z, float y0, float y1, Til
 // render_box_oriented_3d, entao as duas casam lado a lado.
 void render_box_tilted_3d(Vec3 center, float sx, float sy, float sz, float yaw_rad, float pitch_rad,
                           float r, float g, float b, float a = 1.0f);
+
+// Quais faces de render_cube_3d_tex desenhar: numa pilha construida so' a casca aparece.
+enum : uint8_t {
+    kFaceTop    = 1 << 0,
+    kFaceBottom = 1 << 1,
+    kFaceZPos   = 1 << 2,
+    kFaceZNeg   = 1 << 3,
+    kFaceXNeg   = 1 << 4,
+    kFaceXPos   = 1 << 5,
+    kFaceAll    = 0x3F,
+};
+
+// Cubo e plano com tiles do atlas: pedem rlSetTexture(g_tex_atlas) antes. `glow` > 0 faz o plano
+// emitir a propria cor (nivel de gfx::emissive_u).
+void render_cube_3d_tex(float x, float y, float z, float size, Tile top, Tile side, Tile bottom,
+                        float tint_r, float tint_g, float tint_b, float a = 1.0f, uint8_t faces = kFaceAll);
+void render_plane_3d_tex(float x, float y, float z, float size, Tile tile,
+                         float tint_r, float tint_g, float tint_b, float a = 1.0f, float glow = 0.0f);
+
+// Coluna de luz com halo no chao (farol da base, marcador do mapa). Dentro de begin_glow/end_glow.
+void render_light_column_3d(Vec3 base, float height, float half_width, float halo_radius,
+                            float r, float g, float b, float a);

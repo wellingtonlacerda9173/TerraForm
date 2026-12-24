@@ -2,6 +2,8 @@
 
 #include "raylib_platform.h"
 
+#include <cstdint>
+#include <functional>
 #include <vector>
 
 // Motor de desenho: sombra, cena em HDR com luz por pixel e pós-processamento. Um quadro é:
@@ -69,12 +71,33 @@ void shutdown();
 // Esfera que aparece no passe atual (câmera ou cascata de sombra).
 bool visible(Vector3 center, float radius);
 
+// Sombra do que fica parado: refazer os vértices a cada quadro e cascata custava mais que o resto do
+// passe. `emit` desenha no rlgl só quando `key` muda; no mais, a malha gravada volta direto da placa.
+// Uso só no Pass::Shadow. Dentro de emit, visible() responde sempre sim.
+class ShadowCache {
+public:
+    void draw(uint64_t key, const std::function<void()>& emit);
+
+private:
+    void record(const std::function<void()>& emit);
+    unsigned m_vertex_array = 0, m_buffer = 0;
+    int m_vertices = 0;
+    bool m_recorded = false;
+    uint64_t m_key = 0;
+    Vector3 m_center{};
+    float m_radius = 0.0f;
+};
+
 // Brilhos somados à cena (halo, feixe, chama), no lote do rlgl. A cor é a que deve aparecer na tela.
 void begin_glow();
 void end_glow();
 
 // Para DrawMesh: o material do passe atual. Chamar a cada desenho, logo antes dele.
 Shader mesh_shader();
+
+// Malha com índices, já em espaço de mundo, no Pass::Shadow. DrawMesh sobe por peça uma dúzia de uniformes
+// que a sombra não lê, e são centenas de pedaços de relevo.
+void draw_shadow(const Mesh& mesh);
 
 // Shader de assets/shaders com #include resolvido, bloco Frame e mapa de sombra ligados. id 0 = não
 // compilou (o motivo vai para o log).
@@ -96,7 +119,7 @@ struct Emissive {
 Vector3 to_linear(Vector3 srgb);
 Vector3 from_display(Vector3 srgb);
 
-// Média por quadro desde a última leitura, em ms.
+// Mediana por quadro desde a última leitura, em ms.
 struct Timings { double shadow_cpu, shadow_gpu, scene_gpu, post_gpu; };
 Timings take_timings();
 

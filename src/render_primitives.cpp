@@ -213,6 +213,15 @@ void render_cube_3d(float x, float y, float z, float size, float r, float g, flo
 // Esfera solida pequena (capacete/juntas do jogador) - ver comentario completo no header.
 void render_sphere_3d(float x, float y, float z, float radius, float r, float g, float b, float a,
                        int lat_seg, int lon_seg, float scale_y, float scale_z) {
+    // Seno e cosseno uma vez por meridiano: por vertice eram a maior parte do custo do personagem.
+    constexpr int kMaxLon = 48;
+    float cu[kMaxLon + 1], su[kMaxLon + 1];
+    lon_seg = std::min(lon_seg, kMaxLon);
+    for (int lon = 0; lon <= lon_seg; ++lon) {
+        const float u = (float)lon / (float)lon_seg * 2.0f * kPi;
+        cu[lon] = std::cos(u);
+        su[lon] = std::sin(u);
+    }
     // Normal do elipsoide por vertice: a luz corre redonda mesmo com poucas faces.
     auto put = [&](float nx, float ny, float nz) {
         rlNormal3f(nx, ny / scale_y, nz / scale_z);
@@ -220,24 +229,18 @@ void render_sphere_3d(float x, float y, float z, float radius, float r, float g,
     };
     rlBegin(RL_QUADS);
     rlColor4f(r, g, b, a);
-    for (int lat = 0; lat < lat_seg; ++lat) {
-        float v0 = (float)lat / (float)lat_seg;
-        float v1 = (float)(lat + 1) / (float)lat_seg;
-        float p0 = v0 * kPi;
-        float p1 = v1 * kPi;
-        // y vai de +radius (topo, p=0) a -radius (fundo, p=pi) - cos(p) comeca em 1 e desce.
-        float y0 = std::cos(p0), y1 = std::cos(p1);
-        float rad0 = std::sin(p0), rad1 = std::sin(p1);
+    // y vai de +radius (topo) a -radius (fundo).
+    float y0 = 1.0f, rad0 = 0.0f;
+    for (int lat = 1; lat <= lat_seg; ++lat) {
+        const float p = (float)lat / (float)lat_seg * kPi, y1 = std::cos(p), rad1 = std::sin(p);
         for (int lon = 0; lon < lon_seg; ++lon) {
-            float u0 = (float)lon / (float)lon_seg * 2.0f * kPi;
-            float u1 = (float)(lon + 1) / (float)lon_seg * 2.0f * kPi;
-            float cu0 = std::cos(u0), su0 = std::sin(u0);
-            float cu1 = std::cos(u1), su1 = std::sin(u1);
-            put(cu0 * rad0, y0, su0 * rad0);
-            put(cu1 * rad0, y0, su1 * rad0);
-            put(cu1 * rad1, y1, su1 * rad1);
-            put(cu0 * rad1, y1, su0 * rad1);
+            put(cu[lon] * rad0, y0, su[lon] * rad0);
+            put(cu[lon + 1] * rad0, y0, su[lon + 1] * rad0);
+            put(cu[lon + 1] * rad1, y1, su[lon + 1] * rad1);
+            put(cu[lon] * rad1, y1, su[lon] * rad1);
         }
+        y0 = y1;
+        rad0 = rad1;
     }
     rlEnd();
     rlNormal3f(0.0f, 0.0f, 0.0f);
@@ -347,7 +350,7 @@ void render_porthole_3d(Vec3 center, float wall_angle_rad, float glass_radius, f
 // glEnd por rlBegin(RL_QUADS)/rlVertex3f/rlColor4f/rlTexCoord2f/rlEnd.
 void render_wall_3d_tex(WallFace face, float x, float z, float y0, float y1, Tile tile,
                          float tint_r, float tint_g, float tint_b, float a, float shade,
-                         bool flat) {
+                         bool flat, float glow) {
     if (y1 <= y0) return;
     constexpr float half = 0.5f;
     UvRect uv = atlas_uv(tile);
@@ -360,6 +363,8 @@ void render_wall_3d_tex(WallFace face, float x, float z, float y0, float y1, Til
         uv.u0 = uv.u1 = cu;
         uv.v0 = uv.v1 = cv;
     }
+    uv.u0 += gfx::emissive_u(glow);
+    uv.u1 += gfx::emissive_u(glow);
 
     rlColor4f(tint_r * shade, tint_g * shade, tint_b * shade, a);
     rlBegin(RL_QUADS);
@@ -586,5 +591,114 @@ void render_box_tilted_3d(Vec3 center, float sx, float sy, float sz, float yaw_r
     rlVertex3f(btr.x, btr.y, btr.z); rlVertex3f(ftr.x, ftr.y, ftr.z);
     rlVertex3f(bbl.x, bbl.y, bbl.z); rlVertex3f(fbl.x, fbl.y, fbl.z);
     rlVertex3f(ftl.x, ftl.y, ftl.z); rlVertex3f(btl.x, btl.y, btl.z);
+    rlEnd();
+}
+
+void render_cube_3d_tex(float x, float y, float z, float size, Tile top, Tile side, Tile bottom,
+                        float tint_r, float tint_g, float tint_b, float a, uint8_t faces) {
+    float half = size * 0.5f;
+
+    UvRect uv_top = atlas_uv(top);
+    UvRect uv_side = atlas_uv(side);
+    UvRect uv_bottom = atlas_uv(bottom);
+
+    rlBegin(RL_QUADS);
+
+    // Top (Y+)
+    if (faces & kFaceTop) {
+        rlColor4f(tint_r, tint_g, tint_b, a);
+        rlTexCoord2f(uv_top.u0, uv_top.v1); rlVertex3f(x - half, y + half, z - half);
+        rlTexCoord2f(uv_top.u1, uv_top.v1); rlVertex3f(x + half, y + half, z - half);
+        rlTexCoord2f(uv_top.u1, uv_top.v0); rlVertex3f(x + half, y + half, z + half);
+        rlTexCoord2f(uv_top.u0, uv_top.v0); rlVertex3f(x - half, y + half, z + half);
+    }
+
+    // Bottom (Y-)
+    if (faces & kFaceBottom) {
+        rlColor4f(tint_r, tint_g, tint_b, a);
+        rlTexCoord2f(uv_bottom.u0, uv_bottom.v0); rlVertex3f(x - half, y - half, z + half);
+        rlTexCoord2f(uv_bottom.u1, uv_bottom.v0); rlVertex3f(x + half, y - half, z + half);
+        rlTexCoord2f(uv_bottom.u1, uv_bottom.v1); rlVertex3f(x + half, y - half, z - half);
+        rlTexCoord2f(uv_bottom.u0, uv_bottom.v1); rlVertex3f(x - half, y - half, z - half);
+    }
+
+    // Front (Z+)
+    if (faces & kFaceZPos) {
+        rlColor4f(tint_r, tint_g, tint_b, a);
+        rlTexCoord2f(uv_side.u0, uv_side.v0); rlVertex3f(x - half, y - half, z + half);
+        rlTexCoord2f(uv_side.u1, uv_side.v0); rlVertex3f(x + half, y - half, z + half);
+        rlTexCoord2f(uv_side.u1, uv_side.v1); rlVertex3f(x + half, y + half, z + half);
+        rlTexCoord2f(uv_side.u0, uv_side.v1); rlVertex3f(x - half, y + half, z + half);
+    }
+
+    // Back (Z-)
+    if (faces & kFaceZNeg) {
+        rlColor4f(tint_r, tint_g, tint_b, a);
+        rlTexCoord2f(uv_side.u0, uv_side.v0); rlVertex3f(x + half, y - half, z - half);
+        rlTexCoord2f(uv_side.u1, uv_side.v0); rlVertex3f(x - half, y - half, z - half);
+        rlTexCoord2f(uv_side.u1, uv_side.v1); rlVertex3f(x - half, y + half, z - half);
+        rlTexCoord2f(uv_side.u0, uv_side.v1); rlVertex3f(x + half, y + half, z - half);
+    }
+
+    // Left (X-)
+    if (faces & kFaceXNeg) {
+        rlColor4f(tint_r, tint_g, tint_b, a);
+        rlTexCoord2f(uv_side.u0, uv_side.v0); rlVertex3f(x - half, y - half, z - half);
+        rlTexCoord2f(uv_side.u1, uv_side.v0); rlVertex3f(x - half, y - half, z + half);
+        rlTexCoord2f(uv_side.u1, uv_side.v1); rlVertex3f(x - half, y + half, z + half);
+        rlTexCoord2f(uv_side.u0, uv_side.v1); rlVertex3f(x - half, y + half, z - half);
+    }
+
+    // Right (X+)
+    if (faces & kFaceXPos) {
+        rlColor4f(tint_r, tint_g, tint_b, a);
+        rlTexCoord2f(uv_side.u0, uv_side.v0); rlVertex3f(x + half, y - half, z + half);
+        rlTexCoord2f(uv_side.u1, uv_side.v0); rlVertex3f(x + half, y - half, z - half);
+        rlTexCoord2f(uv_side.u1, uv_side.v1); rlVertex3f(x + half, y + half, z - half);
+        rlTexCoord2f(uv_side.u0, uv_side.v1); rlVertex3f(x + half, y + half, z + half);
+    }
+
+    rlEnd();
+}
+
+void render_plane_3d_tex(float x, float y, float z, float size, Tile tile,
+                         float tint_r, float tint_g, float tint_b, float a, float glow) {
+    float half = size * 0.5f;
+    UvRect uv = atlas_uv(tile);
+    const float glow_u = glow > 0.0f ? gfx::emissive_u(glow) : 0.0f;
+    uv.u0 += glow_u;
+    uv.u1 += glow_u;
+    rlColor4f(tint_r, tint_g, tint_b, a);
+    rlBegin(RL_QUADS);
+    rlTexCoord2f(uv.u0, uv.v0); rlVertex3f(x - half, y, z - half);
+    rlTexCoord2f(uv.u1, uv.v0); rlVertex3f(x + half, y, z - half);
+    rlTexCoord2f(uv.u1, uv.v1); rlVertex3f(x + half, y, z + half);
+    rlTexCoord2f(uv.u0, uv.v1); rlVertex3f(x - half, y, z + half);
+    rlEnd();
+}
+
+void render_light_column_3d(Vec3 base, float height, float half_width, float halo_radius,
+                            float r, float g, float b, float a) {
+    const float top = base.y + height, half_top = half_width*0.5f;
+    rlBegin(RL_QUADS);
+    for (int axis = 0; axis < 2; ++axis) {      // duas tiras cruzadas: tem volume de qualquer angulo
+        const float ax = axis == 0 ? 1.0f : 0.0f, az = 1.0f - ax;
+        rlColor4f(r, g, b, a);
+        rlVertex3f(base.x - ax*half_width, base.y, base.z - az*half_width);
+        rlVertex3f(base.x + ax*half_width, base.y, base.z + az*half_width);
+        rlColor4f(r, g, b, a*0.15f);
+        rlVertex3f(base.x + ax*half_top, top, base.z + az*half_top);
+        rlVertex3f(base.x - ax*half_top, top, base.z - az*half_top);
+    }
+    rlEnd();
+    rlBegin(RL_TRIANGLES);
+    for (int i = 0; i < 16; ++i) {
+        const float a0 = (float)i*(2.0f*kPi/16.0f), a1 = (float)(i + 1)*(2.0f*kPi/16.0f);
+        rlColor4f(r, g, b, a*0.55f);
+        rlVertex3f(base.x, base.y + 0.06f, base.z);
+        rlColor4f(r, g, b, 0.0f);
+        rlVertex3f(base.x + std::cos(a0)*halo_radius, base.y + 0.06f, base.z + std::sin(a0)*halo_radius);
+        rlVertex3f(base.x + std::cos(a1)*halo_radius, base.y + 0.06f, base.z + std::sin(a1)*halo_radius);
+    }
     rlEnd();
 }

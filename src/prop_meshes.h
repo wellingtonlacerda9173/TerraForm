@@ -16,19 +16,14 @@
 // e' estavel entre frames e entre sessoes sem custar um byte de mundo. Essa foi a escolha
 // deliberada em vez de um Block novo: um bloco de pedregulho exigiria bump de kBlockTypeCount,
 // regra de mineracao, cor de minimapa e Novo Jogo, para um ganho que e' visual.
-//
-// DISCIPLINA DE ESTADO: DrawMesh troca o shader ativo (ja documentado em main.cpp:1881). Quem
-// chama prop_meshes_draw() tem de reafirmar rlSetTexture(g_tex_atlas) depois - a mesma
-// linha que ja existe logo apos terrain_mesh_render_far() cobre as duas.
 
 // Sobe as malhas para a GPU. Idempotente. Exige o atlas ja inicializado
 // (init_texture_atlas()), porque as UV geradas sao em espaco de tile e sao remapeadas aqui
 // para o retangulo do atlas.
 void prop_meshes_init();
 
-// Desenha as pedras num raio ao redor do jogador. Devolve quantas instancias saiu - util
-// para a linha de debug. Nao mexe em blend nem em depth.
-int prop_meshes_draw(gfx::Pass pass, int player_tile_x, int player_tile_z, int radius);
+// Pedras em volta do jogador.
+void prop_meshes_draw(gfx::Pass pass);
 
 void prop_meshes_shutdown();
 
@@ -60,10 +55,6 @@ bool ore_mesh_supported(Block b);
 void ore_mesh_queue(Block ore, int tx, int tz, float base_y,
                     float tr, float tg, float tb, float ta, bool far_lod);
 
-// Emite tudo que foi enfileirado num unico rlBegin(RL_TRIANGLES), esvazia a fila e devolve
-// quantas instancias sairam. Deixa o lote de volta em RL_QUADS com o atlas ligado, entao
-// quem desenha depois nao precisa saber que isto existiu.
-//
-// Tem de ser chamado DEPOIS do rlSetTexture(g_tex_atlas) que reafirma o atlas apos
-// terrain_mesh_render_far()/prop_meshes_draw() - antes disso o shader ainda e' o do DrawMesh.
-int ore_mesh_flush();
+// Emite tudo que foi enfileirado num unico rlBegin(RL_TRIANGLES) e esvazia a fila. Deixa o lote de
+// volta em RL_QUADS com o atlas ligado, entao quem desenha depois nao precisa saber que isto existiu.
+void ore_mesh_flush();

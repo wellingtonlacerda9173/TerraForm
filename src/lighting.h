@@ -37,6 +37,9 @@ extern bool g_debug_lights;
 
 // Quanto a superficie da lava brilha (nivel de gfx::emissive_u).
 constexpr float kLavaGlow = 2.0f;
+// Lava escorrendo num degrau baixo entre dois tiles de lava: sem isto, de quem olha encosta acima o rio
+// some, porque so' se veem os degraus. Paredao alto e margem continuam rocha (pedido do jogador).
+constexpr float kLavaFallGlow = 1.0f, kLavaFallMax = 2.5f;
 
 // Preenche g_lights e devolve a luz do quadro. `horizon`: alcance do terreno desenhado, em metros.
 gfx::Environment lighting_environment(const SkyPalette& sky, float horizon);

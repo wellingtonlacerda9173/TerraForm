@@ -10,6 +10,7 @@
 #include "blocks.h"            // Block, is_base_structure
 #include "textures.h"          // Tile, UvRect, atlas_uv, g_tex_atlas, kAtlasSizePx
 #include "world.h"             // World, g_world
+#include "player_physics.h"    // get_player_render_pos
 
 #include <cmath>
 #include <cstdlib>
@@ -92,12 +93,13 @@ void prop_meshes_init() {
     g_uploaded = true;
 }
 
-int prop_meshes_draw(gfx::Pass pass, int player_tile_x, int player_tile_z, int radius) {
-    if (pass == gfx::Pass::Transparent) return 0;
-    if (!g_uploaded || g_world == nullptr || g_tex_atlas == 0) return 0;
+void prop_meshes_draw(gfx::Pass pass) {
+    if (pass == gfx::Pass::Transparent || !g_uploaded || g_world == nullptr || g_tex_atlas == 0) return;
 
-    const int r2 = radius * radius;
-    int drawn = 0;
+    // Raio curto: cada pedra e' um desenho proprio, entao o custo cresce com a area.
+    constexpr int radius = 26, r2 = radius * radius;
+    const Vec2 player = get_player_render_pos();
+    const int player_tile_x = world_to_tile(player.x), player_tile_z = world_to_tile(player.y);
     g_prop_material.shader = gfx::mesh_shader();
 
     for (int tz = player_tile_z - radius; tz <= player_tile_z + radius; ++tz) {
@@ -133,15 +135,14 @@ int prop_meshes_draw(gfx::Pass pass, int player_tile_x, int player_tile_z, int r
             const float scale = 0.45f + hash01(tx, tz, 0x33u) * 0.40f;
             const float yaw = hash01(tx, tz, 0x44u) * 2.0f * PI;
 
+            if (!gfx::visible({wx, base_y + 0.4f * scale, wz}, scale)) continue;
             // A pedra e' gerada com a base em y = 0, entao basta pousar em base_y.
             Matrix xf = MatrixMultiply(MatrixMultiply(MatrixScale(scale, scale, scale),
                                                       MatrixRotateY(yaw)),
                                        MatrixTranslate(wx, base_y, wz));
             DrawMesh(g_rock_mesh[variant], g_prop_material, xf);
-            ++drawn;
         }
     }
-    return drawn;
 }
 
 void prop_meshes_shutdown() {
@@ -167,7 +168,7 @@ struct OreInstance {
     uint8_t lod;          // 0 = 80 faces, 1 = 20 faces
     uint8_t tile;         // indice na tabela kOreTiles abaixo
     uint8_t scrap;        // 0 = rocha (usa `lod`); 1 = sucata (variant e' o arquetipo)
-    uint8_t tr, tg, tb, ta;   // tint ja com iluminacao e neblina; alpha do block_color
+    uint8_t tr, tg, tb, ta;   // tint e alpha do block_color
 };
 
 std::vector<OreInstance> g_ore_queue;
@@ -294,12 +295,11 @@ void ore_mesh_queue(Block ore, int tx, int tz, float base_y, float tr, float tg,
     }
 }
 
-int ore_mesh_flush() {
-    const int count = (int)g_ore_queue.size();
-    if (count == 0 || g_tex_atlas == 0) { g_ore_queue.clear(); return 0; }
+void ore_mesh_flush() {
+    if (g_ore_queue.empty() || g_tex_atlas == 0) { g_ore_queue.clear(); return; }
 
     // ORDEM INVERTIDA DE PROPOSITO: rlSetTexture vem DEPOIS do rlBegin, ao contrario de
-    // render_cube_3d_tex (main.cpp). Motivo, lido no rlgl.h: quando rlBegin troca o modo de
+    // render_cube_3d_tex. Motivo, lido no rlgl.h: quando rlBegin troca o modo de
     // desenho, ele grava RLGL.State.defaultTextureId na entrada de draw nova (rlgl.h:1477).
     // Ligar o atlas ANTES seria apagado por essa linha. Chamado depois, com vertexCount ainda
     // zero, rlSetTexture so' grava o id - nao abre entrada nova nem insere padding de
@@ -351,5 +351,4 @@ int ore_mesh_flush() {
     rlEnd();
 
     g_ore_queue.clear();
-    return count;
 }

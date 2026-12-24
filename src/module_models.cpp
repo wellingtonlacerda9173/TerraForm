@@ -358,58 +358,71 @@ void draw_one(Stage stage, bool shadow, Block type, int tx, int tz, bool upgrade
         render_glow_disc_3d({wx, base_y + 0.03f, wz}, 0.58f, 1.0f, 0.82f, 0.30f, 0.22f, 16);
 }
 
+// Um modulo ou uma obra a desenhar neste quadro.
+struct Site {
+    Block type;
+    int tx, tz;
+    bool upgraded, active;
+    float progress;
+    bool building;
+};
+std::vector<Site> s_sites;
+
 void draw_all(Stage stage, bool shadow) {
-    // Corte por distancia: mesmo raciocinio de base_exterior_draw - alem do horizonte de terreno
-    // nao ha mundo pra esconder o modelo, e ele apareceria flutuando na neblina.
-    float cull = std::min(190.0f, g_frame_terrain_horizon);
-
-    // ITERA OS TILES DO MUNDO, nao g_modules. Isso importa: g_modules e' um cache reconstruivel
-    // (rebuild_modules_from_world no load) e ui_menu.cpp o LIMPA depois de spawn_player_new_game.
-    // Desenhando a partir dele, qualquer tile de modulo sem entrada correspondente ficaria
-    // INVISIVEL - antes o cubo vinha do tile e sempre aparecia, entao trocar a fonte por g_modules
-    // seria uma regressao silenciosa. O tile e' a fonte da verdade de "existe um modulo aqui";
-    // g_modules serve so' pros extras (aprimorado, status).
-    Vec2 rp = get_player_render_pos();
-    int px = world_to_tile(rp.x), pz = world_to_tile(rp.y);
-    int rad = (int)std::min(cull, 72.0f);   // modulos ficam perto da base ou onde o jogador colocou
-    for (int tz = pz - rad; tz <= pz + rad; ++tz) {
-        for (int tx = px - rad; tx <= px + rad; ++tx) {
-            if (!g_world->in_bounds(tx, tz)) continue;
-            Block b = g_world->get(tx, tz);
-            if (!is_module(b)) continue;
-            float ddx = (float)tx - rp.x, ddz = (float)tz - rp.y;
-            if (ddx * ddx + ddz * ddz > cull * cull) continue;
-            // Extras vindos de g_modules quando existe entrada (busca linear: o vetor tem ~15
-            // itens, e so' roda pros poucos tiles que sao modulo).
-            bool upgraded = false, active = true;
-            for (const Module& m : g_modules) {
-                if (m.x != tx || m.y != tz) continue;
-                upgraded = m.upgraded;
-                active = (m.status != ModuleStatus::NoPower && m.status != ModuleStatus::Damaged);
-                break;
-            }
-            draw_one(stage, shadow, b, tx, tz, upgraded, active, 1.0f, false);
-        }
-    }
-
-    // Obras em andamento: andaime no slot, com a barra de progresso real. Estas SO' existem em
-    // g_construction_queue (o tile do modulo ainda nao foi escrito no mundo), entao aqui a fonte
-    // e' a fila mesmo.
-    for (const ConstructionJob& job : g_construction_queue) {
-        if (!job.active) continue;
-        if (job.slot_index < 0 || job.slot_index >= (int)g_build_slots.size()) continue;
-        const BuildSlotInfo& s = g_build_slots[job.slot_index];
-        float ddx = (float)s.x - rp.x, ddz = (float)s.y - rp.y;
-        if (ddx * ddx + ddz * ddz > cull * cull) continue;
-        float prog = 1.0f - (job.time_remaining / std::max(0.01f, job.total_time));
-        draw_one(stage, shadow, job.module_type, s.x, s.y, false, true, std::clamp(prog, 0.0f, 1.0f), true);
-    }
+    for (const Site& s : s_sites)
+        draw_one(stage, shadow, s.type, s.tx, s.tz, s.upgraded, s.active, s.progress, s.building);
 }
 
 } // namespace
 
-void modules_draw(gfx::Pass pass) {
+void modules_collect() {
+    s_sites.clear();
     if (!g_world) return;
+    // Corte por distancia: mesmo raciocinio de base_exterior_draw - alem do horizonte de terreno
+    // nao ha mundo pra esconder o modelo, e ele apareceria flutuando na neblina.
+    const float cull = std::min(190.0f, g_frame_terrain_horizon);
+    const Vec2 rp = get_player_render_pos();
+    auto near_enough = [&](int tx, int tz) {
+        const float dx = (float)tx - rp.x, dz = (float)tz - rp.y;
+        return dx * dx + dz * dz <= cull * cull;
+    };
+
+    // ITERA OS TILES DO MUNDO, nao g_modules. Isso importa: g_modules e' um cache reconstruivel
+    // (rebuild_modules_from_world no load) e ui_menu.cpp o LIMPA depois de spawn_player_new_game.
+    // Desenhando a partir dele, qualquer tile de modulo sem entrada correspondente ficaria
+    // INVISIVEL. O tile e' a fonte da verdade de "existe um modulo aqui"; g_modules serve so' pros
+    // extras (aprimorado, status).
+    const int px = world_to_tile(rp.x), pz = world_to_tile(rp.y);
+    const int rad = (int)std::min(cull, 72.0f);   // modulos ficam perto da base ou onde o jogador colocou
+    for (int tz = pz - rad; tz <= pz + rad; ++tz) {
+        for (int tx = px - rad; tx <= px + rad; ++tx) {
+            if (!g_world->in_bounds(tx, tz)) continue;
+            const Block type = g_world->get(tx, tz);
+            if (!is_module(type) || !near_enough(tx, tz)) continue;
+            Site site{type, tx, tz, false, true, 1.0f, false};
+            for (const Module& m : g_modules) {
+                if (m.x != tx || m.y != tz) continue;
+                site.upgraded = m.upgraded;
+                site.active = m.status != ModuleStatus::NoPower && m.status != ModuleStatus::Damaged;
+                break;
+            }
+            s_sites.push_back(site);
+        }
+    }
+
+    // Obras em andamento: andaime no slot, com a barra de progresso real. Estas SO' existem em
+    // g_construction_queue (o tile do modulo ainda nao foi escrito no mundo).
+    for (const ConstructionJob& job : g_construction_queue) {
+        if (!job.active || job.slot_index < 0 || job.slot_index >= (int)g_build_slots.size()) continue;
+        const BuildSlotInfo& slot = g_build_slots[job.slot_index];
+        if (!near_enough(slot.x, slot.y)) continue;
+        const float done = 1.0f - job.time_remaining / std::max(0.01f, job.total_time);
+        s_sites.push_back({job.module_type, slot.x, slot.y, false, true, std::clamp(done, 0.0f, 1.0f), true});
+    }
+}
+
+void modules_draw(gfx::Pass pass) {
+    if (s_sites.empty()) return;
     rlSetTexture(rlGetTextureIdDefault());   // NAO rlSetTexture(0): pra id 0 o rlgl nao troca nada
     if (pass != gfx::Pass::Transparent) {
         draw_all(Stage::Solid, pass == gfx::Pass::Shadow);

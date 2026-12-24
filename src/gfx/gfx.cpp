@@ -5,6 +5,7 @@
 #include "raymath.h"
 #include "user_paths.h"
 
+#include <algorithm>
 #include <chrono>
 
 namespace gfx {
@@ -35,6 +36,24 @@ constexpr int kShadowSize = 2048;
 constexpr float kCascadeRadius[kCascades] = {18.0f, 110.0f};
 constexpr float kShadowReach = 400.0f;      // até onde, na direção da luz, algo ainda projeta sombra
 
+// Mediana dos últimos quadros: outro programa na mesma placa estoura alguns deles e entortava a média.
+class Samples {
+public:
+    void add(double ms) { m_ms[m_count++ % kSize] = ms; }
+    double take_median() {
+        const int count = std::min(m_count, kSize);
+        m_count = 0;
+        if (!count) return 0.0;
+        std::nth_element(m_ms, m_ms + count/2, m_ms + count);
+        return m_ms[count/2];
+    }
+
+private:
+    static constexpr int kSize = 128;
+    double m_ms[kSize] = {};
+    int m_count = 0;
+};
+
 // Tempo de GPU sem travar: a resposta é lida alguns quadros depois.
 class GpuTimer {
 public:
@@ -52,12 +71,9 @@ public:
         ++m_head;
         m_running = false;
     }
-    double take_mean() {
+    double take_median() {
         collect();
-        const double mean = m_count ? m_sum_ms / m_count : 0.0;
-        m_sum_ms = 0.0;
-        m_count = 0;
-        return mean;
+        return m_samples.take_median();
     }
     void shutdown() {
         if (m_queries[0]) glDeleteQueries(kSlots, m_queries);
@@ -73,13 +89,12 @@ private:
             if (!ready) return;
             GLuint64 ns = 0;
             glGetQueryObjectui64v(m_queries[m_tail % kSlots], GL_QUERY_RESULT, &ns);
-            m_sum_ms += (double)ns / 1e6;
-            ++m_count;
+            m_samples.add((double)ns / 1e6);
         }
     }
     unsigned m_queries[kSlots] = {};
-    int m_head = 0, m_tail = 0, m_count = 0;
-    double m_sum_ms = 0.0;
+    int m_head = 0, m_tail = 0;
+    Samples m_samples;
     bool m_running = false;
 };
 
@@ -99,8 +114,13 @@ Vector4 s_planes[6];
 
 GpuTimer s_shadow_timer, s_scene_timer, s_post_timer;
 Clock::time_point s_shadow_start;
-double s_shadow_cpu_ms = 0.0;
-int s_shadow_frames = 0;
+Samples s_shadow_cpu;
+
+// Lote só para gravar sombras: descarregar um lote apaga o que ele tinha, então cada gravação tem de
+// caber inteira.
+constexpr int kRecordQuads = 65536;
+rlRenderBatch s_record{};
+bool s_recording = false;
 
 void create_shadow_map() {
     glGenTextures(1, &s_shadow_map);
@@ -184,8 +204,7 @@ void finish_shadows() {
     glDisable(GL_POLYGON_OFFSET_FILL);
     glDisable(GL_DEPTH_CLAMP);
     s_shadow_timer.end();
-    s_shadow_cpu_ms += std::chrono::duration<double, std::milli>(Clock::now() - s_shadow_start).count();
-    ++s_shadow_frames;
+    s_shadow_cpu.add(std::chrono::duration<double, std::milli>(Clock::now() - s_shadow_start).count());
     rlSetMatrixModelview(s_camera_view);
     rlSetMatrixProjection(s_camera_projection);
 }
@@ -340,14 +359,87 @@ void shutdown() {
         glDeleteTextures(1, &s_shadow_map);
     }
     for (GpuTimer* timer : {&s_shadow_timer, &s_scene_timer, &s_post_timer}) timer->shutdown();
+    if (s_record.vertexBuffer) rlUnloadRenderBatch(s_record);
+    s_record = {};
     s_frame_buffer = s_shadow_map = 0;
     s_attempted = s_loaded = s_active = false;
 }
 
 bool visible(Vector3 center, float radius) {
+    if (s_recording) return true;
     for (const Vector4& p : s_planes)
         if (p.x*center.x + p.y*center.y + p.z*center.z + p.w < -radius) return false;
     return true;
+}
+
+static void bind_shadow_shader() {
+    glUseProgram(s_shadow.id);
+    glUniformMatrix4fv(s_shadow.locs[SHADER_LOC_MATRIX_MVP], 1, GL_FALSE,
+                       MatrixToFloatV(MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection())).v);
+}
+
+void draw_shadow(const Mesh& mesh) {
+    bind_shadow_shader();
+    glBindVertexArray(mesh.vaoId);
+    glDrawElements(GL_TRIANGLES, mesh.triangleCount*3, GL_UNSIGNED_SHORT, nullptr);
+    glBindVertexArray(0);
+}
+
+void ShadowCache::record(const std::function<void()>& emit) {
+    if (!s_record.vertexBuffer) s_record = rlLoadRenderBatch(1, kRecordQuads);
+    rlSetRenderBatchActive(&s_record);
+    s_recording = true;
+    emit();
+    s_recording = false;
+
+    static std::vector<Vector3> triangles;
+    triangles.clear();
+    const Vector3* vertex = (const Vector3*)s_record.vertexBuffer[0].vertices;
+    for (int i = 0; i < s_record.drawCounter; ++i) {
+        const rlDrawCall& call = s_record.draws[i];
+        if (call.mode == RL_TRIANGLES) triangles.insert(triangles.end(), vertex, vertex + call.vertexCount);
+        if (call.mode == RL_QUADS)
+            for (int quad = 0; quad + 3 < call.vertexCount; quad += 4)
+                for (int corner : {0, 1, 2, 0, 2, 3}) triangles.push_back(vertex[quad + corner]);
+        vertex += call.vertexCount + call.vertexAlignment;
+    }
+    glEnable(GL_RASTERIZER_DISCARD);        // trocar de lote descarrega o antigo, e este não é para desenhar
+    rlSetRenderBatchActive(nullptr);
+    glDisable(GL_RASTERIZER_DISCARD);
+
+    m_vertices = (int)triangles.size();
+    if (!m_vertices) return;
+    Vector3 low = triangles[0], high = triangles[0];
+    for (const Vector3& v : triangles) {
+        low = Vector3Min(low, v);
+        high = Vector3Max(high, v);
+    }
+    m_center = Vector3Scale(Vector3Add(low, high), 0.5f);
+    m_radius = Vector3Distance(low, high)*0.5f;
+
+    if (!m_vertex_array) {
+        glGenVertexArrays(1, &m_vertex_array);
+        glGenBuffers(1, &m_buffer);
+    }
+    glBindVertexArray(m_vertex_array);
+    glBindBuffer(GL_ARRAY_BUFFER, m_buffer);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(triangles.size()*sizeof(Vector3)), triangles.data(), GL_STATIC_DRAW);
+    const int position = s_shadow.locs[SHADER_LOC_VERTEX_POSITION];
+    glVertexAttribPointer(position, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
+    glEnableVertexAttribArray(position);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+}
+
+void ShadowCache::draw(uint64_t key, const std::function<void()>& emit) {
+    if (!m_recorded || key != m_key) record(emit);
+    m_recorded = true;
+    m_key = key;
+    if (!m_vertices || !visible(m_center, m_radius)) return;
+    bind_shadow_shader();
+    glBindVertexArray(m_vertex_array);
+    glDrawArrays(GL_TRIANGLES, 0, m_vertices);
+    glBindVertexArray(0);
 }
 
 void begin_glow() {
@@ -390,10 +482,7 @@ Vector3 from_display(Vector3 srgb) {
 }
 
 Timings take_timings() {
-    const double cpu = s_shadow_frames ? s_shadow_cpu_ms/s_shadow_frames : 0.0;
-    s_shadow_cpu_ms = 0.0;
-    s_shadow_frames = 0;
-    return {cpu, s_shadow_timer.take_mean(), s_scene_timer.take_mean(), s_post_timer.take_mean()};
+    return {s_shadow_cpu.take_median(), s_shadow_timer.take_median(), s_scene_timer.take_median(), s_post_timer.take_median()};
 }
 
 }  // namespace gfx

@@ -385,42 +385,9 @@ void draw_drum_openings(const ExtPiece& p, float wx, float wz, float base_y, flo
     rlEnd();
 }
 
-} // namespace
-
-void base_exterior_draw(gfx::Pass pass) {
-    if (!g_world) return;
-
-    Vec2 rp = get_player_render_pos();
-    float bdx = rp.x - (float)g_base_x, bdz = rp.y - (float)g_base_y;
-    // Corte de distancia: o MENOR entre o teto proprio e o alcance do terreno neste quadro (que varia
-    // com zoom e altitude). Desenhada alem do terreno, a base aparecia contra o ceu, por cima da crista
-    // que devia esconde-la ("estou vendo a base do outro lado do vulcao pela fumaca").
-    float cut = std::min(190.0f, g_frame_terrain_horizon);
-    if (bdx * bdx + bdz * bdz > cut * cut) return;
-    // Dentro de um interior nao se desenha o exterior: as salas ficam a ~1200 tiles, entao isto e'
-    // so' uma guarda de clareza (o corte acima ja resolveria).
-    if (interior_at(rp.x, rp.y) >= 0) return;
-
-    const float cx = (float)g_base_x, cz = (float)g_base_y;
-    const float base_y = (float)g_world->height_at(g_base_x, g_base_y) * kHeightScale;
-
-    if (pass == gfx::Pass::Transparent) {
-        // Luzes de baliza vermelhas no topo dos mastros.
-        gfx::begin_glow();
-        const float blink = 0.45f + 0.55f * std::fabs(std::sin(g_day_time * 1.7f));
-        for (int i = 0; i < kExteriorCount; ++i) {
-            const ExtPiece& p = kExterior[i];
-            if (p.shape != ExtShape::Mast) continue;
-            render_glow_disc_3d({cx + p.dx, base_y + p.height + 1.45f, cz + p.dz}, 0.55f,
-                                1.0f, 0.22f, 0.18f, blink * 0.75f, 10);
-        }
-        gfx::end_glow();
-        return;
-    }
-
-    rlSetTexture(rlGetTextureIdDefault());   // NAO rlSetTexture(0): pra id 0 o rlgl nao troca nada
+// As pecas da base, menos as luzes.
+void draw_hull(gfx::Pass pass, float cx, float base_y, float cz) {
     const float night = compute_night_alpha(std::fmod(g_day_time, kDayLength) / kDayLength);
-
     for (int i = 0; i < kExteriorCount; ++i) {
         const ExtPiece& p = kExterior[i];
         const float wx = cx + p.dx, wz = cz + p.dz;
@@ -457,6 +424,49 @@ void base_exterior_draw(gfx::Pass pass) {
                 break;
         }
     }
+}
+
+} // namespace
+
+void base_exterior_draw(gfx::Pass pass) {
+    if (!g_world) return;
+
+    Vec2 rp = get_player_render_pos();
+    float bdx = rp.x - (float)g_base_x, bdz = rp.y - (float)g_base_y;
+    // Corte de distancia: o MENOR entre o teto proprio e o alcance do terreno neste quadro (que varia
+    // com zoom e altitude). Desenhada alem do terreno, a base aparecia contra o ceu, por cima da crista
+    // que devia esconde-la ("estou vendo a base do outro lado do vulcao pela fumaca").
+    float cut = std::min(190.0f, g_frame_terrain_horizon);
+    if (bdx * bdx + bdz * bdz > cut * cut) return;
+    // Dentro de um interior nao se desenha o exterior: as salas ficam a ~1200 tiles, entao isto e'
+    // so' uma guarda de clareza (o corte acima ja resolveria).
+    if (interior_at(rp.x, rp.y) >= 0) return;
+
+    const float cx = (float)g_base_x, cz = (float)g_base_y;
+    const float base_y = (float)g_world->height_at(g_base_x, g_base_y) * kHeightScale;
+
+    if (pass == gfx::Pass::Transparent) {
+        // Luzes de baliza vermelhas no topo dos mastros.
+        gfx::begin_glow();
+        const float blink = 0.45f + 0.55f * std::fabs(std::sin(g_day_time * 1.7f));
+        for (int i = 0; i < kExteriorCount; ++i) {
+            const ExtPiece& p = kExterior[i];
+            if (p.shape != ExtShape::Mast) continue;
+            render_glow_disc_3d({cx + p.dx, base_y + p.height + 1.45f, cz + p.dz}, 0.55f,
+                                1.0f, 0.22f, 0.18f, blink * 0.75f, 10);
+        }
+        gfx::end_glow();
+        return;
+    }
+
+    rlSetTexture(rlGetTextureIdDefault());   // NAO rlSetTexture(0): pra id 0 o rlgl nao troca nada
+    if (pass == gfx::Pass::Shadow) {
+        static gfx::ShadowCache shadow;
+        const uint64_t place = ((uint64_t)(uint32_t)g_base_x << 32) ^ ((uint64_t)(uint32_t)g_base_y << 16) ^ (uint16_t)g_world->height_at(g_base_x, g_base_y);
+        shadow.draw(place, [&] { draw_hull(pass, cx, base_y, cz); });
+        return;
+    }
+    draw_hull(pass, cx, base_y, cz);
 }
 
 // Ver comentario da declaracao em base_exterior.h. Posicoes casadas com os mastros e o nucleo de

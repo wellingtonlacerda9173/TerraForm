@@ -16,5 +16,6 @@
 // Fonte dos dados: g_modules (posicao, tipo, upgraded, status) e g_construction_queue (obra em
 // andamento). Este arquivo nao declara nenhum dado de gameplay - so' desenha.
 
-// Desenha todos os modulos construidos e as obras em andamento.
+// Procura os modulos construidos e as obras em andamento. Uma vez por quadro, antes dos passes.
+void modules_collect();
 void modules_draw(gfx::Pass pass);
