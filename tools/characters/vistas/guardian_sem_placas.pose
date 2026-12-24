@@ -1,0 +1,15 @@
+# terceira fase: placas já caídas (levadas para fora da cena) e núcleo aberto
+neck        12   0  0
+head         8   0  0
+jaw_l        0   0 14
+jaw_r        0   0 -14
+petal0     112   0  0
+petal1     112   0  0
+petal2     112   0  0
+petal3     112   0  0
+plate0       0   0  0   0 300 0
+plate1       0   0  0   0 300 0
+plate2       0   0  0   0 300 0
+plate3       0   0  0   0 300 0
+plate4       0   0  0   0 300 0
+plate5       0   0  0   0 300 0
