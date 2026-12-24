@@ -66,6 +66,13 @@ void restore(const Progress& saved) {
     g_progress = saved;
     g_run = {};
     g_run.saves = true;
+    // Parou a' espera de uma missao que agora esta' pronta: a historia continua. Missao 0 em jogo livre e'
+    // mundo que nunca teve historia, e assim fica.
+    if (!story() && g_progress.mission > 0 && g_progress.mission < (int)missions().size() && mission_at(g_progress.mission).ready) {
+        g_progress.mode = Mode::Story;
+        g_progress.step = 0;
+        g_progress.intro = 5.0f;
+    }
     // Uma versao com mais locais, ou um save cortado: os que faltam saem do mundo de agora.
     if (story() && std::any_of(g_progress.sites.begin() + 1, g_progress.sites.end(), [](const SitePos& s) { return !s.valid(); })) {
         const Sites fresh = compute_sites(*g_world, g_base_x, g_base_y);

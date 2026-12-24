@@ -653,6 +653,21 @@ TEST(campanha, mundo_antigo_entra_na_missao_que_falta) {
     }
 }
 
+TEST(campanha, historia_continua_quando_a_proxima_missao_fica_pronta) {
+    begin(42);
+    Progress waiting = progress();
+    waiting.mode = Mode::Free;
+    waiting.mission = 3;                    // parado antes de uma missao que hoje esta' pronta
+    waiting.step = 2;
+    restore(waiting);
+    CHECK(story());
+    CHECK_EQ(progress().mission, 3);
+    CHECK_EQ(progress().step, 0);
+    waiting.mission = 4;                    // esta ainda nao: jogo livre
+    restore(waiting);
+    CHECK(!story());
+}
+
 TEST(campanha, save_v12_real_entra_na_campanha) {
     const char* path = std::getenv("TERRAFORMA_TEST_SAVE");
     if (!path || !std::filesystem::exists(path)) SKIP("TERRAFORMA_TEST_SAVE nao aponta para um save");
@@ -711,5 +726,14 @@ TEST(campanha, motor_custa_menos_de_um_decimo_de_milissegundo) {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / kFrames;
         CASE("missao " << mission + 1 << " etapa " << step + 1 << ": " << ms << " ms");
         CHECK_LE(ms, 0.1);
+        if (std::getenv("CAMPANHA_DIARIO")) std::printf("      motor, missao %d etapa %d: %.4f ms por quadro\n", mission + 1, step + 1, ms);
+    }
+    // O ponto de controle copia a partida dentro do quadro (o arquivo sai noutra linha de execucao).
+    for (int i = 0; std::getenv("CAMPANHA_DIARIO") && i < 5; ++i) {
+        wait_for_background_save();
+        const auto start = std::chrono::steady_clock::now();
+        save_checkpoint();
+        std::printf("      ponto de controle: %.1f ms no quadro\n",
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     }
 }
