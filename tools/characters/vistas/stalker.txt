@@ -15,4 +15,4 @@
 22_ataque          0,1.10,0.10       5.10    35     4   27  stalker_ataque
 23_ataque_perfil   0,1.10,0.10       5.10    90     3   27  stalker_ataque
 24_boca            0,1.72,0.45       2.00    20    -2   26  stalker_ataque
-31_quarenta_metros 0,1.05,0.0       36.0     40     5   27
+31_quarenta_metros 0,1.05,0.0       40.0     40     5   27

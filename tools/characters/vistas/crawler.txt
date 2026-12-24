@@ -12,4 +12,5 @@
 21_passo           0,0.16,0.0        1.75    50    14   27  crawler_passo
 22_ataque          0,0.27,0.05        2.10    45    10   27  crawler_ataque
 23_ataque_perfil   0,0.27,0.05        2.10    90     4   27  crawler_ataque
-31_quarenta_metros 0,0.17,0.0       12.0     40     8   27
+31_quarenta_metros 0,0.17,0.0       40.0     40     4   27
+32_doze_metros     0,0.17,0.0       12.0     40     8   27
