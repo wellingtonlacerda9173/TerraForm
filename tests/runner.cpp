@@ -15,6 +15,7 @@
 #include "user_paths.h"
 #include "win32_platform.h"
 #include "world.h"
+#include "world_slots.h"
 
 #include <algorithm>
 #include <chrono>
@@ -68,8 +69,18 @@ static std::string data_dir_for(const std::vector<std::string>& filters) {
     return exe_dir() + "dados_teste\\" + label;
 }
 
+// Mundo gravado por um teste (e a copia .bak dele) nao pode aparecer no seguinte. So' roda depois de
+// set_user_data_dir: os caminhos sao os da pasta de dados do teste.
+static void remove_saved_worlds() {
+    std::error_code ignored;
+    for (int slot = 1; slot <= kMaxWorldSlots; ++slot)
+        for (const char* extension : {".tf3d", ".bak", ".tmp"})
+            std::filesystem::remove(std::filesystem::path(world_slot_path(slot)).replace_extension(extension), ignored);
+}
+
 static void reset_game() {
     wait_for_background_save();
+    remove_saved_worlds();
     delete g_world;
     g_world = nullptr;
     session_state_restore();

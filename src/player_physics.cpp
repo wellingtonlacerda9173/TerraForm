@@ -163,7 +163,7 @@ void respawn_player_at_base(const char* death_reason) {
 
 void spawn_player_new_game(World& world) {
     // Precisa vir antes de generate_base(): colony::reset() esquece o que ja' foi construido, e
-    // generate_base() ja marca o painel solar inicial como construido (notify_module_built)
+    // generate_base() ja marca o painel solar inicial como construido (campaign::on_module_built)
     // - se a ordem fosse invertida, esse reset apagaria a marcacao que acabou de ser feita.
     colony::reset();
     // Mesma razao de ordem que colony::reset(): as missoes de combate/exploracao leem estes

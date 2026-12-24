@@ -193,10 +193,10 @@ Mission first_night() {
                 .at(0.800f, 0.960f, 240.0f)
                 .say(Lia, "Contatos em volta de toda a base. Fique perto da luz e deixe que venham.")
                 .then(Lia, "Acabou. Elas recuaram. Olhe para leste."),
-            interact("Monte a Mk II no painel da eclusa, com o núcleo do Bruto", "Montar a Mk II", Site::Panel, 2.0f)
+            interact("Monte a Mk II no painel da eclusa: o projeto ficou pronto", "Montar a Mk II", Site::Panel, 2.0f)
                 .at(0.262f, 0.300f, 60.0f).gives(Effect::PistolMk2)
                 .say(Lia, "Noite um, todos vivos. Vou anotar isso em algum lugar importante.")
-                .say(Lia, "O núcleo que o Bruto deixou cabe na sua pistola. Traga ao painel da eclusa.")
+                .say(Lia, "Passei a noite medindo os seus tiros. Desenhei uma pistola melhor. Venha ao painel da eclusa.")
                 .then(Lia, "Mk II. Mais dano, menos espera. Por favor, não aponte para mim.")
                 .then(Lia, "Os 312 continuam lá em cima. Cada módulo que você erguer compra tempo para eles."),
         }};
