@@ -1,0 +1,94 @@
+// Bloco CAMP do save e entrada de mundos antigos.
+
+#include "campaign/campaign_state.h"
+
+#include "campaign/colony.h"
+#include "modules_building.h"
+#include "save_format.h"
+#include "world.h"
+
+#include <algorithm>
+
+extern int g_base_x, g_base_y;
+extern float g_terraform;
+
+namespace campaign {
+
+// A ordem e' o formato: campo novo so' no fim, e quem le' um save mais curto fica com o padrao.
+void write(SaveWriter& out) {
+    const Progress& p = g_progress;
+    out.put((uint8_t)p.mode);
+    out.put(p.mission);
+    out.put(p.step);
+    out.put(p.count);
+    out.put(p.wave);
+    out.put(p.timer);
+    out.put(p.intro);
+    out.put(p.used);
+    out.put(p.flags);
+    out.put(p.choices);
+    out.put(p.collectibles);
+    out.put((uint8_t)p.killed.size());
+    for (const int32_t killed : p.killed) out.put(killed);
+    out.put((uint8_t)p.sites.size());
+    for (const SitePos& at : p.sites) out.put(at);
+}
+
+std::optional<Progress> read(SaveReader& in) {
+    Progress p;
+    p.mode = in.read<uint8_t>() == (uint8_t)Mode::Story ? Mode::Story : Mode::Free;
+    in.get(p.mission);
+    in.get(p.step);
+    in.get(p.count);
+    in.get(p.wave);
+    in.get(p.timer);
+    in.get(p.intro);
+    in.get(p.used);
+    in.get(p.flags);
+    in.get(p.choices);
+    in.get(p.collectibles);
+    const int types = in.read<uint8_t>();
+    for (int i = 0; i < types; ++i) {
+        const int32_t killed = in.read<int32_t>();
+        if (i < (int)p.killed.size()) p.killed[(size_t)i] = killed;
+    }
+    const int sites = in.read<uint8_t>();
+    for (int i = 0; i < sites; ++i) {
+        const SitePos at = in.read<SitePos>();
+        if (i < kSiteCount) p.sites[(size_t)i] = at;
+    }
+    if (!in.ok() || p.mission < 0 || p.mission > (int)missions().size() || p.step < 0) return std::nullopt;
+    return p;
+}
+
+void restore(const Progress& saved) {
+    clear_panels();
+    g_progress = saved;
+    g_run = {};
+    g_run.saves = true;
+    // Uma versao com mais locais, ou um save cortado: os que faltam saem do mundo de agora.
+    if (story() && std::any_of(g_progress.sites.begin() + 1, g_progress.sites.end(), [](const SitePos& s) { return !s.valid(); })) {
+        const Sites fresh = compute_sites(*g_world, g_base_x, g_base_y);
+        for (int i = 1; i < kSiteCount; ++i)
+            if (!g_progress.sites[(size_t)i].valid()) g_progress.sites[(size_t)i] = fresh[(size_t)i];
+    }
+    if (const Mission* mission = current_mission()) {
+        g_progress.step = std::min(g_progress.step, (int)mission->steps.size() - 1);
+        step_entered(*current_step());
+    }
+    refresh_map();
+}
+
+void adopt_old_world() {
+    Progress p;
+    p.flags = kBaseLit;
+    const bool grown = g_terraform >= 25.0f || colony::won();   // ja' passou do que o Ato I ensina
+    if (!grown) {
+        p.mode = Mode::Story;
+        p.mission = colony::ever_built(Block::WaterExtractor) && colony::ever_built(Block::OxygenGenerator) ? 2 : 1;
+        p.intro = 5.0f;
+    }
+    restore(p);
+}
+
+}  // namespace campaign

@@ -1,0 +1,409 @@
+// O que cada tipo de etapa faz a cada quadro.
+
+#include "campaign/campaign_state.h"
+
+#include "campaign/colony.h"
+#include "camera.h"
+#include "creatures.h"
+#include "game_state.h"
+#include "input.h"
+#include "interiors.h"
+#include "inventory_crafting.h"
+#include "math_core.h"
+#include "modules_building.h"
+#include "player_physics.h"
+#include "raylib_platform.h"
+#include "terrain_surface.h"
+#include "ui/hud.h"
+#include "world.h"
+
+#include <algorithm>
+#include <cmath>
+
+extern int g_base_x, g_base_y;
+
+namespace campaign {
+namespace {
+
+constexpr float kReach = 3.2f;              // alcance da mao
+constexpr float kReleaseSeconds = 0.2f;     // soltar E zera o anel
+constexpr float kChoiceSeconds = 0.8f, kSkipSeconds = 1.2f;
+
+float distance_to(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
+Site offset(Site first, int i) { return (Site)((int)first + i); }
+
+bool is_fight(StepKind kind) {
+    return kind == StepKind::Kill || kind == StepKind::Defend || kind == StepKind::Protect || kind == StepKind::Boss;
+}
+
+bool built(Block module) {
+    return colony::ever_built(module) ||
+           std::any_of(g_modules.begin(), g_modules.end(), [&](const Module& m) { return m.type == module; });
+}
+
+bool under_construction(Block module) {
+    return std::any_of(g_construction_queue.begin(), g_construction_queue.end(),
+                       [&](const ConstructionJob& job) { return job.active && job.module_type == module; });
+}
+
+bool all_used(const Step& step) {
+    for (int i = 0; i < step.count; ++i)
+        if (!site_used(offset(step.site, i))) return false;
+    return true;
+}
+
+// ============================================================================ interagir
+
+// Segurou ate' o fim em `where`. Devolve true se isso termina a etapa atual.
+bool touched(int index, Site where) {
+    const Step& step = mission_at(g_progress.mission).steps[(size_t)index];
+    g_progress.used |= 1u << (int)where;
+    apply(step.effect, where);
+    const bool current = index == g_progress.step;
+    if (all_used(step)) say(step.after);
+    else ask_checkpoint();
+    if (current) {
+        g_progress.count = 0;
+        for (int i = 0; i < step.count; ++i) g_progress.count += site_used(offset(step.site, i));
+    }
+    refresh_map();
+    return current && all_used(step);
+}
+
+// Repoe exatamente o que falta para a obra da etapa: gastar as pecas em outra coisa nao trava a missao.
+void refill_from_crate() {
+    const Block module = current_step()->block;
+    ResourceReq parts[16];
+    const int n = module_cost_breakdown(module, parts, 16);
+    for (int i = 0; i < n; ++i) {
+        if (parts[i].have >= parts[i].need) continue;
+        g_inventory[(size_t)parts[i].block] = parts[i].need;
+        add_collect_popup(parts[i].block, parts[i].need - parts[i].have);
+    }
+}
+
+// ============================================================================ luta
+
+int scaled(int count) {
+    const int bonus = difficulty().squad;
+    if (bonus < 0) return count > 2 ? count - 1 : count;
+    return count > 1 ? count + bonus : count;
+}
+
+const Wave* wave_of(const Step& step, int wave) {
+    return wave < (int)step.waves.size() ? &step.waves[(size_t)wave] : nullptr;
+}
+
+int alive(EnemyType type) {
+    return (int)std::count_if(g_creatures.begin(), g_creatures.end(),
+                              [&](const Creature& c) { return c.mission && c.type == type; });
+}
+
+bool good_ground(float x, float z, bool outside_base) {
+    const int tx = world_to_tile(x), tz = world_to_tile(z);
+    if (!g_world->in_bounds(tx, tz) || !walkable(*g_world, tx, tz) || g_world->get_ground(tx, tz) == Block::Ice) return false;
+    if (outside_base && std::hypot(x - g_base_x, z - g_base_y) < 42.0f) return false;
+    return std::fabs(terrain_surface_y(*g_world, x, z) - g_player.pos_y) < 14.0f;
+}
+
+// Direcao de onde vem a criatura `index`: a primeira do jogo fica entre o jogador e a base; a emboscada
+// vem pelas costas de quem volta; o ataque a' base vem de fora dela, espalhado.
+float approach_angle(const Step& step, int index) {
+    const float to_base = std::atan2(g_base_y - g_player.pos.y, g_base_x - g_player.pos.x);
+    if (step.kind == StepKind::Defend || step.kind == StepKind::Protect) return to_base + kPi + ((float)(index % 5) - 2.0f) * 0.62f;
+    return step.site != Site::None ? to_base : to_base + kPi + ((float)(index % 3) - 1.0f) * 0.55f;
+}
+
+void spawn(const Step& step, EnemyType type, int index) {
+    const bool first_contact = step.kind == StepKind::Kill && step.site != Site::None;
+    const float angle = approach_angle(step, index);
+    const float near = step.kind == StepKind::Defend ? 27.0f : first_contact ? 26.0f : 20.0f;
+    for (int attempt = 0; attempt < 60; ++attempt) {
+        const float spread = 0.15f + 0.05f * (float)attempt;      // abre o leque ate' achar chao firme
+        const float a = angle + (rng_next_f01() * 2.0f - 1.0f) * spread;
+        const float d = near + rng_next_f01() * 8.0f;
+        const float x = g_player.pos.x + std::cos(a) * d, z = g_player.pos.y + std::sin(a) * d;
+        if (!good_ground(x, z, true)) continue;
+        Creature c = make_creature(type, x, z);
+        c.yaw = std::atan2(g_player.pos.y - z, g_player.pos.x - x);
+        c.mission = true;
+        c.hunting = !first_contact;
+        if (step.kind == StepKind::Boss) c.hp = c.max_hp = c.max_hp * 5 / 2;
+        g_creatures.push_back(c);
+        return;
+    }
+}
+
+bool reinforced_posts() { return choice_of(3) == 0; }
+bool fed_suit() { return choice_of(3) == 1; }
+
+// true = a ultima onda caiu.
+bool update_waves(const Step& step, float dt) {
+    if (interior_at(g_player.pos.x, g_player.pos.y) >= 0) return false;   // dentro da base ninguem nasce
+    if (kills_in_wave() >= wave_size(step, g_progress.wave)) {
+        ++g_progress.wave;
+        g_progress.killed = {};
+        g_run.spawned = false;
+        g_run.pause = step.seconds * (reinforced_posts() ? 1.6f : 1.0f);
+        if (step.kind == StepKind::Defend) g_run.pause *= 0.55f + 0.15f * (float)(post_lit(0) + post_lit(1) + post_lit(2));
+        if (g_progress.wave >= (int)step.waves.size()) return true;
+        ask_checkpoint();
+        return false;
+    }
+    if (g_run.pause > 0.0f) {
+        g_run.pause -= dt;
+        // Respiro: a energia no traje cura enquanto a proxima onda nao vem.
+        if (step.kind == StepKind::Defend && fed_suit() && !g_run.spawned) {
+            g_run.healing += dt * 6.0f;
+            const int whole = (int)g_run.healing;
+            g_run.healing -= (float)whole;
+            g_player.hp = std::min(100, g_player.hp + whole);
+        }
+        return false;
+    }
+    // A primeira do jogo comeca distraida; se ninguem for ate' ela, ela vem.
+    if (step.kind == StepKind::Kill && g_progress.timer > 18.0f)
+        for (Creature& c : g_creatures) c.hunting = c.hunting || c.mission;
+    int index = 0;
+    for (const Squad& squad : *wave_of(step, g_progress.wave)) {
+        int missing = scaled(squad.count) - g_progress.killed[(size_t)squad.type] - alive(squad.type);
+        for (; missing > 0; --missing) {
+            spawn(step, squad.type, index++);
+            if (g_run.spawned) {        // repoe quem sumiu longe ou no gelo, uma por vez
+                g_run.pause = 2.5f;
+                return false;
+            }
+        }
+        index += alive(squad.type);
+    }
+    g_run.spawned = true;
+    return false;
+}
+
+bool update_protect(const Step& step, float dt) {
+    const SitePos object = site(step.site);
+    for (const Creature& c : g_creatures)
+        if (c.mission && std::hypot(c.x - object.x, c.z - object.z) < 5.0f) g_run.object_life -= 0.04f * dt;
+    if (g_run.object_life <= 0.0f) {      // o alvo destruido volta e a contagem recomeca
+        g_run.object_life = 1.0f;
+        g_progress.timer = 0.0f;
+        ui::avisar("Alvo destruído. Refazendo.", ui::TipoAviso::Aviso);
+    }
+    update_waves(step, dt);
+    if (g_progress.wave > 0) g_progress.wave = 0;      // enquanto durar, elas nao param de vir
+    return g_progress.timer >= step.seconds;
+}
+
+// ============================================================================ escolha e cena
+
+bool update_choice(const Step& step, float dt) {
+    int held = -1;
+    if (key_down(KEY_ONE)) held = 0;
+    else if (key_down(KEY_TWO)) held = 1;
+    if (held != g_run.option) g_run.option_hold = 0.0f;
+    g_run.option = held;
+    if (held >= 0) g_run.option_hold += dt / kChoiceSeconds;
+    show_choice(step);
+    if (g_run.option_hold < 1.0f) return false;
+    const int shift = g_progress.mission * 2;
+    g_progress.choices = (g_progress.choices & ~(3u << shift)) | (uint32_t)(held + 1) << shift;
+    return true;
+}
+
+bool update_scene(const Step& step, float dt) {
+    if (key_down(KEY_SPACE)) g_run.skip += dt / kSkipSeconds;
+    else g_run.skip = std::max(0.0f, g_run.skip - dt / kReleaseSeconds);
+    g_run.line_time += dt;
+    const std::string line = step.lines[(size_t)std::min(g_run.line, (int)step.lines.size() - 1)].text;
+    if (g_run.line_time >= 1.6f + 0.05f * (float)line.size()) {
+        g_run.line_time = 0.0f;
+        ++g_run.line;
+    }
+    // A camera comeca no visor e recua ate' a distancia normal.
+    const float total = (float)step.lines.size() * 6.0f;
+    g_camera.distance = 2.4f + 3.2f * smoothstep01(0.0f, total, g_progress.timer);
+    update_camera_for_frame();
+    if (g_run.line >= (int)step.lines.size() || g_run.skip >= 1.0f) return true;
+    show_scene(step);
+    return false;
+}
+
+}  // namespace
+
+// ============================================================================ consultas da luta
+
+int wave_size(const Step& step, int wave) {
+    int total = 0;
+    if (const Wave* squads = wave_of(step, wave))
+        for (const Squad& squad : *squads) total += scaled(squad.count);
+    return total;
+}
+
+int kills_in_wave() {
+    int total = 0;
+    const Step* step = current_step();
+    if (const Wave* squads = step ? wave_of(*step, g_progress.wave) : nullptr)
+        for (const Squad& squad : *squads) total += std::min(g_progress.killed[(size_t)squad.type], scaled(squad.count));
+    return total;
+}
+
+const Creature* nearest_target() {
+    const Creature* best = nullptr;
+    float best2 = 1e18f;
+    for (const Creature& c : g_creatures) {
+        if (!c.mission) continue;
+        const float dx = c.x - g_player.pos.x, dz = c.z - g_player.pos.y, d2 = dx * dx + dz * dz;
+        if (d2 >= best2) continue;
+        best2 = d2;
+        best = &c;
+    }
+    return best;
+}
+
+bool crate_needed() {
+    const Step* step = current_step();
+    return step && step->kind == StepKind::Build && !built(step->block) && !under_construction(step->block) &&
+           !can_afford(get_module_cost(step->block));
+}
+
+// ============================================================================ etapas
+
+bool already_done(const Step& step) {
+    switch (step.kind) {
+        case StepKind::Build: return built(step.block);
+        case StepKind::Interact:
+            if (step.effect == Effect::FixSuit && !has(kSuitLeak)) return true;
+            return step.early && all_used(step);
+        case StepKind::Collect: {
+            if (g_inventory[(size_t)step.block] >= step.count) return true;
+            // Sem obra pendente que use o item, juntar mais nao serve para nada.
+            bool any = false, pending = false;
+            for (const Step& other : mission_at(g_progress.mission).steps) {
+                if (other.kind != StepKind::Build) continue;
+                any = true;
+                pending = pending || !built(other.block);
+            }
+            return any && !pending;
+        }
+        default: return false;
+    }
+}
+
+void step_entered(const Step& step) {
+    g_run.line = 0;
+    g_run.line_time = g_run.skip = g_run.hold = g_run.option_hold = 0.0f;
+    g_run.hold_site = Site::None;
+    g_run.option = -1;
+    g_run.spawned = false;
+    g_run.object_life = 1.0f;
+    g_run.prompt.reset();
+    g_run.pause = step.kind == StepKind::Defend ? 5.0f : step.kind == StepKind::Kill && step.site == Site::None ? 0.8f : 0.0f;
+    if (step.kind == StepKind::Collect) {
+        g_progress.count = std::max(g_progress.count, std::min(g_inventory[(size_t)step.block], step.count));
+        if (g_selected == Block::LaserPistol) ui::alternar_arma();   // com a pistola na mao nao se quebra gelo
+        bool shown = false;
+        show_tip("botão esquerdo", "Segure para quebrar o gelo", shown);
+    }
+    if (is_fight(step.kind)) g_selected = Block::LaserPistol;
+    if (step.kind == StepKind::Build) {
+        bool shown = false;
+        show_tip("B", "Abrir construção", shown);
+    }
+    if (step.kind == StepKind::Interact && g_progress.mission == 0 && g_progress.step == 1) {
+        bool shown = false;
+        show_tip("W A S D", "Andar. Segure o botão do meio para olhar em volta", shown);
+    }
+}
+
+void step_left(const Step& step) {
+    (void)step;
+    clear_panels();
+    g_run.prompt.reset();
+}
+
+bool update_interactions(float dt) {
+    g_run.release_e = g_run.release_e && key_down(KEY_E);
+    if (g_run.release_e) return false;
+    const Mission& mission = mission_at(g_progress.mission);
+    const Step& now = mission.steps[(size_t)g_progress.step];
+    int best_step = -1;
+    Site best_site = Site::None;
+    float best = kReach;
+    auto consider = [&](int index, Site where) {
+        const SitePos at = site(where);
+        if (!at.valid() || distance_to(at) >= best) return;
+        best = distance_to(at);
+        best_step = index;
+        best_site = where;
+    };
+    if (!is_fight(now.kind) && now.kind != StepKind::Choose) {
+        for (int i = g_progress.step; i < (int)mission.steps.size(); ++i) {
+            const Step& step = mission.steps[(size_t)i];
+            if (step.kind != StepKind::Interact || (i != g_progress.step && !step.early)) continue;
+            for (int k = 0; k < step.count; ++k)
+                if (!site_used(offset(step.site, k))) consider(i, offset(step.site, k));
+        }
+    }
+    const bool refill = crate_needed() && distance_to(site(Site::Supplies)) < best;
+    if (refill) best_site = Site::Supplies;
+
+    if (best_site == Site::None) {
+        g_run.prompt.reset();
+        g_run.hold = 0.0f;
+        g_run.hold_site = Site::None;
+        return false;
+    }
+    if (best_site != g_run.hold_site) g_run.hold = 0.0f;
+    g_run.hold_site = best_site;
+    const float seconds = refill ? 0.9f : mission.steps[(size_t)best_step].seconds;
+    if (key_down(KEY_E)) g_run.hold += dt / std::max(0.05f, seconds);
+    else g_run.hold = std::max(0.0f, g_run.hold - dt / kReleaseSeconds);
+
+    const SitePos at = site(best_site);
+    g_run.prompt = Prompt{(float)at.x, (float)at.z, refill ? "Pegar as peças que faltam" : mission.steps[(size_t)best_step].action,
+                          std::min(1.0f, g_run.hold)};
+    if (g_run.hold < 1.0f) return false;
+    g_run.hold = 0.0f;
+    g_run.release_e = true;
+    g_run.prompt.reset();
+    if (refill) {
+        refill_from_crate();
+        return false;
+    }
+    return touched(best_step, best_site);
+}
+
+bool update_step(const Step& step, float dt) {
+    switch (step.kind) {
+        case StepKind::GoTo:
+        case StepKind::Drive:
+            if (distance_to(site(step.site)) <= step.radius) return true;
+            return step.leave != Site::None && distance_to(site(step.leave)) >= step.leave_by;
+        case StepKind::Collect:
+            g_progress.count = std::max(g_progress.count, std::min(g_inventory[(size_t)step.block], step.count));
+            return g_progress.count >= step.count || already_done(step);
+        case StepKind::Build: return built(step.block);
+        case StepKind::Kill:
+        case StepKind::Defend:
+        case StepKind::Boss: {
+            const bool won = update_waves(step, dt);
+            show_fight(step);
+            return won;
+        }
+        case StepKind::Protect: {
+            const bool held = update_protect(step, dt);
+            show_fight(step);
+            return held;
+        }
+        case StepKind::Choose: return update_choice(step, dt);
+        case StepKind::Scene:  return update_scene(step, dt);
+        case StepKind::Interact:
+            // Quem termina e' update_interactions(); aqui so' o prazo, que nunca prende o jogador.
+            if (countdown() != 0.0f) return false;
+            say({{Voice::Lia, "Escureceu. Seguimos com a luz que temos."}});
+            return true;
+    }
+    return false;
+}
+
+}  // namespace campaign
