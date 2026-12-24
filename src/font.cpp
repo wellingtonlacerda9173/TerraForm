@@ -7,7 +7,7 @@
 // raylib's LoadFontEx, instead of raylib's built-in default font - the default font is a
 // small bitmap face that reads poorly at HUD sizes. Falls back to raylib's default font if
 // Consolas isn't found (e.g. running on a machine without it), so the game never fails to
-// render text. draw_text()/estimate_text_w_px() keep their exact original signatures (float
+// render text. draw_text() keeps its exact original signature (float
 // x, y, r/g/b/a in 0..1) so none of the ~40+ call sites elsewhere in the codebase need to
 // change.
 static constexpr int kFontSize = 16;      // base size the font is loaded/rendered at (matches
@@ -46,9 +46,4 @@ void draw_text(float x, float y, const std::string& s, float r, float g, float b
     // every call site.
     float baseline_offset = kFontSize * 0.8f;
     DrawTextEx(g_ui_font, s.c_str(), {x, y - baseline_offset}, (float)kFontSize, kFontSpacing, c);
-}
-
-float estimate_text_w_px(const std::string& s) {
-    if (s.empty()) return 0.0f;
-    return MeasureTextEx(g_ui_font, s.c_str(), (float)kFontSize, kFontSpacing).x;
 }

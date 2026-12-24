@@ -9,4 +9,3 @@
 // no setup handle at all.
 void init_font();
 void draw_text(float x, float y, const std::string& s, float r = 1.0f, float g = 1.0f, float b = 1.0f, float a = 1.0f);
-float estimate_text_w_px(const std::string& s);

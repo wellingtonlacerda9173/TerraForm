@@ -41,10 +41,6 @@ static float g_scan_cooldown = 0.0f;
 
 int g_geo_debug_mode = 0;   // ver comentario em minimap.h - so' desenvolvimento (F4)
 
-// Atualizar fog of war baseado na posicao do jogador. Recebe dt agora (nao recebia antes)
-// so pra decrementar o cooldown do scanner (g_scan_cooldown, abaixo) - reaproveita a unica
-// chamada incondicional 1x/frame ja existente em vez de criar outro ponto de update.
-
 // ============= DESCOBERTA DE DESTROCO (missao de exploracao) =============
 // Latch persistente: true depois que o jogador chegou perto de um sitio de destroco (POI) de verdade.
 //
@@ -105,33 +101,7 @@ void update_map_tick(float dt) {
 
     if (g_scan_cooldown > 0.0f) g_scan_cooldown = std::max(0.0f, g_scan_cooldown - dt);
 
-    // Deteccao de destroco (missao de exploracao) - antes do early-return de interior abaixo por
-    // clareza: ela tem a propria exclusao do distrito, nao depende dessa.
     poi_discovery_tick();
-
-    // (Aqui havia um early-return quando o jogador estava numa sala do distrito de interiores, para
-    // nao revelar aquele canto do mapa. Sem nevoa nao ha nada para revelar, e retornar antes
-    // impediria o resto da funcao de rodar - hoje nao ha resto, mas amarrar um return a uma razao
-    // que deixou de existir e' como se perde tempo depois.)
-
-    // NEVOA REMOVIDA. Aqui ficava um laco que revelava um disco de raio 15 em volta do jogador,
-    // marcando g_minimap.explored, e os dois renderizadores de mapa pintavam de escuro tudo que
-    // nao estivesse marcado.
-    //
-    // Por que saiu: a revelacao inicial e' um disco de raio 20 na base, ou seja 0,027% do mundo, e
-    // um disco de raio 15 andando revela ~707 tiles. Cobrir 3072x1536 exigiria ~157 mil tiles de
-    // caminhada. Na pratica o mapa era uma tela preta, e o jogador nao tinha como escolher para
-    // onde ir - que e' justamente para o que serve um mapa neste jogo.
-    //
-    // O vetor g_minimap.explored deixa de ser lido por qualquer coisa (grep confirma: so' os dois
-    // gates de desenho o liam). Ele continua sendo gravado no save por ora, porque parar de gravar
-    // exige bump de formato e o leitor precisa continuar LENDO o bloco em saves antigos - o formato
-    // e' sequencial, e apenas pular a leitura tiraria o stream de sincronia. Isso entra junto do
-    // v13 dos slots, e ali o save encolhe 4,5 MiB (20%).
-    //
-    // ATENCAO: esta funcao NAO e' so' nevoa. Ela tambem decrementa o cooldown do scanner (acima) e
-    // roda poi_discovery_tick(), que e' o latch da missao de exploracao. Continua sendo chamada uma
-    // vez por frame; apagar a funcao quebraria a tecla T e uma missao.
 
     // CHEGOU NO MARCADOR: remove sozinho.
     // Pedido do jogador ("quando chegar no local marcado pode remover o ponto"). Fica aqui e nao no
