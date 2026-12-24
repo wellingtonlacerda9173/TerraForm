@@ -87,7 +87,7 @@ struct SceneResult {
     FrameStats total;       // idem + esperar a GPU terminar
     FrameStats jump;        // so' em cena com percurso: quanto cada quadro difere do anterior (0 a 255)
     gfx::Timings gfx{};     // parcelas do motor de desenho, em mediana por quadro
-    terrain::Timings ground{};
+    terrain::Cost ground{};
 };
 
 // De onde vem o mundo de cada cena: copia de um mundo recem-gerado, ou o save de --load.
@@ -216,10 +216,10 @@ void film(const VerifyScene& scene, const AppOptions& options, SceneResult& resu
 void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
     const auto deadline = Clock::now() + std::chrono::milliseconds((int)kMeasureBudgetMs);
     gfx::take_timings();    // descarta as do aquecimento
-    terrain::take_timings();
+    terrain::take_cost();
     const Timing steady = time_frames(scene, options, kMeasuredFrames, deadline);
     result.gfx = gfx::take_timings();
-    result.ground = terrain::take_timings();
+    result.ground = terrain::take_cost();
     result.cpu = steady.cpu;
     result.total = steady.total;
     result.measured_frames = steady.frames;
@@ -291,15 +291,15 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
                  << ", \"cpu_ms\": " << json_stats(result.cpu)
                  << ", \"total_ms\": " << json_stats(result.total);
             if (result.jump.max > 0.0) file << ", \"diferenca_entre_quadros\": " << json_stats(result.jump);
-            char gfx_ms[160];
+            char gfx_ms[200];
             std::snprintf(gfx_ms, sizeof(gfx_ms),
                           ", \"sombra_cpu_ms\": %.2f, \"sombra_gpu_ms\": %.2f, \"cena_gpu_ms\": %.2f, \"pos_gpu_ms\": %.2f",
                           result.gfx.shadow_cpu, result.gfx.shadow_gpu, result.gfx.scene_gpu, result.gfx.post_gpu);
             file << gfx_ms;
-            const terrain::Timings& g = result.ground;
+            const terrain::Cost& g = result.ground;
             std::snprintf(gfx_ms, sizeof(gfx_ms),
-                          ", \"solo\": {\"cpu\": %.2f, \"sombra_solo\": %.2f, \"sombra_pedras\": %.2f, \"solo\": %.2f, \"pedras\": %.2f, \"agua\": %.2f}",
-                          g.cpu, g.shadow_ground, g.shadow_rocks, g.ground, g.rocks, g.water);
+                          ", \"solo\": {\"cpu\": %.2f, \"sombra_solo\": %.2f, \"sombra_pedras\": %.2f, \"solo\": %.2f, \"pedras\": %.2f, \"agua\": %.2f, \"memoria_mb\": %.0f}",
+                          g.cpu, g.shadow_ground, g.shadow_rocks, g.ground, g.rocks, g.water, g.memory);
             file << gfx_ms;
         } else {
             file << ", \"ok\": false, \"erro\": " << json_string(result.error);

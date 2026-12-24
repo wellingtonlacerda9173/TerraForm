@@ -91,6 +91,7 @@ void RockDraw::set(int index, const Outcrops& outcrops, std::vector<Stone> stone
         }
         block.stones_center = Vector3Scale(Vector3Add(low, high), 0.5f);
     }
+    block.vertices = (int)outcrops.vertices.size();
     block.indices = (int)outcrops.indices.size();
     if (!block.indices) {
         if (block.vertex_array) {
@@ -127,6 +128,12 @@ void RockDraw::set(int index, const Outcrops& outcrops, std::vector<Stone> stone
     block.radius = 0.5f*Vector3Distance(low, high);
 }
 
+size_t RockDraw::bytes() const {
+    size_t total = 0;
+    for (const Block& block : m_blocks) total += (size_t)block.vertices*sizeof(RockVertex) + (size_t)block.indices*sizeof(uint32_t);
+    return total;
+}
+
 void RockDraw::draw(gfx::Pass pass, Vector3 eye, float reach) {
     if (!m_ready || pass == gfx::Pass::Transparent) return;
     const bool shadow = pass == gfx::Pass::Shadow;
@@ -151,7 +158,6 @@ void RockDraw::draw_outcrops(bool shadow, float reach) {
 void RockDraw::draw_stones(bool shadow, Vector3 eye, float reach) {
     for (auto& lods : m_buckets)
         for (auto& bucket : lods) bucket.clear();
-    size_t total = 0;
     for (const Block& block : m_blocks) {
         if (block.stones.empty()) continue;
         const float dx = std::max(std::fabs(block.stones_center.x - eye.x) - 16.0f, 0.0f), dz = std::max(std::fabs(block.stones_center.z - eye.z) - 16.0f, 0.0f);
@@ -170,16 +176,18 @@ void RockDraw::draw_stones(bool shadow, Vector3 eye, float reach) {
             const float detail = away/std::max(radius, 0.05f);          // distância em raios: tamanho na tela
             const int lod = shadow ? 2 - (detail < 14.0f) : detail < 16.0f ? 0 : detail < 52.0f ? 1 : 2;
             m_buckets[stone.model][lod].push_back({stone.x, stone.y, stone.z, stone.yaw, size, (float)stone.shade/255.0f});
-            ++total;
         }
     }
-    if (!total) return;
+    m_upload.clear();
+    for (const auto& lods : m_buckets)
+        for (const auto& bucket : lods) m_upload.insert(m_upload.end(), bucket.begin(), bucket.end());
+    if (m_upload.empty()) return;
 
     const Program& program = shadow ? m_stone_shadow : m_stone;
     glUseProgram(program.shader.id);
     glUniformMatrix4fv(program.mvp, 1, GL_FALSE, MatrixToFloatV(MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection())).v);
     glBindBuffer(GL_ARRAY_BUFFER, m_instances);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(total*sizeof(Instance)), nullptr, GL_STREAM_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(m_upload.size()*sizeof(Instance)), m_upload.data(), GL_STREAM_DRAW);
     size_t offset = 0;
     rlEnableBackfaceCulling();          // pedra é fechada; o resto da cena é desenhado sem descarte de faces
     for (int model = 0; model < kModels; ++model) {
@@ -193,8 +201,6 @@ void RockDraw::draw_stones(bool shadow, Vector3 eye, float reach) {
         for (int lod = 0; lod < kLods; ++lod) {
             const std::vector<Instance>& bucket = m_buckets[model][lod];
             if (bucket.empty()) continue;
-            const size_t bytes = bucket.size()*sizeof(Instance);
-            glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)offset, (GLsizeiptr)bytes, bucket.data());
             const Mesh& mesh = m_models[model].meshes[lod];
             glBindVertexArray(mesh.vaoId);
             glEnableVertexAttribArray(kPlaceAttribute);
@@ -204,7 +210,7 @@ void RockDraw::draw_stones(bool shadow, Vector3 eye, float reach) {
             glVertexAttribPointer(kSizeAttribute, 2, GL_FLOAT, GL_FALSE, sizeof(Instance), (const void*)(offset + offsetof(Instance, size)));
             glVertexAttribDivisor(kSizeAttribute, 1);
             glDrawElementsInstanced(GL_TRIANGLES, mesh.triangleCount*3, GL_UNSIGNED_SHORT, nullptr, (GLsizei)bucket.size());
-            offset += bytes;
+            offset += bucket.size()*sizeof(Instance);
         }
     }
     rlDisableBackfaceCulling();

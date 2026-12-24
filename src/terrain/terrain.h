@@ -36,13 +36,11 @@ struct Stats {
     int waiting = 0;            // blocos que ainda não estão na placa como deviam
     int drawn = 0, triangles = 0;       // no passe opaco
     int built = 0;              // blocos recebidos desde o início
-    size_t gpu_bytes = 0;
-    double cpu_ms = 0.0;        // no quadro: atualizar e enviar os três passes
 };
 const Stats& stats();
 
-// Medianas por quadro desde a última leitura, em ms.
-struct Timings { double cpu, shadow_ground, shadow_rocks, ground, rocks, water; };
-Timings take_timings();
+// Medianas por quadro desde a última leitura, em ms, e a memória de vídeo ocupada, em MB.
+struct Cost { double cpu, shadow_ground, shadow_rocks, ground, rocks, water, memory; };
+Cost take_cost();
 
 }  // namespace terrain

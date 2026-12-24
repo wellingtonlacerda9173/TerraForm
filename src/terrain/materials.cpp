@@ -172,7 +172,8 @@ unsigned make_atlas(const std::vector<Image>& images, bool color) {
     glBindTexture(GL_TEXTURE_2D_ARRAY, id);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameterf(GL_TEXTURE_2D_ARRAY, kMaxAnisotropy, 4.0f);     // chão visto rente: sem isto vira borrão
+    // Chão visto rente: sem isto a cor vira borrão. No relevo a diferença não se nota, e custaria o dobro.
+    if (color) glTexParameterf(GL_TEXTURE_2D_ARRAY, kMaxAnisotropy, 2.0f);
     glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
     return id;
 }

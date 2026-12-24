@@ -174,7 +174,7 @@ void main()
     {
         m = material(first);
         float share = max(w2 - w3, 0.0)/max(w1 + w2 - 2.0*w3, 1e-4);
-        if (share > 0.11)       // abaixo disso a mistura pela altura dá zero
+        if (share > 0.17)       // abaixo disso a mistura pela altura só passa de zero em pedra isolada
         {
             Material other = material(second);
             float k = smoothstep(0.32, 0.68, share + 1.7*(other.height - m.height)*share*(1.0 - share));

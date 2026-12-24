@@ -17,11 +17,12 @@ public:
 
     // `reach`: até onde existe a malha de perto; os afloramentos somem no solo antes disso.
     void draw(gfx::Pass pass, Vector3 eye, float reach);
+    size_t bytes() const;                                       // na placa, sem contar os modelos
 
 private:
     struct Block {
         unsigned vertex_array = 0, buffers[2] = {};
-        int indices = 0;
+        int vertices = 0, indices = 0;
         Vector3 center{};
         float radius = 0.0f;
         std::vector<Stone> stones;
@@ -38,6 +39,7 @@ private:
     Program m_rock, m_rock_shadow, m_stone, m_stone_shadow;
     unsigned m_instances = 0;
     std::vector<Instance> m_buckets[kModels][kLods];
+    std::vector<Instance> m_upload;         // todos em sequência, num envio só
     bool m_ready = false;
 };
 

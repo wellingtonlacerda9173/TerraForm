@@ -88,7 +88,7 @@ public:
     void mark_dirty(int tx, int tz) { m_schedule.mark_dirty(tx, tz); }
     void update(const World& world, Vector3 eye, const Look& look);
     void draw(gfx::Pass pass);
-    Timings take_timings();
+    Cost take_cost();
     Stats stats;
 
 private:
@@ -133,6 +133,7 @@ private:
     GpuClock m_clock;
     std::vector<double> m_cpu;              // ms por quadro
     double m_cpu_now = 0.0;
+    size_t m_bytes = 0;                     // malhas do solo, mapas e materiais
     bool m_loaded = false, m_textured = false;
     unsigned m_vertex_arrays[2] = {}, m_buffers[2] = {}, m_indices = 0;     // [0] perto, [1] longe
     unsigned m_maps[3] = {}, m_floor = 0;
@@ -255,7 +256,7 @@ void Renderer::resize_detail(int quality) {
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
     const size_t texels = (size_t)m_map_width*(size_t)m_map_height;
-    stats.gpu_bytes = ((size_t)m_slots*kFineVertices + (size_t)m_schedule.count()*kFarVertices)*sizeof(GroundVertex) +
+    m_bytes = ((size_t)m_slots*kFineVertices + (size_t)m_schedule.count()*kFarVertices)*sizeof(GroundVertex) +
                       texels*4*3*4/3 + texels + m_materials.bytes();
 }
 
@@ -388,7 +389,6 @@ void Renderer::accept(Result& result, Vec2 eye) {
 
 void Renderer::update(const World& world, Vector3 eye, const Look& look) {
     if (m_cpu.size() < 256) m_cpu.push_back(m_cpu_now);
-    stats.cpu_ms = m_cpu_now;
     m_cpu_now = 0.0;
     const CpuSpan span(m_cpu_now);
     m_clock.next_frame();
@@ -594,7 +594,7 @@ void Renderer::draw(gfx::Pass pass) {
     if (water) draw_lava();
 }
 
-Timings Renderer::take_timings() {
+Cost Renderer::take_cost() {
     const auto gpu = m_clock.take_medians();
     double cpu = 0.0;
     if (!m_cpu.empty()) {
@@ -602,12 +602,13 @@ Timings Renderer::take_timings() {
         cpu = m_cpu[m_cpu.size()/2];
         m_cpu.clear();
     }
-    return {cpu, gpu[GpuClock::ShadowGround], gpu[GpuClock::ShadowRocks], gpu[GpuClock::Ground], gpu[GpuClock::Rocks], gpu[GpuClock::Water]};
+    return {cpu, gpu[GpuClock::ShadowGround], gpu[GpuClock::ShadowRocks], gpu[GpuClock::Ground], gpu[GpuClock::Rocks], gpu[GpuClock::Water],
+            (double)(m_bytes + m_rocks.bytes())/1048576.0};
 }
 
 }  // namespace
 
-Timings take_timings() { return s_renderer ? s_renderer->take_timings() : Timings{}; }
+Cost take_cost() { return s_renderer ? s_renderer->take_cost() : Cost{}; }
 
 void update(const World& world, Vector3 eye, const Look& look) {
     if (!s_renderer) s_renderer = std::make_unique<Renderer>();
