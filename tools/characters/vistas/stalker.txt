@@ -1,0 +1,18 @@
+# nome             alvo              dist  azim  elev  fov  pose
+01_frente          0,1.08,0.05       5.10     0     4   27
+02_frente_34       0,1.08,0.05       5.10    40     6   27
+03_perfil          0,1.08,0.10       5.10    90     3   27
+04_costas_34       0,1.08,0.05       5.10   145    10   27
+05_costas          0,1.08,0.05       5.10   180     5   27
+11_cabeca          0,1.84,0.24       1.75    38     4   26
+12_cabeca_frente   0,1.80,0.24       1.75     0     0   26
+13_cabeca_perfil   0,1.86,0.20       1.85    90     3   26
+14_tronco          0,1.45,0.0        2.10    55     4   26
+15_costas          0,1.50,-0.05      2.10   155    12   26
+16_perna           leg0_lower        2.10    70     4   26
+17_pe              leg0_toe          1.10    40    18   26
+21_passo           0,1.05,0.05       5.10    60     4   27  stalker_passo
+22_ataque          0,1.10,0.10       5.10    35     4   27  stalker_ataque
+23_ataque_perfil   0,1.10,0.10       5.10    90     3   27  stalker_ataque
+24_boca            0,1.72,0.45       2.00    20    -2   26  stalker_ataque
+31_quarenta_metros 0,1.05,0.0       36.0     40     5   27

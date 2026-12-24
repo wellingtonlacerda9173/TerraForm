@@ -1,0 +1,22 @@
+# disparo: cabeça partida ao meio, lâminas abertas para os lados
+pelvis      10   0  0   0 0.03 0
+spine0       6   0  0
+spine1       2   0  0
+neck       -10   0  0
+head         0   0  0
+jaw_l        0   0 30
+jaw_r        0   0 -30
+arm_upper_l  0   0 -46
+arm_upper_r  0   0 46
+arm_lower_l 14   0  0
+arm_lower_r 14   0  0
+blade_l     34   0  0
+blade_r     34   0  0
+leg0_upper  14   0  6
+leg0_lower  -4   0  0
+leg0_foot  -14   0  0
+leg0_toe    14   0  0
+leg1_upper -16   0  -6
+leg1_lower  -4   0  0
+leg1_foot  -10   0  0
+leg1_toe    40   0  0

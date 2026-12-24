@@ -18,7 +18,7 @@ from scipy.interpolate import PchipInterpolator
 from . import aneis, glb, montagem, prioridade_baixa
 from .esqueleto import Encaixe, Esqueleto, Osso
 from .montagem import CARNE, EMISSIVO, OSSO, QUITINA, Modelo
-from .sdf import Campo, _dist_poligono, _sig, base, curva, fbm, unitario, vec
+from .sdf import Campo, Plano, _dist_poligono, _sig, base, curva, fbm, suave_min, unitario, vec
 
 RAIZ = Path(__file__).resolve().parents[3]
 
@@ -31,8 +31,8 @@ OSSO_CLARO = (196, 176, 142)
 OSSO_VELHO = (138, 114, 86)
 MUSCULO = (80, 47, 41)
 MUSCULO_FUNDO = (48, 28, 27)
-BRASA = (255, 122, 38)
-BRASA_FUNDA = (120, 26, 8)
+BRASA = (244, 112, 34)
+BRASA_FUNDA = (98, 44, 15)
 
 
 # --- seções de varredura: (x, z) unitários; +Z é o dorso, o lado de `frente` ---------------------------
@@ -118,6 +118,14 @@ def _ao_longo(valores, u):
     return PchipInterpolator(t, r)(u) if len(t) > 2 else np.interp(u, t, r)
 
 
+def aduelas(n, raio, sulco=0.72):
+    """(em, raio) de um arco feito de blocos, como aduelas ou vértebras: passar a `varrida`."""
+    em = [(i + t) / n for i in range(n) for t in (0.07, 0.20, 0.80, 0.93)]
+    r = [raio * f for _ in range(n) for f in (sulco, 1.0, 1.0, sulco)]
+    em = [0.0] + em + [1.0]
+    return em, list(zip(em, [raio * sulco] + r + [raio * sulco]))
+
+
 def varrer(linha, secao, raio, frente=(0, 0, 1), n=None, espessura=None, torcao=0.0, tampas=(True, True), em=None):
     """Seção poligonal levada ao longo de uma linha. raio: escala da seção (número, lista ao longo da linha ou
     pares); espessura: escala só do eixo Z local. Raio final zero vira ponta. em: posições (0..1) dos anéis,
@@ -173,6 +181,16 @@ class Volta:
         return Campo(f, [-1e3] * 3, [1e3] * 3, _sig("volta", V, o, x, y, z, raio))
 
 
+def janela(centro, normal_, cima, poligono, alcance=0.4) -> Campo:
+    """Contorno riscado de frente para `normal_` e projetado sobre o corpo, só do lado de cá."""
+    return Plano(centro, base(cima, normal_), alcance).mascara(poligono)
+
+
+def par(meio):
+    """Contorno simétrico a partir da metade +X."""
+    return list(meio) + [(-x, y) for x, y in reversed(meio) if x > 1e-9]
+
+
 def _altura(f, *partes):
     f.sig = _sig(f.__qualname__, *partes)
     return f
@@ -189,6 +207,14 @@ def ao_redor(corpo, centro, eixo, ang0, ang1, altura, n, queda=0.0, raio=0.25):
     C = c[:, None] + y[:, None] * (queda * np.linspace(0, 1, n))
     r = aneis._raio(corpo, C, E, raio, altura)
     return (C + E * r).T, E.T
+
+
+def pousar(corpo, pontos, direcao, recuo=0.0):
+    """Leva pontos até a superfície de `corpo`, andando ao longo de `direcao`. recuo > 0 enterra."""
+    P, d = np.atleast_2d(np.asarray(pontos, dtype=float)).copy(), unitario(direcao)
+    for _ in range(60):
+        P += d * 0.8 * (corpo(P.T) + recuo)[:, None]
+    return P
 
 
 def rampa(ponto, direcao, comprimento, de, ate, curva_=1.0):
@@ -211,13 +237,37 @@ def ondulado(freq, altura, semente=0):
     return _altura(lambda P: altura * fbm(P.astype(np.float32), freq, 2, semente), freq, altura, semente)
 
 
+def laminado(ponto, direcao, passo, altura, desvio=0.0):
+    """Telhas sobrepostas ao longo de `direcao`: sobe devagar e cai de uma vez a cada `passo`. desvio: quanto o
+    meio avança em relação às beiras (degrau em bico), por metro de afastamento do plano X = ponto."""
+    p, d = vec(ponto), unitario(direcao)
+
+    def f(P):
+        t = (d @ (P - p[:, None]) + desvio * np.abs(P[0] - p[0])) / passo
+        t = t - np.floor(t)
+        return altura * np.where(t < 0.88, t / 0.88, (1.0 - t) / 0.12)
+    return _altura(f, p, d, passo, altura, desvio)
+
+
 def somar(*fs):
     return _altura(lambda P: sum(f(P) for f in fs), *fs)
 
 
-def lamina(corpo, mascara, altura, espessura=0.014, chanfro=0.004) -> Campo:
-    """Placa de quitina que flutua sobre `corpo`: recorte da `mascara`, topo a `altura` (número ou função de P)
-    e parede de `espessura`. A sombra entre uma placa e a de baixo é real, não pintada."""
+def fundir(*campos, k=0.0) -> Campo:
+    """União exata também longe da superfície. `sdf.uniao` troca a peça distante por um limite inferior, o que
+    serve para extrair a forma mas estilhaça a placa que flutua a mais de alguns centímetros dela."""
+    def f(P):
+        d = campos[0].f(P)
+        for c in campos[1:]:
+            d = suave_min(d, c.f(P), k)
+        return d
+    folga = k * 0.25
+    return Campo(f, np.min([c.lo for c in campos], axis=0) - folga, np.max([c.hi for c in campos], axis=0) + folga, _sig("fundir", *campos, k))
+
+
+def lamina(corpo, mascara, altura, espessura=0.014, chanfro=0.004, alto=0.12) -> Campo:
+    """Placa de quitina que flutua sobre `corpo`: recorte da `mascara`, topo a `altura` (número ou função de P,
+    nunca acima de `alto`) e parede de `espessura`. A sombra entre uma placa e a de baixo é real, não pintada."""
     h = altura if callable(altura) else (lambda P: altura)
 
     def f(P):
@@ -228,7 +278,6 @@ def lamina(corpo, mascara, altura, espessura=0.014, chanfro=0.004) -> Campo:
             r = np.maximum(r, (topo + lado + chanfro) * 0.70710678)
         return np.maximum(r, -topo - espessura).astype(P.dtype)
 
-    alto = 0.12
     return Campo(f, np.maximum(corpo.lo - alto, mascara.lo), np.minimum(corpo.hi + alto, mascara.hi),
                  _sig("lamina-1", corpo, mascara, altura, espessura, chanfro))
 
@@ -329,13 +378,13 @@ class Bicho(Modelo):
         c.minimo_tecida += round(0.8 * len(grade[1]) * (1 if c.modo == "unico" else 2))
         return c._tecida(campo, grade, osso=osso, material=material, cor=cor, k=k)
 
-
     def blindagem(self, nome, osso, corpo, mascara, altura, espessura=0.022, chanfro=0.007, cor=None, gasto=GASTO, lascas=0.0,
-                  voxel=0.008, modo="lado", casca=None, material=QUITINA, **ap):
+                  voxel=0.008, modo="lado", casca=None, material=QUITINA, alto=0.12, **ap):
         """Placa solta sobre `corpo`, com a borda gasta. A tinta da borda some no lod1."""
         ap.setdefault("quina", 38)
         c = casca or self.casca(nome, voxel, modo, osso, material, cor or manchado(CASCO), **ap)
-        c.peca(lamina(corpo, mascara, altura, espessura, chanfro), osso=osso, cor=cor or manchado(CASCO))
+        c.ilha = 8e-4
+        c.peca(lamina(corpo, mascara, altura, espessura, chanfro, alto), osso=osso, cor=cor or manchado(CASCO))
         if gasto is not None:
             c.pintar(quina_gasta(corpo, mascara, altura, chanfro), cor=lascado(CASCO, gasto, quanto=lascas), pecas=(len(c.pecas) - 1,), fina=True)
         return c
@@ -351,7 +400,11 @@ def escalar(esq: Esqueleto, malhas, fator):
                      for e in esq.encaixes]
     for m in malhas:
         m.P = (m.P * fator).astype(np.float32)
-        m.N[np.linalg.norm(m.N, axis=1) < 0.5] = (0, 1, 0)  # triângulo sem área: invisível, mas o formato pede normal
+        tamanho = np.linalg.norm(m.N, axis=1)
+        torta = ~(np.abs(tamanho - 1.0) < 1e-3)
+        boa = torta & (tamanho > 1e-3)
+        m.N[boa] /= tamanho[boa, None]
+        m.N[torta & ~boa] = (0, 1, 0)  # triângulo sem área: invisível, mas o formato pede normal
     return novo
 
 
