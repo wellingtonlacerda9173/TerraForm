@@ -11,6 +11,7 @@ bool update_menu_input(float dt);
 
 // Ponto de controle: grava no espaco em uso, sem mensagem. false = nao gravou.
 bool save_checkpoint();
+void refresh_saved_worlds();   // a data do ultimo ponto, para a tela de morte
 
 // Um menu cobre o mundo: a HUD nao e' desenhada por baixo.
 bool menu_covers_screen();

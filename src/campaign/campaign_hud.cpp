@@ -22,6 +22,9 @@ std::string minutes(float seconds) {
     return std::to_string(s / 60) + (s % 60 < 10 ? ":0" : ":") + std::to_string(s % 60);
 }
 
+// No meio do ataque a base esta' a' vista: a seta para ela so' distrai.
+bool near_site(Site s) { return std::hypot(site(s).x - g_player.pos.x, site(s).z - g_player.pos.y) < 60.0f; }
+
 }  // namespace
 
 Site objective_site() {
@@ -134,6 +137,7 @@ Objetivo objetivo_atual() {
         const float left = countdown();
         if (left >= 0.0f) {
             o.com_tempo = true;
+            o.v = left / std::max(1.0f, step->sky.seconds * difficulty().time);
             o.contador += (o.contador.empty() ? "" : "  ·  ") + std::string("anoitece em ") + minutes(left);
         }
         if (step->kind == StepKind::Protect) o.contador = minutes(std::max(0.0f, step->seconds - progress().timer));
@@ -142,7 +146,7 @@ Objetivo objetivo_atual() {
             o.com_alvo = true;
             o.alvo_x = target->x;
             o.alvo_z = target->z;
-        } else if (const Site where = objective_site(); where != Site::None && !fight) {
+        } else if (const Site where = objective_site(); where != Site::None && !fight && !(step->kind == StepKind::Defend && near_site(where))) {
             o.com_alvo = true;
             o.alvo_x = site(where).x;
             o.alvo_z = site(where).z;

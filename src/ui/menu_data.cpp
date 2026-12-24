@@ -6,6 +6,7 @@
 #include "campaign/colony.h"
 #include "campaign/death.h"
 #include "save_format.h"
+#include "save_load.h"
 #include "world_slots.h"
 
 #include <algorithm>
@@ -39,6 +40,7 @@ std::string formatar_data(long long quando) {
 }  // namespace
 
 std::vector<Mundo> ler_mundos() {
+    wait_for_background_save();   // e o .tmp dela que se apaga abaixo
     std::vector<Mundo> mundos(kMaxWorldSlots);
     for (int i = 0; i < kMaxWorldSlots; ++i) {
         std::string caminho = world_slot_path(i + 1);

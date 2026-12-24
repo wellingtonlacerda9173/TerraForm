@@ -10,6 +10,7 @@
 
 #include "game_clock.h"
 #include "input.h"
+#include "save_load.h"
 #include "session_state.h"
 #include "user_paths.h"
 #include "win32_platform.h"
@@ -68,6 +69,7 @@ static std::string data_dir_for(const std::vector<std::string>& filters) {
 }
 
 static void reset_game() {
+    wait_for_background_save();
     delete g_world;
     g_world = nullptr;
     session_state_restore();

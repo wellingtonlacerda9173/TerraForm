@@ -191,7 +191,12 @@ public:
             if (crate_needed()) return use(Site::Supplies);
             press(KEY_B);
             REQUIRE(g_show_build_menu);
-            for (int i = 0; i < kBuildableCount && kBuildables[g_build_menu_selection].type != module; ++i) press(KEY_S);
+            auto chosen = [&] { return kBuildables[g_build_menu_selection].type == module; };
+            for (int category = 0; category < 6 && !chosen(); ++category) {
+                for (int i = 0; i < 6 && !chosen(); ++i) press(KEY_S);
+                if (!chosen()) press(KEY_D);
+            }
+            REQUIRE(chosen());
             press(KEY_ENTER);
             if (g_show_build_menu) press(KEY_ESCAPE);
         }
@@ -270,7 +275,7 @@ public:
     int choice = 0;
 
     // Joga ate' chegar a esta missao e etapa (ou ao jogo livre). Falha se levar mais que o limite.
-    void play_until(int mission, int step, float limit = 1500.0f) {
+    void play_until(int mission, int step, float limit = 700.0f) {
         const float end = played + limit;
         int seen = -1;
         while (story() && (progress().mission < mission || (progress().mission == mission && (progress().step < step || !current_step())))) {
@@ -285,9 +290,23 @@ public:
             CASE("travou na missao " << progress().mission + 1 << " etapa " << progress().step + 1 << ", jogador em "
                  << g_player.pos.x << "," << g_player.pos.y << " base " << g_base_x << "," << g_base_y << " alvo "
                  << (int)objective_site() << " a " << distance_to(site(objective_site())) << " m");
+            print_surroundings();
             REQUIRE(played <= end);
         }
         release();
+    }
+
+    // Relevo e distancia ao alvo em volta do robo parado, para achar o que o prendeu.
+    void print_surroundings() const {
+        const int px = world_to_tile(g_player.pos.x), pz = world_to_tile(g_player.pos.y);
+        for (int dz = -4; dz <= 4; ++dz) {
+            for (int dx = -4; dx <= 4; ++dx) {
+                const bool solid = get_block_height(object_block_at(*g_world, px + dx, pz + dz)) > 0.0f;
+                std::printf(" %4d%c%-5d", (int)g_world->height_at(px + dx, pz + dz), solid ? '#' : ' ', (int)m_field.at(px + dx, pz + dz));
+            }
+            std::printf("\n");
+        }
+        std::printf("altura %.2f no chao %d arma %d hp %d criaturas %d\n", g_player.pos_y, g_player.on_ground, (int)g_selected, g_player.hp, (int)g_creatures.size());
     }
 
 private:
@@ -513,6 +532,9 @@ TEST(campanha, alvo_destruido_volta_na_etapa_de_proteger) {
 
 TEST(campanha, morrer_volta_ao_ultimo_ponto) {
     begin(42);
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(save_checkpoint());
+    std::printf("      ponto de controle: %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     Robot robot;
     robot.play_until(0, 4);
     while (g_run.save_pending) robot.frame();

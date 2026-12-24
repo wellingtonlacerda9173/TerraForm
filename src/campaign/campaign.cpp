@@ -361,14 +361,14 @@ void start_new_game() {
     g_player_oxygen = g_oxygen = 34.0f;
     g_player_water = g_water_res = 70.0f;
     g_base_energy = 60.0f;
-    g_base_oxygen = 60.0f;
+    g_base_oxygen = 140.0f;      // enche o tanque uma vez e meia: o gerador nao e' luxo
     g_day_time = kDayLength * 0.170f;
 
     // Em pe' ao lado do modulo, olhando para ele e, atras dele, para a base.
     const SitePos lander = site(Site::Lander);
     const float length = std::max(1.0f, std::hypot((float)(g_base_x - lander.x), (float)(g_base_y - lander.z)));
     const float dir_x = (g_base_x - lander.x) / length, dir_z = (g_base_y - lander.z) / length;
-    const float x = lander.x - dir_x * 4.0f + dir_z * 2.0f, z = lander.z - dir_z * 4.0f - dir_x * 2.0f;
+    const float x = lander.x - dir_x * 5.4f + dir_z * 2.4f, z = lander.z - dir_z * 5.4f - dir_x * 2.4f;
     g_player.rotation = g_player.target_rotation = std::atan2(dir_x, dir_z) * (180.0f / kPi);
     if (g_player.rotation < 0.0f) g_player.rotation = g_player.target_rotation = g_player.rotation + 360.0f;
     teleport_player_to(world_to_tile(x), world_to_tile(z));
@@ -428,6 +428,7 @@ void on_vehicle(bool inside) { g_run.in_vehicle = inside; }
 void on_player_died() {
     g_run.prompt.reset();
     clear_panels();
+    if (g_run.saves) refresh_saved_worlds();
 }
 
 void after_return() {

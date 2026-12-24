@@ -132,6 +132,9 @@ bool player_in_base_complex() {
     // Disco original, identico ao que os 3 call sites faziam antes - o comportamento existente nao
     // muda em nada, o anexo so' ACRESCENTA area abrigada.
     if (dx * dx + dy * dy < g_base_cfg.safe_radius * g_base_cfg.safe_radius) return true;
+    // O patio da eclusa: e' para la' que o jogo manda voltar, e parar na porta tem que bastar.
+    constexpr float kYardZ = 34.0f, kYardRadius = 9.0f;
+    if (dx * dx + (dy - kYardZ) * (dy - kYardZ) < kYardRadius * kYardRadius) return true;
     return base_annex_contains(dx, dy);
 }
 

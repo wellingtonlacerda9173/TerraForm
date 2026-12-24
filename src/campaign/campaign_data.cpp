@@ -85,7 +85,7 @@ Mission impact() {
         {{"energia", "Base com energia"}, {"pistola", "Pistola de laser"}},
         {
             scene().at(0.170f, 0.205f).unsaved()
-                .say(Lia, "Comando, aqui é LIA, sistema da base. Se está me ouvindo, você sobreviveu à queda.")
+                .say(Lia, "Comando, aqui é LIA, da base. Se está me ouvindo, você sobreviveu à queda.")
                 .say(Lia, "A Aurora se partiu em órbita. Há 312 pessoas dormindo lá em cima, com energia contada.")
                 .say(Lia, "Vamos por partes. Primeiro, você. Levante."),
             interact("Desligue o alarme no painel do módulo caído", "Desligar o alarme", Site::Lander, 0.9f)

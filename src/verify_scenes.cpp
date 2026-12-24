@@ -473,13 +473,8 @@ using campaign::Site;
 void stage_at(Site site, Spot from, float away, float pitch, float distance) {
     const campaign::SitePos at = campaign::site(site);
     const float dx = (float)(from.x - at.x), dz = (float)(from.z - at.z), length = std::max(1.0f, std::hypot(dx, dz));
-    const Spot stand = nearest_open_ground({at.x + (int)std::lround(dx / length * away), at.z + (int)std::lround(dz / length * away)}, 6);
+    const Spot stand = nearest_open_ground({at.x + (int)std::lround(dx / length * away), at.z + (int)std::lround(dz / length * away)}, 1);
     stage(stand, heading_between(stand, {at.x, at.z}), pitch, distance);
-}
-
-Spot away_from_base(Site site) {      // um ponto alem do lugar, do lado oposto ao da base
-    const campaign::SitePos at = campaign::site(site);
-    return {2 * at.x - g_base_x, 2 * at.z - g_base_y};
 }
 
 // Etapa do Ato I ja' na hora certa do dia, sem fala na fila nem anuncio na frente.
@@ -496,21 +491,39 @@ void prepare_camp_wake() { campaign::start_new_game(); }
 void prepare_camp_dark_base() {
     campaign::start_new_game();
     campaign_at(0, 4, 0.195f);
-    stage(nearest_open_ground(south_of_base(72), 10), kNorth, 14.0f, 6.0f);
+    stage(nearest_open_ground(south_of_base(72), 3), kNorth, 14.0f, 6.0f);
 }
 
 void prepare_camp_power() {
     campaign::start_new_game();
     campaign_at(0, 5, 0.200f);
     const campaign::SitePos panel = campaign::site(Site::Panel);
-    stage(nearest_open_ground({panel.x + 1, panel.z + 2}, 4), kNorth, 12.0f, 6.0f);
+    stage(nearest_open_ground({panel.x + 1, panel.z + 2}, 1), kNorth, 12.0f, 6.0f);
 }
 bool base_waking() { return campaign::has(campaign::kBaseLit) && campaign::g_run.lit > 1.7f; }
+
+// O mais perto que se chega a pe', do lado de fora do casco.
+Spot arm_reach(Site site) {
+    const campaign::SitePos at = campaign::site(site);
+    Spot best{at.x, at.z + 2};
+    float best_distance = 1e9f;
+    for (int dz = -3; dz <= 3; ++dz)
+        for (int dx = -3; dx <= 3; ++dx) {
+            const float d = std::fabs(std::hypot((float)dx, (float)dz) - 2.2f);
+            if (d >= best_distance || !campaign::walkable(*g_world, at.x + dx, at.z + dz)) continue;
+            best_distance = d;
+            best = {at.x + dx, at.z + dz};
+        }
+    return best;
+}
 
 void prepare_camp_black_box() {
     campaign::start_new_game();
     campaign_at(2, 1, 0.57f);
-    stage_at(Site::Aurora, away_from_base(Site::Aurora), 2.6f, 14.0f, 5.0f);
+    const campaign::SitePos box = campaign::site(Site::Aurora);
+    const Spot stand = arm_reach(Site::Aurora);
+    stage(stand, heading_between(stand, {box.x, box.z}), 16.0f, 5.0f);
+    orbit_camera(35.0f);
 }
 bool half_held() { return campaign::prompt() && campaign::prompt()->progress > 0.55f; }
 

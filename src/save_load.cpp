@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <future>
 
 extern bool g_victory;
 extern bool g_show_build_menu;
@@ -119,11 +120,17 @@ static bool write_atomically(const std::string& path, const std::string& bytes) 
     return true;
 }
 
-bool save_game(const char* path) {
+static std::future<void> g_background_save;   // o destrutor espera: fechar o jogo nao corta a gravacao
+
+void wait_for_background_save() {
+    if (g_background_save.valid()) g_background_save.get();
+}
+
+// A partida inteira em memoria, ainda sem a soma.
+static bool capture_game(SaveWriter& out) {
     if (g_saving_blocked) { log_line("save recusado: mundo aberto com --load, so' leitura"); return false; }
     if (!g_world) { log_line("save cancelado: nenhum mundo carregado"); return false; }
 
-    SaveWriter out;
     out.bytes.reserve(g_world->tiles.size() * 5 + (1u << 16));
     out.put_bytes("TF3D", 4);
     out.put(kSaveVersion);
@@ -131,8 +138,26 @@ bool save_game(const char* path) {
     out.put((uint32_t)g_world->h);
     out.put((uint32_t)g_world->seed);
     write_blocks(out);
+    return true;
+}
+
+bool save_game(const char* path) {
+    wait_for_background_save();
+    SaveWriter out;
+    if (!capture_game(out)) return false;
     out.finish();
     return write_atomically(path, out.bytes);
+}
+
+bool save_game_in_background(const char* path) {
+    wait_for_background_save();
+    SaveWriter out;
+    if (!capture_game(out)) return false;
+    g_background_save = std::async(std::launch::async, [target = std::string(path), out = std::move(out)]() mutable {
+        out.finish();
+        write_atomically(target, out.bytes);
+    });
+    return true;
 }
 
 // ============================================================================
@@ -276,6 +301,7 @@ static void apply_save(SaveData& data) {
 }
 
 bool load_game(const char* path, bool* from_backup) {
+    wait_for_background_save();
     if (from_backup) *from_backup = false;
     draw_loading_screen(0.20f);
     SaveData data;

@@ -393,11 +393,12 @@ void usar_mouse(Tela t) {
 }  // namespace ui
 
 bool save_checkpoint() {
-    if (!save_game(world_slot_path(ui::g_menu.mundo_atual).c_str())) return false;
+    if (!save_game_in_background(world_slot_path(ui::g_menu.mundo_atual).c_str())) return false;
     ui::g_menu.salvo_em = g_day_time;
-    ui::g_menu.mundos = ui::ler_mundos();
     return true;
 }
+
+void refresh_saved_worlds() { ui::g_menu.mundos = ui::ler_mundos(); }
 
 bool menu_covers_screen() { return g_state != GameState::Playing || g_show_build_menu || g_minimap.world_map_open; }
 
