@@ -3,6 +3,7 @@
 #include "game_clock.h"
 #include "gfx/gl.h"
 #include "raymath.h"
+#include "terrain/cpu_clock.h"
 #include "terrain/gpu_clock.h"
 #include "terrain/lava_fx.h"
 #include "terrain/materials.h"
@@ -13,7 +14,6 @@
 #include "world.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -69,13 +69,13 @@ struct Batch {
 class CpuSpan {
 public:
     explicit CpuSpan(double& total) : m_total(total) {}
-    ~CpuSpan() { m_total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_start).count(); }
+    ~CpuSpan() { m_total += thread_cpu_ms() - m_start; }
     CpuSpan(const CpuSpan&) = delete;
     CpuSpan& operator=(const CpuSpan&) = delete;
 
 private:
     double& m_total;
-    std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
+    double m_start = thread_cpu_ms();
 };
 
 struct IndexRange { int first = 0, count = 0, surface_count = 0; };
@@ -131,7 +131,7 @@ private:
     LavaFx m_lava_fx;
     RockDraw m_rocks;
     GpuClock m_clock;
-    std::vector<double> m_cpu;              // ms por quadro
+    std::vector<double> m_cpu;              // ms por quadro: atualizar e enviar os três passes
     double m_cpu_now = 0.0;
     size_t m_bytes = 0;                     // malhas do solo, mapas e materiais
     bool m_loaded = false, m_textured = false;
