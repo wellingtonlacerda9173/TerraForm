@@ -49,10 +49,9 @@ void reset_transient_session_state();
 // ---- Slots de mundo ----
 // Cinco mundos independentes, cada um um ARQUIVO. Nao podem ser cinco objetos World vivos: um
 // World pesa ~136 MB (o dominante e' stack_blocks = 4,7 M tiles x kMaxStackExtra 24 = 113 MB),
-// entao cinco residentes seriam ~680 MB. Alem disso o cache de malha de terreno
-// (terrain_mesh.cpp) e a sondagem de interiores (interiors.cpp) detectam troca de mundo
-// comparando o PONTEIRO g_world - reaproveitar/poolar objetos World faria as duas falharem em
-// silencio. O padrao `delete g_world; g_world = new World(...)` e' load-bearing.
+// entao cinco residentes seriam ~680 MB. Alem disso a sondagem de interiores
+// (interiors.cpp) detecta troca de mundo comparando o PONTEIRO g_world - reaproveitar/poolar objetos
+// World a faria falhar em silencio. O padrao `delete g_world; g_world = new World(...)` e' load-bearing.
 constexpr int kMaxWorldSlots = 5;
 
 // Caminho do arquivo de um slot (1..kMaxWorldSlots), em saves_dir().

@@ -135,8 +135,8 @@ void start_new_world(unsigned seed) {
 }
 
 void start_world_from_copy(const World& source) {
-    // Aloca antes de liberar: terrain_mesh.cpp e interiors.cpp percebem a troca de mundo pelo
-    // PONTEIRO, e liberar primeiro deixaria o novo nascer no mesmo endereco do antigo.
+    // Aloca antes de liberar: interiors.cpp percebe a troca de mundo pelo PONTEIRO, e liberar primeiro
+    // deixaria o novo nascer no mesmo endereco do antigo.
     World* fresh = new World(source);
     delete g_world;
     g_world = fresh;

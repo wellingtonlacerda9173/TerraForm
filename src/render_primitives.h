@@ -121,23 +121,6 @@ void render_box_oriented_3d(Vec3 center, float sx, float sy, float sz, float yaw
 // desenhada mais longe do que o mundo que a esconde.
 extern float g_frame_terrain_horizon;
 
-// Parede vertical texturizada (para diferenca de altura entre tiles vizinhos). Antes eram 4
-// funcoes quase identicas (render_wall_3d_tex_xpos/xneg/zpos/zneg), uma por face/eixo
-// extrudado - colapsadas aqui numa unica funcao parametrizada por face (Fase 1b do plano de
-// refatoracao: unica mudanca de call-site deste estagio). A ordem de vertices/winding de cada
-// caso do switch (em render_primitives.cpp) e uma copia exata da funcao original
-// correspondente - so a selecao de eixo/sinal virou um parametro.
-enum class WallFace { XPos, XNeg, ZPos, ZNeg };
-// flat=true amostra um UNICO ponto da textura (o centro do tile) nos 4 vertices em vez de
-// esticar o retangulo inteiro - usado pra paredes bem baixas (diferenca de altura pequena
-// entre tiles vizinhos, comum em relevo com ridge forte tipo montanha/neve): esticar a
-// textura inteira numa faixa fina de poucos pixels de altura na tela causa aliasing/shimmer
-// visivel (minificacao sem mipmap) que lia como "chao piscando" - amostrar um ponto so' e'
-// uma cor solida de verdade, sem gradiente nenhum pra "tremer" com o movimento da camera.
-void render_wall_3d_tex(WallFace face, float x, float z, float y0, float y1, Tile tile,
-                         float tint_r, float tint_g, float tint_b, float a, float shade,
-                         bool flat = false, float glow = 0.0f);
-
 // Caixa orientada com YAW **e PITCH**. render_box_oriented_3d so' gira no eixo Y, o que basta pra
 // tronco/braco/cano, mas nao pra nada INCLINADO - e um painel solar sem inclinacao nao le como
 // painel solar (era o defeito: todo modulo era um cubo texturizado, e o painel virava "caixa azul

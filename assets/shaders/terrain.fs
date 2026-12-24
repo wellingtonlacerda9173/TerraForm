@@ -27,10 +27,15 @@ const int CONCRETE = 10, PANEL_DARK = 11, PANEL_WHITE = 12;
 const float kRepeat = 3.4;              // metros por repetição
 const mat2 kTurn = mat2(0.788, 0.616, -0.616, 0.788);
 
+const float kReliefEnd = 190.0;         // daqui em diante o relevo da textura é menor que o pixel
+
 struct Material { vec3 albedo; vec2 tilt; float roughness; float height; };
 
 vec2 uvEven, uvOdd;
-float oddShare;
+float oddShare, relief;                 // relief: 1 perto, 0 onde o relevo já não é lido
+
+// Os desvios deste shader pulam só leituras de peso zero na divisa: o nível de detalhe errado que a placa
+// pode escolher no pixel vizinho não chega à imagem.
 
 // Duas escalas do mesmo material, uma girada, misturadas em manchas: a repetição não aparece. Com a
 // distância as escalas crescem, cada uma trocando de tamanho só quando não está à vista.
@@ -41,20 +46,37 @@ void place_material(vec2 p, float dist, float patchy)
     uvEven = p/(kRepeat*exp2(even));
     uvOdd = kTurn*p/(kRepeat*exp2(odd)) + 0.37;
     oddShare = 1.0 - abs(octave - odd);
-    oddShare = max(oddShare, smoothstep(0.42, 0.66, patchy)*(1.0 - smoothstep(0.0, 1.0, octave)));
+    oddShare = max(oddShare, smoothstep(0.44, 0.58, patchy)*(1.0 - smoothstep(0.0, 1.0, octave)));
+    relief = 1.0 - smoothstep(0.6*kReliefEnd, kReliefEnd, dist);
 }
 
 Material material(int layer)
 {
-    vec4 a = texture(reliefMap, vec3(uvEven, layer)), b = texture(reliefMap, vec3(uvOdd, layer));
-    float k = smoothstep(0.15, 0.85, oddShare + (b.a - a.a)*2.0*oddShare*(1.0 - oddShare));
-    vec2 ta = a.rg*2.0 - 1.0, tb = (b.rg*2.0 - 1.0)*vec2(1.0, -1.0);
-    Material m;
-    m.albedo = mix(texture(albedoMap, vec3(uvEven, layer)).rgb, texture(albedoMap, vec3(uvOdd, layer)).rgb, k);
-    m.tilt = mix(ta*vec2(1.0, -1.0), tb*kTurn, k);
-    m.roughness = mix(a.b, b.b, k);
-    m.height = mix(a.a, b.a, k);
-    return m;
+    float k = smoothstep(0.08, 0.92, oddShare);
+    vec3 c = vec3(0.0);
+    vec4 r = vec4(0.0);
+    vec2 tilt = vec2(0.0);
+    if (k < 1.0)
+    {
+        c = texture(albedoMap, vec3(uvEven, layer)).rgb*(1.0 - k);
+        if (relief > 0.0)
+        {
+            vec4 a = texture(reliefMap, vec3(uvEven, layer));
+            r = a*(1.0 - k);
+            tilt = (a.rg*2.0 - 1.0)*vec2(1.0, -1.0)*(1.0 - k);
+        }
+    }
+    if (k > 0.0)
+    {
+        c += texture(albedoMap, vec3(uvOdd, layer)).rgb*k;
+        if (relief > 0.0)
+        {
+            vec4 b = texture(reliefMap, vec3(uvOdd, layer));
+            r += b*k;
+            tilt += (b.rg*2.0 - 1.0)*vec2(1.0, -1.0)*kTurn*k;
+        }
+    }
+    return Material(c, tilt*relief, mix(0.9, r.b, relief), mix(0.5, r.a, relief));
 }
 
 // Camadas de sedimento da encosta: faixas largas claras e escuras, com filetes, onduladas de leve.
@@ -85,6 +107,8 @@ float lava_heat(vec2 p, vec2 downhill)
     return heat;
 }
 
+int floor_at(ivec2 q) { return int(texelFetch(floorMap, clamp(q, ivec2(0), textureSize(floorMap, 0) - 1), 0).r*255.0 + 0.5); }
+
 void main()
 {
     vec3 world = uCameraPos + fragOffset;
@@ -93,7 +117,7 @@ void main()
 
     vec2 p = fragMap, size = vec2(textureSize(surfaceMap, 0));
     vec4 grain = texture(noiseMap, p/23.0), broad = texture(noiseMap, p/190.0 + 0.21), region = texture(noiseMap, p/1430.0 + 0.6);
-    vec4 crumbs = texture(noiseMap, p/5.1 + 0.47);
+    vec4 crumbs = dist < 150.0 ? texture(noiseMap, p/5.1 + 0.47) : vec4(0.5);
     // A fronteira entre solos segue o ruído, nunca a grade das colunas.
     vec2 stray = (grain.rg - 0.5)*3.4 + (crumbs.rg - 0.5)*1.1;
     vec4 surface = texture(surfaceMap, (p + 0.5)/size);
@@ -107,6 +131,10 @@ void main()
     vec3 n = normalize(mix(smooth_n, mesh_n, close*smoothstep(0.05, 0.22, length(mesh_n - smooth_n))));
 
     // ---- Quanto há de cada solo ----
+    // A areia vem do mapa desfocado e avança em línguas de vários metros sobre o regolito.
+    float drift = texture(soilMapA, (p + 0.5)/size, 3.0).r;
+    drift = smoothstep(0.38, 0.62, drift + 0.9*(broad.r - 0.5) + 0.7*(grain.r - 0.5))*step(0.02, drift);
+    a.r = min(mix(a.r, drift, 0.85), max(1.0 - a.g - a.b - a.a - dot(b, vec4(1.0)), 0.0));
     float bare = max(1.0 - dot(a, vec4(1.0)) - dot(b, vec4(1.0)), 0.0);
     float cliff = smoothstep(0.845, 0.735, n.y + 0.10*(grain.b - 0.5));     // rocha à mostra acima de uns 38 graus
     // Terraformação: o regolito vira terra e barro em manchas que crescem com o degelo.
@@ -135,30 +163,49 @@ void main()
         else w3 = max(w3, w[i]);
     }
 
+    float frozen = a.a*(1.0 - b.a), wall = cliff*(1.0 - b.a)*(1.0 - 0.8*a.a);
     place_material(p, dist, crumbs.r*0.6 + grain.r*0.4);
-    Material m = material(first), other = material(second);
-    float share = max(w2 - w3, 0.0)/max(w1 + w2 - 2.0*w3, 1e-4);
-    float k = smoothstep(0.32, 0.68, share + 1.7*(other.height - m.height)*share*(1.0 - share));
-    m.albedo = mix(m.albedo, other.albedo, k);
-    m.tilt = mix(m.tilt, other.tilt, k);
-    m.roughness = mix(m.roughness, other.roughness, k);
-    m.height = mix(m.height, other.height, k);
+    Material m = Material(vec3(0.0), vec2(0.0), 0.9, 0.5);
+    if (wall < 0.99)
+    {
+        m = material(first);
+        float share = max(w2 - w3, 0.0)/max(w1 + w2 - 2.0*w3, 1e-4);
+        if (share > 0.11)       // abaixo disso a mistura pela altura dá zero
+        {
+            Material other = material(second);
+            float k = smoothstep(0.32, 0.68, share + 1.7*(other.height - m.height)*share*(1.0 - share));
+            m.albedo = mix(m.albedo, other.albedo, k);
+            m.tilt = mix(m.tilt, other.tilt, k);
+            m.roughness = mix(m.roughness, other.roughness, k);
+            m.height = mix(m.height, other.height, k);
+        }
+    }
     vec3 bent = normalize(vec3(n.x + m.tilt.x*n.y, n.y, n.z + m.tilt.y*n.y));
 
     // ---- Encosta: rocha em camadas, projetada de lado ----
-    float frozen = a.a*(1.0 - b.a), wall = cliff*(1.0 - b.a)*(1.0 - 0.8*a.a);
-    if (wall > 0.02)
+    if (wall > 0.01)
     {
-        vec2 side = pow(abs(n.xz), vec2(3.0));
+        vec2 side = pow(abs(n.xz), vec2(4.0));
+        side = smoothstep(0.12, 0.88, side/(side.x + side.y));
         side /= side.x + side.y;
         vec2 px = vec2(world.z, -world.y)/5.2, pz = vec2(world.x, -world.y)/5.2;
-        vec4 rx = texture(reliefMap, vec3(px, ROCK)), rz = texture(reliefMap, vec3(pz, ROCK));
-        vec3 rock = texture(albedoMap, vec3(px, ROCK)).rgb*side.x + texture(albedoMap, vec3(pz, ROCK)).rgb*side.y;
+        vec4 rx = vec4(0.5, 0.5, 0.9, 0.5), rz = rx;
+        vec3 rock = vec3(0.0);
+        if (side.x > 0.0)
+        {
+            rock = texture(albedoMap, vec3(px, ROCK)).rgb*side.x;
+            if (relief > 0.0) rx = mix(rx, texture(reliefMap, vec3(px, ROCK)), relief);
+        }
+        if (side.y > 0.0)
+        {
+            rock += texture(albedoMap, vec3(pz, ROCK)).rgb*side.y;
+            if (relief > 0.0) rz = mix(rz, texture(reliefMap, vec3(pz, ROCK)), relief);
+        }
         float rough = rx.b*side.x + rz.b*side.y, high = rx.a*side.x + rz.a*side.y;
         vec2 layer = strata(p, world.y, broad, grain);
         vec3 tone = mix(vec3(0.62, 0.52, 0.48), vec3(1.75, 1.95, 2.05), layer.x);
-        rock = mix(rock, vec3(dot(rock, vec3(0.33)))*vec3(1.25, 0.98, 0.78), 0.45*layer.x)*tone;
-        rock = mix(rock, texture(albedoMap, vec3(px, BASALT)).rgb*1.2, b.r);
+        rock = 1.45*mix(rock, vec3(dot(rock, vec3(0.33)))*vec3(1.20, 1.00, 0.84), 0.30 + 0.45*layer.x)*tone;
+        rock = mix(rock, vec3(dot(rock, vec3(0.33)))*vec3(0.42, 0.38, 0.36), b.r);
         rock = mix(rock, rock*vec3(0.86, 0.95, 1.05), a.b);
         vec3 rock_n = n;
         vec2 tx = (rx.rg*2.0 - 1.0)*side.x, tz = (rz.rg*2.0 - 1.0)*side.y;
@@ -173,8 +220,9 @@ void main()
 
     // ---- Tom ----
     // Variação em dezenas e em centenas de metros, para o campo aberto não ser uma cor só.
-    float tone = mix(0.80, 1.20, 0.55*broad.g + 0.45*region.r)*mix(0.93, 1.07, grain.g);
-    vec3 warm = mix(vec3(1.10, 0.95, 0.84), vec3(0.94, 1.03, 1.10), region.g*0.65 + broad.b*0.35);
+    float tone = mix(0.52, 1.18, smoothstep(0.15, 0.85, 0.55*broad.g + 0.45*region.r))*mix(0.88, 1.10, grain.g);
+    vec3 warm = mix(vec3(0.74, 0.55, 0.46), vec3(0.68, 0.64, 0.62), region.g*0.65 + broad.b*0.35);
+    warm *= mix(vec3(1.0), vec3(1.22, 1.30, 1.42), a.r);     // areia clara
     float mineral = 1.0 - max(a.b, a.a);        // neve e gelo não têm cor de poeira
     m.albedo *= mix(vec3(1.0), tone*warm, mineral);
 
@@ -215,8 +263,15 @@ void main()
         s.roughness = mix(s.roughness, 0.75, melted);
     }
 
-    // ---- Piso construído: reto na coluna, de propósito ----
-    int kind = int(texelFetch(floorMap, clamp(ivec2(floor(p + 0.5)), ivec2(0), ivec2(size) - 1), 0).r*255.0 + 0.5);
+    // ---- Piso construído: reto na coluna, de propósito; só o da base, redonda, tem a borda aparada ----
+    int kind = floor_at(ivec2(floor(p + 0.5)));
+    if (kind == 3)
+    {
+        ivec2 q = ivec2(floor(p));
+        vec2 f = p - vec2(q);
+        vec4 inside = vec4(floor_at(q) == 3, floor_at(q + ivec2(1, 0)) == 3, floor_at(q + ivec2(0, 1)) == 3, floor_at(q + 1) == 3);
+        if (mix(mix(inside.x, inside.y, f.x), mix(inside.z, inside.w, f.x), f.y) < 0.62 || mesh_n.y < 0.97) kind = 0;
+    }
     if (kind == 1 || kind == 2 || kind == 3)
     {
         int layer = kind == 1 ? CONCRETE : kind == 2 ? PANEL_DARK : PANEL_WHITE;

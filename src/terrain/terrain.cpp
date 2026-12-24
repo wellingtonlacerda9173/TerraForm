@@ -3,6 +3,7 @@
 #include "game_clock.h"
 #include "gfx/gl.h"
 #include "raymath.h"
+#include "terrain/gpu_clock.h"
 #include "terrain/lava_fx.h"
 #include "terrain/materials.h"
 #include "terrain/rock_draw.h"
@@ -11,6 +12,7 @@
 #include "world.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -36,11 +38,38 @@ struct Cell {
     int water_vertices = 0;
 };
 
+// Listas em ordem de bloco, e não de chegada das threads: a ordem do desenho não depende da pressa delas.
+void put(std::vector<int>& list, int block) { list.insert(std::lower_bound(list.begin(), list.end(), block), block); }
+void drop(std::vector<int>& list, int block) { list.erase(std::lower_bound(list.begin(), list.end(), block)); }
+
 // Faixas de um desenho múltiplo, uma por nível.
 struct Batch {
+    struct Block { float away; int base; };
+    std::vector<Block> blocks;
     std::vector<int> counts, bases;
     std::vector<const void*> offsets;
-    void clear() { counts.clear(); bases.clear(); offsets.clear(); }
+
+    // De perto para longe: o morro da frente tapa o de trás antes de ele custar pixel.
+    void prepare(int count, const void* offset) {
+        std::sort(blocks.begin(), blocks.end(), [](const Block& a, const Block& b) { return a.away < b.away; });
+        bases.clear();
+        for (const Block& block : blocks) bases.push_back(block.base);
+        counts.assign(blocks.size(), count);
+        offsets.assign(blocks.size(), offset);
+    }
+};
+
+// Soma a `total` o tempo até o fim do bloco.
+class CpuSpan {
+public:
+    explicit CpuSpan(double& total) : m_total(total) {}
+    ~CpuSpan() { m_total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_start).count(); }
+    CpuSpan(const CpuSpan&) = delete;
+    CpuSpan& operator=(const CpuSpan&) = delete;
+
+private:
+    double& m_total;
+    std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
 };
 
 struct IndexRange { int first = 0, count = 0, surface_count = 0; };
@@ -53,6 +82,7 @@ public:
     void mark_dirty(int tx, int tz) { m_schedule.mark_dirty(tx, tz); }
     void update(const World& world, Vector3 eye, const Look& look);
     void draw(gfx::Pass pass);
+    Timings take_timings();
     Stats stats;
 
 private:
@@ -82,6 +112,8 @@ private:
     Schedule m_schedule;
     std::optional<unsigned long long> m_identity;
     std::vector<Cell> m_cells;
+    std::vector<int> m_detailed;            // blocos com vaga na malha de perto
+    std::vector<int> m_with_lava;
     std::vector<int> m_free_slots;
     int m_slots = 0, m_quality = -1;
     Look m_look;
@@ -91,6 +123,9 @@ private:
     Program m_ground, m_water, m_shadow, m_plain;
     LavaFx m_lava_fx;
     RockDraw m_rocks;
+    GpuClock m_clock;
+    std::vector<double> m_cpu;              // ms por quadro
+    double m_cpu_now = 0.0;
     bool m_loaded = false, m_textured = false;
     unsigned m_vertex_arrays[2] = {}, m_buffers[2] = {}, m_indices = 0;     // [0] perto, [1] longe
     unsigned m_maps[3] = {}, m_floor = 0;
@@ -126,6 +161,7 @@ Renderer::~Renderer() {
     m_materials.unload();
     m_lava_fx.unload();
     m_rocks.unload();
+    m_clock.unload();
     for (Cell& cell : m_cells) upload_water(cell, {});
     for (Program* program : {&m_ground, &m_water, &m_shadow, &m_plain}) program->unload();
 }
@@ -177,6 +213,7 @@ void Renderer::adopt(const World& world) {
     m_workers.discard();
     m_schedule.reset(world.w, world.h);
     for (Cell& cell : m_cells) upload_water(cell, {});
+    m_with_lava.clear();
     m_cells.assign((size_t)m_schedule.count(), Cell{});
     m_rocks.resize(m_schedule.count());
     m_quality = -1;
@@ -197,6 +234,7 @@ void Renderer::resize_detail(int quality) {
     m_slots = std::min((int)std::ceil(kPi*reach*reach), m_schedule.count());
     m_free_slots.clear();
     for (int slot = m_slots - 1; slot >= 0; --slot) m_free_slots.push_back(slot);
+    m_detailed.clear();
     for (int i = 0; i < (int)m_cells.size(); ++i) {
         m_cells[(size_t)i].slot = -1;
         upload_water(m_cells[(size_t)i], {});
@@ -213,15 +251,15 @@ void Renderer::resize_detail(int quality) {
 }
 
 void Renderer::release_far_detail(Vec2 eye) {
-    for (int i = 0; i < (int)m_cells.size(); ++i) {
-        if (m_cells[(size_t)i].slot >= 0 && m_schedule.distance(i, eye) >= detail_radius() + kKeep) release_detail(i);
-    }
+    for (size_t k = m_detailed.size(); k-- > 0;)
+        if (m_schedule.distance(m_detailed[k], eye) >= detail_radius() + kKeep) release_detail(m_detailed[k]);
 }
 
 void Renderer::release_detail(int block) {
     Cell& cell = m_cells[(size_t)block];
     m_free_slots.push_back(cell.slot);
     cell.slot = -1;
+    drop(m_detailed, block);
     upload_water(cell, {});
     m_rocks.clear(block);
     m_schedule.forget_detail(block);
@@ -298,10 +336,8 @@ void Renderer::flush_staging() {
 // Vaga na malha de perto; sem nenhuma livre, toma a do bloco mais longe.
 int Renderer::free_slot(Vec2 eye) {
     if (m_free_slots.empty()) {
-        int farthest = -1;
-        for (int i = 0; i < (int)m_cells.size(); ++i)
-            if (m_cells[(size_t)i].slot >= 0 && (farthest < 0 || m_schedule.distance(i, eye) > m_schedule.distance(farthest, eye))) farthest = i;
-        release_detail(farthest);
+        release_detail(*std::max_element(m_detailed.begin(), m_detailed.end(),
+                                         [&](int a, int b) { return m_schedule.distance(a, eye) < m_schedule.distance(b, eye); }));
     }
     const int slot = m_free_slots.back();
     m_free_slots.pop_back();
@@ -321,12 +357,19 @@ void Renderer::accept(Result& result, Vec2 eye) {
     cell.low = result.far_ground.low;
     cell.high = result.far_ground.high;
     if (result.has_detail) {
-        if (cell.slot < 0) cell.slot = free_slot(eye);
+        if (cell.slot < 0) {
+            cell.slot = free_slot(eye);
+            put(m_detailed, result.block);
+        }
         upload(m_buffers[0], cell.slot, result.fine_ground);
         upload_water(cell, result.water);
         m_rocks.set(result.block, result.outcrops, std::move(result.stones));
         cell.low = std::min(cell.low, result.fine_ground.low);
         cell.high = std::max(cell.high, result.fine_ground.high);
+    }
+    if (cell.lava.empty() != result.lava.empty()) {
+        if (cell.lava.empty()) put(m_with_lava, result.block);
+        else drop(m_with_lava, result.block);
     }
     cell.lava = std::move(result.lava);
     m_schedule.accept(result.block, result.version, result.has_detail);
@@ -334,6 +377,11 @@ void Renderer::accept(Result& result, Vec2 eye) {
 }
 
 void Renderer::update(const World& world, Vector3 eye, const Look& look) {
+    if (m_cpu.size() < 256) m_cpu.push_back(m_cpu_now);
+    stats.cpu_ms = m_cpu_now;
+    m_cpu_now = 0.0;
+    const CpuSpan span(m_cpu_now);
+    m_clock.next_frame();
     m_eye = eye;
     m_look = look;
     if (!m_loaded) {
@@ -391,7 +439,7 @@ int Renderer::level_of(const Cell& cell, float x, float z) const {
 
 void Renderer::select(const float (&copy)[4]) {
     constexpr int kGroup = 8;                   // descarta de 256 em 256 m antes de olhar bloco a bloco
-    for (Batch& batch : m_batches) batch.clear();
+    for (Batch& batch : m_batches) batch.blocks.clear();
     const int columns = m_schedule.columns(), rows = m_schedule.rows();
     for (int gz = 0; gz < rows; gz += kGroup) {
         for (int gx = 0; gx < columns; gx += kGroup) {
@@ -408,7 +456,7 @@ void Renderer::select(const float (&copy)[4]) {
                     const float rise = 0.5f*(cell.high - cell.low);
                     if (!gfx::visible({x, cell.low + rise, z}, std::sqrt(512.0f + rise*rise))) continue;
                     const int level = level_of(cell, x, z);
-                    m_batches[level].bases.push_back(level < kFineLevels ? cell.slot*kFineVertices : index*kFarVertices);
+                    m_batches[level].blocks.push_back({away_from(cell, x, z), level < kFineLevels ? cell.slot*kFineVertices : index*kFarVertices});
                 }
             }
         }
@@ -418,9 +466,8 @@ void Renderer::select(const float (&copy)[4]) {
 void Renderer::draw_lava() {
     static std::vector<const std::vector<LavaPoint>*> blocks;
     blocks.clear();
-    for (int i = 0; i < (int)m_cells.size(); ++i) {
+    for (const int i : m_with_lava) {
         const Cell& cell = m_cells[(size_t)i];
-        if (cell.lava.empty()) continue;
         const Vector3 center{((float)(i%m_schedule.columns()) + 0.5f)*(float)kBlockTiles, cell.high, ((float)(i/m_schedule.columns()) + 0.5f)*(float)kBlockTiles};
         if (gfx::visible(center, 60.0f)) blocks.push_back(&cell.lava);      // com folga para a fumaça
     }
@@ -431,8 +478,8 @@ void Renderer::draw_lava() {
 template <class Draw>
 void Renderer::each_copy(const Program& program, const Draw& draw) {
     const float width = (float)m_map_width, height = (float)m_map_height;
-    for (int mz = -1; mz <= 1; ++mz) {
-        for (int mx = -1; mx <= 1; ++mx) {
+    for (const int mz : {0, -1, 1}) {           // o mundo primeiro: ele tapa os espelhos
+        for (const int mx : {0, -1, 1}) {
             const float copy[4] = {mx ? -1.0f : 1.0f, mz ? -1.0f : 1.0f, mx > 0 ? 2.0f*width : 0.0f, mz > 0 ? 2.0f*height : 0.0f};
             glUniform4fv(program.copy, 1, copy);
             draw(copy);
@@ -446,11 +493,10 @@ void Renderer::draw_ground(const Program& program, bool shadow) {
         select(copy);
         for (int level = 0; level < kLevels; ++level) {
             Batch& batch = m_batches[level];
-            if (batch.bases.empty()) continue;
+            if (batch.blocks.empty()) continue;
             const IndexRange& range = m_ranges[level];
             const int count = shadow ? range.surface_count : range.count;
-            batch.counts.assign(batch.bases.size(), count);
-            batch.offsets.assign(batch.bases.size(), (const void*)((size_t)range.first*sizeof(uint16_t)));
+            batch.prepare(count, (const void*)((size_t)range.first*sizeof(uint16_t)));
             const bool last = level == kLevels - 1;
             const float end = last ? 1e9f : kRanges[m_quality].end[level];
             const float start = last ? 1e8f : std::max(0.70f*end, level ? kRanges[m_quality].end[level - 1] + kBlockDiagonal : 0.0f);
@@ -468,7 +514,7 @@ void Renderer::draw_ground(const Program& program, bool shadow) {
 
 void Renderer::draw_water(const Program& program) {
     each_copy(program, [&](const float (&copy)[4]) {
-        for (int i = 0; i < (int)m_cells.size(); ++i) {
+        for (const int i : m_detailed) {
             const Cell& cell = m_cells[(size_t)i];
             if (!cell.water_vertices) continue;
             const float x = ((float)(i%m_schedule.columns()) + 0.5f)*(float)kBlockTiles*copy[0] + copy[2];
@@ -483,6 +529,7 @@ void Renderer::draw_water(const Program& program) {
 
 void Renderer::draw(gfx::Pass pass) {
     if (m_cells.empty()) return;
+    const CpuSpan span(m_cpu_now);
     const bool simple = gfx::mesh_shader().id == rlGetShaderIdDefault() || !m_textured;
     const bool shadow = pass == gfx::Pass::Shadow, water = pass == gfx::Pass::Transparent;
     if (simple && pass != gfx::Pass::Opaque) return;
@@ -505,16 +552,35 @@ void Renderer::draw(gfx::Pass pass) {
         glActiveTexture(GL_TEXTURE0);
         rlDisableBackfaceCulling();             // a saia é vista dos dois lados, e a água também por baixo
     }
+    m_clock.begin(water ? GpuClock::Water : shadow ? GpuClock::ShadowGround : GpuClock::Ground);
     if (water) draw_water(program);
     else draw_ground(program, shadow);
-    if (!simple) m_rocks.draw(pass, m_eye, kRanges[m_quality].end[kFineLevels - 1]);
+    m_clock.end();
+    if (!simple && !water) {
+        m_clock.begin(shadow ? GpuClock::ShadowRocks : GpuClock::Rocks);
+        m_rocks.draw(pass, m_eye, kRanges[m_quality].end[kFineLevels - 1]);
+        m_clock.end();
+    }
     glBindVertexArray(0);
     glUseProgram(0);
     if (!shadow) rlEnableBackfaceCulling();
     if (water) draw_lava();
 }
 
+Timings Renderer::take_timings() {
+    const auto gpu = m_clock.take_medians();
+    double cpu = 0.0;
+    if (!m_cpu.empty()) {
+        std::nth_element(m_cpu.begin(), m_cpu.begin() + (std::ptrdiff_t)(m_cpu.size()/2), m_cpu.end());
+        cpu = m_cpu[m_cpu.size()/2];
+        m_cpu.clear();
+    }
+    return {cpu, gpu[GpuClock::ShadowGround], gpu[GpuClock::ShadowRocks], gpu[GpuClock::Ground], gpu[GpuClock::Rocks], gpu[GpuClock::Water]};
+}
+
 }  // namespace
+
+Timings take_timings() { return s_renderer ? s_renderer->take_timings() : Timings{}; }
 
 void update(const World& world, Vector3 eye, const Look& look) {
     if (!s_renderer) s_renderer = std::make_unique<Renderer>();

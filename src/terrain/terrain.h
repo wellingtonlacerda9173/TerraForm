@@ -37,7 +37,12 @@ struct Stats {
     int drawn = 0, triangles = 0;       // no passe opaco
     int built = 0;              // blocos recebidos desde o início
     size_t gpu_bytes = 0;
+    double cpu_ms = 0.0;        // no quadro: atualizar e enviar os três passes
 };
 const Stats& stats();
+
+// Medianas por quadro desde a última leitura, em ms.
+struct Timings { double cpu, shadow_ground, shadow_rocks, ground, rocks, water; };
+Timings take_timings();
 
 }  // namespace terrain

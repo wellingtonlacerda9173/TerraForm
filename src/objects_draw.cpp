@@ -3,7 +3,7 @@
 #include "blocks.h"
 #include "camera.h"             // camera_occluder_alpha_for_tile
 #include "math_core.h"
-#include "prop_meshes.h"        // ore_mesh_queue, ore_mesh_flush
+#include "prop_meshes.h"        // scrap_mesh_queue, scrap_mesh_flush
 #include "render_primitives.h"
 #include "terrain/terrain.h"
 #include "terrain_surface.h"
@@ -17,13 +17,6 @@
 extern float g_day_time;
 
 namespace {
-
-// Dentro deste raio, em tiles, o minerio e' massa rochosa; alem dele, o cubo texturizado. Curto porque
-// o custo cresce com a area.
-constexpr int kOreMeshRadius = 32;
-// Ate aqui a rocha tem 80 faces; dai em diante, 20. Medido num campo de carvao denso: 80 faces em tudo
-// saia mais caro que os cubos que ela substituiu.
-constexpr int kOreDetailRadius = 13;
 
 // A sombra e' gravada por quadrado deste lado: mexer num bloco regrava so' o dele.
 constexpr int kCellTiles = 32;
@@ -91,12 +84,8 @@ void draw_object(const ObjectTile& o, gfx::Pass pass, float occluder) {
     } else if (o.object == Block::Water) {
         const float wave = 0.05f*std::sin(g_day_time*2.0f + x*0.5f + z*0.3f);
         render_plane_3d_tex(x, o.ground - 0.18f + wave, z, 1.0f, tex.top, t.r, t.g, t.b, a);
-    } else if (ore_mesh_supported(o.object) && (pass == gfx::Pass::Shadow || o.distance2 <= kOreMeshRadius*kOreMeshRadius)) {
-        // So' entra na fila: a rocha e' de triangulos, e trocar de primitiva a cada tile abriria
-        // centenas de desenhos. A sombra usa a de 20 faces a qualquer distancia, porque a malha gravada
-        // nao pode depender de onde o jogador esta.
-        ore_mesh_queue(o.object, o.tx, o.tz, o.ground, t.r, t.g, t.b, a,
-                       pass == gfx::Pass::Shadow || o.distance2 > kOreDetailRadius*kOreDetailRadius);
+    } else if (scrap_mesh_supported(o.object)) {
+        scrap_mesh_queue(o.object, o.tx, o.tz, o.ground, t.r, t.g, t.b, a);
     } else {
         render_cube_3d_tex(x, o.ground + 0.5f, z, 1.0f, tex.top, tex.side, tex.bottom, t.r, t.g, t.b, a);
     }
@@ -156,7 +145,7 @@ void draw_tiles(const Cell& cell, gfx::Pass pass) {
         if (drawn_here(o.object)) draw_object(o, pass, occluder);
         if (o.stack > 0) draw_stack(o, pass, occluder);
     }
-    ore_mesh_flush();
+    scrap_mesh_flush();
 }
 
 }  // namespace

@@ -580,63 +580,7 @@ static void render_shooting_stars(float cam_x, float cam_y, float cam_z, float n
 }
 
 // Funcao principal para renderizar todo o ceu alienigena
-// Montanhas distantes fixas no horizonte - pedido do jogador: ao voar alto, o plano de fundo
-// (terreno real, culled/enevoado a partir de view_radius, ver main.cpp) lia como um "oceano"
-// liso/escuro sem relevo. Isso e' um pano de fundo puramente decorativo (sem colisao, sem
-// ligacao com o heightmap de verdade), no MESMO estilo/raio de parallax=1 da cupula do ceu
-// (render_sky_gradient_dome acima) - segue a camera em X/Z (nunca se aproxima, sempre "no
-// horizonte") mas o perfil da silhueta depende so' do angulo absoluto no mundo, entao fica
-// sempre no mesmo lugar relativo ao horizonte (as "montanhas fixas" pedidas), nao gira com a
-// camera nem muda de forma ao voar/andar.
-static void render_distant_mountains(float cam_x, float cam_z, float ground_y, const SkyPalette& p) {
-    constexpr int kSegs = 96;
-    constexpr float kRadius = 780.0f;  // alem do teto real de view_radius (520) - nunca alcancavel
-    // A base segue a altura do TERRENO sob o jogador (ground_y), NAO a altitude da camera -
-    // um relevo distante de verdade fica grudado no chao; ao voar, ele deve recuar/afundar no
-    // campo de visao (comportamento esperado de olhar pra baixo de cima), nao subir junto com
-    // a camera. A 1a tentativa usava cam_y (altura da camera) e piorava exatamente o bug
-    // reportado: as montanhas "subiam" voando, lendo como se estivessem flutuando no ceu.
-    float kBaseY = ground_y - 4.0f;
-
-    // Silhueta um pouco mais escura que a cor do horizonte, pra ler como montanha contra o
-    // ceu (perspectiva atmosferica simplificada: mais escura que o ceu, mas nao preta).
-    float mr = p.hz_r * 0.50f;
-    float mg = p.hz_g * 0.55f;
-    float mb = p.hz_b * 0.62f;
-
-    rlSetTexture(0);
-    rlDisableDepthTest();
-    rlBegin(RL_TRIANGLES);
-
-    float prev_bx = 0, prev_bz = 0, prev_peak = 0;
-    for (int i = 0; i <= kSegs; ++i) {
-        float ang = (float)i / (float)kSegs * 2.0f * kPi;
-        // Perfil determinado so pelo angulo absoluto (nao pela posicao/direcao da camera) -
-        // varias frequencias de seno somadas pra parecer uma cordilheira serrilhada, nao uma
-        // onda unica e lisa.
-        float peak = 55.0f
-            + 45.0f * (0.5f + 0.5f * std::sin(ang * 3.0f + 1.7f))
-            + 25.0f * (0.5f + 0.5f * std::sin(ang * 7.0f + 4.1f))
-            + 12.0f * (0.5f + 0.5f * std::sin(ang * 13.0f + 0.4f));
-        float bx = cam_x + std::cos(ang) * kRadius;
-        float bz = cam_z + std::sin(ang) * kRadius;
-
-        if (i > 0) {
-            rlColor4f(mr, mg, mb, 1.0f);
-            rlVertex3f(prev_bx, kBaseY, prev_bz);
-            rlVertex3f(prev_bx, kBaseY + prev_peak, prev_bz);
-            rlVertex3f(bx, kBaseY + peak, bz);
-
-            rlVertex3f(prev_bx, kBaseY, prev_bz);
-            rlVertex3f(bx, kBaseY + peak, bz);
-            rlVertex3f(bx, kBaseY, bz);
-        }
-        prev_bx = bx; prev_bz = bz; prev_peak = peak;
-    }
-    rlEnd();
-}
-
-void render_alien_sky(float cam_x, float cam_y, float cam_z, float ground_y, float day_phase, float atmos_factor) {
+void render_alien_sky(float cam_x, float cam_y, float cam_z, float day_phase, float atmos_factor) {
     float night_alpha = compute_night_alpha(day_phase);
     SkyPalette palette = compute_sky_palette(day_phase, atmos_factor);
 
@@ -833,18 +777,6 @@ void render_alien_sky(float cam_x, float cam_y, float cam_z, float ground_y, flo
 
     render_cloud_layer(cam_x, cam_z, day_phase, atmos_factor);
     render_shooting_stars(cam_x, cam_y, cam_z, night_alpha);
-
-    // Montanhas distantes: desenhadas por ULTIMO entre as camadas de ceu.
-    //
-    // Elas ficavam aqui, logo depois do domo de gradiente. Como o ceu e' pintado de tras pra frente
-    // sem teste de profundidade, TUDO que vem depois (estrelas, nebulosa, sol, luas e o gigante
-    // gasoso) era pintado por CIMA da silhueta - o planeta aparecia na frente das montanhas, que e'
-    // o inverso do que a distancia manda. Ficava disfarcado enquanto o planeta era pequeno; com ele
-    // ocupando ~29 graus do ceu virou obvio.
-    //
-    // Montanha e' o elemento de ceu MAIS PROXIMO do jogador (e' relevo real no horizonte, nao corpo
-    // celeste), entao tem que ocluir todos os outros.
-    render_distant_mountains(cam_x, cam_z, ground_y, palette);
 
     rlEnableDepthTest();
 }

@@ -22,8 +22,8 @@ vec4 water_surface(vec3 world, vec2 p, float depth, float dist)
     float sun = max(uSunDir.y, 0.0), lit = sun > 0.0 ? sun_shadow(world, vec3(0.0, 1.0, 0.0)) : 0.0;
     vec3 light = uSkyAmbient + uSunColor*sun*lit;
     // Raso é verde-azulado e deixa ver o leito; fundo escurece.
-    vec3 body = mix(vec3(0.060, 0.170, 0.165), vec3(0.012, 0.055, 0.080), smoothstep(0.3, 2.6, depth))*light;
-    float clear = exp(-1.15*max(depth, 0.0)/max(nv, 0.35));
+    vec3 body = mix(vec3(0.050, 0.120, 0.115), vec3(0.012, 0.050, 0.072), smoothstep(0.4, 3.2, depth))*light;
+    float clear = exp(-0.62*max(depth, 0.0)/max(nv, 0.45));
     float cover = 1.0 - clear*(1.0 - mirror);
     vec3 c = (mirror*sky + (1.0 - mirror)*(1.0 - clear)*body)/max(cover, 1e-3);
 

@@ -29,8 +29,8 @@ configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/version_rc.h.in
 # raylib (modernizacao: substitui Win32 + OpenGL 1.x fixed-function - ver plano em
 # C:\Users\9173\.claude\plans\quero-refatorar-todo-o-serene-kazoo.md). Migracao completa:
 # main() (plain, sem WinMain) + raylib cuida de janela/input/texto/textura/desenho; os poucos
-# trechos que precisavam de shading por face/vertice customizado (render_cube_3d,
-# render_wall_3d_tex e as funcoes locais equivalentes em main.cpp) foram portados
+# trechos que precisavam de shading por face/vertice customizado (render_cube_3d
+# e as funcoes locais equivalentes em main.cpp) foram portados
 # mecanicamente para rlgl (API de baixo nivel da raylib) em vez de reescritos contra a API
 # de alto nivel.
 include(FetchContent)

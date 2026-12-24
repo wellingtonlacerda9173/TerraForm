@@ -16,10 +16,10 @@
 #include "font.h"                // init_font/draw_text/estimate_text_w_px (font extraction stage)
 #include "save_load.h"           // save_game/load_game (save_load extraction stage)
 #include "minimap.h"             // fog of war, waypoints, minimap/world map render (minimap extraction stage)
-#include "render_primitives.h"   // render_quad/render_cube_3d/render_wall_3d_tex/etc. (render_primitives extraction stage)
+#include "render_primitives.h"   // render_quad/render_cube_3d/etc. (render_primitives extraction stage)
 #include "aim_camera.h"
 #include "player_visual.h"
-#include "lighting.h"            // Light2D/g_lighting/compute_lightmap/sample_lightmap/etc. (lighting extraction stage)
+#include "lighting.h"            // Light2D/g_lighting/lighting_environment (lighting extraction stage)
 #include "sky.h"                 // SkyPalette/compute_sky_palette/render_alien_sky/update_shooting_stars (sky extraction stage)
 #include "ui_hud.h"              // render_hud (ui_hud extraction stage)
 #include "ui_menu.h"             // render_menus/update_menu_input (ui_menu extraction stage)
@@ -31,7 +31,6 @@
 #include "creatures.h"            // update_creatures/creatures_draw/try_craft_laser_pistol
 #include "audio.h"                // play_meteor_impact_sound
 #include "terrain/terrain.h"
-#include "prop_meshes.h"       // prop_meshes_draw - pedras decorativas de malha gerada
 #include "base_interior.h"        // base_interior_draw (mobilia/plantas/teto das salas)
 #include "interiors.h"             // interiors_update/interior_at (exterior selado + interiores)
 #include "base_exterior.h"         // base_exterior_draw (o modelo proprio do exterior)
@@ -883,7 +882,6 @@ static void render_physics_debug_3d() {
 // que pertence ao passe pedido.
 static void draw_world(gfx::Pass pass) {
     terrain::draw(pass);
-    prop_meshes_draw(pass);
     objects_draw(pass);
     base_exterior_draw(pass);
     modules_draw(pass);
@@ -990,7 +988,7 @@ void render_world(int win_w, int win_h) {
     gfx::begin_scene();
 
     // === RENDERIZAR ELEMENTOS DO CEU (sol, luas, estrelas, anel) ===
-    render_alien_sky(g_camera.position.x, g_camera.position.y, g_camera.position.z, g_player.ground_height, day_phase, atmos_factor);
+    render_alien_sky(g_camera.position.x, g_camera.position.y, g_camera.position.z, day_phase, atmos_factor);
 
     gfx::begin_pass(gfx::Pass::Opaque);
 

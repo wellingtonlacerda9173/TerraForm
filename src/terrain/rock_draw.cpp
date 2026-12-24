@@ -15,6 +15,9 @@ namespace {
 // Depois dos atributos que a raylib usa na malha.
 constexpr unsigned kPlaceAttribute = 10, kSizeAttribute = 11;
 
+// Pedrisco só tem sombra bem perto: mais longe ela é menor que o texel do mapa.
+constexpr float kPebbleShadow = 22.0f;
+
 float stone_reach(const Stone& stone, float reach) {
     return stone.model < kPebbleModels ? 26.0f + 52.0f*stone.size : std::min(reach, 60.0f + 460.0f*stone.size);
 }
@@ -79,6 +82,7 @@ void RockDraw::clear(int index) {
 void RockDraw::set(int index, const Outcrops& outcrops, std::vector<Stone> stones) {
     Block& block = m_blocks[(size_t)index];
     block.stones = std::move(stones);
+    std::sort(block.stones.begin(), block.stones.end(), [](const Stone& a, const Stone& b) { return stone_reach(a, 1e9f) > stone_reach(b, 1e9f); });
     if (!block.stones.empty()) {
         Vector3 low{1e9f, 1e9f, 1e9f}, high{-1e9f, -1e9f, -1e9f};
         for (const Stone& s : block.stones) {
@@ -157,9 +161,10 @@ void RockDraw::draw_stones(bool shadow, Vector3 eye, float reach) {
         if (nearest > reach || !gfx::visible(block.stones_center, 30.0f)) continue;
         for (const Stone& stone : block.stones) {
             const bool pebble = stone.model < kPebbleModels;
-            const float away = Vector3Distance({stone.x, stone.y, stone.z}, eye), limit = stone_reach(stone, reach);
-            // Pedrisco só tem sombra bem perto: mais longe ela é menor que o texel do mapa.
-            if (away >= limit || (shadow && pebble && (away > 22.0f || stone.size < 0.45f))) continue;
+            const float limit = stone_reach(stone, reach);
+            if (limit <= nearest || (shadow && pebble && nearest > kPebbleShadow)) break;       // daqui em diante, todas menores
+            const float away = Vector3Distance({stone.x, stone.y, stone.z}, eye);
+            if (away >= limit || (shadow && pebble && (away > kPebbleShadow || stone.size < 0.45f))) continue;
             const float radius = (pebble ? 0.28f : 2.1f)*stone.size;
             if (!gfx::visible({stone.x, stone.y, stone.z}, radius)) continue;
             // Encolhe até sumir no fim do alcance, em vez de apagar de uma vez.

@@ -51,7 +51,7 @@ void main()
     // pixel, e a mancha média conserva a cor.
     float far = smoothstep(25.0, 90.0, length(fragOffset));
     float vein = 1.0 - smoothstep(0.05, 0.17, grain.a), pocket = smoothstep(0.50, 0.68, grain.r + 0.25*(patches.g - 0.5));
-    float rich = fragAmount.x*mix(max(vein, pocket), 0.62, 0.6*far);
+    float rich = fragAmount.x*mix(max(vein, pocket), 0.50, 0.6*far);
 
     if (fragOre == COAL)
     {
@@ -61,8 +61,8 @@ void main()
     }
     else if (fragOre == IRON)
     {
-        c = mix(c, c*vec3(1.35, 0.62, 0.42), 0.8*fragAmount.x);
-        c = mix(c, mix(vec3(0.200, 0.045, 0.014), vec3(0.420, 0.135, 0.030), grain.b), rich);
+        c = mix(c, c*vec3(1.05, 0.66, 0.52), 0.8*fragAmount.x);
+        c = mix(c, mix(vec3(0.145, 0.040, 0.018), vec3(0.330, 0.115, 0.038), grain.b), rich);
         s.roughness = mix(s.roughness, 0.85, rich);
     }
     else if (fragOre == COPPER)
@@ -105,7 +105,7 @@ void main()
     {
         // Poeira nos topos e junto do chão: a rocha pertence ao lugar.
         float dust = clamp(smoothstep(0.55, 0.95, s.normal.y)*(0.30 + 0.5*patches.r) + (1.0 - smoothstep(0.10, 0.42, fragAmount.z)), 0.0, 1.0);
-        vec3 soil = texture(albedoMap, vec3(py/3.4, 0)).rgb;
+        vec3 soil = texture(albedoMap, vec3(py/3.4, 0)).rgb*vec3(0.66, 0.53, 0.47);
         c = mix(c, soil, dust*(1.0 - 0.45*rich));
         s.roughness = mix(s.roughness, 0.95, dust);
         s.metallic *= 1.0 - dust;
