@@ -307,6 +307,16 @@ void prepare_world_map() {
                             {x - 110, y + 10, "registro", ""}};
 }
 
+void prepare_world_map_far() {
+    prepare_world_map();
+    g_minimap.world_zoom = 1.0f;
+}
+
+void prepare_world_map_near() {
+    prepare_world_map();
+    g_minimap.world_zoom = 16.0f;
+}
+
 void prepare_build_menu() {
     prepare_base_day();
     g_show_build_menu = true;
@@ -434,6 +444,8 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"terraformado_dia",           "planeta terraformado: lago, grama e arvores",           prepare_terraformed},
         {"mostrador_critico",          "mostrador com oxigenio critico",                        prepare_dial_critical, nullptr, nullptr, 3},
         {"mapa_mundi",                 "mapa-mundi aberto (tecla M)",                           prepare_world_map, nullptr, nullptr, 3},
+        {"mapa_1x",                    "mapa-mundi com o mundo inteiro",                        prepare_world_map_far, nullptr, nullptr, 3},
+        {"mapa_16x",                   "mapa-mundi no zoom maximo",                             prepare_world_map_near, nullptr, nullptr, 3},
         {"menu_construcao",            "menu de construcao (Tab)",                              prepare_build_menu},
         {"pausa",                      "menu de pausa (ESC)",                                   prepare_pause, nullptr, nullptr, 75},
         {"configuracoes",              "tela de configuracoes",                                 prepare_settings, nullptr, nullptr, 75},

@@ -85,7 +85,8 @@ void moldura(const VistaMapa& v) {
         const float px = v.tela((float)x, 0).x;
         const bool grande = x % grade == 0;
         linha(px, 0, px, grande ? 20.0f : 9.0f, grande ? 2.4f : 1.8f, kOsso, grande ? 0.95f : 0.5f);
-        if (grande) txt(std::to_string(x), px + 7, 25, {kTxRotulo, kOsso2});
+        const std::string n = std::to_string(x);
+        if (grande && px + 7 + medir(n, kTxRotulo) < v.vw - 6) txt(n, px + 7, 25, {kTxRotulo, kOsso2});
     }
 }
 
@@ -128,9 +129,11 @@ void pontos(const VistaMapa& v) {
         }
     }
     icone_no_mapa(v, g_base_x + 0.5f, g_base_y + 0.5f, "base", 30, kOsso, "Base");
+    // Com o mundo inteiro na tela os nomes se atropelam em volta da base: so' o da missao aparece.
+    const bool nomes = g_minimap.world_zoom >= 2.0f;
     for (const LocalMapa& l : g_locais) {
         icone_no_mapa(v, l.x + 0.5f, l.y + 0.5f, l.icone.c_str(), l.missao ? 32.0f : 26.0f, l.missao ? kLume : kOsso,
-                      l.nome, l.missao, l.missao);
+                      l.missao || nomes ? l.nome : std::string(), l.missao, l.missao);
     }
     for (int i = 0; i < (int)g_minimap.waypoints.size(); ++i) {
         const MapWaypoint& w = g_minimap.waypoints[i];

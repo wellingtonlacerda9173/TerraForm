@@ -103,16 +103,15 @@ Rgb cor_do_solo(Block solo) {
     }
 }
 
-// Minerios: ferro, cobre e metal tem que se distinguir no mapa (pedido do jogador); o carvao desenha as
-// fendas.
+// Minerios: discretos, mas ainda distinguiveis no mapa (pedidos do jogador); o carvao desenha as fendas.
 bool cor_do_objeto(Block b, Rgb& cor) {
     switch (b) {
         case Block::Coal:    cor = {30, 24, 22}; return true;
-        case Block::Iron:    cor = {146, 116, 108}; return true;
-        case Block::Copper:  cor = {224, 138, 62}; return true;
-        case Block::Metal:   cor = {186, 196, 210}; return true;
-        case Block::Organic: cor = {40, 150, 150}; return true;
-        case Block::Crystal: cor = {160, 122, 180}; return true;
+        case Block::Iron:    cor = {138, 112, 106}; return true;
+        case Block::Copper:  cor = {188, 134, 90}; return true;
+        case Block::Metal:   cor = {162, 168, 178}; return true;
+        case Block::Organic: cor = {80, 128, 126}; return true;
+        case Block::Crystal: cor = {142, 118, 150}; return true;
         default:             return false;
     }
 }
@@ -140,6 +139,14 @@ float altura(int x, int y) {
     return (float)g_world->heightmap[(size_t)y * g_c.w + x];
 }
 
+// A borda do veio quase some no solo: a mancha le menor sem deixar de existir. (A coluna nunca e' da
+// borda do mundo, entao os quatro vizinhos existem.)
+bool no_miolo(int x, int y, Block b) {
+    const size_t i = (size_t)y * g_c.w + x;
+    return g_world->tiles[i - 1] == b && g_world->tiles[i + 1] == b && g_world->tiles[i - g_c.w] == b &&
+           g_world->tiles[i + g_c.w] == b;
+}
+
 Color cor_da_coluna(int x, int y) {
     // Borda escura: e' o que a amostragem repete fora do mundo.
     if (x == 0 || y == 0 || x == g_c.w - 1 || y == g_c.h - 1) return kFora;
@@ -153,7 +160,8 @@ Color cor_da_coluna(int x, int y) {
     if (objeto != Block::Air) {   // a maioria das colunas
         if (is_base_structure(objeto)) c = {150, 140, 132};
         else if (is_module(objeto)) c = {196, 178, 148};
-        else if (cor_do_objeto(objeto, o)) c = mistura(c, o, objeto == Block::Coal ? 0.85f : 0.62f);
+        else if (objeto == Block::Coal) c = mistura(c, {30, 24, 22}, 0.85f);
+        else if (cor_do_objeto(objeto, o)) c = mistura(c, o, no_miolo(x, y, objeto) ? 0.60f : 0.40f);
     }
 
     const float faixa = g_c.altura_max - g_c.altura_min;
