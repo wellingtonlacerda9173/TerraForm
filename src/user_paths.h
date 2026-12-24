@@ -70,6 +70,10 @@ void log_line(const char* fmt, ...);
 // inclui raylib.
 bool move_file_replace(const std::string& from, const std::string& to, bool replace_existing);
 
+// Cria (ou zera) o arquivo, grava tudo, manda o sistema descarregar em disco e confere o tamanho.
+// So' devolve true com os bytes de fato no arquivo.
+bool write_file_durable(const std::string& path, const std::string& bytes);
+
 // Codigo do ultimo erro do Win32 (GetLastError), para registrar no log sem incluir windows.h.
 unsigned long last_os_error();
 
