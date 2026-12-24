@@ -1,0 +1,16 @@
+# lançamento: finca as patas, abaixa a frente e aponta a glândula
+pelvis       0   0  0
+spine0      -3   0  0
+spine1      -5   0  0
+neck        -4   0  0
+head         8   0  0
+jaw_l        0   0 26
+jaw_r        0   0 -26
+gland      -14   0  0   0 0.03 0
+leg0_upper -14   0 -5
+leg0_lower  30   0  0
+leg0_foot   -8   0  0
+leg1_upper -14   0  5
+leg1_lower  30   0  0
+leg1_foot   -8   0  0
+tail0       24   0  0
