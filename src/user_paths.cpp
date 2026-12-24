@@ -143,9 +143,19 @@ void log_line(const char* fmt, ...) {
 }
 
 bool move_file_replace(const std::string& from, const std::string& to, bool replace_existing) {
-    DWORD flags = MOVEFILE_COPY_ALLOWED;
+    DWORD flags = MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH;
     if (replace_existing) flags |= MOVEFILE_REPLACE_EXISTING;
     return MoveFileExA(from.c_str(), to.c_str(), flags) != 0;
+}
+
+bool write_file_durable(const std::string& path, const std::string& bytes) {
+    const HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    LARGE_INTEGER size{};
+    const bool ok = WriteFile(file, bytes.data(), (DWORD)bytes.size(), &written, nullptr) && written == bytes.size() &&
+                    FlushFileBuffers(file) && GetFileSizeEx(file, &size) && size.QuadPart == (LONGLONG)bytes.size();
+    return CloseHandle(file) && ok;
 }
 
 unsigned long last_os_error() {

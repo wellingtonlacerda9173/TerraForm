@@ -14,13 +14,17 @@
 #include "modules_building.h"
 #include "objectives.h"
 #include "player_physics.h"
+#include "save_format.h"
 #include "save_load.h"
 #include "session_state.h"
+#include "ui/menu_data.h"
 #include "world.h"
 #include "world_slots.h"
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -88,6 +92,22 @@ std::map<std::string, std::string> saved_state() {
     add("jogador vida", g_player.hp);
     add("jogador rotacao", g_player.rotation);
     add("traje integridade", g_suit_integrity);
+    add("mochila", g_player.jetpack_fuel);
+    add("tanque oxigenio", g_player_oxygen);
+    add("tanque agua", g_player_water);
+    add("tanque comida", g_player_food);
+    add("base energia", g_base_energy);
+    add("base agua", g_base_water);
+    add("base oxigenio", g_base_oxygen);
+    add("base comida", g_base_food);
+    add("base integridade", g_base_integrity);
+    add("obras", g_construction_queue.size());
+    for (const ConstructionJob& job : g_construction_queue) {
+        const BuildSlotInfo& slot = g_build_slots[job.slot_index];
+        add("obra em " + std::to_string(slot.x) + "," + std::to_string(slot.y),
+            describe(job.module_type) + " " + describe(job.time_remaining) + "/" + describe(job.total_time) + " vaga " +
+                describe(slot.assigned_module));
+    }
     add("item selecionado", g_selected);
     for (int i = 0; i < kBlockTypeCount; ++i) add("inventario " + std::to_string(i), g_inventory[(size_t)i]);
 
@@ -157,7 +177,7 @@ std::map<std::string, std::string> saved_state() {
     add("modulos", g_modules.size());
     for (const Module& module : g_modules) {
         add("modulo em " + std::to_string(module.x) + "," + std::to_string(module.y),
-            describe(module.type) + (module.upgraded ? " aprimorado" : ""));
+            describe(module.type) + (module.upgraded ? " aprimorado" : "") + " vida " + describe(module.health));
     }
     return state;
 }
@@ -168,6 +188,15 @@ void play_a_little_of_everything() {
     g_player.hp = 63;
     g_player.rotation = 77.0f;
     g_suit_integrity = 41.0f;
+    g_player.jetpack_fuel = 12.0f;
+    g_player_oxygen = 31.0f;
+    g_player_water = 42.0f;
+    g_player_food = 53.0f;
+    g_base_energy = 321.0f;
+    g_base_water = 111.0f;
+    g_base_oxygen = 122.0f;
+    g_base_food = 133.0f;
+    g_base_integrity = 74.0f;
     g_selected = Block::Crystal;
     for (int i = 0; i < kBlockTypeCount; ++i) g_inventory[(size_t)i] = 3 * i + 1;
 
@@ -191,8 +220,7 @@ void play_a_little_of_everything() {
     }
     g_unlocks.solar_unlocked = g_unlocks.o2_generator_unlocked = g_unlocks.habitat_unlocked = true;
 
-    // O zoom ainda nao sobrevive ao save (ver o defeito conhecido no fim do arquivo).
-    g_camera.distance = g_camera_cfg.spawn_distance;
+    g_camera.distance = 17.0f;
     g_camera.yaw = 131.0f;
     g_camera.pitch = 28.0f;
     g_camera.sensitivity = 0.4f;
@@ -220,6 +248,16 @@ void play_a_little_of_everything() {
     rebuild_modules_from_world();
     REQUIRE(g_modules.size() == 2);
     g_modules[1].upgraded = true;
+    g_modules[0].health = 64.0f;
+
+    // Obra em andamento numa vaga da base.
+    g_world->set(x + 14, z, Block::BuildSlot);
+    rebuild_build_slots_from_world();
+    REQUIRE(!g_build_slots.empty());
+    const int slot = (int)g_build_slots.size() - 1;
+    REQUIRE(g_build_slots[slot].assigned_module == Block::Air);
+    g_build_slots[slot].assigned_module = Block::Habitat;
+    g_construction_queue.push_back({Block::Habitat, slot, 11.0f, 30.0f, true});
 }
 
 void check_same_state(const std::map<std::string, std::string>& before,
@@ -277,6 +315,204 @@ TEST(save, arquivo_estragado_e_recusado_sem_mexer_na_partida) {
     CHECK(!load_game(save_path("inexistente").c_str()));
 }
 
+// Marca a partida pela vida do jogador, para saber qual gravacao voltou.
+void save_with_hp(const std::string& path, int hp) {
+    g_player.hp = hp;
+    REQUIRE(save_game(path.c_str()));
+}
+
+TEST(save, queda_em_qualquer_etapa_da_gravacao_preserva_o_anterior) {
+    start_small_game();
+    const std::string path = save_path("atomico");
+    for (SaveStep step : {SaveStep::Writing, SaveStep::Backup, SaveStep::Rename}) {
+        CASE("etapa " << (int)step);
+        save_with_hp(path, 40);
+        save_interrupt_at(step);
+        g_player.hp = 90;
+        CHECK(!save_game(path.c_str()));
+        save_interrupt_at(SaveStep::None);
+        bool from_backup = false;
+        REQUIRE(load_game(path.c_str(), &from_backup));
+        CHECK_EQ(g_player.hp, 40);
+        CHECK_EQ(from_backup, step == SaveStep::Rename);
+    }
+}
+
+TEST(save, gravacao_que_falha_de_verdade_mantem_o_arquivo) {
+    start_small_game();
+    for (const char* blocked : {".tmp", ".bak"}) {
+        CASE(blocked);
+        const std::string path = save_path("sem_espaco");
+        save_with_hp(path, 40);
+        const std::string before = read_file(path);
+        const auto obstacle = std::filesystem::path(path).replace_extension(blocked);
+        std::filesystem::remove_all(obstacle);
+        std::filesystem::create_directories(obstacle / "ocupado");
+        g_player.hp = 90;
+        CHECK(!save_game(path.c_str()));
+        CHECK(read_file(path) == before);
+        std::filesystem::remove_all(obstacle);
+    }
+}
+
+TEST(save, sem_arquivo_principal_ou_com_ele_estragado_carrega_a_copia) {
+    start_small_game();
+    const std::string path = save_path("com_copia");
+    save_with_hp(path, 40);
+    save_with_hp(path, 90);
+    const std::string good = read_file(path);
+    const struct { const char* name; std::string content; } bad_files[] = {
+        {"vazio", ""},
+        {"so a assinatura", good.substr(0, 4)},
+        {"cabecalho sem os blocos", good.substr(0, 20)},
+        {"no meio do primeiro bloco", good.substr(0, 30)},
+        {"um terco", good.substr(0, good.size() / 3)},
+        {"pela metade", good.substr(0, good.size() / 2)},
+        {"sem a soma", good.substr(0, good.size() - kSaveTrailerSize)},
+        {"sem o fim", good.substr(0, good.size() - 1)},
+    };
+    for (const auto& bad : bad_files) {
+        CASE(bad.name);
+        std::ofstream(path, std::ios::binary) << bad.content;
+        bool from_backup = false;
+        REQUIRE(load_game(path.c_str(), &from_backup));
+        CHECK(from_backup);
+        CHECK_EQ(g_player.hp, 40);
+    }
+    std::filesystem::remove(path);
+    REQUIRE(load_game(path.c_str()));
+    CHECK_EQ(g_player.hp, 40);
+}
+
+TEST(save, lista_de_mundos_limpa_o_temporario_orfao_e_mostra_o_mundo_so_com_copia) {
+    std::ofstream(world_slot_temp_path(2), std::ios::binary) << "lixo";
+    start_small_game();
+    save_with_hp(world_slot_path(3), 40);
+    save_with_hp(world_slot_path(3), 40);
+    std::filesystem::remove(world_slot_path(3));
+    const auto worlds = ui::ler_mundos();
+    CHECK(!worlds[1].existe);
+    CHECK(worlds[2].existe);
+    CHECK(!std::filesystem::exists(world_slot_temp_path(2)));
+    std::filesystem::remove(world_slot_backup_path(3));
+}
+
+TEST(save, principal_estragado_depois_de_gravado_nao_vira_copia) {
+    start_small_game();
+    const std::string path = save_path("estragou_depois");
+    save_with_hp(path, 40);
+    save_with_hp(path, 90);
+    std::ofstream(path, std::ios::binary) << "lixo";
+    save_with_hp(path, 70);
+    std::ofstream(path, std::ios::binary) << "lixo";
+    bool from_backup = false;
+    REQUIRE(load_game(path.c_str(), &from_backup));
+    CHECK(from_backup);
+    CHECK_EQ(g_player.hp, 40);
+}
+
+// Salva num arquivo novo, estraga e confere que a copia volta.
+TEST(save, byte_trocado_ou_tamanho_gigante_caem_na_copia) {
+    start_small_game();
+    const std::string path = save_path("trocado");
+    save_with_hp(path, 40);
+    save_with_hp(path, 90);
+    const std::string good = read_file(path);
+    std::vector<std::pair<std::string, std::string>> bad_files;
+    for (size_t at : {size_t{0}, size_t{4}, size_t{8}, size_t{16}, size_t{23}, size_t{24}, good.size() / 2,
+                      good.size() - 9, good.size() - 1}) {
+        bad_files.push_back({"byte " + std::to_string(at), good});
+        bad_files.back().second[at] ^= 0x5A;
+    }
+    // Largura, altura e tamanho do primeiro bloco absurdos.
+    for (size_t at : {size_t{8}, size_t{12}, size_t{24}}) {
+        bad_files.push_back({"gigante em " + std::to_string(at), good});
+        bad_files.back().second.replace(at, 4, 4, '\xFF');
+    }
+    for (const auto& [name, content] : bad_files) {
+        CASE(name);
+        std::ofstream(path, std::ios::binary) << content;
+        bool from_backup = false;
+        REQUIRE(load_game(path.c_str(), &from_backup));
+        CHECK(from_backup);
+        CHECK_EQ(g_player.hp, 40);
+    }
+}
+
+std::string sealed(std::string bytes) {
+    SaveWriter out;
+    out.bytes = std::move(bytes);
+    out.finish();
+    return out.bytes;
+}
+
+// Soma correta e dimensoes absurdas: recusa antes de alocar o mundo.
+TEST(save, mundo_maior_que_o_arquivo_e_recusado) {
+    start_small_game();
+    const std::string path = save_path("enorme");
+    save_with_hp(path, 40);
+    std::string body = read_file(path).substr(0, 20);
+    for (uint32_t side : {kMaxSaveSide, 0xFFFFFFFFu}) {
+        CASE("lado " << side);
+        std::memcpy(body.data() + 8, &side, 4);
+        std::memcpy(body.data() + 12, &side, 4);
+        std::ofstream(path, std::ios::binary) << sealed(body);
+        CHECK(!load_game(path.c_str()));
+    }
+}
+
+TEST(save, bloco_desconhecido_e_pulado_e_bloco_ausente_usa_o_padrao) {
+    start_small_game();
+    play_a_little_of_everything();
+    const auto before = saved_state();
+    const std::string path = save_path("blocos");
+    REQUIRE(save_game(path.c_str()));
+    std::string body = read_file(path);
+    body.resize(body.size() - kSaveTrailerSize);
+
+    SaveWriter extra;
+    extra.begin_block("XPTO");
+    extra.put(12345);
+    extra.end_block();
+    std::ofstream(path, std::ios::binary) << sealed(body.substr(0, 20) + extra.bytes + body.substr(20) + extra.bytes);
+    reopen_game();
+    REQUIRE(load_game(path.c_str()));
+    check_same_state(before, saved_state());
+
+    const size_t at = body.find("MISS");
+    REQUIRE(at != std::string::npos);
+    uint32_t size = 0;
+    std::memcpy(&size, body.data() + at + 4, 4);
+    body.erase(at, 8 + size);
+    std::ofstream(path, std::ios::binary) << sealed(body);
+    REQUIRE(load_game(path.c_str()));
+    CHECK_EQ(creature_kills(), 0);
+    CHECK_EQ(g_player.hp, 63);
+}
+
+TEST(save, save_de_versao_mais_nova_nao_cai_na_copia) {
+    start_small_game();
+    const std::string path = save_path("futuro");
+    save_with_hp(path, 40);
+    save_with_hp(path, 90);
+    std::string body = read_file(path);
+    body.resize(body.size() - kSaveTrailerSize);
+    body[4] = (char)(kSaveVersion + 1);
+    std::ofstream(path, std::ios::binary) << sealed(body);
+    CHECK(!load_game(path.c_str()));
+}
+
+TEST(save, ida_e_volta_com_o_terreno_acima_de_256_unidades) {
+    start_small_game();
+    std::fill(g_world->heightmap.begin(), g_world->heightmap.end(), (int16_t)900);
+    play_a_little_of_everything();
+    g_world->set_height(g_base_x + 90, g_base_y, (int16_t)kMaxTerrainUnits);
+    teleport_player_to(g_base_x + 90, g_base_y);
+    const auto before = saved_state();
+    save_and_reopen("alto");
+    check_same_state(before, saved_state());
+}
+
 // Defina TERRAFORMA_TEST_SAVE com um save de verdade. O arquivo so' e' lido.
 TEST(save, carrega_save_real) {
     const char* path = std::getenv("TERRAFORMA_TEST_SAVE");
@@ -293,13 +529,19 @@ TEST(save, carrega_save_real) {
     const auto before = saved_state();
     save_and_reopen("copia_do_real");
     check_same_state(before, saved_state());
+
+    const std::string real = read_file(path), cut = save_path("real_cortado");
+    for (size_t size : {size_t{0}, size_t{20}, real.size() / 2, real.size() - 1}) {
+        CASE("cortado em " << size);
+        std::ofstream(cut, std::ios::binary) << real.substr(0, size);
+        CHECK(!load_game(cut.c_str()));
+        check_same_state(before, saved_state());
+    }
 }
 
-// ==================================================================== o que o save ainda perde
+// ==================================================================== o que o save ja perdeu
 
-KNOWN_FAILURE(save, reservas_do_traje_sobrevivem,
-              "o save grava g_oxygen/g_water_res/g_food, que cairam em desuso, e nao os tanques g_player_*: "
-              "reabrir o jogo enche os tanques do traje") {
+TEST(save, reservas_do_traje_sobrevivem) {
     start_small_game();
     g_player_oxygen = 31.0f;
     g_player_water = 42.0f;
@@ -310,9 +552,7 @@ KNOWN_FAILURE(save, reservas_do_traje_sobrevivem,
     CHECK_NEAR(g_player_food, 53.0f, 0.01f);
 }
 
-KNOWN_FAILURE(save, reservas_da_base_sobrevivem,
-              "energia, agua, oxigenio, comida e integridade da base nao entram no save: reabrir o jogo "
-              "volta tudo ao valor inicial") {
+TEST(save, reservas_da_base_sobrevivem) {
     start_small_game();
     g_base_energy = 321.0f;
     g_base_water = 111.0f;
@@ -327,25 +567,21 @@ KNOWN_FAILURE(save, reservas_da_base_sobrevivem,
     CHECK_NEAR(g_base_integrity, 74.0f, 0.01f);
 }
 
-KNOWN_FAILURE(save, combustivel_da_mochila_sobrevive, "o combustivel da mochila nao entra no save") {
+TEST(save, combustivel_da_mochila_sobrevive) {
     start_small_game();
     g_player.jetpack_fuel = 12.0f;
     save_and_reopen("mochila");
     CHECK_NEAR(g_player.jetpack_fuel, 12.0f, 0.01f);
 }
 
-KNOWN_FAILURE(save, zoom_da_camera_sobrevive,
-              "load_game() le a distancia da camera e em seguida chama reset_camera_near_player(), que a "
-              "troca pela distancia inicial: o zoom do jogador se perde ao reabrir") {
+TEST(save, zoom_da_camera_sobrevive) {
     start_small_game();
     g_camera.distance = 17.0f;
     save_and_reopen("zoom");
     CHECK_NEAR(g_camera.distance, 17.0f, 0.01f);
 }
 
-KNOWN_FAILURE(save, carregar_esquece_a_agua_que_escorria,
-              "load_game() nao chama reset_fluid_state(): a agua que escorria na partida anterior alaga "
-              "o mundo carregado") {
+TEST(save, carregar_esquece_a_agua_que_escorria) {
     start_small_game();
     // O mundo salvo tem um buraco seco; o lago ao lado dele so' existe na partida abandonada.
     const int x = g_base_x + 80, z = g_base_y + 80;
@@ -358,15 +594,13 @@ KNOWN_FAILURE(save, carregar_esquece_a_agua_que_escorria,
     }
     water_flood_from(*g_world, x + 4, z);
 
-
     REQUIRE(load_game(path.c_str()));
     const std::string ground = digest(g_world->ground);
     for (int frame = 0; frame < 10 * 60; ++frame) update_water_flow(*g_world, 1.0f / 60.0f);
     CHECK(digest(g_world->ground) == ground);
 }
 
-KNOWN_FAILURE(save, carregar_descarta_a_obra_da_partida_anterior,
-              "load_game() nao limpa g_construction_queue: a obra em andamento passa para o mundo carregado") {
+TEST(save, carregar_descarta_a_obra_da_partida_anterior) {
     start_small_game();
     const std::string path = save_path("sem_obra");
     REQUIRE(save_game(path.c_str()));
@@ -381,9 +615,7 @@ KNOWN_FAILURE(save, carregar_descarta_a_obra_da_partida_anterior,
     CHECK(g_construction_queue.empty());
 }
 
-KNOWN_FAILURE(save, quem_salvou_em_cima_de_uma_construcao_volta_em_cima_dela,
-              "load_game() calcula a altura do jogador antes de ler as pilhas de blocos: ele volta dentro "
-              "da construcao") {
+TEST(save, quem_salvou_em_cima_de_uma_construcao_volta_em_cima_dela) {
     start_small_game();
     const int x = g_base_x + 60, z = g_base_y + 60;
     for (int layer = 0; layer < 3; ++layer) g_world->stack_push(x, z, Block::Stone);

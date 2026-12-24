@@ -164,13 +164,12 @@ void avisar(const char* texto) {
 
 bool carregar_mundo(int slot) {
     const std::string caminho = world_slot_path(slot);
-    if (!file_exists(caminho)) {
+    if (!file_exists(caminho) && !file_exists(world_slot_backup_path(slot))) {
         avisar("Nenhum mundo salvo ainda.");
         return false;
     }
-    reset_transient_session_state();
-    if (!load_game(caminho.c_str())) {
-        if (g_world) rebuild_modules_from_world();
+    bool da_copia = false;
+    if (!load_game(caminho.c_str(), &da_copia)) {
         avisar("Não deu para carregar este mundo.");
         return false;
     }
@@ -180,7 +179,8 @@ bool carregar_mundo(int slot) {
     g_menu.mundos_aberto = false;
     g_menu.mundo_atual = slot;
     g_menu.salvo_em = g_day_time;
-    ui::avisar("Jogo carregado.");
+    if (da_copia) ui::avisar("O último salvamento estava danificado. Voltamos ao anterior.");
+    else ui::avisar("Jogo carregado.");
     return true;
 }
 
@@ -266,9 +266,11 @@ void confirmar_mundo() {
 }
 
 void apagar_mundo(int i) {
-    std::error_code ignorado;
-    std::filesystem::remove(world_slot_path(i + 1), ignorado);
-    std::filesystem::remove(world_slot_backup_path(i + 1), ignorado);
+    std::error_code erro;
+    std::filesystem::remove(world_slot_path(i + 1), erro);
+    // Se o principal ficou, a copia tambem fica.
+    if (!erro) std::filesystem::remove(world_slot_backup_path(i + 1), erro);
+    if (erro) avisar("Não deu para apagar o mundo. Tente de novo.");
     g_menu.mundos = ler_mundos();
 }
 

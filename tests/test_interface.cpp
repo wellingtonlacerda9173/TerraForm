@@ -9,7 +9,10 @@
 #include "input.h"
 #include "ui/hud_estado.h"
 #include "raylib_platform.h"
+#include "modules_building.h"
+#include "ui/menu_state.h"
 #include "ui_menu.h"
+#include "world.h"
 #include "user_paths.h"
 #include "world_slots.h"
 
@@ -96,6 +99,38 @@ TEST(interface, apagar_mundo_exige_segurar) {
     CHECK(file_exists(caminho));
     segurar(KEY_DELETE, 1.6f);
     CHECK(!file_exists(caminho));
+}
+
+TEST(interface, falha_ao_carregar_na_pausa_mantem_a_partida) {
+    World plain(256, 256, 7, false);
+    start_world_from_copy(plain);
+    std::ofstream(world_slot_path(1)) << "estragado";
+    ui::g_menu.mundo_atual = 1;
+    g_construction_queue.push_back({Block::Habitat, 0, 11.0f, 30.0f, true});
+    const World* world = g_world;
+    g_state = GameState::Paused;
+    update_menu_input(kDt);
+    tocar(KEY_F9);
+    tocar(KEY_F9);   // confirma
+    CHECK(g_state == GameState::Paused);
+    CHECK(g_world == world);
+    CHECK_EQ(g_construction_queue.size(), size_t{1});
+    CHECK(ui::g_menu.aviso_tempo > 0.0f);
+    std::filesystem::remove(world_slot_path(1));
+}
+
+TEST(interface, falha_ao_apagar_mundo_avisa) {
+    // Uma pasta com conteudo no lugar do arquivo nao sai com remove().
+    const std::filesystem::path caminho = world_slot_path(4);
+    std::filesystem::create_directories(caminho / "ocupado");
+    g_state = GameState::Menu;
+    menu_preview_worlds(false);
+    ui::g_menu.foco_mundo = 3;
+    update_menu_input(kDt);
+    ui::g_menu.aviso_tempo = 0.0f;
+    segurar(KEY_DELETE, 1.6f);
+    CHECK(ui::g_menu.aviso_tempo > 0.0f);
+    std::filesystem::remove_all(caminho);
 }
 
 TEST(interface, sair_sem_salvar_exige_confirmar) {
