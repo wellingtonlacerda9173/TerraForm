@@ -14,6 +14,7 @@
 #include "modules_building.h"
 #include "objectives.h"
 #include "player_physics.h"
+#include "save_format.h"
 #include "save_load.h"
 #include "session_state.h"
 #include "ui/menu_data.h"
@@ -22,6 +23,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -356,6 +358,82 @@ TEST(save, lista_de_mundos_limpa_o_temporario_orfao_e_mostra_o_mundo_so_com_copi
     std::filesystem::remove(world_slot_backup_path(3));
 }
 
+// Salva num arquivo novo, estraga e confere que a copia volta.
+TEST(save, byte_trocado_ou_tamanho_gigante_caem_na_copia) {
+    start_small_game();
+    const std::string path = save_path("trocado");
+    save_with_hp(path, 40);
+    save_with_hp(path, 90);
+    const std::string good = read_file(path);
+    std::vector<std::pair<std::string, std::string>> bad_files;
+    for (size_t at : {size_t{0}, size_t{4}, size_t{8}, size_t{16}, size_t{23}, size_t{24}, good.size() / 2,
+                      good.size() - 9, good.size() - 1}) {
+        bad_files.push_back({"byte " + std::to_string(at), good});
+        bad_files.back().second[at] ^= 0x5A;
+    }
+    // Largura, altura e tamanho do primeiro bloco absurdos.
+    for (size_t at : {size_t{8}, size_t{12}, size_t{24}}) {
+        bad_files.push_back({"gigante em " + std::to_string(at), good});
+        bad_files.back().second.replace(at, 4, 4, '\xFF');
+    }
+    for (const auto& [name, content] : bad_files) {
+        CASE(name);
+        std::ofstream(path, std::ios::binary) << content;
+        bool from_backup = false;
+        REQUIRE(load_game(path.c_str(), &from_backup));
+        CHECK(from_backup);
+        CHECK_EQ(g_player.hp, 40);
+    }
+}
+
+std::string sealed(std::string bytes) {
+    SaveWriter out;
+    out.bytes = std::move(bytes);
+    out.finish();
+    return out.bytes;
+}
+
+TEST(save, bloco_desconhecido_e_pulado_e_bloco_ausente_usa_o_padrao) {
+    start_small_game();
+    play_a_little_of_everything();
+    const auto before = saved_state();
+    const std::string path = save_path("blocos");
+    REQUIRE(save_game(path.c_str()));
+    std::string body = read_file(path);
+    body.resize(body.size() - kSaveTrailerSize);
+
+    SaveWriter extra;
+    extra.begin_block("XPTO");
+    extra.put(12345);
+    extra.end_block();
+    std::ofstream(path, std::ios::binary) << sealed(body.substr(0, 20) + extra.bytes + body.substr(20) + extra.bytes);
+    reopen_game();
+    REQUIRE(load_game(path.c_str()));
+    check_same_state(before, saved_state());
+
+    const size_t at = body.find("MISS");
+    REQUIRE(at != std::string::npos);
+    uint32_t size = 0;
+    std::memcpy(&size, body.data() + at + 4, 4);
+    body.erase(at, 8 + size);
+    std::ofstream(path, std::ios::binary) << sealed(body);
+    REQUIRE(load_game(path.c_str()));
+    CHECK_EQ(creature_kills(), 0);
+    CHECK_EQ(g_player.hp, 63);
+}
+
+TEST(save, save_de_versao_mais_nova_nao_cai_na_copia) {
+    start_small_game();
+    const std::string path = save_path("futuro");
+    save_with_hp(path, 40);
+    save_with_hp(path, 90);
+    std::string body = read_file(path);
+    body.resize(body.size() - kSaveTrailerSize);
+    body[4] = (char)(kSaveVersion + 1);
+    std::ofstream(path, std::ios::binary) << sealed(body);
+    CHECK(!load_game(path.c_str()));
+}
+
 // Defina TERRAFORMA_TEST_SAVE com um save de verdade. O arquivo so' e' lido.
 TEST(save, carrega_save_real) {
     const char* path = std::getenv("TERRAFORMA_TEST_SAVE");
@@ -460,9 +538,7 @@ KNOWN_FAILURE(save, carregar_descarta_a_obra_da_partida_anterior,
     CHECK(g_construction_queue.empty());
 }
 
-KNOWN_FAILURE(save, quem_salvou_em_cima_de_uma_construcao_volta_em_cima_dela,
-              "load_game() calcula a altura do jogador antes de ler as pilhas de blocos: ele volta dentro "
-              "da construcao") {
+TEST(save, quem_salvou_em_cima_de_uma_construcao_volta_em_cima_dela) {
     start_small_game();
     const int x = g_base_x + 60, z = g_base_y + 60;
     for (int layer = 0; layer < 3; ++layer) g_world->stack_push(x, z, Block::Stone);

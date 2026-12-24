@@ -1,61 +1,26 @@
 #include "menu_data.h"
 
 #include "blocks.h"
-#include "config_types.h"
 #include "game_state.h"
-#include "math_core.h"
 #include "objectives.h"
+#include "save_format.h"
 #include "world_slots.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <ctime>
-#include <fstream>
 #include <sys/stat.h>
 
 namespace ui {
 namespace {
 
-template <class T>
-T ler(std::ifstream& f) {
-    T v{};
-    f.read((char*)&v, sizeof(v));
-    return v;
-}
-
-void pular(std::ifstream& f, long long n) { f.seekg(n, std::ios::cur); }
-
-// So' o que a lista precisa, na ordem de save_game(): abrir o mundo inteiro custaria segundos.
 bool espiar(const std::string& caminho, Mundo& m) {
-    std::ifstream f(caminho, std::ios::binary);
-    char magica[4] = {};
-    f.read(magica, 4);
-    if (!f || std::memcmp(magica, "TF3D", 4) != 0) return false;
-    const auto versao = ler<uint32_t>(f);
-    const auto w = ler<uint32_t>(f), h = ler<uint32_t>(f);
-    pular(f, 4 + 2 * sizeof(Vec2) + 4 + 1);               // semente, posicao, velocidade, hp, selecionado
-    const auto itens = ler<uint32_t>(f);
-    pular(f, 4LL * itens + 12);                           // inventario, energia, agua, oxigenio
-    const float hora = ler<float>(f);
-    pular(f, 24);                                         // base, comida, temperatura, co2, atmosfera
-    const float terra = ler<float>(f);
-    if (!f) return false;
-    m.sol = dado_sol(hora);
-    m.terraformacao = (int)std::clamp(terra, 0.0f, 100.0f);
-    if (versao < 7 || w > 4096 || h > 4096) return true;
-
-    pular(f, 1 + 5 * 4 + 1 + 5 * 4);                      // fase, desbloqueios, camera e rotacao
-    pular(f, 4LL * w * h);                                // solo, relevo e topo
-    pular(f, ler<uint32_t>(f));                           // nevoa do mapa
-    const auto marcadores = ler<uint32_t>(f);
-    for (uint32_t i = 0; f && i < marcadores && i < 100; ++i) {
-        pular(f, 2 * 4 + 3 * 4 + 1);
-        pular(f, ler<uint32_t>(f));
-    }
-    const auto objetivo = ler<uint32_t>(f);
-    if (f) m.objetivo = (int)objetivo;
+    SaveSummary resumo;
+    if (!read_save_summary(caminho, resumo)) return false;
+    m.sol = dado_sol(resumo.day_time);
+    m.terraformacao = (int)std::clamp(resumo.terraform, 0.0f, 100.0f);
+    m.objetivo = resumo.objective;
     return true;
 }
 
