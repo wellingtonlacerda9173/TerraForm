@@ -164,15 +164,17 @@ void legenda() {
     // Agua, gelo e fendas de carvao sao desenhos do terreno: a amostra e' um disco da mesma cor.
     const struct { const char* nome; Color cor; } solos[] = {
         {"Água", {62, 92, 118, 255}}, {"Gelo", {142, 172, 190, 255}}, {"Carvão", {30, 24, 22, 255}}};
-    float y = 430;
+    // Com a interface ampliada a tela logica encolhe: a lista encolhe junto para nao cair sobre o rodape.
+    const float k = std::min(1.0f, vh() / 1080.0f), passo = 40.0f * std::min(1.0f, k * 1.15f);
+    float y = 430.0f * k;
     txt("LEGENDA", 96, y, {kTxRotulo, kOsso2, 0, 2});
     for (const auto& i : itens) {
-        y += 40;
+        y += passo;
         icone_sombra(i.ic, 110, y - 7, 24, i.cor);
         txt(i.nome, 136, y, {});
     }
     for (const auto& i : solos) {
-        y += 40;
+        y += passo;
         anel(110, y - 7, 9, 11, 0, 360, kOsso, 0.7f);
         disco(110, y - 7, 9, i.cor);
         txt(i.nome, 136, y, {});
@@ -180,7 +182,8 @@ void legenda() {
 }
 
 void regua_de_zoom(const VistaMapa& v) {
-    const float w = 240, x = v.vw - 96 - w, y = v.vh - 52;
+    const float w = 240, x = v.vw - 96 - w;
+    const float y = v.vh - (v.vw < 1500.0f ? 108.0f : 52.0f);   // tela estreita: acima das dicas do rodape
     const float zoom = std::max(1.0f, g_minimap.world_zoom), t = std::clamp(std::log2(zoom) / 4.0f, 0.0f, 1.0f);
     regua(x, y, w, 16, 4, [](int i) { return Marca{kOsso, i % 4 ? 0.5f : 0.9f}; }, 8, 15);
     tri(x + w * t - 7, y - 27, x + w * t + 7, y - 27, x + w * t, y - 17, kLume);

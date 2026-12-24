@@ -279,6 +279,14 @@ void begin_frame(const View& view, const Environment& environment, const Options
 
 bool begin_shadow(int cascade) {
     if (!s_shadows) return false;
+    if (cascade >= s_options.cascades) {
+        // Limpa em vez de pular: o mapa antigo continuaria fazendo sombra. Profundidade 1 = iluminado.
+        rlDrawRenderBatchActive();
+        glBindFramebuffer(GL_FRAMEBUFFER, s_shadow_fbo[cascade]);
+        glDepthMask(GL_TRUE);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        return false;
+    }
     if (cascade == 0) {
         s_shadow_start = Clock::now();
         s_shadow_timer.begin();
@@ -339,7 +347,7 @@ void end_frame() {
     if (s_active) {
         s_scene_timer.end();
         s_post_timer.begin();
-        post::run(s_view.width, s_view.height, s_options.bloom, s_options.vignette);
+        post::run(s_view.width, s_view.height, s_options.bloom, s_options.vignette, s_options.brightness);
         s_post_timer.end();
     }
     s_active = false;

@@ -86,6 +86,7 @@ struct SceneResult {
     FrameStats cpu;         // simular + montar e enviar os comandos
     FrameStats total;       // idem + esperar a GPU terminar
     FrameStats jump;        // so' em cena com percurso: quanto cada quadro difere do anterior (0 a 255)
+    double worst_jump = 0;  // o maior salto isolado, em vezes a diferenca dos quadros vizinhos (1 = nenhum)
     gfx::Timings gfx{};     // parcelas do motor de desenho, em mediana por quadro
     terrain::Cost ground{};
 };
@@ -211,6 +212,9 @@ void film(const VerifyScene& scene, const AppOptions& options, SceneResult& resu
         previous = std::move(now);
     }
     result.jump = summarize(jumps);
+    // O chao passa mais depressa perto de uma pedra ou numa descida; salto e' o quadro que destoa dos dois ao lado.
+    for (size_t i = 1; i + 1 < jumps.size(); ++i)
+        result.worst_jump = std::max(result.worst_jump, jumps[i] / std::max(0.05, std::max(jumps[i - 1], jumps[i + 1])));
 }
 
 void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
@@ -290,7 +294,8 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
                  << ", \"quadros_medidos\": " << result.measured_frames
                  << ", \"cpu_ms\": " << json_stats(result.cpu)
                  << ", \"total_ms\": " << json_stats(result.total);
-            if (result.jump.max > 0.0) file << ", \"diferenca_entre_quadros\": " << json_stats(result.jump);
+            if (result.jump.max > 0.0)
+                file << ", \"diferenca_entre_quadros\": " << json_stats(result.jump) << ", \"maior_salto\": " << result.worst_jump;
             char gfx_ms[200];
             std::snprintf(gfx_ms, sizeof(gfx_ms),
                           ", \"sombra_cpu_ms\": %.2f, \"sombra_gpu_ms\": %.2f, \"cena_gpu_ms\": %.2f, \"pos_gpu_ms\": %.2f",

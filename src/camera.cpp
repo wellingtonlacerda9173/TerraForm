@@ -3,6 +3,8 @@
 
 #include "raylib_platform.h"
 #include "config_types.h" // CameraConfig, PhysicsConfig (types of the extern globals below)
+#include "game_state.h"   // GameState, g_settings
+#include "player_physics.h"   // g_player, g_physics
 #include "noise.h"        // lerp
 #include "world.h"        // World, g_world, world_to_tile, object_block_at, get_block_height
 #include "session_state.h"
@@ -22,6 +24,7 @@ extern PhysicsConfig g_physics_cfg;
 // main.cpp; perdeu o "static" la porque update_camera_for_frame (abaixo) tambem precisa
 // le-lo.
 extern bool g_debug;
+extern GameSettings g_settings;
 
 // ============= CAMERA 3D (Terceira Pessoa) =============
 // Extracted verbatim from main.cpp (original lines ~204-546 and ~648-825).
@@ -145,6 +148,40 @@ static void update_camera_position() {
     }
 }
 
+// ============= Tremor =============
+namespace {
+
+struct Shake {
+    float amount = 0.0f;
+    float phase = 0.0f;       // tempo proprio: na pausa a imagem nao treme
+    float last_dust = 0.0f;
+    int last_hp = -1;         // -1 = ainda sem leitura
+};
+Shake g_shake;
+SESSION_STATE(g_shake);
+
+}  // namespace
+
+void camera_shake_update(float dt) {
+    constexpr float kDecay = 3.0f, kBlastRange = 40.0f;
+    float hit = 0.0f;
+    if (g_shake.last_hp >= 0 && g_player.hp < g_shake.last_hp)
+        hit = std::clamp((float)(g_shake.last_hp - g_player.hp) / 20.0f, 0.3f, 1.0f);
+    // A poeira recomeca tanto no pouso forte quanto no impacto de meteoro; longe quase nao se sente.
+    if (g_physics.landing_dust_timer > g_shake.last_dust + 0.01f) {
+        const float away = std::hypot(g_physics.landing_dust_pos.x - g_player.pos.x,
+                                      g_physics.landing_dust_pos.z - g_player.pos.y);
+        hit = std::max(hit, g_physics.landing_dust_intensity * clamp01(1.0f - away / kBlastRange));
+    }
+    g_shake.last_hp = g_player.hp;
+    g_shake.last_dust = g_physics.landing_dust_timer;
+    g_shake.amount = g_settings.camera_shake ? std::max(hit, g_shake.amount - kDecay * dt) : 0.0f;
+    g_shake.amount = std::max(0.0f, g_shake.amount);
+    g_shake.phase += dt;
+}
+
+float camera_shake_amount() { return g_shake.amount; }
+
 // Aplicar matriz de view (gluLookAt manual)
 void apply_look_at() {
     Vec3 f = vec3_normalize(vec3_sub(g_camera.target, g_camera.position)); // Forward
@@ -161,6 +198,12 @@ void apply_look_at() {
          vec3_dot(f, g_camera.position),
         1.0f
     };
+
+    if (g_settings.camera_shake) {
+        constexpr float kReach = 0.07f;   // metros
+        m[12] += kReach * g_shake.amount * std::sin(g_shake.phase * 71.0f);
+        m[13] += kReach * g_shake.amount * std::sin(g_shake.phase * 53.0f + 1.3f);
+    }
 
     rlMultMatrixf(m);
 }

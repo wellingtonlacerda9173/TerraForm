@@ -860,6 +860,8 @@ static gfx::Options render_options() {
     options.enabled = g_lighting.enabled;
     options.shadows = g_lighting.shadows_enabled;
     options.scale = kScale[std::clamp(g_settings.graphics_quality, 0, 2)];
+    options.cascades = g_settings.graphics_quality <= 0 ? 1 : gfx::kCascades;
+    options.brightness = g_settings.brightness;
     options.bloom = g_lighting.bloom_intensity;
     options.vignette = g_lighting.vignette_intensity;
     return options;
@@ -1345,6 +1347,7 @@ void update_game(float dt) {
     // Poeira da rajada de pouso (ver g_physics.landing_dust_timer, player_physics.h) -
     // contagem regressiva por frame; render_world() desenha enquanto > 0.
     g_physics.landing_dust_timer = std::max(0.0f, g_physics.landing_dust_timer - dt);
+    camera_shake_update(dt);
 
     ui::mostrador_teclas();
 

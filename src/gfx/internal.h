@@ -14,7 +14,7 @@ bool load();
 void unload();
 bool resize(int width, int height);     // falso: a placa recusou os alvos
 unsigned scene_target();                // framebuffer HDR com profundidade
-void run(int window_width, int window_height, float bloom, float vignette);
+void run(int window_width, int window_height, float bloom, float vignette, float brightness);
 }  // namespace post
 
 }  // namespace gfx

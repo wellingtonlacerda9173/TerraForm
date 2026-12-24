@@ -403,10 +403,13 @@ void detalhe() {
     }
 }
 
+// As tres colunas ocupam a largura toda: acima de 100% o detalhe sairia da tela.
+float escala_construcao() { return std::min(escala_menu(), 1.0f); }
+
 // Mouse: passar por cima move o foco; clique confirma. Devolve true no clique do botao (ou do modulo).
 bool rato_na_tela() {
     const float alto = IsWindowReady() ? (float)GetScreenHeight() : 1080.0f;
-    const float s = alto / 1080.0f * escala_menu();
+    const float s = alto / 1080.0f * escala_construcao();
     const Vec2 p = mouse_position();
     const float x = p.x / s, y = p.y / s;
     const bool moveu = std::fabs(p.x - g_tela.rato.x) + std::fabs(p.y - g_tela.rato.y) > 0.5f;
@@ -456,7 +459,7 @@ void render_build_menu(int win_w, int win_h) {
     g_tela.abertura = std::min(1.0f, g_tela.abertura + dt / 0.12f);
     g_tela.pisca = std::max(0.0f, g_tela.pisca - dt);
 
-    comecar(win_w, win_h, escala_menu());
+    comecar(win_w, win_h, escala_construcao());
     opacidade(g_tela.abertura);
     ret(0, 0, vw(), vh(), kTinta, 0.70f);
     deg_h(0, 0, vw(), vh(), kTinta, 0.62f, 0.10f);
