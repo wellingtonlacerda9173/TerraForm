@@ -14,7 +14,7 @@ vec4 water_surface(vec3 world, vec2 p, float depth, float dist)
     vec2 slope = (w0.xy*0.30 + w1.xy*0.22)*calm*smoothstep(0.0, 0.5, depth);
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
 
-    float nv = max(dot(n, v), 0.02);
+    float nv = clamp(dot(n, v), 0.02, 1.0);
     float mirror = 0.02 + 0.98*pow(1.0 - nv, 5.0);
     vec3 r = reflect(-v, n);
     vec3 sky = mix(uFogColor, uSkyAmbient*vec3(0.62, 0.72, 0.85), sqrt(clamp(r.y, 0.0, 1.0)));

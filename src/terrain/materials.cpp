@@ -23,7 +23,7 @@ constexpr int kLayerCount = (int)std::size(kLayers);
 constexpr int kLayerSize = 1024, kNoiseSize = 512, kWaveSize = 256;
 
 // De extensões que a glad da raylib não declara; toda placa de OpenGL 3.3 em uso tem.
-constexpr unsigned kMaxAnisotropy = 0x84FE;
+constexpr unsigned kMaxAnisotropy = 0x84FE, kSrgbDxt1 = 0x8C4C, kBptc = 0x8E8C;
 
 uint32_t hash(uint32_t x, uint32_t y, uint32_t seed) {
     uint32_t h = x*374761393u ^ y*668265263u ^ seed*2246822519u;
@@ -130,6 +130,28 @@ unsigned make_waves() {
     return make_texture(kWaveSize, pixels);
 }
 
+// O mesmo atlas em blocos comprimidos, com os níveis já prontos. Em placa que divide a memória com o
+// processador, ler menos bytes é o que mais barateia o solo. Sem o formato, fica como estava.
+unsigned compress_atlas(unsigned source, unsigned format) {
+    std::vector<uint8_t> pixels((size_t)kLayerSize*kLayerSize*kLayerCount*4);
+    while (glGetError() != GL_NO_ERROR) {}
+    unsigned id = 0;
+    glGenTextures(1, &id);
+    int mip = 0;
+    for (int size = kLayerSize; size > 0; size /= 2, ++mip) {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, source);
+        glGetTexImage(GL_TEXTURE_2D_ARRAY, mip, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        glBindTexture(GL_TEXTURE_2D_ARRAY, id);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, mip, (int)format, size, size, kLayerCount, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    }
+    int compressed = 0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_COMPRESSED, &compressed);
+    const bool worked = glGetError() == GL_NO_ERROR && compressed;
+    if (!worked) log_line("formato comprimido 0x%X recusado: materiais do solo ficam por extenso", format);
+    glDeleteTextures(1, worked ? &source : &id);
+    return worked ? id : source;
+}
+
 unsigned make_atlas(const std::vector<Image>& images, bool color) {
     unsigned id = 0;
     glGenTextures(1, &id);
@@ -139,6 +161,8 @@ unsigned make_atlas(const std::vector<Image>& images, bool color) {
     for (int layer = 0; layer < kLayerCount; ++layer)
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, kLayerSize, kLayerSize, 1, GL_RGBA, GL_UNSIGNED_BYTE, images[(size_t)layer].data);
     glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    id = compress_atlas(id, color ? kSrgbDxt1 : kBptc);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, id);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameterf(GL_TEXTURE_2D_ARRAY, kMaxAnisotropy, 4.0f);     // chão visto rente: sem isto vira borrão
@@ -192,8 +216,17 @@ void Materials::unload() {
 }
 
 size_t Materials::bytes() const {
-    const size_t texels = (size_t)kLayerSize*kLayerSize*kLayerCount*2 + (size_t)kNoiseSize*kNoiseSize + (size_t)kWaveSize*kWaveSize;
-    return albedo ? texels*4*4/3 : 0;
+    if (!albedo) return 0;
+    size_t atlas = 0;
+    for (const unsigned id : {albedo, relief}) {
+        int compressed = 0, level = 0;
+        glBindTexture(GL_TEXTURE_2D_ARRAY, id);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_COMPRESSED, &compressed);
+        if (compressed) glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_COMPRESSED_IMAGE_SIZE, &level);
+        atlas += compressed ? (size_t)level : (size_t)kLayerSize*kLayerSize*kLayerCount*4;
+    }
+    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    return (atlas + ((size_t)kNoiseSize*kNoiseSize + (size_t)kWaveSize*kWaveSize)*4)*4/3;
 }
 
 void Materials::bind() const {

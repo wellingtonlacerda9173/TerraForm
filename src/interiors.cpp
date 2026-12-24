@@ -3,7 +3,7 @@
 #include "world.h"            // World, g_world, object_block_at
 #include "player_physics.h"   // g_player, teleport_player_to
 #include "camera.h"           // g_camera (orientacao coerente com a porta)
-#include "game_state.h"       // set_toast
+#include "ui/hud.h"
 #include "math_core.h"        // kPi, clamp01
 #include "terrain_surface.h"
 #include "modules_building.h" // g_build_slots, BuildSlotInfo
@@ -45,7 +45,7 @@ static constexpr float kNoDoor = -1000.0f;
 // livre acima da cabeca.
 const InteriorDef kInteriors[] = {
  // nome                x0   z0   x1   z1  ceil room  door_dx door_dz  face   ret_dx ret_dz  spawn_x spawn_z sface  exit_x exit_z  piso                slots plant
-  { "Saguao Central",  -12, -12,  12,  12, 16.0f, true,      0,      0, kNoDoor,     0,   0,       0,     0,   0.0f,     0,    0, Block::BaseFloor,   0, false },
+  { "Saguão Central",  -12, -12,  12,  12, 16.0f, true,      0,      0, kNoDoor,     0,   0,       0,     0,   0.0f,     0,    0, Block::BaseFloor,   0, false },
   { "Corredor Norte",   -3, -22,   3, -13,  9.0f, false,     0,      0, kNoDoor,     0,   0,       0,   -18,   0.0f,     0,  -18, Block::BaseFloor,   0, false },
   { "Corredor Sul",     -3,  13,   3,  22,  9.0f, false,     0,      0, kNoDoor,     0,   0,       0,    18,   0.0f,     0,   18, Block::BaseFloor,   0, false },
   { "Corredor Leste",   13,  -3,  22,   3,  9.0f, false,     0,      0, kNoDoor,     0,   0,      18,     0,   0.0f,    18,    0, Block::BaseFloor,   0, false },
@@ -56,9 +56,9 @@ const InteriorDef kInteriors[] = {
   // --- Ambientes com porta pro EXTERIOR. A escotilha externa fica sempre na parede OPOSTA a
   //     ligacao interna, entao entrar pela porta te deixa no fundo da sala olhando pra dentro dela.
   { "Eclusa",            -8,  23,   8,  34, 10.0f, true,     0,     32,    0.0f,     0,  35,       0,    31, 180.0f,     0,   33, Block::BaseFloor,   0, false },
-  { "Laboratorio",       23,  -9,  41,   9, 13.0f, true,    32,      0,   90.0f,    35,   0,      38,     0, 270.0f,    40,    0, Block::BaseFloor,   0, false },
+  { "Laboratório",       23,  -9,  41,   9, 13.0f, true,    32,      0,   90.0f,    35,   0,      38,     0, 270.0f,    40,    0, Block::BaseFloor,   0, false },
   { "Sala de Controle",  -9, -36,   9, -23, 13.0f, true,     0,    -32,  180.0f,     0, -35,       0,   -33,   0.0f,     0,  -35, Block::BaseFloor,   0, false },
-  { "Dormitorio",       -40,  -9, -23,   9,  9.0f, true,   -32,      0,  270.0f,   -35,   0,     -37,     0,  90.0f,   -39,    0, Block::BaseFloor,   0, false },
+  { "Dormitório",       -40,  -9, -23,   9,  9.0f, true,   -32,      0,  270.0f,   -35,   0,     -37,     0,  90.0f,   -39,    0, Block::BaseFloor,   0, false },
   { "Estufa",            15, -26,  33, -12, 14.0f, true,    18,    -13,    0.0f,    18, -10,      30,   -19, 270.0f,    32,  -19, Block::BaseFloor,   2, true  },
   { "Oficina",          -32,  12, -15,  26, 12.0f, true,   -18,     13,  180.0f,   -18,  10,     -29,    19,  90.0f,   -31,   19, Block::BaseFloor,   1, false },
 };
@@ -340,10 +340,9 @@ void interiors_update(bool interact) {
     if (!district_exists()) {
         float bdx = px - (float)g_base_x, bdz = pz - (float)g_base_y;
         if (bdx * bdx + bdz * bdz < 45.0f * 45.0f) {
-            std::snprintf(s_prompt, sizeof(s_prompt), "Base de save antigo - inicie um Novo Jogo");
+            std::snprintf(s_prompt, sizeof(s_prompt), "Mundo antigo: sem salas internas");
             s_has_prompt = true;
-            if (interact) set_toast("Esta base e' de um mundo antigo, sem os modulos internos. "
-                                    "Inicie um Novo Jogo.", 4.0f);
+            if (interact) ui::avisar("Mundo antigo: esta base não tem salas internas.");
         }
         return;
     }
@@ -360,7 +359,7 @@ void interiors_update(bool interact) {
             if (d2 < best_d2) { best_d2 = d2; best = i; }
         }
         if (best >= 0 && best_d2 > kDoorTrigger * kDoorTrigger) {
-            std::snprintf(s_prompt, sizeof(s_prompt), "%s a %dm - chegue na escotilha",
+            std::snprintf(s_prompt, sizeof(s_prompt), "%s a %d m",
                           kInteriors[best].name, (int)std::lround(std::sqrt(best_d2)));
             s_has_prompt = true;
         }
@@ -368,26 +367,26 @@ void interiors_update(bool interact) {
 
     int ext = interior_exterior_door_at(px, pz);
     if (ext >= 0) {
-        std::snprintf(s_prompt, sizeof(s_prompt), "[V] Entrar - %s", kInteriors[ext].name);
+        std::snprintf(s_prompt, sizeof(s_prompt), "V Entrar: %s", kInteriors[ext].name);
         s_has_prompt = true;
         if (interact) {
             const InteriorDef& d = kInteriors[ext];
             teleport_player_to(ox + d.spawn_x, oz + d.spawn_z);
             face_player(d.spawn_facing_deg);
-            set_toast(std::string(d.name), 2.0f);
+            ui::avisar(d.name);
         }
         return;
     }
 
     int inside = interior_exit_at(px, pz);
     if (inside >= 0) {
-        std::snprintf(s_prompt, sizeof(s_prompt), "[V] Sair - %s", kInteriors[inside].name);
+        std::snprintf(s_prompt, sizeof(s_prompt), "V Sair: %s", kInteriors[inside].name);
         s_has_prompt = true;
         if (interact) {
             const InteriorDef& d = kInteriors[inside];
             teleport_player_to(g_base_x + d.ret_dx, g_base_y + d.ret_dz);
             face_player(d.door_facing_deg);
-            set_toast("Exterior da base", 2.0f);
+            ui::avisar("Fora da base");
         }
     }
 }

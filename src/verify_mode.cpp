@@ -1,6 +1,7 @@
 #include "verify_mode.h"
 
 #include "app_options.h"
+#include "ui/hud.h"
 #include "game_clock.h"
 #include "game_state.h"
 #include "gfx/gfx.h"
@@ -106,8 +107,8 @@ void enter_world(const WorldSource& source) {
     }
 
     // Avisos de abertura e dicas de primeiro contato tampariam a cena que interessa.
-    g_toast_time = 0.0f;
-    g_onboarding = OnboardingState{true, true, true, true, true, true, true, true};
+    ui::hud_reiniciar();
+    g_onboarding = OnboardingState{true, true, true, true, true, true, true, true, true};
 }
 
 void simulate_step(const VerifyScene& scene) {
@@ -327,8 +328,8 @@ bool select_scenes(const AppOptions& options, std::vector<VerifyScene>& out) {
     return true;
 }
 
-// Uma pasta de dados so' desta verificacao. Os configs gravados por uma execucao anterior saem antes:
-// eles guardam os valores de fabrica daquela versao do jogo e ganhariam dos valores de fabrica atuais.
+// Uma pasta de dados so' desta verificacao. Os JSON que sobraram de uma execucao anterior saem antes,
+// senao a mesma cena dependeria do que foi salvo nela.
 bool use_isolated_data_dir(const std::string& out_dir) {
     const std::string data_dir = out_dir + "_dados_verificacao";
     if (!set_user_data_dir(data_dir)) return false;

@@ -1,6 +1,7 @@
 #include "world_slots.h"
 
 #include "raylib_platform.h"
+#include "ui/hud.h"
 #include "math_core.h"
 #include "game_state.h"
 #include "world.h"
@@ -22,16 +23,13 @@
 
 // Globais de main.cpp, por extern local - mesmo padrao que ui_menu.cpp/minimap.cpp/sky.cpp ja
 // usam pra estes mesmos simbolos (ver a nota no topo de ui_menu.cpp).
-extern std::vector<Alert> g_alerts;
 extern float g_day_time;
 extern std::vector<ShootingStar> g_shooting_stars;
 extern Vec2 g_cam_pos;
 extern float g_suit_integrity;
 
 // Definidos em main.cpp. Nao estao em nenhum header - clear_falling_meteors ja era extern-declarada
-// assim em save_load.cpp, e clear_alert_cooldowns segue o mesmo padrao.
 void clear_falling_meteors();
-void clear_alert_cooldowns();
 
 
 static std::optional<unsigned> g_fixed_world_seed;
@@ -69,7 +67,7 @@ void reset_transient_session_state() {
     g_particles.clear();
     g_shooting_stars.clear();
     g_construction_queue.clear();
-    g_alerts.clear();
+    ui::hud_reiniciar();
     g_collect_popups.clear();
     g_drops.clear();
 
@@ -85,7 +83,6 @@ void reset_transient_session_state() {
 
     // Cooldown de alerta: um aviso suprimido continuava suprimido no mundo novo, entao o jogador
     // podia perder a primeira ocorrencia de um aviso importante sem nenhuma razao visivel.
-    clear_alert_cooldowns();
 
     // Criaturas, projeteis, abates, claroes de impacto e marcas de queimado.
     reset_creature_state();
@@ -119,8 +116,7 @@ static void enter_fresh_world() {
     g_day_time = kDayLength * 0.25f;   // comeca de manha
 
     g_state = GameState::Playing;
-    show_tip("WASD para mover, Espaco para pular, ESC para pausar/configuracoes",
-             g_onboarding.shown_first_move);
+    show_tip("W A S D", "Andar. Espaço pula.", g_onboarding.shown_first_move);
 }
 
 void start_new_world(unsigned seed) {

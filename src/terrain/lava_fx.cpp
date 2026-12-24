@@ -51,8 +51,19 @@ struct Puff { Vector3 at; float size, turn, grey, alpha, depth; };
 
 }  // namespace
 
-void LavaFx::draw(const std::vector<const std::vector<LavaPoint>*>& blocks, Vector3 eye) {
-    if (blocks.empty()) return;
+Smoking smoking_share(const LavaBlocks& whole_world) {
+    int crater = 0, tip = 0;
+    for (const auto* points : whole_world) {
+        for (const LavaPoint& p : *points) {
+            crater += p.kind == LavaPoint::Crater;
+            tip += p.kind == LavaPoint::Tip;
+        }
+    }
+    return {std::min(0.12f, 22.0f/(float)std::max(crater, 1)), std::min(1.0f, 16.0f/(float)std::max(tip, 1))};
+}
+
+void LavaFx::draw(const LavaBlocks& visible, const Smoking& smoking, Vector3 eye) {
+    if (visible.empty()) return;
     if (!m_puff.id) m_puff = make_puff();
     const float time = (float)game_time();
     const Matrix view = rlGetMatrixModelview();
@@ -62,7 +73,7 @@ void LavaFx::draw(const std::vector<const std::vector<LavaPoint>*>& blocks, Vect
     puffs.clear();
     gfx::begin_glow();
     rlBegin(RL_QUADS);
-    for (const auto* points : blocks) {
+    for (const auto* points : visible) {
         for (const LavaPoint& p : *points) {
             const float hash = column_hash(p), away = Vector3Distance({p.x, p.y, p.z}, eye);
             if (hash > 0.80f && away < kEmberReach) {
@@ -77,9 +88,8 @@ void LavaFx::draw(const std::vector<const std::vector<LavaPoint>*>& blocks, Vect
                     rlVertex3f(v.x, v.y, v.z);
                 }
             }
-            // Na cratera, uma coluna a cada oito solta fumaça: mais que isso é uma parede cinza.
-            const bool crater = p.kind == LavaPoint::Crater && hash < 0.12f;
-            if ((!crater && p.kind != LavaPoint::Tip) || away > kSmokeReach) continue;
+            const bool crater = p.kind == LavaPoint::Crater;
+            if (p.kind == LavaPoint::Flow || hash >= (crater ? smoking.crater : smoking.tip) || away > kSmokeReach) continue;
             const int count = crater ? 6 : 3;
             const float plume = crater ? 1.0f : 0.35f;
             for (int i = 0; i < count; ++i) {

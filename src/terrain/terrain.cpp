@@ -9,6 +9,7 @@
 #include "terrain/rock_draw.h"
 #include "terrain/schedule.h"
 #include "terrain/workers.h"
+#include "ui/map_texture.h"
 #include "world.h"
 
 #include <algorithm>
@@ -43,19 +44,24 @@ void put(std::vector<int>& list, int block) { list.insert(std::lower_bound(list.
 void drop(std::vector<int>& list, int block) { list.erase(std::lower_bound(list.begin(), list.end(), block)); }
 
 // Faixas de um desenho múltiplo, uma por nível.
+// A malha distante guarda os blocos em ordem, e vizinhos de uma fileira saem num desenho só.
+constexpr int kRowBlocks = 8;
 struct Batch {
-    struct Block { float away; int base; };
-    std::vector<Block> blocks;
+    struct Run { float away; int base, blocks; };
+    std::vector<Run> runs;
     std::vector<int> counts, bases;
     std::vector<const void*> offsets;
 
     // De perto para longe: o morro da frente tapa o de trás antes de ele custar pixel.
     void prepare(int count, const void* offset) {
-        std::sort(blocks.begin(), blocks.end(), [](const Block& a, const Block& b) { return a.away < b.away; });
+        std::sort(runs.begin(), runs.end(), [](const Run& a, const Run& b) { return a.away < b.away; });
         bases.clear();
-        for (const Block& block : blocks) bases.push_back(block.base);
-        counts.assign(blocks.size(), count);
-        offsets.assign(blocks.size(), offset);
+        counts.clear();
+        for (const Run& run : runs) {
+            bases.push_back(run.base);
+            counts.push_back(run.blocks*count);
+        }
+        offsets.assign(runs.size(), offset);
     }
 };
 
@@ -105,7 +111,7 @@ private:
     template <class Draw> void each_copy(const Program& program, const Draw& draw);
     float away_from(const Cell& cell, float x, float z) const;
     Vec2 water_fade() const { return {0.72f*kRanges[m_quality].end[kFineLevels - 1], 0.96f*kRanges[m_quality].end[kFineLevels - 1]}; }
-    int level_of(const Cell& cell, float x, float z) const;
+    int level_of(float away, bool has_detail) const;
     float detail_radius() const { return kRanges[m_look.quality].end[kFineLevels - 1] + kAhead; }
 
     Workers m_workers;
@@ -114,6 +120,7 @@ private:
     std::vector<Cell> m_cells;
     std::vector<int> m_detailed;            // blocos com vaga na malha de perto
     std::vector<int> m_with_lava;
+    std::optional<Smoking> m_smoking;       // vazio: a lava mudou
     std::vector<int> m_free_slots;
     int m_slots = 0, m_quality = -1;
     Look m_look;
@@ -172,7 +179,8 @@ void Renderer::create_buffers() {
         const bool fine = level < kFineLevels;
         const Topology topology = make_topology(fine ? kFineCells : kFarCells, 1 << (fine ? level : level - kFineLevels));
         m_ranges[level] = {(int)indices.size(), (int)topology.indices.size(), topology.surface_count};
-        indices.insert(indices.end(), topology.indices.begin(), topology.indices.end());
+        for (int block = 0; block < (fine ? 1 : kRowBlocks); ++block)
+            for (const uint16_t index : topology.indices) indices.push_back((uint16_t)(index + block*kFarVertices));
     }
     glGenBuffers(1, &m_indices);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m_indices);
@@ -214,6 +222,7 @@ void Renderer::adopt(const World& world) {
     m_schedule.reset(world.w, world.h);
     for (Cell& cell : m_cells) upload_water(cell, {});
     m_with_lava.clear();
+    m_smoking.reset();
     m_cells.assign((size_t)m_schedule.count(), Cell{});
     m_rocks.resize(m_schedule.count());
     m_quality = -1;
@@ -367,6 +376,7 @@ void Renderer::accept(Result& result, Vec2 eye) {
         cell.low = std::min(cell.low, result.fine_ground.low);
         cell.high = std::max(cell.high, result.fine_ground.high);
     }
+    if (!cell.lava.empty() || !result.lava.empty()) m_smoking.reset();
     if (cell.lava.empty() != result.lava.empty()) {
         if (cell.lava.empty()) put(m_with_lava, result.block);
         else drop(m_with_lava, result.block);
@@ -430,16 +440,15 @@ float Renderer::away_from(const Cell& cell, float x, float z) const {
 }
 
 // Sem a malha de perto na placa, serve a distante.
-int Renderer::level_of(const Cell& cell, float x, float z) const {
-    const float away = away_from(cell, x, z);
-    int level = 0;
+int Renderer::level_of(float away, bool has_detail) const {
+    int level = has_detail ? 0 : kFineLevels;
     while (level < kLevels - 1 && away >= kRanges[m_quality].end[level]) ++level;
-    return cell.slot < 0 ? std::max(level, kFineLevels) : level;
+    return level;
 }
 
 void Renderer::select(const float (&copy)[4]) {
-    constexpr int kGroup = 8;                   // descarta de 256 em 256 m antes de olhar bloco a bloco
-    for (Batch& batch : m_batches) batch.blocks.clear();
+    constexpr int kGroup = kRowBlocks;          // descarta de 256 em 256 m antes de olhar bloco a bloco
+    for (Batch& batch : m_batches) batch.runs.clear();
     const int columns = m_schedule.columns(), rows = m_schedule.rows();
     for (int gz = 0; gz < rows; gz += kGroup) {
         for (int gx = 0; gx < columns; gx += kGroup) {
@@ -449,14 +458,26 @@ void Renderer::select(const float (&copy)[4]) {
             if (std::hypot(cx - m_eye.x, cz - m_eye.z) > kHorizon + reach) continue;
             if (!gfx::visible({cx, 100.0f, cz}, std::hypot(reach, 130.0f))) continue;
             for (int bz = gz; bz < std::min(gz + kGroup, rows); ++bz) {
+                int last_level = -1;            // do bloco à esquerda, se entrou no desenho
                 for (int bx = gx; bx < std::min(gx + kGroup, columns); ++bx) {
                     const int index = bz*columns + bx;
                     const Cell& cell = m_cells[(size_t)index];
                     const float x = ((float)bx + 0.5f)*(float)kBlockTiles*copy[0] + copy[2], z = ((float)bz + 0.5f)*(float)kBlockTiles*copy[1] + copy[3];
                     const float rise = 0.5f*(cell.high - cell.low);
-                    if (!gfx::visible({x, cell.low + rise, z}, std::sqrt(512.0f + rise*rise))) continue;
-                    const int level = level_of(cell, x, z);
-                    m_batches[level].blocks.push_back({away_from(cell, x, z), level < kFineLevels ? cell.slot*kFineVertices : index*kFarVertices});
+                    if (!gfx::visible({x, cell.low + rise, z}, std::sqrt(512.0f + rise*rise))) {
+                        last_level = -1;
+                        continue;
+                    }
+                    const float away = away_from(cell, x, z);
+                    const int level = level_of(away, cell.slot >= 0);
+                    std::vector<Batch::Run>& runs = m_batches[level].runs;
+                    if (level >= kFineLevels && level == last_level) {
+                        runs.back().away = std::min(runs.back().away, away);
+                        ++runs.back().blocks;
+                    } else {
+                        runs.push_back({away, level < kFineLevels ? cell.slot*kFineVertices : index*kFarVertices, 1});
+                    }
+                    last_level = level;
                 }
             }
         }
@@ -464,14 +485,19 @@ void Renderer::select(const float (&copy)[4]) {
 }
 
 void Renderer::draw_lava() {
-    static std::vector<const std::vector<LavaPoint>*> blocks;
+    static LavaBlocks blocks;
     blocks.clear();
+    if (!m_smoking) {
+        for (const int i : m_with_lava) blocks.push_back(&m_cells[(size_t)i].lava);
+        m_smoking = smoking_share(blocks);
+        blocks.clear();
+    }
     for (const int i : m_with_lava) {
         const Cell& cell = m_cells[(size_t)i];
         const Vector3 center{((float)(i%m_schedule.columns()) + 0.5f)*(float)kBlockTiles, cell.high, ((float)(i/m_schedule.columns()) + 0.5f)*(float)kBlockTiles};
         if (gfx::visible(center, 60.0f)) blocks.push_back(&cell.lava);      // com folga para a fumaça
     }
-    m_lava_fx.draw(blocks, m_eye);
+    m_lava_fx.draw(blocks, *m_smoking, m_eye);
 }
 
 // O mundo e, além de cada borda, a imagem dele no espelho: o planeta não acaba num precipício.
@@ -493,9 +519,10 @@ void Renderer::draw_ground(const Program& program, bool shadow) {
         select(copy);
         for (int level = 0; level < kLevels; ++level) {
             Batch& batch = m_batches[level];
-            if (batch.blocks.empty()) continue;
+            if (batch.runs.empty()) continue;
             const IndexRange& range = m_ranges[level];
-            const int count = shadow ? range.surface_count : range.count;
+            // Na sombra a saia não serve para nada; na malha distante ela fica entre um bloco e o seguinte.
+            const int count = shadow && level < kFineLevels ? range.surface_count : range.count;
             batch.prepare(count, (const void*)((size_t)range.first*sizeof(uint16_t)));
             const bool last = level == kLevels - 1;
             const float end = last ? 1e9f : kRanges[m_quality].end[level];
@@ -506,8 +533,10 @@ void Renderer::draw_ground(const Program& program, bool shadow) {
             glMultiDrawElementsBaseVertex(GL_TRIANGLES, batch.counts.data(), GL_UNSIGNED_SHORT, batch.offsets.data(), (GLsizei)batch.bases.size(),
                                           batch.bases.data());
             if (shadow) continue;
-            stats.drawn += (int)batch.bases.size();
-            stats.triangles += (int)batch.bases.size()*count/3;
+            for (const Batch::Run& run : batch.runs) {
+                stats.drawn += run.blocks;
+                stats.triangles += run.blocks*count/3;
+            }
         }
     });
 }
@@ -606,5 +635,6 @@ const Stats& stats() {
 
 // Contrato com World (declarada em world.h): toda mudança de solo, altura ou pilha passa por aqui.
 void terrain_mesh_mark_dirty(int tile_x, int tile_z) {
+    ui::mapa_textura_marcar(tile_x, tile_z);
     if (terrain::s_renderer) terrain::s_renderer->mark_dirty(tile_x, tile_z);
 }

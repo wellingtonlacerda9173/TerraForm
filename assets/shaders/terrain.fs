@@ -8,6 +8,7 @@ in vec3 fragOffset;
 in vec3 fragNormal;
 in float fragOpen;
 in vec2 fragMap;
+in vec2 fragRegion;
 uniform sampler2DArray albedoMap;
 uniform sampler2DArray reliefMap;       // normal em x e y, rugosidade, altura
 uniform sampler2D surfaceMap;           // normal em x e z, céu aberto, água
@@ -107,6 +108,20 @@ float lava_heat(vec2 p, vec2 downhill)
     return heat;
 }
 
+// Os dois maiores pesos, e o terceiro: descontado, quando ele ultrapassa o segundo os dois valem zero.
+int first = 0, second = 0;
+float w1 = 0.0, w2 = 0.0, w3 = 0.0;
+
+void rank(int layer, float w)
+{
+    bool top = w > w1, next = w > w2;
+    w3 = next ? w2 : max(w3, w);
+    second = top ? first : next ? layer : second;
+    w2 = top ? w1 : next ? w : w2;
+    first = top ? layer : first;
+    w1 = top ? w : w1;
+}
+
 int floor_at(ivec2 q) { return int(texelFetch(floorMap, clamp(q, ivec2(0), textureSize(floorMap, 0) - 1), 0).r*255.0 + 0.5); }
 
 void main()
@@ -116,7 +131,7 @@ void main()
     if (fog_amount(world) > 0.996) { finalColor = vec4(uFogColor, 1.0); return; }
 
     vec2 p = fragMap, size = vec2(textureSize(surfaceMap, 0));
-    vec4 grain = texture(noiseMap, p/23.0), broad = texture(noiseMap, p/190.0 + 0.21), region = texture(noiseMap, p/1430.0 + 0.6);
+    vec4 grain = texture(noiseMap, p/23.0), broad = texture(noiseMap, p/190.0 + 0.21);
     vec4 crumbs = dist < 150.0 ? texture(noiseMap, p/5.1 + 0.47) : vec4(0.5);
     // A fronteira entre solos segue o ruído, nunca a grade das colunas.
     vec2 stray = (grain.rg - 0.5)*3.4 + (crumbs.rg - 0.5)*1.1;
@@ -141,27 +156,16 @@ void main()
     float alive = bare*smoothstep(0.0, 0.3, uThaw*1.25 - 0.75*broad.g - 0.25*grain.r);
     float dry = bare - alive;
     float stony = smoothstep(0.50, 0.72, 0.62*broad.b + 0.38*grain.g), pale = smoothstep(0.60, 0.80, 0.7*broad.r + 0.3*grain.r);
-    float w[10];
-    w[REGOLITH] = dry*(1.0 - 0.80*stony)*(1.0 - 0.85*pale);
-    w[GRAVEL] = dry*0.80*stony*(1.0 - pale) + 0.25*a.g;
-    w[SAND] = a.r + dry*0.85*pale;
-    w[DIRT] = alive*0.55 + 0.25*b.g*(1.0 - uThaw);
-    w[MUD] = b.b + alive*0.45;
-    w[ROCK] = a.g*0.75;
-    w[SNOW] = a.b*(1.0 - smoothstep(0.55, 1.1, uThaw + 0.4*grain.r)*0.45);
-    w[ICE] = a.a;
-    w[BASALT] = b.r + b.a;
-    w[GRASS] = b.g;
-
-    // Os dois maiores, descontado o terceiro: quando ele ultrapassa o segundo, os dois valem zero.
-    int first = 0, second = 0;
-    float w1 = -1.0, w2 = -1.0, w3 = 0.0;
-    for (int i = 0; i < 10; i++)
-    {
-        if (w[i] > w1) { w3 = max(w2, 0.0); w2 = w1; second = first; w1 = w[i]; first = i; }
-        else if (w[i] > w2) { w3 = max(w2, 0.0); w2 = w[i]; second = i; }
-        else w3 = max(w3, w[i]);
-    }
+    rank(REGOLITH, dry*(1.0 - 0.80*stony)*(1.0 - 0.85*pale));
+    rank(GRAVEL, dry*0.80*stony*(1.0 - pale) + 0.25*a.g);
+    rank(SAND, a.r + dry*0.85*pale);
+    rank(DIRT, alive*0.55 + 0.25*b.g*(1.0 - uThaw));
+    rank(MUD, b.b + alive*0.45);
+    rank(ROCK, a.g*0.75);
+    rank(SNOW, a.b*(1.0 - smoothstep(0.55, 1.1, uThaw + 0.4*grain.r)*0.45));
+    rank(ICE, a.a);
+    rank(BASALT, b.r + b.a);
+    rank(GRASS, b.g);
 
     float frozen = a.a*(1.0 - b.a), wall = cliff*(1.0 - b.a)*(1.0 - 0.8*a.a);
     place_material(p, dist, crumbs.r*0.6 + grain.r*0.4);
@@ -220,10 +224,10 @@ void main()
 
     // ---- Tom ----
     // Variação em dezenas e em centenas de metros, para o campo aberto não ser uma cor só.
-    float tone = mix(0.52, 1.18, smoothstep(0.15, 0.85, 0.55*broad.g + 0.45*region.r))*mix(0.88, 1.10, grain.g);
-    vec3 warm = mix(vec3(0.74, 0.55, 0.46), vec3(0.68, 0.64, 0.62), region.g*0.65 + broad.b*0.35);
+    float tone = mix(0.52, 1.18, smoothstep(0.15, 0.85, 0.55*broad.g + 0.45*fragRegion.r))*mix(0.88, 1.10, grain.g);
+    vec3 warm = mix(vec3(0.74, 0.55, 0.46), vec3(0.68, 0.64, 0.62), fragRegion.g*0.65 + broad.b*0.35);
     warm *= mix(vec3(1.0), vec3(1.22, 1.30, 1.42), a.r);     // areia clara
-    float mineral = 1.0 - max(a.b, a.a);        // neve e gelo não têm cor de poeira
+    float mineral = 1.0 - max(max(a.b, a.a), 0.85*b.g);     // neve, gelo e grama não têm cor de poeira
     m.albedo *= mix(vec3(1.0), tone*warm, mineral);
 
     Surface s;

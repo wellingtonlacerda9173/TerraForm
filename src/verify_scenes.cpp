@@ -11,9 +11,13 @@
 #include "modules_building.h"
 #include "objectives.h"
 #include "player_physics.h"
+#include "ui/hud.h"
+#include "ui/ui_theme.h"
 #include "ui_menu.h"
 #include "player_visual.h"
 #include "terrain_surface.h"
+#include "minimap.h"
+#include "ui/map_screen.h"
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
 #include "verify_places.h"
 #include "world.h"
@@ -29,7 +33,9 @@ extern float g_temperature, g_co2_level, g_atmosphere;
 extern TerraPhase g_phase;
 extern int g_base_x, g_base_y;
 extern bool g_show_build_menu;
+extern int g_build_menu_selection;
 extern MiniMapRuntime g_minimap;
+extern UnlockProgress g_unlocks;
 
 namespace {
 
@@ -291,7 +297,6 @@ void prepare_terraformed() {
 
     stage(find_viewpoint(lake, {10.0f, 40.0f, 2}), 14.0f, 6.0f);
     set_time_of_day(0.5f);
-    g_toast_time = 0.0f;
 }
 
 // ============= Personagem e criaturas =============
@@ -308,6 +313,8 @@ void prepare_jetpack() {
 }
 
 void hold_jetpack() { simulate_key(KEY_SPACE, true); }
+
+void hold_pulse() { simulate_key(KEY_Q, true); }
 
 bool jetpack_burning() { return g_player.jetpack_active; }
 
@@ -437,14 +444,47 @@ bool swimming() { return g_physics.in_water; }
 
 // ============= Telas =============
 
+void prepare_dial_critical() {
+    prepare_base_day();
+    g_player_oxygen = 9.0f;
+    add_waypoint((int)g_player.pos.x + 30, (int)g_player.pos.y + 25);
+}
+
 void prepare_world_map() {
     furnish_base();
     g_minimap.world_map_open = true;
+    g_minimap.world_zoom = 4.0f;
+    const int x = (int)g_player.pos.x, y = (int)g_player.pos.y;
+    g_minimap.world_pan_x = g_player.pos.x;
+    g_minimap.world_pan_y = g_player.pos.y + 20.0f;
+    add_waypoint(x - 20, y + 110);
+    ui::locais_do_mapa() = {{x + 260, y - 30, "missao_principal", "Posto Vésper", true},
+                            {x - 150, y - 60, "destroco", "Aurora"},
+                            {x + 70, y - 110, "antena", "Antena"},
+                            {x - 110, y + 10, "registro", ""}};
+}
+
+void prepare_world_map_far() {
+    prepare_world_map();
+    g_minimap.world_zoom = 1.0f;
+}
+
+void prepare_world_map_near() {
+    prepare_world_map();
+    g_minimap.world_zoom = 16.0f;
 }
 
 void prepare_build_menu() {
     prepare_base_day();
     g_show_build_menu = true;
+    g_build_menu_selection = 2;   // gerador de oxigenio, faltando gelo
+    g_unlocks.o2_generator_unlocked = true;
+    g_unlocks.water_extractor_unlocked = true;
+    g_inventory[(int)Block::Iron] = 86;
+    g_inventory[(int)Block::Copper] = 31;
+    g_inventory[(int)Block::Ice] = 34;
+    g_construction_queue.push_back({Block::WaterExtractor, 0, 14.0f, 25.0f, true});
+    g_build_slots.push_back({g_base_x + 38, g_base_y, Block::Air, "Slot"});
 }
 
 void prepare_pause() {
@@ -488,6 +528,54 @@ void prepare_death() {
     g_state = GameState::Dead;
 }
 
+// ============= HUD da campanha (dados de exemplo das maquetes) =============
+
+void prepare_hud_radio() {
+    prepare_base_day();
+    ui::campanha_radio({"Dra. Helena Prado", ui::kHelena,
+                        "…alguém na escuta? Aqui é Helena Prado, do Posto Vésper. Por favor, não desligue a antena."});
+}
+
+void prepare_hud_anuncio() {
+    prepare_base_day();
+    ui::campanha_anuncio({"Missão concluída", "Voz no ruído", "O mapa agora mostra os locais ao redor.",
+                          {{"mapa", "Mapa atualizado"}, {"componentes", "6 Componentes"}, {"radio", "Novo contato: Helena"}},
+                          true});
+}
+
+void prepare_hud_escolha() {
+    prepare_base_day();
+    const ui::Escolha escolha{"Helena quer voltar pelos dados do laboratório. O cerco está fechando.",
+                              {"Buscar os dados", "Partir agora"},
+                              {"Mais um ataque, mais 4 componentes", "Caminho livre até a base"}, 0, 0.62f};
+    ui::campanha_escolha(&escolha);
+}
+
+void prepare_hud_cena() {
+    prepare_base_day();
+    const ui::Cinema cena{"Comando, aqui é LIA. Perdi contato com a Aurora às quatro e doze.", 0.4f};
+    ui::campanha_cinema(&cena);
+}
+
+void prepare_hud_chefe() {
+    prepare_combat();
+    const ui::Chefe chefe{"O Guardião", 0.54f, 2};
+    ui::campanha_chefe(&chefe);
+    ui::campanha_radio({"LIA", ui::kLume, "O núcleo abre quando ele carrega. Espere e atire."});
+}
+
+void prepare_hud_ondas() {
+    prepare_combat();
+    const ui::Ondas ondas{2, 3, 7, 0.61f};
+    ui::campanha_ondas(&ondas);
+}
+
+void prepare_hud_rover() {
+    prepare_base_day();
+    const ui::PainelRover rover{38, 62, 88, 5.8f, true};
+    ui::campanha_rover(&rover);
+}
+
 }  // namespace
 
 const std::vector<VerifyScene>& verify_scenes() {
@@ -523,7 +611,10 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"margem_do_lago",             "a linha d'agua, de perto",                              prepare_lake_shore},
         {"percurso_a_pe",              "200 m em linha reta pelo chao",                         prepare_walk_far, travel_on_foot, nullptr, 75, true, kTravelFrames},
         {"percurso_voando",            "200 m em linha reta a 40 m de altura",                  prepare_fly_far, travel_flying, nullptr, 75, true, kTravelFrames},
+        {"mostrador_critico",          "mostrador com oxigenio critico",                        prepare_dial_critical, nullptr, nullptr, 3},
         {"mapa_mundi",                 "mapa-mundi aberto (tecla M)",                           prepare_world_map, nullptr, nullptr, 3},
+        {"mapa_1x",                    "mapa-mundi com o mundo inteiro",                        prepare_world_map_far, nullptr, nullptr, 3},
+        {"mapa_16x",                   "mapa-mundi no zoom maximo",                             prepare_world_map_near, nullptr, nullptr, 3},
         {"menu_construcao",            "menu de construcao (Tab)",                              prepare_build_menu},
         {"pausa",                      "menu de pausa (ESC)",                                   prepare_pause, nullptr, nullptr, 75},
         {"configuracoes",              "tela de configuracoes",                                 prepare_settings, nullptr, nullptr, 75},
@@ -536,6 +627,14 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"configuracoes_video",        "configuracoes, aba Video",                              prepare_settings_video, nullptr, nullptr, 75},
         {"configuracoes_audio",        "configuracoes, aba Audio",                              prepare_settings_audio, nullptr, nullptr, 75},
         {"configuracoes_controles",    "configuracoes, aba Controles",                          prepare_settings_controls, nullptr, nullptr, 75},
+        {"hud_radio",                  "HUD: fala de radio com legenda",                        prepare_hud_radio, nullptr, nullptr, 180},
+        {"hud_anuncio",                "HUD: anuncio de missao concluida",                      prepare_hud_anuncio, nullptr, nullptr, 75},
+        {"hud_escolha",                "HUD: escolha com duas opcoes",                          prepare_hud_escolha, nullptr, nullptr, 60},
+        {"hud_cena",                   "HUD: cena com barras e legenda",                        prepare_hud_cena, nullptr, nullptr, 30},
+        {"hud_chefe",                  "HUD: barra do chefe em combate",                        prepare_hud_chefe, shoot_first_creature, just_fired},
+        {"hud_ondas",                  "HUD: ondas em combate",                                 prepare_hud_ondas, shoot_first_creature, just_fired},
+        {"hud_pulso",                  "HUD: pulso aberto (tecla Q)",                           prepare_base_day, hold_pulse, nullptr, 60},
+        {"hud_rover",                  "HUD: painel do rover",                                  prepare_hud_rover},
     };
     return scenes;
 }

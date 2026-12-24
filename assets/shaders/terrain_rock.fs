@@ -51,7 +51,7 @@ void main()
     // pixel, e a mancha média conserva a cor.
     float far = smoothstep(25.0, 90.0, length(fragOffset));
     float vein = 1.0 - smoothstep(0.05, 0.17, grain.a), pocket = smoothstep(0.50, 0.68, grain.r + 0.25*(patches.g - 0.5));
-    float rich = fragAmount.x*mix(max(vein, pocket), 0.50, 0.6*far);
+    float rich = fragAmount.x*mix(max(vein, pocket), 0.20 + 0.60*smoothstep(0.35, 0.65, patches.r), 0.7*far);
 
     if (fragOre == COAL)
     {
@@ -61,8 +61,8 @@ void main()
     }
     else if (fragOre == IRON)
     {
-        c = mix(c, c*vec3(1.05, 0.66, 0.52), 0.8*fragAmount.x);
-        c = mix(c, mix(vec3(0.145, 0.040, 0.018), vec3(0.330, 0.115, 0.038), grain.b), rich);
+        c = mix(c, c*vec3(0.95, 0.68, 0.57), 0.8*fragAmount.x);
+        c = mix(c, mix(vec3(0.120, 0.040, 0.021), vec3(0.290, 0.112, 0.045), grain.b), rich);
         s.roughness = mix(s.roughness, 0.85, rich);
     }
     else if (fragOre == COPPER)
@@ -92,7 +92,7 @@ void main()
 
     if (fragAmount.y > 0.5)     // ponta de cristal: vidro colorido, claro onde é fino e na aresta
     {
-        float up = fragAmount.z, rim = pow(1.0 - max(dot(n, v), 0.0), 2.5);
+        float up = fragAmount.z, rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5);
         vec3 deep = mix(vec3(0.030, 0.130, 0.260), vec3(0.200, 0.520, 0.640), up);
         c = deep*(0.75 + 0.5*grain.r);
         s.normal = normalize(n + bend*0.12);
@@ -105,7 +105,7 @@ void main()
     {
         // Poeira nos topos e junto do chão: a rocha pertence ao lugar.
         float dust = clamp(smoothstep(0.55, 0.95, s.normal.y)*(0.30 + 0.5*patches.r) + (1.0 - smoothstep(0.10, 0.42, fragAmount.z)), 0.0, 1.0);
-        vec3 soil = texture(albedoMap, vec3(py/3.4, 0)).rgb*vec3(0.66, 0.53, 0.47);
+        vec3 soil = texture(albedoMap, vec3(py/3.4, 0)).rgb*vec3(0.60, 0.52, 0.48);
         c = mix(c, soil, dust*(1.0 - 0.45*rich));
         s.roughness = mix(s.roughness, 0.95, dust);
         s.metallic *= 1.0 - dust;

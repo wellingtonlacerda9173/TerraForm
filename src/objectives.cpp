@@ -1,4 +1,5 @@
 #include "objectives.h"
+#include "ui/hud.h"
 
 #include "game_state.h"
 #include "modules_building.h"    // Module, g_modules (UpgradeThreeModules)
@@ -17,30 +18,26 @@ extern bool g_victory;
 extern TerraPhase g_phase;
 
 static const ObjectiveDef kObjectives[kObjectiveCount] = {
-    {"Restabelecer energia", "Construa um Painel Solar ou Gerador de Energia.", Block::SolarPanel},
-    {"Encontrar agua", "Construa um Extrator de Agua.", Block::WaterExtractor},
-    {"Respirar", "Construa um Gerador de Oxigenio.", Block::OxygenGenerator},
-    {"Ampliar a rede", "Mantenha dois modulos de energia na base.", Block::SolarPanel},
-    {"Energia continua", "Construa um Gerador de Energia para sustentar a colonia.", Block::EnergyGenerator},
-    {"Semear a colonia", "Construa uma Estufa e mantenha-a produzindo (precisa de agua e energia).", Block::Greenhouse},
-    {"Manutencao", "Construa uma Oficina para manter os modulos em funcionamento.", Block::Workshop},
-    {"Abrigo", "Construa um Habitat para a colonia.", Block::Habitat},
-    {"Despertar o planeta", "Construa a Fabrica de CO2 e o Terraformer Beacon, e alcance a fase Degelo.", Block::CO2Factory},
-    {"Terraformar Marte", "Alcance a fase Terraformado com 6 tipos de modulo construidos.", Block::Air},
+    {"Restabelecer energia", "Construa um Painel solar ou Gerador de energia", Block::SolarPanel},
+    {"Encontrar água", "Construa um Extrator de água", Block::WaterExtractor},
+    {"Respirar", "Construa um Gerador de oxigênio", Block::OxygenGenerator},
+    {"Ampliar a rede", "Mantenha dois módulos de energia", Block::SolarPanel},
+    {"Energia contínua", "Construa um Gerador de energia", Block::EnergyGenerator},
+    {"Semear a colônia", "Construa uma Estufa (água e energia)", Block::Greenhouse},
+    {"Manutenção", "Construa uma Oficina", Block::Workshop},
+    {"Abrigo", "Construa um Habitat", Block::Habitat},
+    {"Despertar o planeta", "Fábrica de CO₂, Terraformador e Degelo", Block::CO2Factory},
+    {"Terraformar Marte", "Termine de terraformar com 6 tipos de módulo", Block::Air},
     // Trilho de legado (pos-vitoria) - ver comentario em objectives.h.
-    {"Expansao climatica", "Construa tres Terraformadores.", Block::TerraformerBeacon},
-    {"Aprimorar a colonia", "Aprimore (tecla R) pelo menos 3 modulos.", Block::Air},
-    {"Refinar um legado", "Produza 20 unidades de Liga Refinada (tecla G, mirando uma Oficina).", Block::Air},
+    {"Expansão climática", "Construa três Terraformadores", Block::TerraformerBeacon},
+    {"Aprimorar a colônia", "Aprimore 3 módulos (tecla R)", Block::Air},
+    {"Refinar um legado", "Produza 20 de Liga refinada (tecla G)", Block::Air},
 };
 
 static int g_current = 0;
 static std::array<bool, kBlockTypeCount> g_ever_built = {};
-static float g_victory_celebration = 0.0f;
-static float g_legacy_celebration = 0.0f;
 SESSION_STATE(g_current);
 SESSION_STATE(g_ever_built);
-SESSION_STATE(g_victory_celebration);
-SESSION_STATE(g_legacy_celebration);
 
 const ObjectiveDef& objective_def(int index) {
     index = std::clamp(index, 0, kObjectiveCount - 1);
@@ -63,12 +60,7 @@ void notify_module_built(Block type) {
 void reset_objectives() {
     g_current = 0;
     g_ever_built.fill(false);
-    g_victory_celebration = 0.0f;
-    g_legacy_celebration = 0.0f;
 }
-
-float objectives_victory_celebration_remaining() { return g_victory_celebration; }
-float objectives_legacy_celebration_remaining() { return g_legacy_celebration; }
 
 const bool* objectives_ever_built_snapshot() { return g_ever_built.data(); }
 
@@ -79,8 +71,6 @@ void objectives_load_state(int current_index, const bool* ever_built, int ever_b
         int n = std::min(ever_built_count, (int)kBlockTypeCount);
         for (int i = 0; i < n; ++i) g_ever_built[(size_t)i] = ever_built[i];
     }
-    g_victory_celebration = 0.0f;
-    g_legacy_celebration = 0.0f;
 }
 
 // Quantos TIPOS DISTINTOS de modulo o jogador ja construiu ao menos uma vez. Deriva de g_ever_built,
@@ -181,27 +171,18 @@ std::string objective_progress_string(int index) {
 }
 
 void update_objectives(float dt) {
-    if (g_victory_celebration > 0.0f) {
-        g_victory_celebration = std::max(0.0f, g_victory_celebration - dt);
-    }
-    if (g_legacy_celebration > 0.0f) {
-        g_legacy_celebration = std::max(0.0f, g_legacy_celebration - dt);
-    }
-
     if (g_current >= kObjectiveCount) return;
     if (!check_objective(g_current)) return;
 
-    show_unlock_popup("Objetivo concluido!", kObjectives[g_current].title);
+    ui::campanha_anuncio({"Missão concluída", kObjectives[g_current].title, "", {}, true});
     ++g_current;
 
     if (g_current == kMainObjectiveCount) {
         g_victory = true;
-        g_victory_celebration = 8.0f;
-        set_toast("Marte terraformado! Voce venceu!", 6.0f);
+        ui::campanha_anuncio({"Fim de jogo", "Marte terraformado", "Você venceu.", {}, true});
     }
 
     if (g_current == kObjectiveCount) {
-        g_legacy_celebration = 6.0f;
-        set_toast("Legado completo! A colonia prospera muito alem da terraformacao.", 6.0f);
+        ui::campanha_anuncio({"Legado completo", "A colônia prospera", "Muito além da terraformação.", {}, true});
     }
 }
