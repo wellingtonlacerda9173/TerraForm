@@ -14,6 +14,7 @@
 #include "raymath.h"
 #include "render_primitives.h"
 #include "session_state.h"
+#include "terrain_surface.h"
 #include "world.h"
 
 extern PlayerVisualConfig g_player_visual_cfg;
@@ -45,7 +46,7 @@ Vector3 to_vector3(const Vec3& v) { return {v.x, v.y, v.z}; }
 float ground_height(float x, float z) {
     const int tx = world_to_tile(x), tz = world_to_tile(z);
     if (!g_world || !g_world->in_bounds(tx, tz)) return g_player.ground_height;
-    return stack_top_height_at(*g_world, tx, tz);
+    return terrain_support_y(*g_world, x, z);
 }
 
 Vector3 body_position() {

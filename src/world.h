@@ -125,6 +125,7 @@ struct World {
         if (sh >= kMaxStackExtra) return false;
         stack_blocks[col * (size_t)kMaxStackExtra + (size_t)sh] = b;
         stack_height[col] = (uint8_t)(sh + 1);
+        terrain_mesh_mark_dirty(x, y);
         return true;
     }
 
@@ -135,6 +136,7 @@ struct World {
         if (sh <= 0) return false;
         stack_blocks[col * (size_t)kMaxStackExtra + (size_t)(sh - 1)] = Block::Air;
         stack_height[col] = (uint8_t)(sh - 1);
+        terrain_mesh_mark_dirty(x, y);
         return true;
     }
 
@@ -167,13 +169,7 @@ float get_block_height(Block b);
 
 Block surface_block_at(const World& world, int tx, int tz);
 Block object_block_at(const World& world, int tx, int tz);
-float surface_height_at(const World& world, int tx, int tz);
-
-// Altura/bloco efetivo da coluna INCLUINDO blocos empilhados pelo jogador (ver
-// World::kMaxStackExtra acima) - usado no lugar de surface_height_at/object_block_at
-// sempre que "o que ha nessa coluna, contando construcoes" importa (fisica do jogador,
-// colisao de camera, mira/colocacao, pouso de item derrubado).
-float stack_top_height_at(const World& world, int tx, int tz);
+// Bloco efetivo do topo da coluna, contando o que o jogador empilhou. A altura vem de terrain_surface.h.
 Block stack_top_block_at(const World& world, int tx, int tz);
 
 bool is_mineable(Block b);

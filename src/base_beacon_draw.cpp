@@ -4,6 +4,7 @@
 #include "math_core.h"
 #include "player_physics.h"     // g_player
 #include "render_primitives.h"
+#include "terrain_surface.h"
 #include "world.h"
 
 #include <algorithm>
@@ -21,7 +22,7 @@ void base_beacon_draw(gfx::Pass pass) {
     if (intensity <= 0.01f) return;
 
     const float pulse = 0.5f + 0.5f * std::sin(g_day_time * g_base_cfg.beacon_pulse_speed);
-    const float ground = (float)g_world->height_at(g_base_x, g_base_y) * kHeightScale;
+    const float ground = terrain_surface_y(*g_world, (float)g_base_x, (float)g_base_y);
     gfx::begin_glow();
     render_light_column_3d({(float)g_base_x + 0.5f, ground, (float)g_base_y + 0.5f}, g_base_cfg.beacon_height, 0.2f,
                            1.5f * (0.6f + 0.4f * pulse), 0.3f, 0.8f, 1.0f, intensity * pulse * g_base_cfg.beacon_alpha);

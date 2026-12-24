@@ -4,6 +4,7 @@
 #include "config_types.h"       // MapWaypoint, MiniMapRuntime
 #include "player_physics.h"     // g_player
 #include "render_primitives.h"
+#include "terrain_surface.h"
 #include "world.h"
 
 #include <algorithm>
@@ -26,7 +27,8 @@ void waypoint_beam_draw(gfx::Pass pass) {
     if (distance > 400.0f || near_fade <= 0.01f) return;
 
     const float pulse = 0.55f + 0.45f * std::sin(g_day_time * 2.2f);
-    const float ground = (float)g_world->height_at(active->x, active->y) * kHeightScale;
+    float ground = terrain_surface_y(*g_world, (float)active->x, (float)active->y), water = 0.0f;
+    if (terrain_water_level(*g_world, (float)active->x, (float)active->y, water)) ground = std::max(ground, water);
     gfx::begin_glow();
     render_light_column_3d({(float)active->x + 0.5f, ground, (float)active->y + 0.5f}, 55.0f, 0.32f, 1.6f + 0.5f * pulse,
                            active->r, active->g, active->b, near_fade * (0.35f + 0.35f * pulse));

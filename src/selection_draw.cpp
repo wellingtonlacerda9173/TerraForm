@@ -4,6 +4,7 @@
 #include "math_core.h"          // kHeightScale, DEBUG_DRAW_COLLISIONS
 #include "player_physics.h"
 #include "render_primitives.h"
+#include "terrain_surface.h"
 #include "textures.h"
 #include "world.h"
 
@@ -25,7 +26,8 @@ bool is_player_tile(int tx, int tz) {
 // Altura em que uma marca pousa sobre o tile.
 float mark_height(int tx, int tz) {
     const Block block = g_world->get(tx, tz);
-    const float base_y = (float)g_world->height_at(tx, tz) * kHeightScale;
+    float base_y = terrain_grid_y(*g_world, 2 * tx, 2 * tz);
+    if (block == Block::Water) terrain_water_level(*g_world, (float)tx, (float)tz, base_y);
     if (block == Block::Leaves) return base_y + 0.60f;
     if (block == Block::Water) return base_y - 0.18f;
     if (block == Block::Air || is_ground_like(block)) return base_y + 0.01f;

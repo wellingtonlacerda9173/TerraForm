@@ -10,6 +10,7 @@
 #include "player_physics.h"
 #include "raylib_platform.h"
 #include "session_state.h"
+#include "terrain_surface.h"
 #include "ui_hud.h"                 // g_hud_pointer_over_button
 #include "world.h"
 
@@ -44,6 +45,16 @@ Vec3 shoulder(const Vec3& pivot, const Vec3& forward) {
     return vec3_add(vec3_add(pivot, vec3_scale(right_of(forward), kSide)), {0.0f, kLift, 0.0f});
 }
 
+// Verdadeiro se o ponto está a menos de `margin` do chão, da água ou de uma construção.
+bool blocked(const Vec3& p, float margin) {
+    const int tx = world_to_tile(p.x), tz = world_to_tile(p.z);
+    if (!g_world->in_bounds(tx, tz)) return true;
+    // O teto da coluna descarta quase todo o raio sem calcular a superfície.
+    const float above = get_block_height(object_block_at(*g_world, tx, tz)) + (float)g_world->stack_height_at(tx, tz);
+    if (p.y > terrain_ceiling_y(*g_world, tx, tz) + above + margin) return false;
+    return p.y <= terrain_rest_y(*g_world, p.x, p.z) + margin;
+}
+
 // O mais longe que dá para ir de `from` em direção a `to` sem entrar no chão nem em construção.
 Vec3 clear_way(const Vec3& from, const Vec3& to) {
     if (!g_world) return to;
@@ -51,8 +62,7 @@ Vec3 clear_way(const Vec3& from, const Vec3& to) {
     constexpr float kMargin = 0.18f;
     for (int i = 1; i <= kSamples; ++i) {
         const Vec3 p = vec3_add(from, vec3_scale(vec3_sub(to, from), (float)i/(float)kSamples));
-        const int tx = world_to_tile(p.x), tz = world_to_tile(p.z);
-        if (!g_world->in_bounds(tx, tz) || p.y < stack_top_height_at(*g_world, tx, tz) + kMargin)
+        if (blocked(p, kMargin))
             return vec3_add(from, vec3_scale(vec3_sub(to, from), (float)(i - 1)/(float)kSamples));
     }
     return to;
@@ -103,8 +113,7 @@ Vec3 aim_point() {
     }
     for (float t = kStep; g_world && t < reach; t += kStep) {
         const Vec3 p = vec3_add(eye, vec3_scale(ray, t));
-        const int tx = world_to_tile(p.x), tz = world_to_tile(p.z);
-        if (!g_world->in_bounds(tx, tz) || p.y <= stack_top_height_at(*g_world, tx, tz)) reach = t;
+        if (blocked(p, 0.0f)) reach = t;
     }
     return vec3_add(eye, vec3_scale(ray, reach));
 }

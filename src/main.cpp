@@ -987,7 +987,7 @@ static void lava_fx_draw(gfx::Pass pass) {
         const float h = std::sin((float)t.x * 12.9898f + (float)t.y * 78.233f) * 43758.5453f;
         return h - std::floor(h);
     };
-    auto top_of = [](LavaTile t) { return (float)g_world->height_at(t.x, t.y) * kHeightScale + 0.01f; };
+    auto top_of = [](LavaTile t) { return terrain_surface_y(*g_world, (float)t.x, (float)t.y) + 0.01f; };
 
     gfx::begin_glow();
     for (const LavaTile t : s_lava_tiles) {

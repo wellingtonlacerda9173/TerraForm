@@ -150,10 +150,10 @@ void collect_lights(Vec2 pos, float pos_y, bool indoors) {
         if (mod.status != ModuleStatus::Active) continue;
         Light2D light = module_light(mod);
         if (light.intensity <= 0.0f) continue;
-        light.height = stack_top_height_at(*g_world, mod.x, mod.y) + 1.5f;
+        light.height = terrain_support_y(*g_world, (float)mod.x, (float)mod.y) + 1.5f;
         g_lights.push_back(light);
     }
-    const float base_y = (float)g_world->height_at(g_base_x, g_base_y)*kHeightScale;
+    const float base_y = terrain_surface_y(*g_world, (float)g_base_x, (float)g_base_y);
     for (int i = 0; i < kBaseFloodCount; ++i) {
         const BaseFlood& f = kBaseFloods[i];
         g_lights.push_back(lamp_light((float)g_base_x + f.dx, (float)g_base_y + f.dz, base_y, f.y, f.r, f.g, f.b,
@@ -265,7 +265,7 @@ gfx::Environment lighting_environment(const SkyPalette& sky, float horizon) {
 
     env.fog_color = fog_color(sky, pos);
     env.fog_density = 0.0032f;
-    env.fog_height = (float)g_world->height_at(g_base_x, g_base_y)*kHeightScale;
+    env.fog_height = terrain_surface_y(*g_world, (float)g_base_x, (float)g_base_y);
     env.fog_falloff = 0.012f;       // voando alto se ve' muito longe (pedido do jogador)
     env.horizon = horizon;
 

@@ -2,6 +2,7 @@
 
 #include "raylib_platform.h"
 #include "math_core.h"          // Vec3, kPi, clamp01, kHeightScale
+#include "terrain_surface.h"
 #include "noise.h"              // lerp
 #include "blocks.h"             // Block
 #include "world.h"              // World, g_world, object_block_at
@@ -443,7 +444,7 @@ void base_exterior_draw(gfx::Pass pass) {
     if (interior_at(rp.x, rp.y) >= 0) return;
 
     const float cx = (float)g_base_x, cz = (float)g_base_y;
-    const float base_y = (float)g_world->height_at(g_base_x, g_base_y) * kHeightScale;
+    const float base_y = terrain_surface_y(*g_world, (float)g_base_x, (float)g_base_y);
 
     if (pass == gfx::Pass::Transparent) {
         // Luzes de baliza vermelhas no topo dos mastros.
