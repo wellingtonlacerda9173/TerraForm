@@ -65,8 +65,24 @@ static std::string sibling(const std::string& path, const char* extension) {
     return std::filesystem::path(path).replace_extension(extension).string();
 }
 
+// Ultimo arquivo gravado ou lido inteiro nesta execucao: nao precisa ser relido (23 MB) antes de virar .bak.
+struct FileStamp {
+    std::string path;
+    uintmax_t size = 0;
+    std::filesystem::file_time_type time{};
+    bool operator==(const FileStamp& o) const { return path == o.path && size == o.size && time == o.time; }
+};
+static FileStamp g_verified;
+SESSION_STATE(g_verified);
+
+static FileStamp stamp_of(const std::string& path) {
+    std::error_code ignored;
+    return {path, std::filesystem::file_size(path, ignored), std::filesystem::last_write_time(path, ignored)};
+}
+
 // So' um principal integro vira .bak: um estragado por cima apagaria a copia boa.
 static bool worth_keeping(const std::string& path) {
+    if (stamp_of(path) == g_verified) return true;
     const std::string bytes = read_save_bytes(path);
     SaveReader in(bytes.data(), bytes.size());
     SaveHeader header;
@@ -98,6 +114,7 @@ static bool write_atomically(const std::string& path, const std::string& bytes) 
         if (keep) move_file_replace(backup, path, false);
         return fail("troca");
     }
+    g_verified = stamp_of(path);
     return true;
 }
 
@@ -262,6 +279,7 @@ bool load_game(const char* path, bool* from_backup) {
     const SaveRead primary = decode_save(read_save_bytes(path), data);
     if (primary == SaveRead::Ok) {
         apply_save(data);
+        g_verified = stamp_of(path);
         return true;
     }
     if (primary == SaveRead::Newer) {

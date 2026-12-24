@@ -1,6 +1,7 @@
 #include "save_format.h"
 #include "save_data.h"
 
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 
@@ -67,10 +68,13 @@ std::string read_save_bytes(const std::string& path) {
     std::error_code error;
     const uintmax_t size = std::filesystem::file_size(path, error);
     if (error || size > kMaxFileSize) return {};
-    std::ifstream file(path, std::ios::binary);
+    // fread e nao ifstream: o filebuf do MSVC leva o triplo do tempo num save inteiro.
+    std::FILE* file = nullptr;
+    if (fopen_s(&file, path.c_str(), "rb") != 0) return {};
     std::string bytes((size_t)size, '\0');
-    if (!file.read(bytes.data(), (std::streamsize)size)) return {};
-    return bytes;
+    const bool complete = std::fread(bytes.data(), 1, bytes.size(), file) == bytes.size();
+    std::fclose(file);
+    return complete ? bytes : std::string{};
 }
 
 bool read_save_summary(const std::string& path, SaveSummary& summary) {

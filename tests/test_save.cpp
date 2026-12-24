@@ -397,6 +397,20 @@ TEST(save, lista_de_mundos_limpa_o_temporario_orfao_e_mostra_o_mundo_so_com_copi
     std::filesystem::remove(world_slot_backup_path(3));
 }
 
+TEST(save, principal_estragado_depois_de_gravado_nao_vira_copia) {
+    start_small_game();
+    const std::string path = save_path("estragou_depois");
+    save_with_hp(path, 40);
+    save_with_hp(path, 90);
+    std::ofstream(path, std::ios::binary) << "lixo";
+    save_with_hp(path, 70);
+    std::ofstream(path, std::ios::binary) << "lixo";
+    bool from_backup = false;
+    REQUIRE(load_game(path.c_str(), &from_backup));
+    CHECK(from_backup);
+    CHECK_EQ(g_player.hp, 40);
+}
+
 // Salva num arquivo novo, estraga e confere que a copia volta.
 TEST(save, byte_trocado_ou_tamanho_gigante_caem_na_copia) {
     start_small_game();
