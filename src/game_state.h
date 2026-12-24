@@ -135,11 +135,6 @@ extern GameState g_state;
 extern std::vector<CollectPopup> g_collect_popups;
 extern OnboardingState g_onboarding;
 
-// Avisos antigos (minimap.cpp e menu de construcao): viram ui::avisar com o texto da tabela 6.1.
-void set_toast(const std::string& msg, float seconds = 2.0f);
-void show_error(const std::string& msg);
-void bounce_hotbar_slot(int slot);
-
 void add_collect_popup(Block item, int amount);
 void show_tip(const char* tecla, const char* texto, bool& shown_flag);
 void update_onboarding(float dt);

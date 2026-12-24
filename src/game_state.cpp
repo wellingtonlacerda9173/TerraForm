@@ -30,10 +30,6 @@ SESSION_STATE(g_state);
 SESSION_STATE(g_collect_popups);
 SESSION_STATE(g_onboarding);
 
-void set_toast(const std::string& msg, float) { ui::avisar_legado(msg); }
-void show_error(const std::string& msg) { ui::avisar_legado(msg); }
-void add_alert(const std::string& msg, float, float, float, float, float) { ui::avisar_legado(msg); }
-void bounce_hotbar_slot(int) {}
 
 // Repetido soma e reinicia os 2 s, voltando para baixo.
 void add_collect_popup(Block item, int amount) {

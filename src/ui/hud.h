@@ -15,8 +15,6 @@ namespace ui {
 // ---- Avisos (um por vez, fila de 3, mesmo texto nao repete em 20 s) ----
 enum class TipoAviso { Info, Aviso, Critico };
 void avisar(const std::string& texto, TipoAviso tipo = TipoAviso::Info);
-// Textos antigos de minimap/menu de construcao (set_toast/add_alert/show_error) para a tabela 6.1.
-void avisar_legado(const std::string& texto);
 
 // ---- Nomes com acento ----
 const char* nome_do_modulo(Block b);

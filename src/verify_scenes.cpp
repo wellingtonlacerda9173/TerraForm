@@ -14,6 +14,8 @@
 #include "ui/hud.h"
 #include "ui/ui_theme.h"
 #include "ui_menu.h"
+#include "minimap.h"
+#include "ui/map_screen.h"
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
 #include "verify_places.h"
 #include "world.h"
@@ -28,7 +30,9 @@ extern float g_temperature, g_co2_level, g_atmosphere;
 extern TerraPhase g_phase;
 extern int g_base_x, g_base_y;
 extern bool g_show_build_menu;
+extern int g_build_menu_selection;
 extern MiniMapRuntime g_minimap;
+extern UnlockProgress g_unlocks;
 
 namespace {
 
@@ -281,14 +285,37 @@ bool just_fired() { return laser_cooldown_fraction() > 0.85f; }
 
 // ============= Telas =============
 
+void prepare_dial_critical() {
+    prepare_base_day();
+    g_player_oxygen = 9.0f;
+    add_waypoint((int)g_player.pos.x + 30, (int)g_player.pos.y + 25);
+}
+
 void prepare_world_map() {
     furnish_base();
     g_minimap.world_map_open = true;
+    g_minimap.world_zoom = 4.0f;
+    const int x = (int)g_player.pos.x, y = (int)g_player.pos.y;
+    g_minimap.world_pan_x = g_player.pos.x;
+    g_minimap.world_pan_y = g_player.pos.y + 20.0f;
+    add_waypoint(x - 20, y + 110);
+    ui::locais_do_mapa() = {{x + 260, y - 30, "missao_principal", "Posto Vésper", true},
+                            {x - 150, y - 60, "destroco", "Aurora"},
+                            {x + 70, y - 110, "antena", "Antena"},
+                            {x - 110, y + 10, "registro", ""}};
 }
 
 void prepare_build_menu() {
     prepare_base_day();
     g_show_build_menu = true;
+    g_build_menu_selection = 2;   // gerador de oxigenio, faltando gelo
+    g_unlocks.o2_generator_unlocked = true;
+    g_unlocks.water_extractor_unlocked = true;
+    g_inventory[(int)Block::Iron] = 86;
+    g_inventory[(int)Block::Copper] = 31;
+    g_inventory[(int)Block::Ice] = 34;
+    g_construction_queue.push_back({Block::WaterExtractor, 0, 14.0f, 25.0f, true});
+    g_build_slots.push_back({g_base_x + 38, g_base_y, Block::Air, "Slot"});
 }
 
 void prepare_pause() {
@@ -403,6 +430,7 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"combate",                    "criaturas atacando e o tiro da pistola no ar",          prepare_combat, shoot_first_creature, just_fired},
         {"voo_alto",                   "a base e o lago vistos de 45 m de altura",              prepare_high_flight, hold_jetpack},
         {"terraformado_dia",           "planeta terraformado: lago, grama e arvores",           prepare_terraformed},
+        {"mostrador_critico",          "mostrador com oxigenio critico",                        prepare_dial_critical, nullptr, nullptr, 3},
         {"mapa_mundi",                 "mapa-mundi aberto (tecla M)",                           prepare_world_map, nullptr, nullptr, 3},
         {"menu_construcao",            "menu de construcao (Tab)",                              prepare_build_menu},
         {"pausa",                      "menu de pausa (ESC)",                                   prepare_pause, nullptr, nullptr, 75},

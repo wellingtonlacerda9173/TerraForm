@@ -16,7 +16,6 @@
 #include <cmath>
 
 extern GameSettings g_settings;
-extern MiniMapRuntime g_minimap;
 extern bool g_show_build_menu;
 extern int g_mouse_x, g_mouse_y;
 extern bool g_mouse_left_clicked;
@@ -179,7 +178,6 @@ void comecar_hud(int largura, int altura) {
 }  // namespace
 
 void hud_desenhar(int largura, int altura) {
-    if (g_minimap.world_map_open || g_show_build_menu) return;
     const Objetivo objetivo = objetivo_atual();
 
     g_q.largura = largura;
@@ -207,11 +205,7 @@ void hud_desenhar(int largura, int altura) {
     desenhar_interacao();
     desenhar_radio();      // a faixa vem antes dos instrumentos
     desenhar_escolha();
-    terminar();
-
     mostrador_draw();
-
-    comecar_hud(largura, altura);
     desenhar_satelites();
     desenhar_rastreador(objetivo);
     desenhar_planeta();

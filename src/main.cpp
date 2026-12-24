@@ -15,6 +15,8 @@
 #include "modules_building.h"
 #include "font.h"                // init_font/draw_text/estimate_text_w_px (font extraction stage)
 #include "save_load.h"           // save_game/load_game (save_load extraction stage)
+#include "ui/dial.h"
+#include "ui/map_screen.h"
 #include "minimap.h"             // fog of war, waypoints, minimap/world map render (minimap extraction stage)
 #include "render_primitives.h"   // render_quad/render_cube_3d/render_wall_3d_tex/etc. (render_primitives extraction stage)
 #include "render_player.h"       // render_player_topdown/render_astronaut (render_player extraction stage)
@@ -3113,11 +3115,11 @@ void render_world(int win_w, int win_h) {
     // function instead (same pattern as render_menus() above checking g_state internally).
     render_build_menu(win_w, win_h);
 
-    if (!g_hide_hud && !menu_covers_screen()) ui::hud_dica_sobre_menu(win_w, win_h);
+    if (!g_hide_hud && g_state == GameState::Playing) ui::hud_dica_sobre_menu(win_w, win_h);
 
     // === MAPA GRANDE (sobreposicao) ===
     if (g_minimap.world_map_open) {
-        render_world_map(win_w, win_h);
+        ui::mapa_mundi_draw(win_w, win_h);
     }
 
     // Resetar clique do mouse no final do frame
@@ -3291,16 +3293,9 @@ void update_game(float dt) {
             g_prev_esc = true;  // Consumir o ESC para nao pausar
         }
         
-        // WASD para mover o mapa
-        float pan_speed = g_map_cfg.world_map_pan_speed * dt / g_minimap.world_zoom;
-        if (key_down(KEY_W) || key_down(KEY_UP)) g_minimap.world_pan_y -= pan_speed;
-        if (key_down(KEY_S) || key_down(KEY_DOWN)) g_minimap.world_pan_y += pan_speed;
-        if (key_down(KEY_A) || key_down(KEY_LEFT)) g_minimap.world_pan_x -= pan_speed;
-        if (key_down(KEY_D) || key_down(KEY_RIGHT)) g_minimap.world_pan_x += pan_speed;
-
-        // Limitar pan aos limites do mundo
-        g_minimap.world_pan_x = std::clamp(g_minimap.world_pan_x, 0.0f, (float)g_world->w);
-        g_minimap.world_pan_y = std::clamp(g_minimap.world_pan_y, 0.0f, (float)g_world->h);
+        const float dir_x = (float)(key_down(KEY_D) || key_down(KEY_RIGHT)) - (float)(key_down(KEY_A) || key_down(KEY_LEFT));
+        const float dir_y = (float)(key_down(KEY_S) || key_down(KEY_DOWN)) - (float)(key_down(KEY_W) || key_down(KEY_UP));
+        ui::mapa_mover(dir_x, dir_y, dt);
 
         // Clique para adicionar waypoint. A conversao tela->tile vive em minimap.cpp, junto do
         // desenho do mapa - ver world_map_screen_to_tile(). Antes toda a geometria era re-derivada
@@ -3490,12 +3485,7 @@ void update_game(float dt) {
     // contagem regressiva por frame; render_world() desenha enquanto > 0.
     g_physics.landing_dust_timer = std::max(0.0f, g_physics.landing_dust_timer - dt);
 
-    if (key_down(KEY_KP_ADD) || key_down(KEY_EQUAL)) {
-        g_camera.distance = std::max(g_camera.min_distance, g_camera.distance - 10.0f * dt);
-    }
-    if (key_down(KEY_KP_SUBTRACT) || key_down(KEY_MINUS)) {
-        g_camera.distance = std::min(g_camera.max_distance, g_camera.distance + 10.0f * dt);
-    }
+    ui::mostrador_teclas();
 
     g_player.anim_frame += dt;
     g_player.is_moving = vec2_length(g_player.vel) > 0.15f;
