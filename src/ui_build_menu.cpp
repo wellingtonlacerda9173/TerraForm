@@ -1,831 +1,502 @@
 #include "ui_build_menu.h"
 
-#include "raylib_platform.h"
 #include "blocks.h"
-#include "textures.h"
-#include "font.h"
-#include "render_primitives.h"
+#include "config_types.h"
 #include "game_clock.h"
 #include "game_state.h"
 #include "input.h"
-#include "session_state.h"
-#include "modules_building.h"
 #include "inventory_crafting.h"
-#include "world.h"
-#include "player_physics.h"
 #include "minimap.h"            // add_waypoint (marca onde a obra esta sendo erguida)
+#include "modules_building.h"
+#include "player_physics.h"
+#include "raylib_platform.h"
+#include "session_state.h"
+#include "world.h"
+#include "ui/menu_data.h"
+#include "ui/menu_state.h"      // escala_menu
+#include "ui/ui_canvas.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
 
-// Globais de outros modulos (mesmo padrao "extern local" usado em todo o projeto).
 extern bool g_show_build_menu;
 extern int  g_build_menu_selection;   // indice em kBuildables (nao no vetor da categoria)
-extern int g_mouse_x, g_mouse_y;
 extern bool g_mouse_left_clicked;
-extern float g_terraform, g_temperature, g_atmosphere;
+extern float g_temperature;
 extern float g_base_energy, g_base_water, g_base_oxygen, g_base_food, g_base_integrity;
 extern float g_day_time;
+extern TerraPhase g_phase;
 extern int g_base_x, g_base_y;
-bool key_down(int vk);
-
-// Tetos das reservas da base. Duplicados como static constexpr em 4 unidades de traducao ja hoje
-// (main.cpp/modules_building.cpp/building_interaction.cpp/ui_hud.cpp) - seguindo o mesmo padrao em
-// vez de introduzir um header novo so' pra isso.
-static constexpr float kBaseEnergyMax = 500.0f;
-static constexpr float kBaseWaterMax = 200.0f;
-static constexpr float kBaseOxygenMax = 200.0f;
-static constexpr float kBaseFoodMax = 200.0f;
-static constexpr float kBaseIntegrityMax = 100.0f;
 
 namespace {
 
-// ---- PALETA: hierarquia, nao arco-iris ----
-// O menu antigo pintava quase toda linha de uma cor diferente (verde de producao, laranja de
-// consumo, vermelho de status, azul de titulo, cinza de descricao) na MESMA linha - o olho nao
-// tinha onde descansar. Aqui: texto e' branco/cinza, ciano marca estrutura e foco, e verde/ambar/
-// vermelho aparecem SO' em estado (disponivel / sem recurso / bloqueado).
-const float kTxt[3]     = {0.92f, 0.94f, 0.97f};   // primario
-const float kTxtDim[3]  = {0.58f, 0.62f, 0.70f};   // secundario
-const float kTxtFaint[3]= {0.40f, 0.44f, 0.52f};   // rotulos auxiliares
-const float kAccent[3]  = {0.38f, 0.78f, 0.95f};   // ciano - estrutura/foco
-const float kOk[3]      = {0.36f, 0.88f, 0.52f};   // positivo
-const float kWarn[3]    = {0.95f, 0.72f, 0.28f};   // alerta
-const float kBad[3]     = {0.92f, 0.42f, 0.38f};   // erro
-const float kPanel[3]   = {0.055f, 0.070f, 0.095f};
-const float kPanelHi[3] = {0.085f, 0.105f, 0.140f};
+using namespace ui;
 
-// Animacao de abertura. Detectada aqui dentro (transicao de g_show_build_menu) pra nao exigir que
-// quem abre o menu avise nada.
-float g_open_anim = 0.0f;      // 0 fechado, 1 aberto
-bool  g_prev_open = false;
-float g_focus_pulse = 0.0f;    // brilho curto ao trocar selecao/categoria
-int   g_prev_sel = -1;
-float g_build_button_x = 0.0f, g_build_button_y = 0.0f;
-float g_build_button_w = 0.0f, g_build_button_h = 0.0f;
-SESSION_STATE(g_open_anim);
-SESSION_STATE(g_prev_open);
-SESSION_STATE(g_focus_pulse);
-SESSION_STATE(g_prev_sel);
+// Posicoes de maquetes/construcao.html, em px de referencia.
+constexpr float kCatY = 230, kCatPasso = 66;
+constexpr float kModX = 560, kModY = 238, kModPasso = 118;
+constexpr float kDetX = 1070, kBotaoY = 814;
 
-void tx(float x, float y, const std::string& s, const float c[3], float a = 1.0f) {
-    draw_text(x, y, s, c[0], c[1], c[2], a);
-}
-
-// Regua fina de 1px - o elemento que mais faz a interface ler como computador de bordo.
-void rule(float x, float y, float w, const float c[3], float a) {
-    render_quad(x, y, w, 1.0f, c[0], c[1], c[2], a);
-}
-
-// Cantos em L: 4 marcas geometricas curtas nos vertices de um retangulo. Barato e le como
-// enquadramento de HUD sci-fi sem encher a tela de neon.
-void corner_marks(float x, float y, float w, float h, float len, const float c[3], float a) {
-    render_quad(x, y, len, 1.0f, c[0], c[1], c[2], a);
-    render_quad(x, y, 1.0f, len, c[0], c[1], c[2], a);
-    render_quad(x + w - len, y, len, 1.0f, c[0], c[1], c[2], a);
-    render_quad(x + w - 1.0f, y, 1.0f, len, c[0], c[1], c[2], a);
-    render_quad(x, y + h - 1.0f, len, 1.0f, c[0], c[1], c[2], a);
-    render_quad(x, y + h - len, 1.0f, len, c[0], c[1], c[2], a);
-    render_quad(x + w - len, y + h - 1.0f, len, 1.0f, c[0], c[1], c[2], a);
-    render_quad(x + w - 1.0f, y + h - len, 1.0f, len, c[0], c[1], c[2], a);
-}
-
-// ---- GLIFOS ----
-// Nao existem icones de energia/agua/O2/comida no projeto (o atlas so' tem texturas de BLOCO), e
-// o pedido foi explicito em nao acrescentar dependencia grafica. Sao marcas geometricas montadas
-// com os primitivos 2D que ja existem - pequenas (10-14px), suficientes pra identificar a linha
-// sem virar desenho.
-enum class Glyph { Energy, Water, Oxygen, Food, Integrity, Time, Lock, Check, Cross, Diamond };
-
-void glyph(Glyph g, float x, float y, float s, const float c[3], float a) {
-    const float r = c[0], gg = c[1], b = c[2];
-    switch (g) {
-        case Glyph::Energy:   // raio: dois paralelogramos escalonados
-            render_quad(x + s * 0.42f, y, s * 0.22f, s * 0.55f, r, gg, b, a);
-            render_quad(x + s * 0.24f, y + s * 0.45f, s * 0.22f, s * 0.55f, r, gg, b, a);
-            render_quad(x + s * 0.30f, y + s * 0.40f, s * 0.40f, s * 0.14f, r, gg, b, a);
-            break;
-        case Glyph::Water:    // gota: triangulo por cima de um disco
-            for (int i = 0; i < 4; ++i) {
-                float t = (float)i / 3.0f;
-                float w = s * 0.16f + t * s * 0.34f;
-                render_quad(x + s * 0.5f - w * 0.5f, y + t * s * 0.42f, w, s * 0.12f, r, gg, b, a);
-            }
-            render_circle(x + s * 0.5f, y + s * 0.66f, s * 0.28f, r, gg, b, a, 10);
-            break;
-        case Glyph::Oxygen:   // anel
-            render_circle(x + s * 0.5f, y + s * 0.5f, s * 0.46f, r, gg, b, a, 12);
-            render_circle(x + s * 0.5f, y + s * 0.5f, s * 0.24f, kPanel[0], kPanel[1], kPanel[2], 1.0f, 12);
-            break;
-        case Glyph::Food:     // folha: elipse inclinada + haste
-            render_ellipse(x + s * 0.52f, y + s * 0.44f, s * 0.34f, s * 0.44f, r, gg, b, a, 12);
-            render_quad(x + s * 0.46f, y + s * 0.55f, s * 0.08f, s * 0.45f, r * 0.7f, gg * 0.7f, b * 0.7f, a);
-            break;
-        case Glyph::Integrity: // escudo: retangulo com base afunilada
-            render_quad(x + s * 0.16f, y, s * 0.68f, s * 0.52f, r, gg, b, a);
-            for (int i = 0; i < 3; ++i) {
-                float t = (float)i / 2.0f;
-                float w = s * 0.68f * (1.0f - t * 0.75f);
-                render_quad(x + s * 0.5f - w * 0.5f, y + s * 0.50f + t * s * 0.17f, w, s * 0.18f, r, gg, b, a);
-            }
-            break;
-        case Glyph::Time:     // relogio: anel + dois ponteiros
-            render_circle(x + s * 0.5f, y + s * 0.5f, s * 0.46f, r, gg, b, a * 0.85f, 12);
-            render_circle(x + s * 0.5f, y + s * 0.5f, s * 0.32f, kPanel[0], kPanel[1], kPanel[2], 1.0f, 12);
-            render_quad(x + s * 0.47f, y + s * 0.22f, s * 0.07f, s * 0.30f, r, gg, b, a);
-            render_quad(x + s * 0.47f, y + s * 0.47f, s * 0.28f, s * 0.07f, r, gg, b, a);
-            break;
-        case Glyph::Lock:     // cadeado: corpo + arco
-            render_quad(x + s * 0.18f, y + s * 0.42f, s * 0.64f, s * 0.52f, r, gg, b, a);
-            render_quad(x + s * 0.30f, y + s * 0.14f, s * 0.40f, s * 0.10f, r, gg, b, a);
-            render_quad(x + s * 0.28f, y + s * 0.18f, s * 0.09f, s * 0.26f, r, gg, b, a);
-            render_quad(x + s * 0.63f, y + s * 0.18f, s * 0.09f, s * 0.26f, r, gg, b, a);
-            break;
-        case Glyph::Check:    // dois tracos formando o V
-            render_quad(x + s * 0.14f, y + s * 0.48f, s * 0.10f, s * 0.30f, r, gg, b, a);
-            render_quad(x + s * 0.22f, y + s * 0.66f, s * 0.22f, s * 0.10f, r, gg, b, a);
-            render_quad(x + s * 0.40f, y + s * 0.44f, s * 0.12f, s * 0.28f, r, gg, b, a);
-            render_quad(x + s * 0.50f, y + s * 0.22f, s * 0.12f, s * 0.28f, r, gg, b, a);
-            render_quad(x + s * 0.60f, y + s * 0.06f, s * 0.12f, s * 0.22f, r, gg, b, a);
-            break;
-        case Glyph::Cross:
-            for (int i = 0; i < 5; ++i) {
-                float t = (float)i / 4.0f;
-                render_quad(x + s * 0.18f + t * s * 0.56f, y + s * 0.18f + t * s * 0.56f,
-                            s * 0.16f, s * 0.16f, r, gg, b, a);
-                render_quad(x + s * 0.74f - t * s * 0.56f, y + s * 0.18f + t * s * 0.56f,
-                            s * 0.16f, s * 0.16f, r, gg, b, a);
-            }
-            break;
-        case Glyph::Diamond:
-            for (int i = 0; i < 4; ++i) {
-                float t = (float)i / 3.0f;
-                float w = s * (1.0f - std::fabs(t - 0.5f) * 2.0f) * 0.9f + s * 0.1f;
-                render_quad(x + s * 0.5f - w * 0.5f, y + t * s * 0.8f, w, s * 0.26f, r, gg, b, a);
-            }
-            break;
-    }
-}
-
-// Icone de RECURSO/MODULO. Usa block_icon_tex (nao block_tex): os 5 minerios compartilham a matriz
-// de rocha cinza no mundo e como icone davam cinco quadrados iguais - ver textures.h.
-void resource_icon(Block b, float x, float y, float s, float a) {
-    if (g_tex_atlas != 0) {
-        BlockTex bt = block_icon_tex(b);
-        float tr = 1.0f, tg = 1.0f, tb = 1.0f;
-        if (bt.uses_tint) {
-            float cr, cg, cb, ca;
-            block_color(b, 128, 256, cr, cg, cb, ca);
-            tr = cr; tg = cg; tb = cb;
-        }
-        render_quad_tex(x, y, s, s, bt.top, tr, tg, tb, a);
-    } else {
-        float cr, cg, cb, ca;
-        block_color(b, 128, 256, cr, cg, cb, ca);
-        const float c[3] = {cr, cg, cb};
-        glyph(Glyph::Diamond, x, y, s, c, a);
-    }
-}
-
-// Barra de progresso fina, estilo painel industrial: trilha escura + preenchimento + marcas de
-// escala a cada 25%.
-void meter(float x, float y, float w, float h, float pct, const float c[3], float a) {
-    render_quad(x, y, w, h, 0.10f, 0.12f, 0.16f, 0.95f * a);
-    pct = std::clamp(pct, 0.0f, 1.0f);
-    if (pct > 0.0f) render_quad(x, y, w * pct, h, c[0], c[1], c[2], 0.92f * a);
-    for (int i = 1; i < 4; ++i) {
-        render_quad(x + w * (float)i * 0.25f, y, 1.0f, h, 0.03f, 0.04f, 0.06f, 0.85f * a);
-    }
-    rule(x, y, w, kAccent, 0.14f * a);
-}
-
-// Estado de uma construcao. Calculado UMA vez e usado pelo card e pelo painel de detalhes, pra os
-// dois nunca discordarem (o menu antigo recalculava status em lugares diferentes).
-struct BuildState {
-    bool unlocked;
-    bool affordable;
-    bool building;
-    float progress;
-    int active_count;
-    const char* label;
-    const float* color;
+struct Ficha {
+    Block tipo;
+    const char* nome;
+    const char* descricao;
+    const char* icone;
+    bool feminino;
 };
 
-BuildState state_of(Block t) {
-    BuildState s{};
-    s.unlocked = is_unlocked(t);
-    s.affordable = can_afford(get_module_cost(t));
-    for (const auto& job : g_construction_queue) {
-        if (job.active && job.module_type == t) {
-            s.building = true;
-            s.progress = 1.0f - (job.time_remaining / std::max(0.01f, job.total_time));
-            break;
-        }
+constexpr Ficha kFichas[] = {
+    {Block::SolarPanel, "Painel solar", "Transforma a luz do sol em energia para a base.", "painel_solar", false},
+    {Block::EnergyGenerator, "Gerador de energia", "A fonte principal de energia da base.", "gerador", false},
+    {Block::OxygenGenerator, "Gerador de oxigênio", "Tira oxigênio do gelo e enche o tanque da base.", "gerador_o2", false},
+    {Block::WaterExtractor, "Extrator de água", "Extrai e purifica água para a base.", "extrator_agua", false},
+    {Block::Greenhouse, "Estufa", "Cultiva comida para a colônia.", "estufa", true},
+    {Block::Habitat, "Habitat", "Mais moradia para a colônia.", "habitat", false},
+    {Block::Workshop, "Oficina", "Conserta os módulos e fabrica componentes (N).", "oficina", true},
+    {Block::CO2Factory, "Fábrica de CO₂", "Solta CO₂ para aquecer o planeta e engrossar o ar.", "fabrica_co2", true},
+    {Block::TerraformerBeacon, "Terraformador", "Transforma o solo depois do degelo. Gasta água e energia.", "terraformador", false},
+};
+
+const Ficha& ficha(Block b) {
+    for (const Ficha& f : kFichas) {
+        if (f.tipo == b) return f;
     }
-    for (const auto& m : g_modules) if (m.type == t) ++s.active_count;
-    // Ordem importa: bloqueio por progressao vem ANTES de recurso, senao um modulo bloqueado mas
-    // pagavel leria "DISPONIVEL" e seria recusado na hora de construir.
-    if (s.building)        { s.label = "CONSTRUINDO";  s.color = kWarn; }
-    else if (!s.unlocked)  { s.label = "BLOQUEADO";    s.color = kBad; }
-    else if (s.affordable) { s.label = "DISPONIVEL";   s.color = kOk; }
-    else                   { s.label = "SEM RECURSOS"; s.color = kWarn; }
-    return s;
+    return kFichas[0];
 }
 
-// Producao/consumo em linhas estruturadas (glifo + texto), em vez da string concatenada que o menu
-// antigo montava. Devolve quantas linhas escreveu.
-struct RateLine { Glyph g; std::string text; const float* color; };
+struct Elemento {
+    Block tipo;
+    const char* nome;
+    const char* icone;
+    Color cor;
+};
 
-int rate_lines(const ModuleStats& st, RateLine* out, int max_out) {
-    char buf[48];
-    int n = 0;
-    auto add = [&](Glyph g, const char* fmt, float v, const float* c) {
-        if (n >= max_out || v <= 0.0f) return;
-        snprintf(buf, sizeof(buf), fmt, v);
-        out[n++] = {g, std::string(buf), c};
-    };
-    add(Glyph::Energy, "+%.0f Energia/min", st.energy_production, kOk);
-    add(Glyph::Oxygen, "+%.1f O2/min", st.oxygen_production, kOk);
-    add(Glyph::Water,  "+%.1f Agua/min", st.water_production, kOk);
-    add(Glyph::Food,   "+%.1f Comida/min", st.food_production, kOk);
-    add(Glyph::Integrity, "+%.0f Reparo/min", st.integrity_bonus, kOk);
-    add(Glyph::Diamond, "+%.1f CO2/min", st.co2_production, kAccent);
-    if (st.energy_consumption > 0.0f && n < max_out) {
-        snprintf(buf, sizeof(buf), "-%.1f Energia/min", st.energy_consumption);
-        out[n++] = {Glyph::Energy, std::string(buf), kWarn};
+Elemento elemento(Block b) {
+    switch (b) {
+        case Block::Stone:      return {b, "Pedra", "pedra", {204, 196, 186, 255}};
+        case Block::Iron:       return {b, "Ferro", "ferro", {170, 200, 232, 255}};
+        case Block::Copper:     return {b, "Cobre", "cobre", {255, 160, 100, 255}};
+        case Block::Coal:       return {b, "Carvão", "carvao", {188, 184, 180, 255}};
+        case Block::Wood:       return {b, "Madeira", "madeira", {222, 184, 132, 255}};
+        case Block::Ice:        return {b, "Gelo", "gelo", {176, 226, 250, 255}};
+        case Block::Crystal:    return {b, "Cristal", "cristal", {216, 184, 255, 255}};
+        case Block::Metal:      return {b, "Metal", "metal", {224, 230, 236, 255}};
+        case Block::Organic:    return {b, "Orgânico", "organico", {172, 220, 130, 255}};
+        case Block::Components: return {b, "Componentes", "componentes", {150, 226, 196, 255}};
+        default:                return {b, "Terra", "terra", {214, 150, 108, 255}};
     }
+}
+
+struct Repeticao {
+    bool segura = false;
+    float tempo = 0.0f;
+    // Um passo ao apertar; segurando, repete apos 350 ms a cada 80 ms.
+    bool passo(bool apertada, float dt) {
+        if (!apertada) {
+            segura = false;
+            return false;
+        }
+        if (!segura) {
+            segura = true;
+            tempo = 0.35f;
+            return true;
+        }
+        tempo -= dt;
+        if (tempo > 0.0f) return false;
+        tempo += 0.08f;
+        return true;
+    }
+};
+
+struct Estado {
+    Repeticao cima, baixo, esquerda, direita;
+    bool enter = false;
+    float pisca = 0.0f;       // linha do recurso que falta
+    float abertura = 0.0f;
+    Vec2 rato{-1.0f, -1.0f};
+} g_tela;
+SESSION_STATE(g_tela);
+
+int selecao() { return std::clamp(g_build_menu_selection, 0, kBuildableCount - 1); }
+BuildCategory categoria() { return kBuildables[selecao()].category; }
+
+// Posicao do item dentro da categoria -> indice em kBuildables (-1 se nao houver).
+int item_da_categoria(BuildCategory c, int posicao) {
+    for (int i = 0; i < kBuildableCount; ++i) {
+        if (kBuildables[i].category == c && posicao-- == 0) return i;
+    }
+    return -1;
+}
+
+void andar_no_modulo(int delta) {
+    const BuildCategory c = categoria();
+    int total = 0, atual = 0;
+    for (int i = 0; i < kBuildableCount; ++i) {
+        if (kBuildables[i].category != c) continue;
+        if (i == selecao()) atual = total;
+        ++total;
+    }
+    g_build_menu_selection = item_da_categoria(c, (atual + delta + total) % total);
+}
+
+void andar_na_categoria(int delta) {
+    const int c = ((int)categoria() + delta + kBuildCategoryCount) % kBuildCategoryCount;
+    g_build_menu_selection = item_da_categoria((BuildCategory)c, 0);
+}
+
+const ConstructionJob* obra_de(Block tipo) {
+    for (const ConstructionJob& j : g_construction_queue) {
+        if (j.active && j.module_type == tipo) return &j;
+    }
+    return nullptr;
+}
+
+int instalados(Block tipo) {
+    int n = 0;
+    for (const Module& m : g_modules) n += m.type == tipo ? 1 : 0;
     return n;
 }
 
-// A categoria do modulo atualmente selecionado.
-BuildCategory current_category() {
-    int sel = std::clamp(g_build_menu_selection, 0, kBuildableCount - 1);
-    return kBuildables[sel].category;
+int espaco_livre() {
+    for (int i = 0; i < (int)g_build_slots.size(); ++i) {
+        if (g_build_slots[i].assigned_module == Block::Air) return i;
+    }
+    return -1;
+}
+
+// Sem espaco marcado livre, cria um na linha logo ao norte da base.
+int criar_espaco() {
+    if (!g_world) return -1;
+    for (int dx = -30; dx <= 30; ++dx) {
+        const int x = g_base_x + dx, y = g_base_y - 1;
+        if (x < 0 || x >= g_world->w) continue;
+        const Block atual = g_world->get(x, y);
+        if (atual != Block::Air && atual != Block::BuildSlot) continue;
+        BuildSlotInfo novo;
+        novo.x = x;
+        novo.y = y;
+        novo.label = "Auto";
+        g_build_slots.push_back(novo);
+        g_world->set_ground(x, y, Block::BuildSlot);
+        return (int)g_build_slots.size() - 1;
+    }
+    return -1;
+}
+
+std::string decimal(float v) {
+    char s[16];
+    std::snprintf(s, sizeof(s), std::fabs(v - std::round(v)) < 0.05f ? "%.0f" : "%.1f", v);
+    std::string r = s;
+    std::replace(r.begin(), r.end(), '.', ',');
+    return r;
+}
+
+std::string taxa(float t) {
+    char s[24];
+    std::snprintf(s, sizeof(s), "%.1f/min", std::fabs(t));
+    std::string r = s;
+    std::replace(r.begin(), r.end(), '.', ',');
+    return (t > 0.05f ? "+" : t < -0.05f ? "–" : "") + r;
+}
+
+std::string minusculas(std::string s) {
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+    }
+    return s;
+}
+
+void cabecalho() {
+    char temperatura[24];
+    const int graus = (int)std::lround(g_temperature);
+    std::snprintf(temperatura, sizeof(temperatura), "%s%d °C", graus < 0 ? "–" : "", std::abs(graus));
+    const struct { const char* ic; std::string s; } itens[] = {
+        {"atmosfera", dado_fase((int)g_phase)},
+        {"temperatura", temperatura},
+        {"relogio", "Sol " + std::to_string(dado_sol(g_day_time)) + ", " + dado_relogio(g_day_time)}};
+    float x = vw() - 96;
+    for (const auto& i : itens) {
+        x -= txt(i.s, x, 124, {kTxApoio, kOsso, 1});
+        icone(i.ic, x - 20, 117, 24, kOsso2);
+        x -= 66;
+    }
+}
+
+void reservas(float x, float y) {
+    txt("RESERVAS DA BASE", x, y, {kTxRotulo, kOsso2, 0, 2});
+    y += 34;
+    const struct { const char* ic; float v, max, t; bool tem_taxa; } linhas[] = {
+        {"energia", g_base_energy, 500, g_rate_energy, true},
+        {"agua", g_base_water, 200, g_rate_water, true},
+        {"oxigenio", g_base_oxygen, 200, g_rate_oxygen, true},
+        {"comida", g_base_food, 200, g_rate_food, true},
+        {"escudo", g_base_integrity, 100, 0, false}};
+    for (const auto& l : linhas) {
+        const Color c = nivel(100.0f * l.v / l.max);
+        icone(l.ic, x + 12, y - 7, 24, c);
+        num(std::to_string((int)l.v), x + 92, y, {kTxApoio, c, 1});
+        txt("/ " + std::to_string((int)l.max), x + 98, y, {kTxRotulo, kOsso2});
+        if (l.tem_taxa) {
+            const Color tc = l.t < -0.05f ? kAmbar : kOsso;
+            if (std::fabs(l.t) > 0.05f) icone(l.t > 0 ? "subir" : "descer", x + 172, y - 7, 14, tc);
+            num(taxa(l.t), x + 274, y, {kTxApoio, tc, 1});
+        }
+        y += 34;
+    }
+}
+
+void modulos() {
+    int linha_n = 0;
+    for (int i = 0; i < kBuildableCount; ++i) {
+        if (kBuildables[i].category != categoria()) continue;
+        const Block tipo = kBuildables[i].type;
+        const Ficha& f = ficha(tipo);
+        const bool foco = i == selecao();
+        const float y = kModY + linha_n++ * kModPasso;
+        const ConstructionJob* obra = obra_de(tipo);
+
+        std::string estado = f.feminino ? "Pronta para construir" : "Pronto para construir";
+        const char* ic = "certo";
+        Color cor = kOsso;
+        if (obra) {
+            estado = "Em obra, " + std::to_string((int)std::ceil(obra->time_remaining)) + " s";
+            ic = "relogio";
+        } else if (!is_unlocked(tipo)) {
+            estado = f.feminino ? "Bloqueada" : "Bloqueado";
+            ic = "cadeado";
+            cor = kOsso2;
+        } else if (!can_afford(get_module_cost(tipo))) {
+            ResourceReq r[10];
+            const int n = module_cost_breakdown(tipo, r, 10);
+            int faltas = 0;
+            std::string qual;
+            for (int k = 0; k < n; ++k) {
+                if (r[k].have >= r[k].need) continue;
+                if (faltas++ == 0) qual = minusculas(elemento(r[k].block).nome);
+            }
+            estado = faltas == 1 ? "Falta " + qual : "Faltam recursos";
+            ic = "alerta";
+            cor = kAmbar;
+        }
+        const int n = instalados(tipo);
+        if (n > 0) estado += "  ·  " + std::to_string(n) + " na base";
+
+        disco(kModX, y, 34, kTinta, 0.8f);
+        anel(kModX, y, foco ? 32.0f : 33.0f, 35, 0, 360, foco ? kLume : kOsso, foco ? 1.0f : 0.5f);
+        if (obra) anel(kModX, y, 38, 42, 0, 360 * (1.0f - obra->time_remaining / std::max(0.01f, obra->total_time)), kOsso);
+        icone(f.icone, kModX, y, 38, foco ? kLume : is_unlocked(tipo) ? kOsso : kOsso2);
+        const float w = txt(f.nome, kModX + 56, y - 2, {kTxItem - 2, foco ? kOsso : kOsso2});
+        icone(ic, kModX + 66, y + 24, 20, cor);
+        txt(estado, kModX + 84, y + 31, {kTxApoio, cor});
+        if (foco) linha(kModX + 56 + w + 22, y, 1010, y, 3, kLume);
+    }
+    linha(1010, 178, 1010, 890, 2, kOsso, 0.30f);
+}
+
+void por_minuto(const ModuleStats& st) {
+    txt("POR MINUTO", kDetX, 356, {kTxRotulo, kOsso2, 0, 2});
+    const struct { const char* ic; float v; const char* nome; bool gasto; } taxas[] = {
+        {"energia", st.energy_production, "de energia", false},
+        {"oxigenio", st.oxygen_production, "de oxigênio", false},
+        {"agua", st.water_production, "de água", false},
+        {"comida", st.food_production, "de comida", false},
+        {"reparar", st.integrity_bonus, "de reparo", false},
+        {"co2", st.co2_production, "de CO₂", false},
+        {"energia", st.energy_consumption, "de energia", true}};
+    float x = kDetX;
+    for (const auto& t : taxas) {
+        if (t.v <= 0.0f) continue;
+        const Color c = t.gasto ? kAmbar : kOsso;
+        icone(t.ic, x + 14, 392, 28, c);
+        icone(t.gasto ? "descer" : "subir", x + 42, 392, 14, c);
+        txt(decimal(t.v) + " " + t.nome, x + 58, 400, {kTxCorpo, c});
+        x += 280;
+    }
+}
+
+// Custo de construcao ou, bloqueado, o que ainda precisa ser coletado.
+void custo(Block tipo) {
+    const bool bloqueado = !is_unlocked(tipo);
+    ResourceReq r[10];
+    const int n = bloqueado ? module_unlock_breakdown(tipo, r, 10) : module_cost_breakdown(tipo, r, 10);
+    txt(bloqueado ? "PARA LIBERAR" : "CUSTO", kDetX, 470, {kTxRotulo, kOsso2, 0, 2});
+    const float passo = std::min(60.0f, 180.0f / std::max(1, n - 1));
+    for (int i = 0; i < n; ++i) {
+        const float y = 520 + i * passo;
+        const Elemento e = elemento(r[i].block);
+        const bool ok = r[i].have >= r[i].need;
+        const Color c = ok ? kOsso : kAmbar;
+        const float a = !ok && g_tela.pisca > 0.0f && (int)(g_tela.pisca * 10.0f) % 2 ? 0.2f : 1.0f;
+        opacidade(a * g_tela.abertura);
+        icone(e.icone, kDetX + 16, y - 8, 32, e.cor);
+        txt(e.nome, kDetX + 48, y, {kTxCorpo});
+        regua(kDetX + 170, y, 260, 25, 5, aceso(std::min(1.0f, (float)r[i].have / r[i].need), 25.0001f, c), 10, 16);
+        num(std::to_string(r[i].need), kDetX + 490, y, {kTxCorpo, c, 1});
+        icone(ok ? "certo" : "alerta", kDetX + 520, y - 8, 24, c);
+        const std::string tem = std::to_string(std::min(r[i].have, 99999));
+        txt(!ok ? "faltam " + std::to_string(r[i].need - r[i].have) : (bloqueado ? "coletado " : "você tem ") + tem,
+            kDetX + 544, y, {kTxApoio, ok ? kOsso2 : c});
+    }
+    opacidade(g_tela.abertura);
+}
+
+std::string dica_do_que_falta(Block tipo) {
+    if (obra_de(tipo)) return "";
+    if (!is_unlocked(tipo)) return "Colete os recursos acima para liberar este projeto.";
+    ResourceReq r[10];
+    const int n = module_cost_breakdown(tipo, r, 10);
+    for (int i = 0; i < n; ++i) {
+        if (r[i].have >= r[i].need) continue;
+        std::string s = "Consiga mais " + std::to_string(r[i].need - r[i].have) + " de " +
+                        minusculas(elemento(r[i].block).nome) + ".";
+        // O scanner so' aponta metal e cobre.
+        if (r[i].block == Block::Metal || r[i].block == Block::Copper) {
+            s += " O scanner (T) mostra a jazida mais próxima.";
+        }
+        return s;
+    }
+    return "";
+}
+
+void detalhe() {
+    const Block tipo = kBuildables[selecao()].type;
+    const Ficha& f = ficha(tipo);
+    const ModuleStats st = get_module_stats(tipo);
+
+    disco(kDetX + 52, 238, 52, kTinta, 0.8f);
+    anel(kDetX + 52, 238, 50, 52, 0, 360, kOsso, 0.8f);
+    icone(f.icone, kDetX + 52, 238, 60, kOsso);
+    txt(f.nome, kDetX + 130, 236, {kTxTela - 4});
+    float y = 274;
+    for (const std::string& l : quebra(f.descricao, kTxApoio, vw() - 96 - (kDetX + 130))) {
+        txt(l, kDetX + 130, y, {kTxApoio, kOsso2});
+        y += 28;
+    }
+    por_minuto(st);
+    custo(tipo);
+
+    icone("relogio", kDetX + 14, 722, 26, kOsso2);
+    const float w = txt(std::to_string((int)st.construction_time) + " s de obra", kDetX + 40, 730, {});
+    const int espaco = espaco_livre();
+    if (espaco >= 0 && !obra_de(tipo)) {
+        const float x = kDetX + 40 + w + 66;
+        const int m = (int)std::lround(std::hypot((float)(g_build_slots[espaco].x - g_base_x),
+                                                  (float)(g_build_slots[espaco].y - g_base_y)));
+        icone("ir_ate", x - 26, 722, 26, kOsso2);
+        txt("a " + std::to_string(m) + " m do centro da base, marcado no mapa", x, 730, {});
+    }
+
+    const bool pode = !obra_de(tipo) && is_unlocked(tipo) && can_afford(get_module_cost(tipo));
+    tecla("Enter", kDetX + 40, kBotaoY, pode ? kLume : kOsso3);
+    txt("Construir", kDetX + 96, kBotaoY + 10, {kTxItem, pode ? kOsso : kOsso3});
+    const std::string dica_txt = dica_do_que_falta(tipo);
+    if (!dica_txt.empty()) {
+        icone("alerta", kDetX + 14, 872, 26, kAmbar);
+        float ly = 880;
+        for (const std::string& l : quebra(dica_txt, kTxApoio, vw() - 48 - (kDetX + 40))) {
+            txt(l, kDetX + 40, ly, {kTxApoio, kAmbar});
+            ly += 28;
+        }
+    }
+}
+
+// Mouse: passar por cima move o foco; clique confirma. Devolve true no clique do botao (ou do modulo).
+bool rato_na_tela() {
+    const float alto = IsWindowReady() ? (float)GetScreenHeight() : 1080.0f;
+    const float s = alto / 1080.0f * escala_menu();
+    const Vec2 p = mouse_position();
+    const float x = p.x / s, y = p.y / s;
+    const bool moveu = std::fabs(p.x - g_tela.rato.x) + std::fabs(p.y - g_tela.rato.y) > 0.5f;
+    const bool clique = g_mouse_left_clicked;
+    g_tela.rato = p;
+    g_mouse_left_clicked = false;
+    if (!moveu && !clique) return false;
+
+    for (int c = 0; c < kBuildCategoryCount; ++c) {
+        if (x >= 96 && x <= 470 && std::fabs(y - (kCatY + c * kCatPasso)) <= kCatPasso * 0.5f) {
+            if ((int)categoria() != c) g_build_menu_selection = item_da_categoria((BuildCategory)c, 0);
+        }
+    }
+    const BuildCategory c = categoria();
+    for (int n = 0; item_da_categoria(c, n) >= 0; ++n) {
+        if (x >= kModX - 40 && x <= 1000 && std::fabs(y - (kModY + n * kModPasso)) <= kModPasso * 0.5f) {
+            g_build_menu_selection = item_da_categoria(c, n);
+        }
+    }
+    return clique && x >= kDetX && x <= kDetX + 260 && std::fabs(y - kBotaoY) <= 26;
 }
 
 } // namespace
 
-// ============================================================================
-void render_build_menu(int win_w, int win_h) {
-    // --- animacao de abertura/fechamento (curta: interface tem que continuar rapida) ---
-    float dt = game_frame_time();
-    if (dt > 0.1f) dt = 0.1f;
-    bool open = (g_show_build_menu && g_state == GameState::Playing);
-    if (open != g_prev_open) { g_prev_open = open; g_focus_pulse = 1.0f; }
-    g_open_anim += (open ? 1.0f : -1.0f) * dt * 7.0f;
-    g_open_anim = std::clamp(g_open_anim, 0.0f, 1.0f);
-    if (g_open_anim <= 0.001f) return;
+ResultadoObra construir_modulo(Block tipo) {
+    if (obra_de(tipo)) return ResultadoObra::JaEmObra;
+    if (!is_unlocked(tipo)) return ResultadoObra::Bloqueada;
+    if (!can_afford(get_module_cost(tipo))) return ResultadoObra::SemRecursos;
+    int espaco = espaco_livre();
+    if (espaco < 0) espaco = criar_espaco();
+    if (espaco < 0) return ResultadoObra::SemEspaco;
 
-    if (g_build_menu_selection != g_prev_sel) { g_prev_sel = g_build_menu_selection; g_focus_pulse = 1.0f; }
-    g_focus_pulse = std::max(0.0f, g_focus_pulse - dt * 4.0f);
-
-    // Suavizacao (ease-out) + leve slide de baixo pra cima.
-    float e = 1.0f - (1.0f - g_open_anim) * (1.0f - g_open_anim);
-    float A = e;                       // alpha global
-    float slide = (1.0f - e) * 26.0f;  // deslocamento em px
-
-    // --- geometria responsiva: nada de coordenada fixa ---
-    float pw = std::clamp((float)win_w * 0.86f, 760.0f, 1180.0f);
-    float ph = std::clamp((float)win_h * 0.84f, 560.0f, 860.0f);
-    if (pw > (float)win_w - 24.0f) pw = (float)win_w - 24.0f;
-    if (ph > (float)win_h - 24.0f) ph = (float)win_h - 24.0f;
-    float px = (float)win_w * 0.5f - pw * 0.5f;
-    float py = (float)win_h * 0.5f - ph * 0.5f + slide;
-
-    // Escurece a cena e desenha o casco do painel.
-    render_quad(0.0f, 0.0f, (float)win_w, (float)win_h, 0.0f, 0.0f, 0.0f, 0.72f * A);
-    render_quad(px, py, pw, ph, kPanel[0], kPanel[1], kPanel[2], 0.985f * A);
-    corner_marks(px, py, pw, ph, 22.0f, kAccent, 0.85f * A);
-    rule(px, py, pw, kAccent, 0.55f * A);
-    rule(px, py + ph - 1.0f, pw, kAccent, 0.30f * A);
-
-    // ---------------- HEADER ----------------
-    const float head_h = 54.0f;
-    tx(px + 20.0f, py + 26.0f, "CONSTRUCAO DA COLONIA", kTxt, A);
-    tx(px + 20.0f, py + 42.0f, "Infraestrutura disponivel", kTxtFaint, 0.9f * A);
-    {
-        std::string close = "[TAB] FECHAR";
-        float w = estimate_text_w_px(close);
-        tx(px + pw - 20.0f - w, py + 30.0f, close, kTxtDim, 0.9f * A);
-    }
-    // Indicador de "sistema ativo": ponto pulsando, o tipo de detalhe que faz ler como terminal.
-    {
-        float blink = 0.55f + 0.45f * std::sin(g_day_time * 3.0f);
-        render_circle(px + pw - 150.0f, py + 26.0f, 3.0f, kOk[0], kOk[1], kOk[2], blink * A, 8);
-        tx(px + pw - 142.0f, py + 30.0f, "ONLINE", kTxtFaint, 0.75f * A);
-    }
-    rule(px + 16.0f, py + head_h, pw - 32.0f, kAccent, 0.35f * A);
-
-    // ---------------- COLUNAS ----------------
-    const float foot_h = 62.0f;
-    float body_y = py + head_h + 12.0f;
-    float body_h = ph - head_h - foot_h - 24.0f;
-    float cat_w = 168.0f;
-    float det_w = std::min(330.0f, pw * 0.30f);
-    float grid_x = px + 16.0f + cat_w + 14.0f;
-    float grid_w = pw - 32.0f - cat_w - det_w - 28.0f;
-    float det_x = px + pw - 16.0f - det_w;
-
-    // ---- CATEGORIAS ----
-    {
-        float cx = px + 16.0f;
-        tx(cx, body_y + 12.0f, "CATEGORIAS", kTxtFaint, 0.85f * A);
-        rule(cx, body_y + 18.0f, cat_w, kAccent, 0.18f * A);
-        float row_h = 40.0f;
-        float y = body_y + 28.0f;
-        BuildCategory cur = current_category();
-        static const Glyph kCatGlyph[kBuildCategoryCount] = {
-            Glyph::Energy, Glyph::Oxygen, Glyph::Integrity, Glyph::Diamond
-        };
-        for (int c = 0; c < kBuildCategoryCount; ++c) {
-            BuildCategory bc = (BuildCategory)c;
-            bool active = (bc == cur);
-            // Quantos itens desta categoria estao construiveis AGORA - o numero que responde
-            // "o que posso construir?" sem ler nenhum card.
-            int total = 0, ready = 0;
-            for (int i = 0; i < kBuildableCount; ++i) {
-                if (kBuildables[i].category != bc) continue;
-                ++total;
-                BuildState s = state_of(kBuildables[i].type);
-                if (s.unlocked && s.affordable && !s.building) ++ready;
-            }
-            if (active) {
-                render_quad(cx, y, cat_w, row_h - 4.0f, kPanelHi[0], kPanelHi[1], kPanelHi[2], 0.95f * A);
-                render_quad(cx, y, 2.5f, row_h - 4.0f, kAccent[0], kAccent[1], kAccent[2],
-                            (0.85f + 0.15f * g_focus_pulse) * A);
-            }
-            const float* gc = active ? kAccent : kTxtFaint;
-            glyph(kCatGlyph[c], cx + 12.0f, y + 10.0f, 15.0f, gc, (active ? 0.95f : 0.6f) * A);
-            tx(cx + 34.0f, y + 18.0f, build_category_name(bc), active ? kTxt : kTxtDim,
-               (active ? 1.0f : 0.85f) * A);
-            char cnt[24];
-            snprintf(cnt, sizeof(cnt), "%d/%d", ready, total);
-            float cw = estimate_text_w_px(cnt);
-            tx(cx + cat_w - 10.0f - cw, y + 18.0f, cnt, ready > 0 ? kOk : kTxtFaint, 0.85f * A);
-            tx(cx + 34.0f, y + 31.0f, ready > 0 ? "pronto" : "indisponivel", kTxtFaint, 0.6f * A);
-            y += row_h;
-        }
-        render_quad(cx + cat_w + 7.0f, body_y + 8.0f, 1.0f, body_h - 8.0f,
-                    kAccent[0], kAccent[1], kAccent[2], 0.16f * A);
-        float climate_y = y + 18.0f;
-        rule(cx, climate_y, cat_w - 10.0f, kAccent, 0.25f * A);
-        tx(cx, climate_y + 18.0f, "CLIMA DE MARTE", kTxtDim, A);
-        char climate[48];
-        snprintf(climate, sizeof(climate), "Progresso %.0f%%", g_terraform);
-        tx(cx, climate_y + 36.0f, climate, kAccent, A);
-        meter(cx, climate_y + 43.0f, cat_w - 10.0f, 5.0f, g_terraform / 100.0f, kAccent, A);
-        snprintf(climate, sizeof(climate), "%.0f C  /  Ar %.0f%%", g_temperature, g_atmosphere);
-        tx(cx, climate_y + 65.0f, climate, kTxtDim, A);
-    }
-
-    // ---- GRADE DE CARDS ----
-    BuildCategory cur = current_category();
-    {
-        tx(grid_x, body_y + 12.0f, build_category_name(cur), kTxtFaint, 0.85f * A);
-        rule(grid_x, body_y + 18.0f, grid_w, kAccent, 0.18f * A);
-
-        int cols = (grid_w >= 420.0f) ? 2 : 1;
-        float gap = 12.0f;
-        float card_w = (grid_w - gap * (float)(cols - 1)) / (float)cols;
-        float card_h = 128.0f;
-        float gy = body_y + 30.0f;
-        int slot = 0;
-        for (int i = 0; i < kBuildableCount; ++i) {
-            if (kBuildables[i].category != cur) continue;
-            Block t = kBuildables[i].type;
-            ModuleStats st = get_module_stats(t);
-            BuildState s = state_of(t);
-            bool sel = (i == g_build_menu_selection);
-
-            float cxx = grid_x + (float)(slot % cols) * (card_w + gap);
-            float cyy = gy + (float)(slot / cols) * (card_h + gap);
-            ++slot;
-
-            // Corpo do card. Selecionado ganha fundo mais claro e cantos ciano; construivel ganha
-            // uma barra de acento a esquerda - e' o "destaque visual" pedido pra PODE CONSTRUIR.
-            bool ready = s.unlocked && s.affordable && !s.building;
-            render_quad(cxx, cyy, card_w, card_h, sel ? kPanelHi[0] : 0.070f,
-                        sel ? kPanelHi[1] : 0.085f, sel ? kPanelHi[2] : 0.115f, 0.95f * A);
-            if (sel) {
-                float g = 0.55f + 0.45f * g_focus_pulse;
-                corner_marks(cxx, cyy, card_w, card_h, 14.0f, kAccent, (0.55f + 0.45f * g) * A);
-                rule(cxx, cyy, card_w, kAccent, 0.9f * A);
-            }
-            render_quad(cxx, cyy, 3.0f, card_h,
-                        ready ? kOk[0] : (s.unlocked ? kWarn[0] : kBad[0]),
-                        ready ? kOk[1] : (s.unlocked ? kWarn[1] : kBad[1]),
-                        ready ? kOk[2] : (s.unlocked ? kWarn[2] : kBad[2]),
-                        (ready ? 0.95f : 0.55f) * A);
-
-            // Icone grande do modulo.
-            float icon = 40.0f;
-            resource_icon(t, cxx + 12.0f, cyy + 14.0f, icon, (s.unlocked ? 1.0f : 0.35f) * A);
-            if (!s.unlocked) {
-                glyph(Glyph::Lock, cxx + 12.0f + icon * 0.5f - 8.0f, cyy + 14.0f + icon * 0.5f - 8.0f,
-                      16.0f, kBad, 0.95f * A);
-            }
-
-            // Nome + contagem de ativos. A contagem responde "eu ja tenho um destes?", que era
-            // parte da confusao de "ja tem paineis solares ao redor da base".
-            std::string nm = st.name;
-            if (s.active_count > 0) nm += "  x" + std::to_string(s.active_count);
-            tx(cxx + 62.0f, cyy + 26.0f, nm, s.unlocked ? kTxt : kTxtDim, A);
-
-            // A informacao MAIS importante do card: o que produz. Uma linha, nao seis.
-            RateLine rl[7];
-            int nr = rate_lines(st, rl, 7);
-            if (nr > 0) {
-                glyph(rl[0].g, cxx + 62.0f, cyy + 34.0f, 12.0f, rl[0].color, 0.9f * A);
-                tx(cxx + 78.0f, cyy + 44.0f, rl[0].text, rl[0].color, 0.95f * A);
-            } else {
-                tx(cxx + 62.0f, cyy + 44.0f, "Terraformacao", kAccent, 0.9f * A);
-            }
-
-            // Tempo de construcao.
-            char ts[24];
-            snprintf(ts, sizeof(ts), "%ds", (int)st.construction_time);
-            glyph(Glyph::Time, cxx + 62.0f, cyy + 54.0f, 11.0f, kTxtFaint, 0.8f * A);
-            tx(cxx + 77.0f, cyy + 63.0f, ts, kTxtDim, 0.9f * A);
-
-            // Faixa de estado no pe do card.
-            rule(cxx + 10.0f, cyy + card_h - 28.0f, card_w - 20.0f, kAccent, 0.12f * A);
-            glyph(ready ? Glyph::Check : (s.unlocked ? Glyph::Cross : Glyph::Lock),
-                  cxx + 12.0f, cyy + card_h - 22.0f, 12.0f, s.color, 0.95f * A);
-            tx(cxx + 30.0f, cyy + card_h - 12.0f, s.label, s.color, 0.95f * A);
-
-            // Barra de progresso quando em construcao.
-            if (s.building) {
-                meter(cxx + 10.0f, cyy + card_h - 8.0f, card_w - 20.0f, 4.0f, s.progress, kWarn, A);
-            }
-        }
-    }
-
-    // ---- PAINEL DE DETALHES + STATUS DA COLONIA ----
-    {
-        render_quad(det_x - 8.0f, body_y + 4.0f, det_w + 8.0f, body_h - 4.0f,
-                    0.040f, 0.052f, 0.072f, 0.92f * A);
-        render_quad(det_x - 8.0f, body_y + 4.0f, 1.0f, body_h - 4.0f,
-                    kAccent[0], kAccent[1], kAccent[2], 0.22f * A);
-
-        int sel = std::clamp(g_build_menu_selection, 0, kBuildableCount - 1);
-        Block t = kBuildables[sel].type;
-        ModuleStats st = get_module_stats(t);
-        BuildState s = state_of(t);
-        float y = body_y + 22.0f;
-
-        tx(det_x, y, "DETALHES", kTxtFaint, 0.85f * A); y += 8.0f;
-        rule(det_x, y, det_w - 10.0f, kAccent, 0.18f * A); y += 20.0f;
-        tx(det_x, y, st.name, kTxt, A); y += 20.0f;
-
-        // Descricao com quebra de linha por largura (a fonte e' monoespacada, entao da' pra quebrar
-        // contando caracteres pela largura medida).
-        {
-            float avail = det_w - 12.0f;
-            float chw = std::max(1.0f, estimate_text_w_px("M"));
-            int per_line = std::max(8, (int)(avail / chw));
-            std::string d = st.description;
-            size_t pos = 0;
-            while (pos < d.size()) {
-                size_t take = std::min((size_t)per_line, d.size() - pos);
-                if (pos + take < d.size()) {
-                    size_t sp = d.rfind(' ', pos + take);
-                    if (sp != std::string::npos && sp > pos) take = sp - pos;
-                }
-                tx(det_x, y, d.substr(pos, take), kTxtDim, 0.92f * A);
-                y += 14.0f;
-                pos += take;
-                while (pos < d.size() && d[pos] == ' ') ++pos;
-            }
-            y += 6.0f;
-        }
-
-        // Producao/consumo - todas as linhas (o card mostra so' a principal).
-        {
-            RateLine rl[7];
-            int nr = rate_lines(st, rl, 7);
-            tx(det_x, y, "ESTE MODULO", kTxtFaint, 0.8f * A); y += 8.0f;
-            rule(det_x, y, det_w - 10.0f, kAccent, 0.14f * A); y += 15.0f;
-            if (nr == 0) {
-                tx(det_x, y, "Acelera a terraformacao", kAccent, 0.9f * A); y += 15.0f;
-            }
-            for (int i = 0; i < nr; ++i) {
-                glyph(rl[i].g, det_x, y - 9.0f, 12.0f, rl[i].color, 0.9f * A);
-                tx(det_x + 17.0f, y, rl[i].text, rl[i].color, 0.95f * A);
-                y += 15.0f;
-            }
-            y += 6.0f;
-        }
-
-        // CUSTO (ou requisito de desbloqueio, quando bloqueado) - linha por recurso, com marca.
-        {
-            ResourceReq rows[10];
-            int nrow;
-            bool locked = !s.unlocked;
-            if (locked) {
-                tx(det_x, y, "REQUISITO DE DESBLOQUEIO", kTxtFaint, 0.8f * A);
-                nrow = module_unlock_breakdown(t, rows, 10);
-            } else {
-                tx(det_x, y, "CUSTO", kTxtFaint, 0.8f * A);
-                nrow = module_cost_breakdown(t, rows, 10);
-            }
-            y += 8.0f;
-            rule(det_x, y, det_w - 10.0f, kAccent, 0.14f * A); y += 16.0f;
-
-            for (int i = 0; i < nrow; ++i) {
-                bool ok = rows[i].have >= rows[i].need;
-                const float* c = ok ? kOk : kBad;
-                glyph(ok ? Glyph::Check : Glyph::Cross, det_x, y - 10.0f, 11.0f, c, 0.95f * A);
-                resource_icon(rows[i].block, det_x + 16.0f, y - 11.0f, 13.0f, 0.95f * A);
-                tx(det_x + 34.0f, y, rows[i].name, kTxt, 0.92f * A);
-                char q[32];
-                snprintf(q, sizeof(q), "%d / %d", std::min(rows[i].have, 99999), rows[i].need);
-                float qw = estimate_text_w_px(q);
-                tx(det_x + det_w - 12.0f - qw, y, q, c, 0.95f * A);
-                y += 16.0f;
-            }
-            if (nrow == 0) { tx(det_x, y, "Sem custo", kTxtDim, 0.9f * A); y += 16.0f; }
-            y += 4.0f;
-        }
-
-        // TEMPO
-        {
-            char ts[32];
-            snprintf(ts, sizeof(ts), "%d segundos", (int)st.construction_time);
-            glyph(Glyph::Time, det_x, y - 10.0f, 12.0f, kTxtDim, 0.85f * A);
-            tx(det_x + 17.0f, y, ts, kTxtDim, 0.92f * A);
-            y += 20.0f;
-        }
-
-        // Botao CONSTRUIR - habilitado/desabilitado com motivo explicito abaixo.
-        {
-            bool can = s.unlocked && s.affordable && !s.building;
-            float bh = 30.0f;
-            float bw = det_w - 12.0f;
-            g_build_button_x = det_x;
-            g_build_button_y = y;
-            g_build_button_w = bw;
-            g_build_button_h = bh;
-            render_quad(det_x, y, bw, bh, can ? 0.10f : 0.075f, can ? 0.20f : 0.085f,
-                        can ? 0.26f : 0.105f, 0.95f * A);
-            const float* bc = can ? kOk : kTxtFaint;
-            corner_marks(det_x, y, bw, bh, 10.0f, bc, (can ? 0.85f : 0.35f) * A);
-            std::string lab = s.building ? "EM CONSTRUCAO" : "[ENTER] CONSTRUIR";
-            float lw = estimate_text_w_px(lab);
-            tx(det_x + bw * 0.5f - lw * 0.5f, y + 20.0f, lab, can ? kOk : kTxtFaint,
-               (can ? 1.0f : 0.6f) * A);
-            y += bh + 6.0f;
-            if (!s.unlocked)        tx(det_x, y, "Bloqueado - colete os recursos acima", kBad, 0.9f * A);
-            else if (s.building)    tx(det_x, y, "Aguarde a conclusao", kWarn, 0.9f * A);
-            else if (!s.affordable) tx(det_x, y, "Recursos insuficientes", kWarn, 0.9f * A);
-            else                    tx(det_x, y, "Sera erguido num slot livre da base", kTxtFaint, 0.85f * A);
-            y += 20.0f;
-        }
-
-        // ---- STATUS DA COLONIA (barras + balanco medido) ----
-        {
-            rule(det_x, y, det_w - 10.0f, kAccent, 0.22f * A); y += 16.0f;
-            tx(det_x, y, "STATUS DA COLONIA", kTxtFaint, 0.85f * A); y += 14.0f;
-
-            auto bar = [&](Glyph g, const char* label, float v, float mx, const float* c) {
-                char q[40];
-                snprintf(q, sizeof(q), "%d / %d", (int)v, (int)mx);
-                glyph(g, det_x, y - 9.0f, 11.0f, c, 0.9f * A);
-                tx(det_x + 16.0f, y, label, kTxtDim, 0.9f * A);
-                float qw = estimate_text_w_px(q);
-                tx(det_x + det_w - 12.0f - qw, y, q, kTxt, 0.92f * A);
-                y += 5.0f;
-                meter(det_x, y, det_w - 12.0f, 5.0f, v / mx, c, A);
-                y += 16.0f;
-            };
-            bar(Glyph::Energy, "ENERGIA", g_base_energy, kBaseEnergyMax, kWarn);
-            bar(Glyph::Water, "AGUA", g_base_water, kBaseWaterMax, kAccent);
-            bar(Glyph::Oxygen, "OXIGENIO", g_base_oxygen, kBaseOxygenMax, kOk);
-            bar(Glyph::Food, "COMIDA", g_base_food, kBaseFoodMax, kWarn);
-            const float* ic = g_base_integrity > 50.0f ? kOk : (g_base_integrity > 25.0f ? kWarn : kBad);
-            bar(Glyph::Integrity, "INTEGRIDADE", g_base_integrity, kBaseIntegrityMax, ic);
-
-            y += 2.0f;
-            // BALANCO LIQUIDO (g_rate_*, modules_building.h): a taxa REAL medida por diferenca no
-            // tick, nao uma soma paralela de tabelas. E' o numero que responde "o que muda quando
-            // construo um Painel Solar?" - a energia sai de negativa pra positiva e da' pra ver.
-            // Substitui a linha fixa "-1 O2/min -2 Energia/min -1 Agua/min", que mostrava so' o
-            // dreno constante e ignorava tudo que os modulos produzem.
-            tx(det_x, y, "BALANCO DA COLONIA (medido)", kTxtFaint, 0.75f * A); y += 14.0f;
-            auto rate = [&](Glyph g, float v, float col_x) {
-                const float* c = (v > 0.05f) ? kOk : ((v < -0.05f) ? kBad : kTxtFaint);
-                glyph(g, det_x + col_x, y - 9.0f, 10.0f, c, 0.85f * A);
-                char b[24];
-                snprintf(b, sizeof(b), "%+.1f/min", v);
-                tx(det_x + col_x + 14.0f, y, b, c, 0.9f * A);
-            };
-            float col = (det_w - 12.0f) * 0.5f;
-            rate(Glyph::Energy, g_rate_energy, 0.0f);
-            rate(Glyph::Water, g_rate_water, col);
-            y += 15.0f;
-            rate(Glyph::Oxygen, g_rate_oxygen, 0.0f);
-            rate(Glyph::Food, g_rate_food, col);
-        }
-    }
-
-    // ---------------- RODAPE: recursos + atalhos ----------------
-    {
-        float fy = py + ph - foot_h;
-        rule(px + 16.0f, fy, pw - 32.0f, kAccent, 0.30f * A);
-        // Barra de recursos: icone de bloco real + sigla + quantidade. Reusa kElementSlots? Nao -
-        // a barra da HUD e' de itens selecionaveis; aqui interessam os recursos que aparecem em
-        // CUSTO de construcao, que e' exatamente a lista de campos de CraftCost.
-        static const Block kShow[] = {
-            Block::Stone, Block::Iron, Block::Copper, Block::Coal, Block::Ice,
-            Block::Crystal, Block::Metal, Block::Organic, Block::Components,
-        };
-        const int nshow = (int)(sizeof(kShow) / sizeof(kShow[0]));
-        float slot_w = (pw - 32.0f) / (float)nshow;
-        float ry = fy + 10.0f;
-        for (int i = 0; i < nshow; ++i) {
-            float sx = px + 16.0f + (float)i * slot_w;
-            resource_icon(kShow[i], sx, ry, 16.0f, 0.95f * A);
-            int have = std::max(0, g_inventory[(int)kShow[i]]);
-            char q[16];
-            snprintf(q, sizeof(q), "%d", have);
-            tx(sx + 21.0f, ry + 12.0f, q, have > 0 ? kTxt : kTxtFaint, 0.95f * A);
-            // Nome curto abaixo, pequeno - identificacao por icone + nome + quantidade.
-            std::string nm = block_name(kShow[i]);
-            if (nm.size() > 8) nm = nm.substr(0, 8);
-            tx(sx, ry + 26.0f, nm, kTxtFaint, 0.7f * A);
-            if (i > 0) {
-                render_quad(sx - 6.0f, ry - 2.0f, 1.0f, 30.0f, kAccent[0], kAccent[1], kAccent[2], 0.10f * A);
-            }
-        }
-        std::string hint = "Clique Selecionar    W/S Construcao    A/D Categoria    ENTER Construir    TAB Fechar";
-        float hw = estimate_text_w_px(hint);
-        tx(px + pw * 0.5f - hw * 0.5f, py + ph - 8.0f, hint, kTxtFaint, 0.8f * A);
-    }
+    start_construction(tipo, espaco);
+    g_build_slots[espaco].assigned_module = tipo;
+    // Onde a obra vai nascer: quase sempre fora da tela quando o menu fecha.
+    const int sx = g_build_slots[espaco].x, sy = g_build_slots[espaco].y;
+    const float dx = (float)sx - g_player.pos.x, dy = (float)sy - g_player.pos.y;
+    const char* rumo = std::fabs(dx) > std::fabs(dy) ? (dx > 0 ? "leste" : "oeste") : (dy > 0 ? "sul" : "norte");
+    add_waypoint(sx, sy, ficha(tipo).nome);
+    set_toast("Obra iniciada: " + std::string(ficha(tipo).nome) + ", " +
+              std::to_string((int)get_module_stats(tipo).construction_time) + " s, " +
+              std::to_string((int)std::lround(std::hypot(dx, dy))) + " m a " + rumo + ".", 4.0f);
+    return ResultadoObra::Iniciada;
 }
 
-// ============================================================================
+void render_build_menu(int win_w, int win_h) {
+    if (!g_show_build_menu || g_state != GameState::Playing) {
+        g_tela.abertura = 0.0f;
+        return;
+    }
+    const float dt = std::min(0.1f, game_frame_time());
+    g_tela.abertura = std::min(1.0f, g_tela.abertura + dt / 0.12f);
+    g_tela.pisca = std::max(0.0f, g_tela.pisca - dt);
+
+    comecar(win_w, win_h, escala_menu());
+    opacidade(g_tela.abertura);
+    ret(0, 0, vw(), vh(), kTinta, 0.70f);
+    deg_h(0, 0, vw(), vh(), kTinta, 0.62f, 0.10f);
+    txt("Construção", 96, 130, {kTxTela});
+    cabecalho();
+    lista(96, kCatY, {{"Energia", "", "energia"}, {"Suporte vital", "", "oxigenio"},
+                      {"Infraestrutura", "", "habitat"}, {"Terraformação", "", "terraformacao"}},
+          (int)categoria(), (float)(int)categoria(), kCatPasso);
+    reservas(96, 612);
+    modulos();
+    detalhe();
+    rodape({{"W S", "módulo"}, {"A D", "categoria"}, {"Enter", "construir"}, {"B", "fechar"}});
+    terminar();
+}
+
 bool update_build_menu_input() {
     if (!g_show_build_menu) return false;
+    const float dt = std::min(0.1f, game_frame_time());
+    g_build_menu_selection = selecao();
 
-    static bool prev_w = false, prev_s = false, prev_a = false, prev_d = false, prev_enter = false;
-    SESSION_STATE(prev_w);
-    SESSION_STATE(prev_s);
-    SESSION_STATE(prev_a);
-    SESSION_STATE(prev_d);
-    SESSION_STATE(prev_enter);
-    bool w_now = key_down(KEY_W) || key_down(KEY_UP);
-    bool s_now = key_down(KEY_S) || key_down(KEY_DOWN);
-    bool a_now = key_down(KEY_A) || key_down(KEY_LEFT);
-    bool d_now = key_down(KEY_D) || key_down(KEY_RIGHT);
-    bool enter_now = key_down(KEY_ENTER);
+    if (g_tela.cima.passo(key_down(KEY_W) || key_down(KEY_UP), dt)) andar_no_modulo(-1);
+    if (g_tela.baixo.passo(key_down(KEY_S) || key_down(KEY_DOWN), dt)) andar_no_modulo(+1);
+    if (g_tela.esquerda.passo(key_down(KEY_A) || key_down(KEY_LEFT), dt)) andar_na_categoria(-1);
+    if (g_tela.direita.passo(key_down(KEY_D) || key_down(KEY_RIGHT), dt)) andar_na_categoria(+1);
 
-    if (g_build_menu_selection < 0) g_build_menu_selection = 0;
-    if (g_build_menu_selection >= kBuildableCount) g_build_menu_selection = kBuildableCount - 1;
+    const bool enter = key_down(KEY_ENTER);
+    const bool confirmar = rato_na_tela() || (enter && !g_tela.enter);
+    g_tela.enter = enter;
+    if (!confirmar) return true;
 
-    // The mouse uses the same panel dimensions as the rendered cards.
-    if (g_mouse_left_clicked) {
-        if (g_mouse_x >= g_build_button_x && g_mouse_x <= g_build_button_x + g_build_button_w &&
-            g_mouse_y >= g_build_button_y && g_mouse_y <= g_build_button_y + g_build_button_h)
-            enter_now = true;
-        float ww = (float)GetScreenWidth(), wh = (float)GetScreenHeight();
-        float pw = std::min(std::clamp(ww * 0.86f, 760.0f, 1180.0f), ww - 24.0f);
-        float ph = std::min(std::clamp(wh * 0.84f, 560.0f, 860.0f), wh - 24.0f);
-        float px = (ww - pw) * 0.5f, py = (wh - ph) * 0.5f + (1.0f - g_open_anim) * (1.0f - g_open_anim) * 26.0f;
-        float body_y = py + 66.0f;
-        for (int c = 0; c < kBuildCategoryCount; ++c) {
-            float y = body_y + 28.0f + c * 40.0f;
-            if (g_mouse_x >= px + 16.0f && g_mouse_x <= px + 184.0f &&
-                g_mouse_y >= y && g_mouse_y <= y + 36.0f) {
-                for (int i = 0; i < kBuildableCount; ++i) {
-                    if ((int)kBuildables[i].category == c) { g_build_menu_selection = i; break; }
-                }
-            }
-        }
-        float grid_x = px + 198.0f;
-        float grid_w = pw - 32.0f - 168.0f - std::min(330.0f, pw * 0.30f) - 28.0f;
-        int cols = grid_w >= 420.0f ? 2 : 1;
-        float card_w = (grid_w - 12.0f * (cols - 1)) / cols;
-        BuildCategory category = current_category();
-        int slot = 0;
-        for (int i = 0; i < kBuildableCount; ++i) {
-            if (kBuildables[i].category != category) continue;
-            float x = grid_x + (slot % cols) * (card_w + 12.0f);
-            float y = body_y + 30.0f + (slot / cols) * 140.0f;
-            if (g_mouse_x >= x && g_mouse_x <= x + card_w && g_mouse_y >= y && g_mouse_y <= y + 128.0f)
-                g_build_menu_selection = i;
-            ++slot;
-        }
-        g_mouse_left_clicked = false;
+    switch (construir_modulo(kBuildables[selecao()].type)) {
+        case ResultadoObra::Iniciada:    g_show_build_menu = false; break;
+        case ResultadoObra::JaEmObra:    show_error("Esse módulo já está em obra."); break;
+        case ResultadoObra::Bloqueada:   show_error("Módulo bloqueado. Colete mais recursos."); g_tela.pisca = 0.6f; break;
+        case ResultadoObra::SemRecursos: show_error("Faltam recursos."); g_tela.pisca = 0.6f; break;
+        case ResultadoObra::SemEspaco:   show_error("Sem espaço na base para construir."); break;
     }
-
-    // Indices da categoria corrente. kBuildables e' ordenada por categoria, mas a busca explicita
-    // evita depender dessa ordem - se alguem reordenar a tabela, a navegacao continua correta.
-    BuildCategory cur = kBuildables[g_build_menu_selection].category;
-    int idx[16]; int n = 0; int pos = 0;
-    for (int i = 0; i < kBuildableCount && n < 16; ++i) {
-        if (kBuildables[i].category != cur) continue;
-        if (i == g_build_menu_selection) pos = n;
-        idx[n++] = i;
-    }
-
-    // W/S: construcao anterior/proxima DENTRO da categoria (ciclico).
-    if (w_now && !prev_w && n > 0) {
-        pos = (pos - 1 + n) % n;
-        g_build_menu_selection = idx[pos];
-        bounce_hotbar_slot(pos);
-    }
-    if (s_now && !prev_s && n > 0) {
-        pos = (pos + 1) % n;
-        g_build_menu_selection = idx[pos];
-        bounce_hotbar_slot(pos);
-    }
-
-    // A/D: categoria anterior/proxima. Pula pro primeiro item da categoria destino.
-    auto goto_category = [](int delta) {
-        int c = (int)kBuildables[std::clamp(g_build_menu_selection, 0, kBuildableCount - 1)].category;
-        for (int step = 0; step < kBuildCategoryCount; ++step) {
-            c = (c + delta + kBuildCategoryCount) % kBuildCategoryCount;
-            for (int i = 0; i < kBuildableCount; ++i) {
-                if ((int)kBuildables[i].category == c) { g_build_menu_selection = i; return; }
-            }
-            // Categoria sem itens: continua procurando (nao existe hoje, mas nao trava se surgir).
-        }
-    };
-    if (a_now && !prev_a) goto_category(-1);
-    if (d_now && !prev_d) goto_category(+1);
-
-    // Enter: construir. A logica e' a MESMA de antes (nenhuma regra de gameplay mudou aqui):
-    // rejeita duplicata na fila, exige recurso, acha slot livre ou cria um perto da base.
-    if (enter_now && !prev_enter) {
-        Block module_type = kBuildables[std::clamp(g_build_menu_selection, 0, kBuildableCount - 1)].type;
-        CraftCost cost = get_module_cost(module_type);
-
-        bool already_building = false;
-        for (const auto& job : g_construction_queue) {
-            if (job.active && job.module_type == module_type) { already_building = true; break; }
-        }
-
-        if (already_building) {
-            show_error("Ja em construcao!");
-        } else if (!is_unlocked(module_type)) {
-            // Guarda defensiva que o menu antigo nao tinha. Hoje ela NAO dispara: todo requisito de
-            // desbloqueio e' um subconjunto do custo de construcao com valores menores (~60%), e os
-            // totais de desbloqueio sao acumulados na vida - logo "consegue pagar" implica
-            // "esta desbloqueado". Fica porque a UI mostra os dois estados como independentes, e um
-            // rebalanceamento futuro dos numeros faria a divergencia aparecer aqui em silencio.
-            show_error("Modulo bloqueado! Colete mais recursos.");
-        } else if (can_afford(cost)) {
-            int slot_index = -1;
-            for (int si = 0; si < (int)g_build_slots.size(); ++si) {
-                if (g_build_slots[si].assigned_module == Block::Air) { slot_index = si; break; }
-            }
-            if (slot_index < 0 && g_world) {
-                for (int dx = -30; dx <= 30; ++dx) {
-                    int txp = g_base_x + dx;
-                    if (txp < 0 || txp >= g_world->w) continue;
-                    int typ = g_base_y - 1;
-                    Block current = g_world->get(txp, typ);
-                    if (current == Block::Air || current == Block::BuildSlot) {
-                        BuildSlotInfo new_slot;
-                        new_slot.x = txp;
-                        new_slot.y = typ;
-                        new_slot.assigned_module = Block::Air;
-                        new_slot.label = "Auto";
-                        g_build_slots.push_back(new_slot);
-                        g_world->set_ground(txp, typ, Block::BuildSlot);
-                        slot_index = (int)g_build_slots.size() - 1;
-                        break;
-                    }
-                }
-            }
-            if (slot_index >= 0) {
-                start_construction(module_type, slot_index);
-                g_build_slots[slot_index].assigned_module = module_type;
-                // FEEDBACK DE ONDE. O modulo e' erguido num slot do anel de raio 38 - quase sempre
-                // fora da tela quando o menu fecha, e antes disso o jogador so' via "Construido: X"
-                // varios segundos depois, sem saber onde. Agora recebe rumo + distancia e um
-                // waypoint no minimapa, que e' removido quando a obra termina (update_modules).
-                ModuleStats st = get_module_stats(module_type);
-                int sx = g_build_slots[slot_index].x, sy = g_build_slots[slot_index].y;
-                float ddx = (float)sx - g_player.pos.x, ddy = (float)sy - g_player.pos.y;
-                float dist = std::sqrt(ddx * ddx + ddy * ddy);
-                const char* dir = "";
-                if (std::fabs(ddx) > std::fabs(ddy)) dir = (ddx > 0.0f) ? "leste" : "oeste";
-                else                                 dir = (ddy > 0.0f) ? "sul" : "norte";
-                char msg[160];
-                snprintf(msg, sizeof(msg), "Obra iniciada: %s - %ds, a %.0fm ao %s (marcado no mapa)",
-                         st.name, (int)st.construction_time, dist, dir);
-                set_toast(msg, 4.0f);
-                add_waypoint(sx, sy, st.name);
-            } else {
-                show_error("Sem espaco para construir!");
-            }
-        } else {
-            show_error("Recursos insuficientes!");
-        }
-    }
-
-    prev_w = w_now; prev_s = s_now; prev_a = a_now; prev_d = d_now; prev_enter = enter_now;
     return true;
 }
