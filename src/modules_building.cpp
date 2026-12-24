@@ -8,7 +8,8 @@
 #include "math_core.h"          // clamp01, compute_daylight
 #include "noise.h"              // lerp
 #include "player_physics.h"     // g_player
-#include "objectives.h"         // notify_module_built, update_objectives
+#include "campaign/campaign.h"
+#include "campaign/death.h"
 #include "minimap.h"            // remove_nearest_waypoint (limpa o marcador da obra concluida)
 #include "creatures.h"          // weapon_level/weapon_level_up (upgrade da pistola, tecla U)
 #include "items_particles.h"    // spawn_block_particles (efeito visual do upgrade)
@@ -603,7 +604,7 @@ bool try_upgrade_module(int tx, int ty) {
 // Refino de Liga (tecla G, main.cpp) - ver comentario completo em modules_building.h.
 // Cooldown fixo em vez de fila tipo start_construction(): uma fila exigiria
 // struct/save/UI de progresso novos so pra um recurso cujo unico consumidor hoje e o
-// objetivo de legado "Refinar um legado" (objectives.cpp) - cooldown simples basta.
+// objetivo de legado "Refinar um legado" (campaign/colony.cpp) - cooldown simples basta.
 static constexpr int kRefineBatchSize = 5;
 static constexpr float kRefineCooldownSeconds = 4.0f;
 static float g_refine_cooldown = 0.0f;
@@ -900,7 +901,7 @@ void update_modules(World& world, float dt) {
     float rate_e0 = g_base_energy, rate_w0 = g_base_water;
     float rate_o0 = g_base_oxygen, rate_f0 = g_base_food;
 
-    g_day_time += dt;
+    g_day_time += dt * campaign::day_speed();
 
     float day_phase = std::fmod(g_day_time, kDayLength) / kDayLength;
     float daylight = compute_daylight(day_phase);
@@ -933,7 +934,7 @@ void update_modules(World& world, float dt) {
                     mod.y = slot.y;
                     mod.t = 0.0f;
                     g_modules.push_back(mod);
-                    notify_module_built(job.module_type);
+                    campaign::on_module_built(job.module_type);
                 }
 
                 ModuleStats stats = get_module_stats(job.module_type);
@@ -1205,7 +1206,7 @@ void update_modules(World& world, float dt) {
     // nada de jetpack, em ambientes que sao obviamente "dentro da base".
     bool at_base = player_in_base_complex();
 
-    if (at_base) {
+    if (at_base && campaign::base_powered()) {
         // Recharge O2 from base storage (consumes base O2!)
         if (g_player_oxygen < 100.0f && g_base_oxygen > 0.0f) {
             float need = std::min(g_base_cfg.recharge_oxygen_rate * dt, 100.0f - g_player_oxygen);
@@ -1281,8 +1282,9 @@ void update_modules(World& world, float dt) {
         g_base_oxygen = std::max(0.0f, g_base_oxygen - 5.0f * dt);
         g_base_water = std::max(0.0f, g_base_water - 3.0f * dt);
         // Damage player if at base
-        if (at_base) {
+        if (at_base && campaign::base_powered()) {
             g_player.hp = std::max(0, g_player.hp - 1);
+            if (g_player.hp <= 0) player_died(DeathCause::Base);
         }
     } else if (g_base_integrity < 30.0f) {
         ui::avisar("Base avariada. Construa uma Oficina.", ui::TipoAviso::Aviso);
@@ -1304,7 +1306,8 @@ void update_modules(World& world, float dt) {
     // O2/agua/comida - consequencia real mas nao letal na hora, empurra reparo (tecla F)
     // sem matar o jogador direto so por deixar o traje se degradar.
     if (g_suit_integrity <= 0.0f) suit_use_mult *= 1.75f;
-    float suit_o2_use = 0.12f * suit_use_mult * dt;
+    float suit_o2_use = 0.12f * suit_use_mult * campaign::oxygen_use() * dt;
+    suit_use_mult *= campaign::difficulty().survival;
     float suit_water_use = 0.06f * suit_use_mult * dt;
     float suit_food_use = 0.03f * suit_use_mult * dt;
 
@@ -1343,8 +1346,6 @@ void update_modules(World& world, float dt) {
         g_rate_oxygen += ((g_base_oxygen - rate_o0) * inv - g_rate_oxygen) * k;
         g_rate_food   += ((g_base_food   - rate_f0) * inv - g_rate_food)   * k;
     }
-
-    update_objectives(dt);
 
     // Melt ice globally when temperature rises above freezing
     static float melt_timer = 0.0f;

@@ -11,7 +11,8 @@ struct Mundo {
     bool existe = false;
     int terraformacao = 0;
     int sol = 1;
-    int objetivo = -1;          // -1 = o save nao diz
+    int objetivo = -1;          // meta da colonia; -1 = o save nao diz
+    int missao = -1;            // missao da historia; -1 = jogo livre
     long long gravado = 0;      // data do arquivo, para saber qual e' o mais recente
     std::string data;
 };
@@ -19,8 +20,9 @@ struct Mundo {
 std::vector<Mundo> ler_mundos();
 int mundo_mais_recente(const std::vector<Mundo>& mundos);   // indice, ou -1
 
-std::string dado_missao(int objetivo);
-std::string dado_etapa(int objetivo);
+std::string dado_missao(const Mundo& mundo);
+std::string dado_missao_atual();
+std::string dado_etapa_atual();
 int dado_sol(float hora_do_jogo);
 std::string dado_relogio(float hora_do_jogo);
 std::string dado_fase(int fase);

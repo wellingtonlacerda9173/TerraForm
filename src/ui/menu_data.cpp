@@ -2,7 +2,9 @@
 
 #include "blocks.h"
 #include "game_state.h"
-#include "objectives.h"
+#include "campaign/campaign.h"
+#include "campaign/colony.h"
+#include "campaign/death.h"
 #include "save_format.h"
 #include "world_slots.h"
 
@@ -21,6 +23,7 @@ bool espiar(const std::string& caminho, Mundo& m) {
     m.sol = dado_sol(resumo.day_time);
     m.terraformacao = (int)std::clamp(resumo.terraform, 0.0f, 100.0f);
     m.objetivo = resumo.objective;
+    m.missao = resumo.mission;
     return true;
 }
 
@@ -63,18 +66,22 @@ int mundo_mais_recente(const std::vector<Mundo>& mundos) {
     return melhor;
 }
 
-// Os titulos de objectives.cpp estao sem acento (a fonte antiga da HUD nao tem).
-std::string dado_missao(int objetivo) {
-    static const char* kNomes[kMainObjectiveCount] = {
-        "Restabelecer energia", "Encontrar água",  "Respirar",   "Ampliar a rede",      "Energia contínua",
-        "Semear a colônia",     "Manutenção",      "Abrigo",     "Despertar o planeta", "Terraformar Marte"};
+static std::string nome_da_missao(int missao, int objetivo) {
+    if (missao >= 0 && missao < (int)campaign::missions().size()) return campaign::missions()[(size_t)missao].title;
     if (objetivo < 0) return "Missão não registrada";
-    return objetivo < kMainObjectiveCount ? kNomes[objetivo] : "Jogo livre";
+    return objetivo < colony::kMainGoals ? colony::text(objetivo).title : "Jogo livre";
 }
 
-std::string dado_etapa(int objetivo) {
-    if (objetivo < 0 || objetivo >= kMainObjectiveCount) return "Jogo livre";
-    return "Objetivo " + std::to_string(objetivo + 1) + " de " + std::to_string(kMainObjectiveCount);
+std::string dado_missao(const Mundo& mundo) { return nome_da_missao(mundo.missao, mundo.objetivo); }
+
+std::string dado_missao_atual() {
+    return nome_da_missao(campaign::story() ? campaign::progress().mission : -1, colony::current());
+}
+
+std::string dado_etapa_atual() {
+    if (campaign::story()) return "Missão " + std::to_string(campaign::progress().mission + 1);
+    if (colony::won()) return "Jogo livre";
+    return "Meta da colônia, " + std::to_string(colony::current() + 1) + " de " + std::to_string(colony::kMainGoals);
 }
 
 int dado_sol(float hora_do_jogo) { return 1 + (int)(std::max(0.0f, hora_do_jogo) / kDayLength); }
@@ -92,10 +99,7 @@ std::string dado_fase(int fase) {
     return kFases[std::clamp(fase, 0, 4)];
 }
 
-// O jogo ainda nao registra o que matou o jogador.
-std::string dado_causa_da_morte(int distancia_m) {
-    return "Você caiu a " + std::to_string(distancia_m) + " m da base.";
-}
+std::string dado_causa_da_morte(int distancia_m) { return death_text(distancia_m); }
 
 std::string dado_ponto_de_retorno(const Mundo& mundo) {
     return mundo.existe ? "Último salvamento, " + mundo.data : "Na base";

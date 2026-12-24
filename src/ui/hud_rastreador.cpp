@@ -2,30 +2,7 @@
 
 #include "hud_interno.h"
 
-#include "objectives.h"
-
 namespace ui {
-
-// Ate' a campanha existir, os objetivos antigos aparecem como secundarios e, depois deles, jogo livre.
-Objetivo objetivo_atual() {
-    Objetivo o;
-    const int i = objectives_current_index();
-    if (i >= kObjectiveCount) return o;
-    const ObjectiveDef& def = objective_def(i);
-    o.ativo = true;
-    o.secundario = true;
-    o.titulo = def.title;
-    o.texto = def.hint;
-    const std::string progresso = objective_progress_string(i);
-    o.contador = progresso;
-    const size_t barra = progresso.find('/');
-    if (barra != std::string::npos) {
-        o.feitos = std::stoi(progresso);
-        o.passos = std::stoi(progresso.substr(barra + 1));
-        o.contador = std::to_string(o.feitos) + " de " + std::to_string(o.passos);
-    }
-    return o;
-}
 
 void desenhar_rastreador(const Objetivo& o) {
     if (!o.ativo || g_hud.t_rastreador.t <= 0) return;

@@ -11,6 +11,7 @@
 #include "game_state.h"         // kDayLength
 #include "base_interior.h"      // kBaseLamps, base_interior_ambient
 #include "base_exterior.h"      // kBaseFloods
+#include "campaign/campaign.h"
 #include "interiors.h"
 #include "session_state.h"
 #include "raymath.h"
@@ -78,7 +79,7 @@ void collect_interior_lights() {
     for (int i = 0; i < kBaseLampCount; ++i) {
         const BaseLamp& l = kBaseLamps[i];
         g_lights.push_back(lamp_light((float)cx + l.dx, (float)cz + l.dz, floor_y, l.y, l.r, l.g, l.b,
-                                      l.radius, l.intensity));
+                                      l.radius, l.intensity * campaign::base_light(l.dx, l.dz)));
     }
 }
 
@@ -156,9 +157,12 @@ void collect_lights(Vec2 pos, float pos_y, bool indoors) {
     const float base_y = terrain_surface_y(*g_world, (float)g_base_x, (float)g_base_y);
     for (int i = 0; i < kBaseFloodCount; ++i) {
         const BaseFlood& f = kBaseFloods[i];
+        const float on = campaign::base_light(f.dx, f.dz);
+        if (on <= 0.0f) continue;
         g_lights.push_back(lamp_light((float)g_base_x + f.dx, (float)g_base_y + f.dz, base_y, f.y, f.r, f.g, f.b,
-                                      f.radius, f.intensity));
+                                      f.radius, f.intensity * on));
     }
+    campaign::collect_lights(g_lights);
     collect_ground_lights(pos);
 }
 

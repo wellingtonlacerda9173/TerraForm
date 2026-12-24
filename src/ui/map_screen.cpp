@@ -9,7 +9,6 @@
 #include "config_types.h"
 #include "minimap.h"
 #include "modules_building.h"
-#include "objectives.h"
 #include "player_physics.h"
 #include "session_state.h"
 #include "world.h"
@@ -245,11 +244,10 @@ void mapa_mundi_draw(int largura_px, int altura_px) {
     jogador(v);
 
     txt("Mapa", 96, 130, {kTxTela});
-    const int objetivo = objectives_current_index();
-    const std::string titulo = alvo.existe ? alvo.nome : dado_etapa(objetivo);
+    const std::string titulo = alvo.existe ? alvo.nome : dado_etapa_atual();
     icone_sombra("missao_principal", v.vw - 110, 96, 28, kLume);
     txt(titulo, v.vw - 136, 104, {kTxCorpo, kOsso, 1});
-    txt(dado_missao(objetivo), v.vw - 96, 136, {kTxApoio, kOsso2, 1});
+    txt(dado_missao_atual(), v.vw - 96, 136, {kTxApoio, kOsso2, 1});
 
     legenda();
     regua_de_zoom(v);

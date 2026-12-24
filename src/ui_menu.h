@@ -9,6 +9,9 @@ void render_menus(int win_w, int win_h);
 // true = um menu consumiu o quadro.
 bool update_menu_input(float dt);
 
+// Ponto de controle: grava no espaco em uso, sem mensagem. false = nao gravou.
+bool save_checkpoint();
+
 // Um menu cobre o mundo: a HUD nao e' desenhada por baixo.
 bool menu_covers_screen();
 

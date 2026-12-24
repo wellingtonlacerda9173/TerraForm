@@ -30,7 +30,9 @@
 #include "ui_build_menu.h"        // render_build_menu/update_build_menu_input (menu de construcao)
 #include "input.h"                // key_down/key_pressed (input extraction stage)
 #include "game_clock.h"           // game_frame_time/game_fps (relogio unico do jogo)
-#include "objectives.h"           // objectives_victory_celebration_remaining (player objectives feature)
+#include "campaign/campaign.h"
+#include "campaign/campaign_props.h"
+#include "campaign/death.h"
 #include "creatures.h"            // update_creatures/creatures_draw/try_craft_laser_pistol
 #include "audio.h"                // play_meteor_impact_sound
 #include "terrain_mesh.h"      // terrain_mesh_update/draw - cache de terreno distante
@@ -1004,6 +1006,7 @@ static void draw_world(gfx::Pass pass) {
     objects_draw(pass);
     base_exterior_draw(pass);
     modules_draw(pass);
+    campaign_props_draw(pass);
     base_interior_draw(pass);
     creatures_draw(pass);
     player_visual_draw(pass);
@@ -1829,8 +1832,14 @@ void update_game(float dt) {
     // update_menu_input() above.
     if (update_build_menu_input()) return;
 
+    if (campaign::update(dt)) return;
+
     // Return to base with H
     if (h_pressed) {
+        if (const char* refusal = campaign::recall_refusal()) {
+            ui::avisar(refusal, ui::TipoAviso::Aviso);
+            return;
+        }
         spawn_player_at_base();
         ui::avisar("Você voltou à base.");
         return;
@@ -2007,7 +2016,7 @@ void update_game(float dt) {
                 lava_warn_timer = 1.0f;
             }
             if (g_player.hp <= 0) {
-                respawn_player_at_base("Queimado pela lava");
+                player_died(DeathCause::Lava);
                 lava_burn_accum = 0.0f;
             }
         } else {
@@ -2043,7 +2052,7 @@ void update_game(float dt) {
         if (suffocation_timer > kDamageDelay) {
             g_player.hp = std::max(0, g_player.hp - 10);
             if (g_player.hp <= 0) {
-                respawn_player_at_base("Sufocamento");
+                player_died(DeathCause::Oxygen);
                 return;
             }
         }
@@ -2052,7 +2061,7 @@ void update_game(float dt) {
         if (dehydration_timer > kDamageDelay) {
             g_player.hp = std::max(0, g_player.hp - 8);
             if (g_player.hp <= 0) {
-                respawn_player_at_base("Desidratacao");
+                player_died(DeathCause::Thirst);
                 return;
             }
         }

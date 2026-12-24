@@ -117,6 +117,7 @@ struct CreatureProjectile {
     float life;          // segundos restantes antes de expirar sozinho
     float r, g, b;       // cor (vem do corpo de quem atirou)
     float spin;          // fase visual
+    const char* shooter; // nome de quem atirou
 };
 extern std::vector<CreatureProjectile> g_creature_projectiles;
 struct Creature {
@@ -172,6 +173,8 @@ struct Creature {
     // bicho do mapa - poluiria a tela (pedido explicito).
     float hp_bar_timer = 0.0f;
     int perda = 0;          // ultimo dano, para o trecho branco da barra
+    bool mission = false;   // posta pela campanha: conta para a etapa
+    bool hunting = false;   // sabe onde o jogador esta', de qualquer distancia
 };
 
 extern std::vector<Creature> g_creatures;
@@ -225,10 +228,10 @@ const char* weapon_level_name();
 int creature_kills();
 
 // Novo jogo: zera abates E o vetor de criaturas. Chamar de spawn_player_new_game() ANTES de
-// generate_base(), pela mesma razao documentada para reset_objectives().
+// generate_base(), pela mesma razao documentada para colony::reset().
 void reset_creature_state();
 
-// Save/load - mesmo par estreito de acessores que objectives.h usa pra g_current/g_ever_built.
+// Save/load - mesmo par estreito de acessores que campaign/colony.h usa.
 void creature_stats_load(int kills);
 
 // ============= Para a HUD =============

@@ -12,7 +12,8 @@
 #include "minimap.h"
 #include "modules_building.h"
 #include "noise.h"
-#include "objectives.h"
+#include "campaign/campaign.h"
+#include "campaign/colony.h"
 #include "player_physics.h"
 #include "world_slots.h"
 
@@ -249,10 +250,12 @@ static void apply_map(SaveData& data) {
 }
 
 static void apply_progress(const SaveData& data) {
-    objectives_load_state(data.objective, data.ever_built.data(), kBlockTypeCount);
+    colony::restore(data.objective, data.ever_built.data(), kBlockTypeCount);
     creature_stats_load(data.creature_kills);
     poi_discovery_load(data.poi_found);
-    g_victory = objectives_all_complete();
+    g_victory = colony::won();
+    if (data.campaign) campaign::restore(*data.campaign);
+    else campaign::adopt_old_world();
 }
 
 static void apply_save(SaveData& data) {

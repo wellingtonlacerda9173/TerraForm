@@ -1,5 +1,6 @@
 #include "ui_menu.h"
 
+#include "campaign/campaign.h"
 #include "ui/hud.h"             // avisar
 #include "ui/menu_state.h"
 #include "ui/ui_canvas.h"
@@ -235,7 +236,7 @@ void executar(Acao acao) {
             break;
         case Acao::Retornar:
             if (file_exists(world_slot_path(g_menu.mundo_atual))) {
-                carregar_mundo(g_menu.mundo_atual);
+                if (carregar_mundo(g_menu.mundo_atual)) campaign::after_return();
             } else {
                 respawn_player_at_base("resgate");
                 g_state = GameState::Playing;
@@ -390,6 +391,13 @@ void usar_mouse(Tela t) {
 
 }  // namespace
 }  // namespace ui
+
+bool save_checkpoint() {
+    if (!save_game(world_slot_path(ui::g_menu.mundo_atual).c_str())) return false;
+    ui::g_menu.salvo_em = g_day_time;
+    ui::g_menu.mundos = ui::ler_mundos();
+    return true;
+}
 
 bool menu_covers_screen() { return g_state != GameState::Playing || g_show_build_menu || g_minimap.world_map_open; }
 

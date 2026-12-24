@@ -3,6 +3,7 @@
 #include "blocks.h"        // is_module, is_solid, block_name
 #include "textures.h"      // block_color
 #include "ui/hud.h"
+#include "campaign/campaign.h"
 #include "game_state.h"    // rng_next_f01, add_collect_popup, show_tip, g_onboarding, OnboardingState, UnlockProgress
 #include "terrain_surface.h"
 #include "world.h"         // World, g_world
@@ -92,6 +93,7 @@ void spawn_item_drop(Block item, float x, float z, float spawn_y) {
 
 static void on_pickup_item(Block item, float x, float z) {
     g_inventory[(int)item]++;
+    campaign::on_item_collected(item);
 
     // Bonus de sobrevivencia (reforça onboarding: gelo -> agua)
     if (item == Block::Ice) {

@@ -3,7 +3,7 @@
 #include "camera.h"
 #include "creatures.h"          // weapon_level, laser_cooldown_fraction
 #include "gfx/gfx.h"
-#include "objectives.h"         // objectives_legacy_complete
+#include "campaign/colony.h"
 #include "player_physics.h"
 #include "raymath.h"
 #include "render_primitives.h"
@@ -252,7 +252,7 @@ void unload_gear() {
 // Nível da arma (1..3, ver weapon_level em creatures.h): as peças mudam com ele, a ponta do cano não.
 void draw_pistol(gfx::Pass pass, const anim::Joint& hand) {
     const int level = weapon_level();
-    const bool mk2 = level >= 2, mk3 = level >= 3, legacy = objectives_legacy_complete();
+    const bool mk2 = level >= 2, mk3 = level >= 3, legacy = colony::legacy_done();
     if (s_pistol.begin(2*level + (legacy ? 1 : 0))) {
         build_pistol(mk2, mk3, legacy);
         s_pistol.end();
@@ -278,7 +278,7 @@ void draw_pistol(gfx::Pass pass, const anim::Joint& hand) {
 
 void draw_pistol_glow(const anim::Joint& hand) {
     const int level = weapon_level();
-    const bool legacy = objectives_legacy_complete();
+    const bool legacy = colony::legacy_done();
     const Vector3 color = legacy ? Vector3{0.95f, 0.82f, 0.40f} : Vector3{level >= 3 ? 0.70f : 0.40f, 0.92f, 1.0f};
     const float radius[] = {0.075f, 0.098f, 0.125f}, alpha[] = {0.45f, 0.53f, 0.62f};
     const int i = std::clamp(level, 1, 3) - 1;
