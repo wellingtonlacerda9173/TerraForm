@@ -20,9 +20,10 @@ bool walkable(const World& world, int x, int z) {
     return get_block_height(object_block_at(world, x, z)) <= 0.0f && world.stack_height_at(x, z) == 0;
 }
 
-// 1 m por coluna = 45 graus; a fisica anda ate' 48. O mesmo limite do gerador (worldgen/surface.cpp).
+// Mais folgado que o do gerador (4): 0,75 m por coluna nos dois eixos da' 47 graus na diagonal, e a
+// fisica escorrega a partir de 48. Com 4, o caminho subia ladeira que ninguem sobe andando.
 bool can_step(const World& world, int x, int z, int next_x, int next_z) {
-    constexpr int kMaxRise = 4;
+    constexpr int kMaxRise = 3;
     return walkable(world, next_x, next_z) &&
            std::abs(world.height_at(next_x, next_z) - world.height_at(x, z)) <= kMaxRise;
 }
@@ -305,9 +306,9 @@ private:
                 best_x = x;
                 best_z = z;
             }
-        if (best_x >= 0 && place_beside(Site::Aurora, best_x, best_z, 2.5f, 6.0f, m_base_x, m_base_z, 0.0f) &&
-            place_beside(Site::AuroraCrate, best_x, best_z, 4.0f, 11.0f, 2 * best_x - m_base_x, 2 * best_z - m_base_z, 5.0f)) return;
-        place(Site::Aurora, 60.0f, [](const Candidate& c) { return c.path < 200.0f ? -1.0f : c.path; });
+        if (best_x < 0 || !place_beside(Site::Aurora, best_x, best_z, 2.5f, 6.0f, m_base_x, m_base_z, 0.0f))
+            place(Site::Aurora, 60.0f, [](const Candidate& c) { return c.path < 200.0f ? -1.0f : c.path; });
+        // Do lado de quem chega: atras da caixa-preta fica o casco (campaign_props.cpp).
         const SitePos aurora = m_sites[(int)Site::Aurora];
         if (!place_beside(Site::AuroraCrate, aurora.x, aurora.z, 5.0f, 12.0f, m_base_x, m_base_z, 5.0f))
             put(Site::AuroraCrate, aurora.x, aurora.z);

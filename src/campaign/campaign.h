@@ -90,6 +90,7 @@ float day_speed();                            // o ceu anda no ritmo da etapa
 float oxygen_use();
 bool base_powered();
 float base_light(float dx, float dz);         // 0..1; dx,dz a partir do centro da base
+bool reserved_ground(int x, int z);           // lugar de missao por perto: meteoro nao cai aqui
 bool wild_creatures();                        // a fauna nasce sozinha? na historia, so' a da missao
 const char* recall_refusal();                 // por que a tecla H nao responde agora (nullptr = responde)
 void collect_lights(std::vector<Light2D>& out);

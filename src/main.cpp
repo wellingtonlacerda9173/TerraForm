@@ -1624,7 +1624,7 @@ static void update_meteors(float dt) {
                 int cz2 = world_to_tile(g_player.pos.y + std::sin(ang) * dist);
                 if (!g_world->in_bounds(cx2, cz2)) continue;
                 float bdx = (float)(cx2 - g_base_x), bdz = (float)(cz2 - g_base_y);
-                if (bdx * bdx + bdz * bdz < kMeteorBaseKeepOut2) continue;
+                if (bdx * bdx + bdz * bdz < kMeteorBaseKeepOut2 || campaign::reserved_ground(cx2, cz2)) continue;
                 tx = cx2; tz = cz2;
                 break;
             }

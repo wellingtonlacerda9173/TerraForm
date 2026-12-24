@@ -162,6 +162,11 @@ float oxygen_use() {
 }
 bool base_powered() { return !story() || has(kBaseLit); }
 bool wild_creatures() { return !story(); }
+bool reserved_ground(int x, int z) {
+    return std::any_of(g_progress.sites.begin(), g_progress.sites.end(), [&](const SitePos& s) {
+        return s.valid() && std::hypot((float)(s.x - x), (float)(s.z - z)) < 32.0f;      // raio da cratera e folga
+    });
+}
 
 // As luzes acendem do painel da eclusa para o fundo da base, com um pisca de lampada fria.
 float base_light(float dx, float dz) {
