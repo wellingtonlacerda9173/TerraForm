@@ -38,6 +38,7 @@ struct Cell {
     int x, z;
     size_t first, last;         // em s_tiles
     uint64_t content;           // muda quando algum bloco do quadrado muda
+    float low, high;            // alturas entre as quais cabe tudo
 };
 std::vector<Cell> s_cells;
 int s_radius2 = 0;
@@ -166,7 +167,7 @@ void objects_collect(int center_x, int center_z, int radius) {
     const int z0 = std::max(0, center_z - radius), z1 = std::min(g_world->h - 1, center_z + radius);
     for (int cz = z0/kCellTiles; cz <= z1/kCellTiles; ++cz) {
         for (int cx = x0/kCellTiles; cx <= x1/kCellTiles; ++cx) {
-            Cell cell{cx, cz, s_tiles.size(), 0, 0};
+            Cell cell{cx, cz, s_tiles.size(), 0, 0, 1e9f, -1e9f};
             auto mix = [&cell](uint64_t value) { cell.content = (cell.content ^ value)*0x100000001B3ull; };
             mix(((uint64_t)cx << 32) | (uint64_t)cz);
             // O quadrado entra inteiro, mesmo com a borda alem do raio: assim andar nao muda o conteudo.
@@ -176,7 +177,10 @@ void objects_collect(int center_x, int center_z, int radius) {
                     const int stack = g_world->stack_height_at(tx, tz);
                     if (!drawn_here(object) && stack <= 0) continue;
                     const int dx = tx - center_x, dz = tz - center_z, height = g_world->height_at(tx, tz);
-                    s_tiles.push_back({tx, tz, dx*dx + dz*dz, (float)height*kHeightScale, object, stack});
+                    const float ground = (float)height*kHeightScale;
+                    s_tiles.push_back({tx, tz, dx*dx + dz*dz, ground, object, stack});
+                    cell.low = std::min(cell.low, ground);
+                    cell.high = std::max(cell.high, ground + (float)stack + 1.5f);
                     mix(((uint64_t)(uint16_t)height << 32) | ((uint64_t)object << 16) | (uint64_t)((tz - cz*kCellTiles)*kCellTiles + tx - cx*kCellTiles));
                     for (int layer = 0; layer < stack; ++layer) mix((uint64_t)g_world->stack_block_at(tx, tz, layer) + 1);
                 }
@@ -190,6 +194,11 @@ void objects_collect(int center_x, int center_z, int radius) {
 
 void objects_draw(gfx::Pass pass) {
     for (const Cell& cell : s_cells) {
+        // Antes de tudo, tambem para nao gravar a sombra de quem a cascata nem alcanca: subindo de
+        // jetpack entram dezenas de quadrados distantes de uma vez.
+        const float side = (float)kCellTiles, half_height = 0.5f*(cell.high - cell.low);
+        const Vector3 center{((float)cell.x + 0.5f)*side - 0.5f, cell.low + half_height, ((float)cell.z + 0.5f)*side - 0.5f};
+        if (!gfx::visible(center, std::sqrt(0.5f*side*side + half_height*half_height) + 0.5f)) continue;
         if (pass == gfx::Pass::Shadow)
             s_shadows[(cell.z % kCacheSide)*kCacheSide + cell.x % kCacheSide].draw(cell.content, [&cell] { draw_tiles(cell, gfx::Pass::Shadow); });
         else
