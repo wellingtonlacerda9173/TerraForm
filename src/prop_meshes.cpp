@@ -1,5 +1,6 @@
 #include "prop_meshes.h"
 
+#include "gfx/gfx.h"
 #include "raylib_platform.h"
 #include "raymath.h"          // MatrixScale/RotateY/Translate/Multiply - unico uso no projeto,
                               // mantido local a este arquivo para nao espalhar os nomes de
@@ -10,10 +11,7 @@
 #include "blocks.h"            // Block, is_base_structure
 #include "textures.h"          // Tile, UvRect, atlas_uv, g_tex_atlas, kAtlasSizePx
 #include "world.h"             // World, g_world
-#include "render_primitives.h" // FrameFogParams, g_frame_fog
-#include "camera.h"            // g_camera
-#include "lighting.h"          // g_lighting, sample_lightmap, compute_depth_factor, apply_color_grading
-#include "player_physics.h"    // get_player_render_y
+#include "player_physics.h"    // get_player_render_pos
 
 #include <cmath>
 #include <cstdlib>
@@ -96,12 +94,14 @@ void prop_meshes_init() {
     g_uploaded = true;
 }
 
-int prop_meshes_render(int player_tile_x, int player_tile_z, int radius) {
-    if (!g_uploaded || g_world == nullptr || g_tex_atlas == 0) return 0;
+void prop_meshes_draw(gfx::Pass pass) {
+    if (pass == gfx::Pass::Transparent || !g_uploaded || g_world == nullptr || g_tex_atlas == 0) return;
 
-    const int r2 = radius * radius;
-    const float rpy = get_player_render_y();
-    int drawn = 0;
+    // Raio curto: cada pedra e' um desenho proprio, entao o custo cresce com a area.
+    constexpr int radius = 26, r2 = radius * radius;
+    const Vec2 player = get_player_render_pos();
+    const int player_tile_x = world_to_tile(player.x), player_tile_z = world_to_tile(player.y);
+    g_prop_material.shader = gfx::mesh_shader();
 
     for (int tz = player_tile_z - radius; tz <= player_tile_z + radius; ++tz) {
         for (int tx = player_tile_x - radius; tx <= player_tile_x + radius; ++tx) {
@@ -132,50 +132,18 @@ int prop_meshes_render(int player_tile_x, int player_tile_z, int radius) {
             const float wz = (float)tz + (hash01(tx, tz, 0x22u) - 0.5f) * 0.6f;
             const float base_y = terrain_surface_y(*g_world, wx, wz);
 
-            // Iluminacao e neblina por INSTANCIA, na cor do material: o sombreado por face ja
-            // esta assado nas cores de vertice (o projeto nao manda normais para a GPU em
-            // nenhum caminho de malha), entao o que sobra e' modular a peca inteira -
-            // exatamente o que terrain_mesh.cpp faz por tile.
-            float tr = 1.0f, tg = 1.0f, tb = 1.0f;
-            if (g_lighting.enabled) {
-                float lr, lg, lb;
-                sample_lightmap(wx, wz, lr, lg, lb);
-                const float depth = compute_depth_factor(base_y, rpy);
-                tr *= lr * depth; tg *= lg * depth; tb *= lb * depth;
-                apply_color_grading(tr, tg, tb);
-            }
-            if (g_frame_fog.enabled) {
-                const float ddx = wx - g_camera.position.x;
-                const float ddy = base_y - g_camera.position.y;
-                const float ddz = wz - g_camera.position.z;
-                const float d = std::sqrt(ddx * ddx + ddy * ddy + ddz * ddz);
-                const float f = std::clamp((d - g_frame_fog.start) /
-                                           std::max(1e-3f, g_frame_fog.end - g_frame_fog.start),
-                                           0.0f, 1.0f);
-                tr = tr + (g_frame_fog.r - tr) * f;
-                tg = tg + (g_frame_fog.g - tg) * f;
-                tb = tb + (g_frame_fog.b - tb) * f;
-            }
-            Color tint;
-            tint.r = (unsigned char)(std::clamp(tr, 0.0f, 1.0f) * 255.0f);
-            tint.g = (unsigned char)(std::clamp(tg, 0.0f, 1.0f) * 255.0f);
-            tint.b = (unsigned char)(std::clamp(tb, 0.0f, 1.0f) * 255.0f);
-            tint.a = 255;
-            g_prop_material.maps[MATERIAL_MAP_DIFFUSE].color = tint;
-
             const int variant = (int)((h >> 8) % (uint32_t)kPropRockVariants);
             const float scale = 0.45f + hash01(tx, tz, 0x33u) * 0.40f;
             const float yaw = hash01(tx, tz, 0x44u) * 2.0f * PI;
 
+            if (!gfx::visible({wx, base_y + 0.4f * scale, wz}, scale)) continue;
             // A pedra e' gerada com a base em y = 0, entao basta pousar em base_y.
             Matrix xf = MatrixMultiply(MatrixMultiply(MatrixScale(scale, scale, scale),
                                                       MatrixRotateY(yaw)),
                                        MatrixTranslate(wx, base_y, wz));
             DrawMesh(g_rock_mesh[variant], g_prop_material, xf);
-            ++drawn;
         }
     }
-    return drawn;
 }
 
 void prop_meshes_shutdown() {
@@ -201,7 +169,7 @@ struct OreInstance {
     uint8_t lod;          // 0 = 80 faces, 1 = 20 faces
     uint8_t tile;         // indice na tabela kOreTiles abaixo
     uint8_t scrap;        // 0 = rocha (usa `lod`); 1 = sucata (variant e' o arquetipo)
-    uint8_t tr, tg, tb, ta;   // tint ja com iluminacao e neblina; alpha do block_color
+    uint8_t tr, tg, tb, ta;   // tint e alpha do block_color
 };
 
 std::vector<OreInstance> g_ore_queue;
@@ -328,12 +296,11 @@ void ore_mesh_queue(Block ore, int tx, int tz, float base_y, float tr, float tg,
     }
 }
 
-int ore_mesh_flush() {
-    const int count = (int)g_ore_queue.size();
-    if (count == 0 || g_tex_atlas == 0) { g_ore_queue.clear(); return 0; }
+void ore_mesh_flush() {
+    if (g_ore_queue.empty() || g_tex_atlas == 0) { g_ore_queue.clear(); return; }
 
     // ORDEM INVERTIDA DE PROPOSITO: rlSetTexture vem DEPOIS do rlBegin, ao contrario de
-    // render_cube_3d_tex (main.cpp). Motivo, lido no rlgl.h: quando rlBegin troca o modo de
+    // render_cube_3d_tex. Motivo, lido no rlgl.h: quando rlBegin troca o modo de
     // desenho, ele grava RLGL.State.defaultTextureId na entrada de draw nova (rlgl.h:1477).
     // Ligar o atlas ANTES seria apagado por essa linha. Chamado depois, com vertexCount ainda
     // zero, rlSetTexture so' grava o id - nao abre entrada nova nem insere padding de
@@ -385,5 +352,4 @@ int ore_mesh_flush() {
     rlEnd();
 
     g_ore_queue.clear();
-    return count;
 }

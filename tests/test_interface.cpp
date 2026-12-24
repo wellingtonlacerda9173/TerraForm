@@ -2,9 +2,12 @@
 
 #include "test_framework.h"
 
+#include "camera.h"
 #include "config_io.h"
+#include "player_physics.h"
 #include "game_state.h"
 #include "input.h"
+#include "ui/hud_estado.h"
 #include "raylib_platform.h"
 #include "ui_menu.h"
 #include "user_paths.h"
@@ -107,4 +110,108 @@ TEST(interface, sair_sem_salvar_exige_confirmar) {
     CHECK(g_state == GameState::Paused);
     tocar(KEY_ENTER);
     CHECK(g_state == GameState::Menu);
+}
+
+// ---- HUD ----
+
+static void segurar_q(ui::Pulso& p, float segundos, bool apertado) {
+    for (float t = 0.0f; t < segundos - kDt / 2; t += kDt) p.passo(apertado, kDt);
+}
+
+TEST(interface, pulso_toque_dura_4s_e_segurado_mais_2s) {
+    ui::Pulso p;
+    segurar_q(p, 0.1f, true);
+    segurar_q(p, 3.7f, false);
+    CHECK(p.ativo());
+    segurar_q(p, 0.4f, false);
+    CHECK(!p.ativo());
+
+    segurar_q(p, 8.0f, true);
+    CHECK(p.ativo());
+    segurar_q(p, 1.8f, false);
+    CHECK(p.ativo());
+    segurar_q(p, 0.4f, false);
+    CHECK(!p.ativo());
+}
+
+TEST(interface, avisos_tem_prioridade_fila_de_3_e_nao_repetem) {
+    ui::FilaAvisos f;
+    CHECK(f.empurrar("a", ui::TipoAviso::Info));
+    CHECK(!f.empurrar("a", ui::TipoAviso::Info));
+    CHECK(f.empurrar("b", ui::TipoAviso::Aviso));
+    CHECK(f.empurrar("c", ui::TipoAviso::Info));
+    CHECK(f.empurrar("d", ui::TipoAviso::Info));    // um na tela e 3 esperando
+    CHECK(!f.empurrar("e", ui::TipoAviso::Info));
+    CHECK(f.empurrar("urgente", ui::TipoAviso::Critico));
+    CHECK_EQ(f.atual()->texto, std::string("urgente"));
+    CHECK_NEAR(f.atual()->resta, 5.0f, 0.01f);
+    for (int i = 0; i < 6 * 60; ++i) f.passo(kDt, true);
+    CHECK_EQ(f.atual()->texto, std::string("a"));
+    for (int i = 0; i < 20 * 60; ++i) f.passo(kDt, true);
+    CHECK(f.atual() == nullptr);
+    CHECK(f.empurrar("a", ui::TipoAviso::Info));
+}
+
+TEST(interface, o_maior_vence_a_disputa_de_lugar) {
+    ui::Pedidos p;
+    p.chefe = p.ondas = p.anuncio = p.aviso = p.planeta = p.rastreador = p.base = p.combate = true;
+    const ui::Lugares luta = ui::disputar(p);
+    CHECK(luta.chefe);
+    CHECK(!luta.ondas);
+    CHECK(!luta.anuncio);
+    CHECK(luta.aviso);
+    CHECK(!luta.planeta);
+    CHECK(!luta.rastreador);
+    CHECK(!luta.base);
+
+    ui::Pedidos calmo;
+    calmo.planeta = calmo.anuncio = calmo.aviso = true;
+    const ui::Lugares l = ui::disputar(calmo);
+    CHECK(l.anuncio);
+    CHECK(!l.aviso);
+    CHECK(!l.planeta);
+}
+
+TEST(interface, reservas_mudam_em_25_e_10) {
+    CHECK(ui::reserva(26) == ui::Reserva::Normal);
+    CHECK(ui::reserva(25) == ui::Reserva::Atencao);
+    CHECK(ui::reserva(11) == ui::Reserva::Atencao);
+    CHECK(ui::reserva(10) == ui::Reserva::Critico);
+
+    ui::Sinal s;
+    s.passo(80, kDt);
+    CHECK(!s.visivel(80));
+    s.passo(74, kDt);
+    CHECK(s.visivel(74));
+    for (int i = 0; i < 4 * 60; ++i) s.passo(74, kDt);
+    CHECK(!s.visivel(74));
+    s.passo(25, kDt);
+    for (int i = 0; i < 10 * 60; ++i) s.passo(25, kDt);
+    CHECK(s.visivel(25));
+}
+
+TEST(interface, vida_de_inimigo_some_4s_apos_o_combate) {
+    CHECK_NEAR(ui::alfa_vida_inimigo(0.0f, 10.0f), 1.0f, 0.01f);
+    CHECK_NEAR(ui::alfa_vida_inimigo(3.0f, 10.0f), 1.0f, 0.01f);
+    CHECK_NEAR(ui::alfa_vida_inimigo(4.0f, 10.0f), 0.0f, 0.01f);
+    CHECK_NEAR(ui::alfa_vida_inimigo(0.0f, 41.0f), 0.0f, 0.01f);
+}
+
+TEST(interface, tremor_ao_tomar_dano_respeita_a_opcao) {
+    const bool antes = g_settings.camera_shake;
+    const int hp = g_player.hp;
+
+    for (const bool ligado : {true, false}) {
+        g_settings.camera_shake = ligado;
+        g_player.hp = 100;
+        camera_shake_update(kDt);
+        g_player.hp = 80;
+        camera_shake_update(kDt);
+        CHECK(ligado ? camera_shake_amount() > 0.0f : camera_shake_amount() == 0.0f);
+        for (int i = 0; i < 60; ++i) camera_shake_update(kDt);
+        CHECK(camera_shake_amount() == 0.0f);   // curto: some em menos de um segundo
+    }
+
+    g_settings.camera_shake = antes;
+    g_player.hp = hp;
 }

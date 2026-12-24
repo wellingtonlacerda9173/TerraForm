@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <vector>
 
 static std::vector<TestCase>& test_cases() {
@@ -96,7 +97,12 @@ int main(int argc, char** argv) {
     silence_crash_dialogs();
 
     // Antes de tudo: nenhum teste pode chegar perto dos dados reais do jogador.
-    if (!set_user_data_dir(data_dir_for(filters))) {
+    const std::string data_dir = data_dir_for(filters);
+    // A pasta comeca vazia: um config semeado por uma versao anterior vence o padrao compilado, e a
+    // mesma bateria passaria numa pasta de build e falharia na outra.
+    std::error_code ignored;
+    std::filesystem::remove_all(data_dir, ignored);
+    if (!set_user_data_dir(data_dir)) {
         std::fprintf(stderr, "nao foi possivel criar a pasta de dados dos testes\n");
         return 2;
     }

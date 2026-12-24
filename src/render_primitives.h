@@ -1,7 +1,9 @@
 #pragma once
 
 #include "textures.h"    // Tile, UvRect, atlas_uv - used by the *_tex primitive signatures
-#include "math_core.h"   // Vec3 - used by render_geodesic_dome's signature
+#include "math_core.h"   // Vec3
+
+#include <cstdint>
 
 // ============= Render Primitives (2D quads/bars/circles + 3D cubes/walls/sphere) =============
 // Extracted verbatim from main.cpp (original lines ~697-1033, plus the wall-texture cluster
@@ -11,16 +13,10 @@
 // same reason - main.cpp's render_world()/update_game()/HUD code (out of scope for this
 // stage) and render_cube_3d_tex() (stays in main.cpp, not part of this stage's list, but
 // calls render_cube_outline_3d()) all call these from another translation unit now.
-//
-// render_player.cpp (a sibling module extracted in the same stage) includes this header
-// too: render_player_topdown() draws itself out of render_circle()/render_ellipse()/
-// render_quad().
 void render_quad(float x, float y, float w, float h, float r, float g, float b, float a = 1.0f);
 void render_quad_tex(float x, float y, float w, float h, Tile tile, float tint_r, float tint_g, float tint_b, float a = 1.0f);
-void render_bar(float x, float y, float w, float h, float pct, float r, float g, float b);
 void render_circle(float cx, float cy, float radius, float r, float g, float b, float a, int segments = 16);
 void render_ellipse(float cx, float cy, float rx, float ry, float r, float g, float b, float a, int segments = 16);
-void render_rounded_rect(float x, float y, float w, float h, float radius, float r, float g, float b, float a);
 
 void render_cube_outline_3d(float x, float y, float z, float size, float line_width = 1.5f);
 void render_cube_3d(float x, float y, float z, float size, float r, float g, float b, float a = 1.0f, bool outline = false);
@@ -47,11 +43,7 @@ void render_glow_disc_3d(Vec3 center, float radius, float r, float g, float b_co
 // pistola de laser - render_cube_3d le como "bloco flutuando", nao decal de chao).
 void render_plane_3d(float x, float y, float z, float size, float r, float g, float b, float a = 1.0f);
 // Esfera solida pequena e barata (capacete/juntas do jogador - "personagem muito quadrado",
-// pedido do jogador) - malha em faixas de latitude/longitude (mesma tecnica de
-// render_geodesic_dome, so a esfera INTEIRA 0..pi em vez de so' o hemisferio superior) com
-// sombreamento simples por altura (mais claro no topo, mais escuro embaixo, mesmo espirito
-// visual das 3 sombras de render_cube_3d) e neblina aplicada 1x no centro (nao por vertice -
-// barato, e a esfera e' pequena o bastante pra nao notar gradiente de neblina dentro dela).
+// pedido do jogador), em faixas de latitude/longitude com normal por vertice.
 // scale_y/scale_z (padrao 1.0 = esfera perfeita, mesmo comportamento de antes) deixam
 // esticar em elipsoide - usado pro torso do jogador ("corpo muito quadrado", pedido do
 // jogador: um torso e' mais alto/fundo que largo, nao uma bola perfeita).
@@ -66,51 +58,11 @@ void render_sphere_3d(float x, float y, float z, float radius, float r, float g,
 //   center       - centro do vidro no mundo (o chamador ja empurra pra fora do raio da parede)
 //   glass_radius - raio do vidro; frame_width - espessura do aro em volta dele
 //   bolts        - quantos parafusos ao redor do aro (0 = nenhum)
-//   glow         - 0..1, "interior aceso visto de fora": aplicado como COR (lerp pra um branco
-//                  quente + alpha maior), NAO como blend aditivo - trocar blend mode dentro de um
-//                  primitivo obrigaria todo call site a salvar/restaurar esse estado. Quem quiser
-//                  bloom de verdade chama render_glow_disc_3d por fora, em ADDITIVE.
+//   glow         - 0..1, "interior aceso visto de fora": o vidro passa a emitir, na cor quente da luz.
 void render_porthole_3d(Vec3 center, float wall_angle_rad, float glass_radius, float frame_width,
                         float gr, float gg, float gb, float galpha,
                         float fr, float fg, float fb,
                         int segments = 16, int bolts = 10, float glow = 0.0f);
-
-// Cupula decorativa (saia cilindrica/fundacao + hemisferio geodesico por cima) - a malha em
-// si nao tem colisao (e so desenho, nao mexe em World/is_solid); a colisao de verdade sao as
-// PILHAS DE BLOCOS do anel de parede do hub (kHubWallInner/Outer, modules_building.h), logo dentro
-// deste raio - a barreira cilindrica invisivel que existia aqui foi removida. base_center e o centro no
-// chao; a fundacao sobe de y=0 a y=+skirt_height (cor metalica, mais fria que a casca tan),
-// e o hemisferio comeca dali e sobe mais +radius (mesma tecnica de faixas de latitude/
-// longitude de render_lit_sphere em sky.cpp, so sem luz solar - cor solida + gradiente de
-// altura, e um 2o passe em linhas pelas mesmas faixas pro padrao triangulado/geodesico).
-// door_facing_rad/door_half_angle/door_height (todos >0 pra ter porta - door_half_angle<=0
-// desenha tudo fechado, sem porta nenhuma) marcam o arco de um VAO DE VERDADE na fundacao: a faixa
-// 0..door_height e' OMITIDA ali (sobra a verga acima), e em volta dela vem a moldura de eclusa
-// (batentes, verga saliente, soleira com faixas de advertencia, rebites, luzes de status), desenhada
-// nas duas faces da parede. door_count reparte N vaos igualmente espacados a partir de
-// door_facing_rad - o complexo modular tem 4 corredores (N/L/S/O) e a saia precisa de 4 aberturas.
-// Antes isso era um alcapao SEMPRE FECHADO, correto enquanto a colisao era uma barreira cilindrica
-// invisivel de 360 graus atravessada por teleporte de proximidade; com paredes de blocos e vaos
-// reais, uma porta desenhada fechada onde se atravessa a pe passou a ser a mentira.
-// ATENCAO: ESTA FUNCAO NAO E' CHAMADA POR NINGUEM (grep confirma: so' a definicao, esta
-// declaracao e comentarios). A cupula visivel da base hoje e' draw_drum() em base_exterior.cpp,
-// sobre volumes solidos de Block::BaseShell. O comentario ACIMA descreve a arquitetura ANTERIOR
-// (malha decorativa sem colisao + barreira cilindrica invisivel + teleporte na porta), que foi
-// removida. Mantida por nao custar nada no binario (/OPT:REF descarta o que nao e' referenciado)
-// e por ser um primitivo util se um domo desenhado voltar a ser necessario - mas nao trate os
-// comentarios dela como descricao do jogo atual.
-void render_geodesic_dome(Vec3 base_center, float radius, float r, float g, float b, float a,
-                           int lat_seg = 8, int lon_seg = 16,
-                           float door_facing_rad = 0.0f, float door_half_angle = 0.0f,
-                           float door_height = 0.0f, float skirt_height = 3.0f,
-                           // Anel de escotilhas de vidro na saia (0 = nenhuma). O arco de CADA vao
-                           // e' PULADO automaticamente - essa decisao fica aqui, junto de
-                           // door_facing_rad/door_half_angle/door_count, e nao no chamador:
-                           // duplicar a geometria da porta em 2 lugares ja causou bug real neste
-                           // projeto (ver a nota sobre g_shelter_door_x/y em modules_building.h).
-                           int porthole_count = 0, float porthole_radius = 0.0f,
-                           float porthole_glow = 0.0f, int door_count = 1);
-
 
 // ============= Escotilha de eclusa (a MESMA nos dois lados da porta) =============
 // Monta o portao redondo completo: chapa externa clara com aro metalico e parafusos, e por cima um
@@ -136,10 +88,7 @@ void render_airlock_hatch_3d(Vec3 center, float wall_angle_rad, float radius, fl
 //   sx      - largura (eixo "direita" do objeto)   sy - altura   sz - profundidade (eixo "frente")
 //   yaw_rad - rotacao: a frente do objeto fica em (sin yaw, cos yaw), a MESMA convencao de
 //             Player::rotation e do resto do corpo do personagem
-// Mesmas 3 sombras por face de render_cube_3d (topo claro, 2 lados medios, 2 escuros) e neblina
-// aplicada 1x no centro.
-// Caixa CHANFRADA: mesma assinatura, mesma silhueta e mesmo sombreado de tres niveis de
-// render_box_oriented_3d, mas com as quinas cortadas. E' uma troca direta no ponto de chamada.
+// Caixa CHANFRADA: mesma assinatura e mesma silhueta de render_box_oriented_3d, mas com as quinas cortadas. E' uma troca direta no ponto de chamada.
 //
 // Por que isto existe: o personagem, a arma e os modelos dos modulos sao feitos de dezenas de
 // caixas de quina viva, e e' a quina viva que faz tudo ler como LEGO. Chanfrada, a mesma peca
@@ -158,26 +107,6 @@ void render_chamfered_box_3d(Vec3 center, float sx, float sy, float sz, float ya
 
 void render_box_oriented_3d(Vec3 center, float sx, float sy, float sz, float yaw_rad,
                             float r, float g, float b, float a = 1.0f);
-// ============= Per-frame fog parameters (raylib migration) =============
-// Legacy OpenGL fixed-function fog (glFogf/glFogi/glFogfv, enabled for the whole terrain/
-// object/player/beacon render pass in main.cpp's render_world()) has no rlgl/raylib
-// equivalent. render_world() computes the fog color/start/end once per frame (same values the
-// old glFogfv/glFogf calls used) and stores them here; render_cube_3d()/render_wall_3d_tex()
-// (this file) and the local render_plane_3d()/render_plane_3d_tex()/render_cube_3d_tex()
-// functions in main.cpp all read this to manually lerp their face colors toward the fog color
-// based on distance from the camera, reproducing the old per-pixel GL_LINEAR fog effect (as a
-// per-quad/per-face approximation using each shape's center position instead of true
-// per-vertex distance - see the migration report for why this is an acceptable simplification).
-// render_world() resets fog.enabled=false once the fogged region of the frame ends (mirrors
-// the original glDisable(GL_FOG) inside ui_hud.cpp's render_hud()/sky.cpp's render_alien_sky()).
-struct FrameFogParams {
-    bool enabled = false;
-    float start = 0.0f;
-    float end = 1000.0f;
-    float r = 0.0f, g = 0.0f, b = 0.0f;
-};
-extern FrameFogParams g_frame_fog;
-
 // HORIZONTE DE TERRENO deste frame, em tiles: o mesmo view_radius que o laco de terreno usa para
 // cortar tiles. Preenchido por render_world() logo depois de calcular view_radius, e lido por quem
 // desenha estrutura FIXA fora do laco (base_exterior.cpp, base_interior.cpp).
@@ -205,7 +134,7 @@ enum class WallFace { XPos, XNeg, ZPos, ZNeg };
 // uma cor solida de verdade, sem gradiente nenhum pra "tremer" com o movimento da camera.
 void render_wall_3d_tex(WallFace face, float x, float z, float y0, float y1, Tile tile,
                          float tint_r, float tint_g, float tint_b, float a, float shade,
-                         bool flat = false);
+                         bool flat = false, float glow = 0.0f);
 
 // Caixa orientada com YAW **e PITCH**. render_box_oriented_3d so' gira no eixo Y, o que basta pra
 // tronco/braco/cano, mas nao pra nada INCLINADO - e um painel solar sem inclinacao nao le como
@@ -213,7 +142,29 @@ void render_wall_3d_tex(WallFace face, float x, float z, float y0, float y1, Til
 // listrada"). Usado pelos modelos de modulo (module_models.cpp): mesa do painel solar, aletas de
 // radiador, telhado da oficina, prato de antena.
 //
-// pitch_rad > 0 levanta a borda da FRENTE (a face +Z local). Mesma base local e mesmo sombreamento
-// por face de render_box_oriented_3d, entao as duas casam visualmente lado a lado.
+// pitch_rad > 0 levanta a borda da FRENTE (a face +Z local). Mesma base local de
+// render_box_oriented_3d, entao as duas casam lado a lado.
 void render_box_tilted_3d(Vec3 center, float sx, float sy, float sz, float yaw_rad, float pitch_rad,
                           float r, float g, float b, float a = 1.0f);
+
+// Quais faces de render_cube_3d_tex desenhar: numa pilha construida so' a casca aparece.
+enum : uint8_t {
+    kFaceTop    = 1 << 0,
+    kFaceBottom = 1 << 1,
+    kFaceZPos   = 1 << 2,
+    kFaceZNeg   = 1 << 3,
+    kFaceXNeg   = 1 << 4,
+    kFaceXPos   = 1 << 5,
+    kFaceAll    = 0x3F,
+};
+
+// Cubo e plano com tiles do atlas: pedem rlSetTexture(g_tex_atlas) antes. `glow` > 0 faz o plano
+// emitir a propria cor (nivel de gfx::emissive_u).
+void render_cube_3d_tex(float x, float y, float z, float size, Tile top, Tile side, Tile bottom,
+                        float tint_r, float tint_g, float tint_b, float a = 1.0f, uint8_t faces = kFaceAll);
+void render_plane_3d_tex(float x, float y, float z, float size, Tile tile,
+                         float tint_r, float tint_g, float tint_b, float a = 1.0f, float glow = 0.0f);
+
+// Coluna de luz com halo no chao (farol da base, marcador do mapa). Dentro de begin_glow/end_glow.
+void render_light_column_3d(Vec3 base, float height, float half_width, float halo_radius,
+                            float r, float g, float b, float a);

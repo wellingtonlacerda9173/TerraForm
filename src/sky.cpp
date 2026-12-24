@@ -9,7 +9,6 @@
 #include "items_particles.h"    // ShootingStar (type only - g_shooting_stars itself is NOT
                                  // declared extern there, see comment below)
 #include "game_state.h"         // rng_next_u32, rng_next_f01
-#include "render_primitives.h"  // g_frame_fog (glDisable(GL_FOG) replacement)
 
 #include <algorithm>
 #include <cmath>
@@ -66,11 +65,22 @@ float sky_moonlight() {
     return clamp01((l1 + l2 * 0.45f) * 0.62f);
 }
 
-float sky_moonlight_azimuth() {
-    MoonState m = sky_moon_state();
-    float l1 = clamp01(std::sin(std::max(0.0f, m.el1)));
-    float l2 = clamp01(std::sin(std::max(0.0f, m.el2))) * 0.45f;
-    return (l1 >= l2) ? m.az1 : m.az2;
+// Posicao do sol relativa a' camera em x/z e ao nivel zero do mundo em y.
+static Vec3 sun_offset(float day_phase) {
+    const float angle = day_phase * 2.0f * kPi - kPi * 0.5f;
+    return {std::cos(angle) * g_sky_cfg.sun_distance,
+            85.0f + std::sin(angle) * 315.0f,
+            -200.0f + std::sin(angle * 0.5f) * 100.0f};
+}
+
+// Nao depende da altura da camera: senao a sombra andaria a cada passo e a cada pulo.
+Vec3 sky_sun_direction(float day_phase) { return vec3_normalize(sun_offset(day_phase)); }
+
+Vec3 sky_moonlight_direction() {
+    const MoonState m = sky_moon_state();
+    const bool first = std::sin(m.el1) >= std::sin(m.el2) * 0.45f;
+    const float az = first ? m.az1 : m.az2, el = first ? m.el1 : m.el2;
+    return {std::cos(az) * std::cos(el), std::sin(el), std::sin(az) * std::cos(el)};
 }
 
 SkyPalette compute_sky_palette(float day_phase, float atmos_factor) {
@@ -631,7 +641,6 @@ void render_alien_sky(float cam_x, float cam_y, float cam_z, float ground_y, flo
     SkyPalette palette = compute_sky_palette(day_phase, atmos_factor);
 
     rlDisableDepthTest();
-    g_frame_fog.enabled = false; // era glDisable(GL_FOG) - o ceu nao recebe fog de terreno.
     rlSetTexture(0);
 
     render_sky_gradient_dome(cam_x, cam_z, palette);
@@ -639,12 +648,7 @@ void render_alien_sky(float cam_x, float cam_y, float cam_z, float ground_y, flo
     render_nebula_layer(cam_x, cam_z, day_phase, night_alpha);
 
     Vec3 camera_ref = {cam_x, cam_y, cam_z};
-    float sun_angle = day_phase * 2.0f * kPi - kPi * 0.5f;
-    Vec3 sun_pos = {
-        cam_x + std::cos(sun_angle) * g_sky_cfg.sun_distance,
-        85.0f + std::sin(sun_angle) * 315.0f,
-        cam_z - 200.0f + std::sin(sun_angle * 0.5f) * 100.0f
-    };
+    Vec3 sun_pos = vec3_add({cam_x, 0.0f, cam_z}, sun_offset(day_phase));
     Vec3 sun_dir = vec3_normalize(vec3_sub(sun_pos, camera_ref));
 
     // Movimento muito lento dos astros (em "dias" de jogo), evitando deslocamento brusco no ceu.

@@ -4,7 +4,6 @@
 #include "blocks.h"
 #include "world.h"
 #include "camera.h"
-#include "lighting.h"
 #include "render_primitives.h"
 #include "modules_building.h"
 #include "game_state.h"
@@ -19,30 +18,18 @@ extern int g_base_x, g_base_y;
 
 namespace {
 
-// Iluminacao: mesma abordagem de base_exterior.cpp - amostra o lightmap na posicao do modulo e
-// aplica um piso de auto-iluminacao, senao de noite o modulo fica um bloco preto (eles tem luz
-// propria de operacao). A neblina ja e' aplicada dentro de cada primitivo (apply_frame_fog).
-struct Shade { float r, g, b; };
+// Cada modelo e' percorrido uma vez por etapa e so' as pecas dela saem: assim todos os vidros e todos
+// os brilhos dos modulos vao cada um num lote so'.
+enum class Stage { Solid, Glass, Glow };
 
-Shade module_shade(float wx, float wz, float self_lit) {
-    Shade s{1.0f, 1.0f, 1.0f};
-    if (!g_lighting.enabled) return s;
-    float lr, lg, lb;
-    sample_lightmap(wx, wz, lr, lg, lb);
-    s.r = std::max(self_lit, lr);
-    s.g = std::max(self_lit, lg);
-    s.b = std::max(self_lit, lb);
-    return s;
-}
-
-// Atalhos: cor final = cor base * sombreamento.
 struct Ctx {
     float x, y, z;      // canto/centro do tile e altura do solo
     float yaw;          // orientacao (aponta pro centro da base)
-    Shade sh;
     float t;            // tempo, pra animacao discreta
     float scale;        // 1.0 normal, maior quando aprimorado
     bool  active;       // false = sem energia/danificado: apaga os emissivos
+    Stage stage;
+    bool  shadow;       // passe de sombra: so' a silhueta importa
 };
 
 Vec3 P(const Ctx& c, float fwd, float up, float side) {
@@ -54,36 +41,36 @@ Vec3 P(const Ctx& c, float fwd, float up, float side) {
 // Uma troca de primitiva aqui cobre as 45 caixas dos 9 modelos de uma vez: este helper e' a
 // UNICA porta pelo qual elas passam. Chanfrada, a mesma peca deixa de ler como cubo de LEGO.
 void box(const Ctx& c, float fwd, float up, float side, float sx, float sy, float sz,
-         float r, float g, float b, float a = 1.0f) {
-    render_chamfered_box_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale),
-                           sx * c.scale, sy * c.scale, sz * c.scale, c.yaw,
-                           r * c.sh.r, g * c.sh.g, b * c.sh.b, a);
+         float r, float g, float b) {
+    if (c.stage != Stage::Solid) return;
+    const auto draw = c.shadow ? render_box_oriented_3d : render_chamfered_box_3d;
+    draw(P(c, fwd * c.scale, up * c.scale, side * c.scale),
+         sx * c.scale, sy * c.scale, sz * c.scale, c.yaw, r, g, b, 1.0f);
 }
 
 void tilted(const Ctx& c, float fwd, float up, float side, float sx, float sy, float sz,
-            float pitch, float r, float g, float b, float a = 1.0f) {
+            float pitch, float r, float g, float b, float a = 1.0f, float turn = 0.0f) {
+    if (c.stage != (a < 1.0f ? Stage::Glass : Stage::Solid)) return;
     render_box_tilted_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale),
-                         sx * c.scale, sy * c.scale, sz * c.scale, c.yaw, pitch,
-                         r * c.sh.r, g * c.sh.g, b * c.sh.b, a);
+                         sx * c.scale, sy * c.scale, sz * c.scale, c.yaw + turn, pitch, r, g, b, a);
 }
 
-// Emissivo: NAO multiplica pelo lightmap (e' luz propria) e apaga quando o modulo esta parado -
-// e' o que da leitura de "ligado/desligado" sem HUD.
+// Emissivo: apaga quando o modulo esta parado - e' o que da leitura de "ligado/desligado" sem HUD.
 void emit(const Ctx& c, float fwd, float up, float side, float sx, float sy, float sz,
           float r, float g, float b) {
-    float k = c.active ? 1.0f : 0.22f;
+    if (c.stage != Stage::Solid) return;
+    if (!c.active) {
+        box(c, fwd, up, side, sx, sy, sz, r * 0.35f, g * 0.35f, b * 0.35f);
+        return;
+    }
+    gfx::Emissive bright;
     render_box_oriented_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale),
-                           sx * c.scale, sy * c.scale, sz * c.scale, c.yaw,
-                           r * k, g * k, b * k, 1.0f);
+                           sx * c.scale, sy * c.scale, sz * c.scale, c.yaw, r, g, b, 1.0f);
 }
 
 void glow(const Ctx& c, float fwd, float up, float side, float radius, float r, float g, float b, float a) {
-    if (!c.active) return;
-    rlSetBlendMode(RL_BLEND_ADDITIVE);
-    rlDisableDepthMask();
+    if (c.stage != Stage::Glow || !c.active) return;
     render_glow_disc_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale), radius * c.scale, r, g, b, a, 14);
-    rlEnableDepthMask();
-    rlSetBlendMode(RL_BLEND_ALPHA);
 }
 
 // Cilindro vertical aproximado por N caixas giradas - nao existe primitivo de cilindro em
@@ -91,11 +78,12 @@ void glow(const Ctx& c, float fwd, float up, float side, float radius, float r, 
 // silhueta octogonal, suficiente na escala de um modulo.
 void cylinder(const Ctx& c, float fwd, float up, float side, float radius, float height,
               float r, float g, float b) {
+    if (c.stage != Stage::Solid) return;
     for (int i = 0; i < 2; ++i) {
         float extra = (float)i * (kPi * 0.25f);
         render_box_oriented_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale),
                                radius * 2.0f * c.scale, height * c.scale, radius * 2.0f * c.scale,
-                               c.yaw + extra, r * c.sh.r, g * c.sh.g, b * c.sh.b, 1.0f);
+                               c.yaw + extra, r, g, b, 1.0f);
     }
 }
 
@@ -197,10 +185,8 @@ void model_greenhouse(const Ctx& c) {
     // Abobada de vidro: 4 paineis inclinados formando um telhado de duas aguas + cumeeira.
     for (float sgn : {-1.0f, 1.0f}) {
         tilted(c, 0.0f, 0.62f, 0.24f * sgn, 0.86f, 0.035f, 0.52f, 0.0f, 0.62f, 0.82f, 0.92f, 0.34f);
-        render_box_tilted_3d(P(c, 0.0f, (0.52f) * c.scale, 0.42f * sgn * c.scale),
-                             0.86f * c.scale, 0.035f * c.scale, 0.34f * c.scale,
-                             c.yaw + (sgn > 0.0f ? 0.0f : kPi), -0.9f,
-                             0.60f * c.sh.r, 0.80f * c.sh.g, 0.90f * c.sh.b, 0.34f);
+        tilted(c, 0.0f, 0.52f, 0.42f * sgn, 0.86f, 0.035f, 0.34f, -0.9f, 0.60f, 0.80f, 0.90f, 0.34f,
+               sgn > 0.0f ? 0.0f : kPi);
     }
     box(c, 0.0f, 0.70f, 0.0f, 0.88f, 0.05f, 0.06f, 0.50f, 0.54f, 0.58f);            // cumeeira
     for (float sgn : {-1.0f, 1.0f}) {                                                // montantes
@@ -218,10 +204,8 @@ void model_workshop(const Ctx& c) {
     box(c, 0.0f, 0.42f, 0.0f, 0.76f, 0.60f, 0.72f, 0.48f, 0.44f, 0.36f);            // corpo
     // Telhado de duas aguas.
     for (float sgn : {-1.0f, 1.0f}) {
-        render_box_tilted_3d(P(c, 0.0f, 0.80f * c.scale, 0.22f * sgn * c.scale),
-                             0.88f * c.scale, 0.05f * c.scale, 0.50f * c.scale,
-                             c.yaw + (sgn > 0.0f ? 0.0f : kPi), -0.55f,
-                             0.40f * c.sh.r, 0.36f * c.sh.g, 0.30f * c.sh.b, 1.0f);
+        tilted(c, 0.0f, 0.80f, 0.22f * sgn, 0.88f, 0.05f, 0.50f, -0.55f, 0.40f, 0.36f, 0.30f, 1.0f,
+               sgn > 0.0f ? 0.0f : kPi);
     }
     box(c, 0.0f, 0.92f, 0.0f, 0.90f, 0.05f, 0.06f, 0.34f, 0.32f, 0.28f);
     // Porta de enrolar (lamelas) na frente.
@@ -252,19 +236,10 @@ void model_co2(const Ctx& c) {
         cylinder(c, -0.16f, 0.86f, 0.22f * sgn, 0.10f, 0.52f, 0.34f, 0.30f, 0.28f);
         box(c, -0.16f, 1.14f, 0.22f * sgn, 0.26f, 0.06f, 0.26f, 0.26f, 0.23f, 0.21f);
         // Pluma: 3 baforadas subindo em ciclo, escurecendo. Aditivo suave.
-        if (c.active) {
-            rlSetBlendMode(RL_BLEND_ADDITIVE);
-            rlDisableDepthMask();
-            for (int k = 0; k < 3; ++k) {
-                float ph = std::fmod(c.t * 0.35f + (float)k * 0.333f, 1.0f);
-                float yy = 1.20f + ph * 0.80f;
-                float rr = (0.12f + ph * 0.20f);
-                float aa = (1.0f - ph) * 0.16f;
-                render_glow_disc_3d(P(c, -0.16f * c.scale, yy * c.scale, 0.22f * sgn * c.scale),
-                                    rr * c.scale, 0.75f, 0.72f, 0.66f, aa, 10);
-            }
-            rlEnableDepthMask();
-            rlSetBlendMode(RL_BLEND_ALPHA);
+        for (int k = 0; k < 3; ++k) {
+            const float ph = std::fmod(c.t * 0.35f + (float)k * 0.333f, 1.0f);
+            glow(c, -0.16f, 1.20f + ph * 0.80f, 0.22f * sgn, 0.12f + ph * 0.20f,
+                 0.75f, 0.72f, 0.66f, (1.0f - ph) * 0.16f);
         }
     }
     // Tubulacao e visor quente.
@@ -278,9 +253,7 @@ void model_habitat(const Ctx& c) {
     box(c, 0.0f, 0.06f, 0.0f, 0.86f, 0.12f, 0.86f, 0.26f, 0.27f, 0.30f);
     // Casco: caixa larga + cantos chanfrados (2 caixas giradas) = leitura de cilindro deitado.
     box(c, 0.0f, 0.48f, 0.0f, 0.80f, 0.56f, 0.74f, 0.80f, 0.82f, 0.86f);
-    render_box_tilted_3d(P(c, 0.0f, 0.76f * c.scale, 0.0f),
-                         0.68f * c.scale, 0.22f * c.scale, 0.68f * c.scale, c.yaw + kPi * 0.25f, 0.0f,
-                         0.74f * c.sh.r, 0.76f * c.sh.g, 0.80f * c.sh.b, 1.0f);
+    tilted(c, 0.0f, 0.76f, 0.0f, 0.68f, 0.22f, 0.68f, 0.0f, 0.74f, 0.76f, 0.80f, 1.0f, kPi * 0.25f);
     // Bercos.
     for (float sgn : {-1.0f, 1.0f}) {
         box(c, 0.26f * sgn, 0.18f, 0.0f, 0.14f, 0.24f, 0.80f, 0.34f, 0.36f, 0.40f);
@@ -309,38 +282,25 @@ void model_terraformer(const Ctx& c) {
     }
     cylinder(c, 0.0f, 0.90f, 0.0f, 0.13f, 1.50f, 0.46f, 0.48f, 0.54f);              // mastro
     // Aneis girando em alturas diferentes (giro = yaw somado ao tempo).
-    if (true) {
-        for (int i = 0; i < 3; ++i) {
-            float spin = c.active ? c.t * (0.6f + 0.25f * (float)i) : 0.0f;
-            float yy = 1.05f + (float)i * 0.34f;
-            float rr = 0.42f - (float)i * 0.08f;
-            render_box_tilted_3d(P(c, 0.0f, yy * c.scale, 0.0f),
-                                 rr * 2.0f * c.scale, 0.05f * c.scale, 0.09f * c.scale,
-                                 c.yaw + spin, 0.0f,
-                                 0.70f * c.sh.r, 0.50f * c.sh.g, 0.90f * c.sh.b, 1.0f);
-            render_box_tilted_3d(P(c, 0.0f, yy * c.scale, 0.0f),
-                                 0.09f * c.scale, 0.05f * c.scale, rr * 2.0f * c.scale,
-                                 c.yaw + spin, 0.0f,
-                                 0.70f * c.sh.r, 0.50f * c.sh.g, 0.90f * c.sh.b, 1.0f);
-        }
+    for (int i = 0; i < 3; ++i) {
+        const float spin = c.active ? c.t * (0.6f + 0.25f * (float)i) : 0.0f;
+        const float yy = 1.05f + (float)i * 0.34f, rr = 0.42f - (float)i * 0.08f;
+        tilted(c, 0.0f, yy, 0.0f, rr * 2.0f, 0.05f, 0.09f, 0.0f, 0.70f, 0.50f, 0.90f, 1.0f, spin);
+        tilted(c, 0.0f, yy, 0.0f, 0.09f, 0.05f, rr * 2.0f, 0.0f, 0.70f, 0.50f, 0.90f, 1.0f, spin);
     }
     // Nucleo pulsante no topo.
     float p = 0.65f + 0.35f * std::sin(c.t * 2.4f);
-    if (c.active) {
-        render_sphere_3d(c.x, c.y + 1.80f * c.scale, c.z, 0.17f * c.scale,
-                         0.85f * p, 0.55f * p, 1.0f * p, 1.0f);
-    } else {
-        render_sphere_3d(c.x, c.y + 1.80f * c.scale, c.z, 0.17f * c.scale, 0.22f, 0.18f, 0.26f, 1.0f);
+    if (c.stage == Stage::Solid) {
+        const float k = c.active ? p : 0.25f;
+        rlTexCoord2f(c.active ? gfx::emissive_u(2.0f) : 0.0f, 0.0f);
+        render_sphere_3d(c.x, c.y + 1.80f * c.scale, c.z, 0.17f * c.scale, 0.85f * k, 0.55f * k, 1.0f * k, 1.0f);
+        rlTexCoord2f(0.0f, 0.0f);
     }
     glow(c, 0.0f, 1.80f, 0.0f, 0.52f, 0.8f, 0.45f, 1.0f, 0.30f * p);
     // Feixe curto pro ceu.
-    if (c.active) {
-        rlSetBlendMode(RL_BLEND_ADDITIVE);
-        rlDisableDepthMask();
+    if (c.active && c.stage == Stage::Glow) {
         render_beam_3d({c.x, c.y + 1.90f * c.scale, c.z}, {c.x, c.y + 4.20f * c.scale, c.z},
                        0.10f * c.scale, 0.75f, 0.50f, 1.0f, 0.22f * p);
-        rlEnableDepthMask();
-        rlSetBlendMode(RL_BLEND_ALPHA);
     }
 }
 
@@ -362,17 +322,18 @@ void model_scaffold(const Ctx& c, float progress) {
     }
 }
 
-void draw_one(Block type, int tx, int tz, bool upgraded, bool active, float progress, bool building) {
-    if (!g_world) return;
+void draw_one(Stage stage, bool shadow, Block type, int tx, int tz, bool upgraded, bool active, float progress, bool building) {
     float wx = tile_center(tx), wz = tile_center(tz);
     float base_y = terrain_grid_y(*g_world, 2 * tx, 2 * tz);
+    if (!gfx::visible({wx, base_y + 1.2f, wz}, stage == Stage::Glow ? 4.0f : 2.0f)) return;
 
     Ctx c{};
     c.x = wx; c.y = base_y; c.z = wz;
     // Aponta pro centro da base: a fileira de modulos no anel fica "olhando pra dentro", o que le
     // como instalacao organizada em vez de pecas jogadas em angulos aleatorios.
     c.yaw = std::atan2((float)g_base_x - wx, (float)g_base_y - wz);
-    c.sh = module_shade(wx, wz, 0.34f);
+    c.stage = stage;
+    c.shadow = shadow;
     c.t = g_day_time;
     c.scale = upgraded ? 1.16f : 1.0f;   // aprimorado e' visivelmente maior
     c.active = active;
@@ -394,66 +355,82 @@ void draw_one(Block type, int tx, int tz, bool upgraded, bool active, float prog
 
     // Marca de aprimorado: anel dourado na base. Antes o upgrade (tecla R) nao tinha NENHUMA
     // representacao no mundo - o jogador pagava e nada mudava na tela.
-    if (upgraded) {
-        rlSetBlendMode(RL_BLEND_ADDITIVE);
-        rlDisableDepthMask();
+    if (upgraded && stage == Stage::Glow)
         render_glow_disc_3d({wx, base_y + 0.03f, wz}, 0.58f, 1.0f, 0.82f, 0.30f, 0.22f, 16);
-        rlEnableDepthMask();
-        rlSetBlendMode(RL_BLEND_ALPHA);
-    }
+}
+
+// Um modulo ou uma obra a desenhar neste quadro.
+struct Site {
+    Block type;
+    int tx, tz;
+    bool upgraded, active;
+    float progress;
+    bool building;
+};
+std::vector<Site> s_sites;
+
+void draw_all(Stage stage, bool shadow) {
+    for (const Site& s : s_sites)
+        draw_one(stage, shadow, s.type, s.tx, s.tz, s.upgraded, s.active, s.progress, s.building);
 }
 
 } // namespace
 
-void render_module_models() {
+void modules_collect() {
+    s_sites.clear();
     if (!g_world) return;
-    rlSetTexture(rlGetTextureIdDefault());   // NAO rlSetTexture(0): pra id 0 o rlgl nao troca nada
-
-    // Corte por distancia: mesmo raciocinio de render_base_exterior - alem do horizonte de terreno
+    // Corte por distancia: mesmo raciocinio de base_exterior_draw - alem do horizonte de terreno
     // nao ha mundo pra esconder o modelo, e ele apareceria flutuando na neblina.
-    float cull = std::min(190.0f, g_frame_terrain_horizon);
+    const float cull = std::min(190.0f, g_frame_terrain_horizon);
+    const Vec2 rp = get_player_render_pos();
+    auto near_enough = [&](int tx, int tz) {
+        const float dx = (float)tx - rp.x, dz = (float)tz - rp.y;
+        return dx * dx + dz * dz <= cull * cull;
+    };
 
     // ITERA OS TILES DO MUNDO, nao g_modules. Isso importa: g_modules e' um cache reconstruivel
     // (rebuild_modules_from_world no load) e ui_menu.cpp o LIMPA depois de spawn_player_new_game.
     // Desenhando a partir dele, qualquer tile de modulo sem entrada correspondente ficaria
-    // INVISIVEL - antes o cubo vinha do tile e sempre aparecia, entao trocar a fonte por g_modules
-    // seria uma regressao silenciosa. O tile e' a fonte da verdade de "existe um modulo aqui";
-    // g_modules serve so' pros extras (aprimorado, status).
-    Vec2 rp = get_player_render_pos();
-    int px = world_to_tile(rp.x), pz = world_to_tile(rp.y);
-    int rad = (int)std::min(cull, 72.0f);   // modulos ficam perto da base ou onde o jogador colocou
+    // INVISIVEL. O tile e' a fonte da verdade de "existe um modulo aqui"; g_modules serve so' pros
+    // extras (aprimorado, status).
+    const int px = world_to_tile(rp.x), pz = world_to_tile(rp.y);
+    const int rad = (int)std::min(cull, 72.0f);   // modulos ficam perto da base ou onde o jogador colocou
     for (int tz = pz - rad; tz <= pz + rad; ++tz) {
         for (int tx = px - rad; tx <= px + rad; ++tx) {
             if (!g_world->in_bounds(tx, tz)) continue;
-            Block b = g_world->get(tx, tz);
-            if (!is_module(b)) continue;
-            float ddx = (float)tx - rp.x, ddz = (float)tz - rp.y;
-            if (ddx * ddx + ddz * ddz > cull * cull) continue;
-            // Extras vindos de g_modules quando existe entrada (busca linear: o vetor tem ~15
-            // itens, e so' roda pros poucos tiles que sao modulo).
-            bool upgraded = false, active = true;
+            const Block type = g_world->get(tx, tz);
+            if (!is_module(type) || !near_enough(tx, tz)) continue;
+            Site site{type, tx, tz, false, true, 1.0f, false};
             for (const Module& m : g_modules) {
                 if (m.x != tx || m.y != tz) continue;
-                upgraded = m.upgraded;
-                active = (m.status != ModuleStatus::NoPower && m.status != ModuleStatus::Damaged);
+                site.upgraded = m.upgraded;
+                site.active = m.status != ModuleStatus::NoPower && m.status != ModuleStatus::Damaged;
                 break;
             }
-            draw_one(b, tx, tz, upgraded, active, 1.0f, false);
+            s_sites.push_back(site);
         }
     }
 
     // Obras em andamento: andaime no slot, com a barra de progresso real. Estas SO' existem em
-    // g_construction_queue (o tile do modulo ainda nao foi escrito no mundo), entao aqui a fonte
-    // e' a fila mesmo.
+    // g_construction_queue (o tile do modulo ainda nao foi escrito no mundo).
     for (const ConstructionJob& job : g_construction_queue) {
-        if (!job.active) continue;
-        if (job.slot_index < 0 || job.slot_index >= (int)g_build_slots.size()) continue;
-        const BuildSlotInfo& s = g_build_slots[job.slot_index];
-        float ddx = (float)s.x - rp.x, ddz = (float)s.y - rp.y;
-        if (ddx * ddx + ddz * ddz > cull * cull) continue;
-        float prog = 1.0f - (job.time_remaining / std::max(0.01f, job.total_time));
-        draw_one(job.module_type, s.x, s.y, false, true, std::clamp(prog, 0.0f, 1.0f), true);
+        if (!job.active || job.slot_index < 0 || job.slot_index >= (int)g_build_slots.size()) continue;
+        const BuildSlotInfo& slot = g_build_slots[job.slot_index];
+        if (!near_enough(slot.x, slot.y)) continue;
+        const float done = 1.0f - job.time_remaining / std::max(0.01f, job.total_time);
+        s_sites.push_back({job.module_type, slot.x, slot.y, false, true, std::clamp(done, 0.0f, 1.0f), true});
     }
+}
 
-    rlSetTexture(rlGetTextureIdDefault());
+void modules_draw(gfx::Pass pass) {
+    if (s_sites.empty()) return;
+    rlSetTexture(rlGetTextureIdDefault());   // NAO rlSetTexture(0): pra id 0 o rlgl nao troca nada
+    if (pass != gfx::Pass::Transparent) {
+        draw_all(Stage::Solid, pass == gfx::Pass::Shadow);
+        return;
+    }
+    draw_all(Stage::Glass, false);
+    gfx::begin_glow();
+    draw_all(Stage::Glow, false);
+    gfx::end_glow();
 }

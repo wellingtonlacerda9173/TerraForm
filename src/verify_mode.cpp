@@ -1,8 +1,10 @@
 #include "verify_mode.h"
 
 #include "app_options.h"
+#include "ui/hud.h"
 #include "game_clock.h"
 #include "game_state.h"
+#include "gfx/gfx.h"
 #include "input.h"
 #include "raylib_platform.h"
 #include "save_load.h"
@@ -95,6 +97,7 @@ struct SceneResult {
     FrameStats cpu;         // simular + montar e enviar os comandos
     FrameStats total;       // idem + esperar a GPU terminar
     FrameStats refreshing;  // total, enquanto o terreno e' refeito
+    gfx::Timings gfx{};     // parcelas do motor de desenho, em media por quadro
 };
 
 // De onde vem o mundo de cada cena: copia de um mundo recem-gerado, ou o save de --load.
@@ -114,8 +117,8 @@ void enter_world(const WorldSource& source) {
     }
 
     // Avisos de abertura e dicas de primeiro contato tampariam a cena que interessa.
-    g_toast_time = 0.0f;
-    g_onboarding = OnboardingState{true, true, true, true, true, true, true, true};
+    ui::hud_reiniciar();
+    g_onboarding = OnboardingState{true, true, true, true, true, true, true, true, true};
 }
 
 void simulate_step(const VerifyScene& scene) {
@@ -186,7 +189,9 @@ Timing time_frames(const VerifyScene& scene, const AppOptions& options, int fram
 void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
     terrain_mesh_set_rebuild_budget(0);
     const auto deadline = Clock::now() + std::chrono::milliseconds((int)kMeasureBudgetMs);
+    gfx::take_timings();    // descarta as do aquecimento
     const Timing steady = time_frames(scene, options, kMeasuredFrames, deadline);
+    result.gfx = gfx::take_timings();
     result.cpu = steady.cpu;
     result.total = steady.total;
     result.measured_frames = steady.frames;
@@ -263,6 +268,11 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
                  << ", \"cpu_ms\": " << json_stats(result.cpu)
                  << ", \"total_ms\": " << json_stats(result.total)
                  << ", \"total_refazendo_terreno_ms\": " << json_stats(result.refreshing);
+            char gfx_ms[160];
+            std::snprintf(gfx_ms, sizeof(gfx_ms),
+                          ", \"sombra_cpu_ms\": %.2f, \"sombra_gpu_ms\": %.2f, \"cena_gpu_ms\": %.2f, \"pos_gpu_ms\": %.2f",
+                          result.gfx.shadow_cpu, result.gfx.shadow_gpu, result.gfx.scene_gpu, result.gfx.post_gpu);
+            file << gfx_ms;
         } else {
             file << ", \"ok\": false, \"erro\": " << json_string(result.error);
         }
@@ -290,8 +300,8 @@ bool select_scenes(const AppOptions& options, std::vector<VerifyScene>& out) {
     return true;
 }
 
-// Uma pasta de dados so' desta verificacao. Os configs gravados por uma execucao anterior saem antes:
-// eles guardam os valores de fabrica daquela versao do jogo e ganhariam dos valores de fabrica atuais.
+// Uma pasta de dados so' desta verificacao. Os JSON que sobraram de uma execucao anterior saem antes,
+// senao a mesma cena dependeria do que foi salvo nela.
 bool use_isolated_data_dir(const std::string& out_dir) {
     const std::string data_dir = out_dir + "_dados_verificacao";
     if (!set_user_data_dir(data_dir)) return false;

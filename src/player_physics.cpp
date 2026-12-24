@@ -2,7 +2,8 @@
 
 #include "camera.h"       // reset_camera_near_player
 #include "config_types.h" // PhysicsConfig, MiniMapRuntime (types of extern globals below)
-#include "game_state.h"   // set_toast, UnlockProgress, Alert (types of extern globals below)
+#include "game_state.h"   // UnlockProgress
+#include "ui/hud.h"
 #include "noise.h"        // lerp
 #include "world.h"        // World, g_world, surface_height_at, object_block_at, surface_block_at, get_block_height
 #include "blocks.h"       // Block, is_solid, is_ground_like, TerraPhase, kBlockTypeCount
@@ -48,7 +49,6 @@ extern float g_base_water;
 extern float g_base_oxygen;
 extern float g_base_food;
 extern float g_base_integrity;
-extern std::vector<Alert> g_alerts;
 extern float g_player_oxygen;
 extern float g_player_water;
 extern float g_player_food;
@@ -89,57 +89,7 @@ float get_player_render_y() { return g_physics.render_pos_y; }
 // header proprio ainda.
 extern PlayerVisualConfig g_player_visual_cfg;
 
-// Posicao da ponta do cano da Pistola de Laser (ponta brilhante, "barrel2" no bloco de
-// desenho da arma em main.cpp) - replica com fidelidade total a mesma formula usada la pra
-// desenhar a arma na mao (bob/arm_bob/natacao inclusos), usando os valores DE RENDER
-// interpolados (get_player_render_pos/y, g_physics.render_rotation) - nao g_player.pos/pos_y
-// crus, senao a origem do tiro "atrasa" em relacao ao modelo desenhado (fisica roda em
-// passo fixo, o render e' suavizado por frame). Usada por creatures.cpp (origem visual do
-// traco do tiro) e pelo proprio bloco de desenho da arma em main.cpp (dedup - fonte unica).
-Vec3 get_weapon_muzzle_pos() {
-    Vec2 rpos = get_player_render_pos();
-    float rpy = get_player_render_y();
-    float px = rpos.x;
-    float pz = rpos.y;
-
-    // Le g_physics.in_water (fonte unica, calculada COM altura na fisica) em vez de re-derivar
-    // "esta na agua" de surface_block_at: aquela re-derivacao e' verdadeira em qualquer
-    // altitude sobre um tile de agua, entao voando sobre o mar a arma (e o corpo, em main.cpp)
-    // era desenhada 0.57 unidades afundada, sem sombra.
-    bool swimming = g_physics.in_water;
-    float player_y_offset = swimming ? -0.42f : 0.15f;
-    float py = rpy + player_y_offset;
-
-    float rot_rad = g_physics.render_rotation * (kPi / 180.0f);
-    float sin_rot = std::sin(rot_rad);
-    float cos_rot = std::cos(rot_rad);
-    float perp_x = cos_rot;
-    float perp_z = -sin_rot;
-
-    float breath = std::sin(g_player.anim_frame * g_player_visual_cfg.breathing_speed) * g_player_visual_cfg.breathing_amp;
-    float walk_wave = std::sin(g_player.walk_timer * g_player_visual_cfg.walk_bob_speed);
-    float walk_bob = g_player.is_moving ? walk_wave * g_player_visual_cfg.walk_bob_amp : 0.0f;
-    float walk_weight = g_player.is_moving
-        ? std::fabs(std::sin(g_player.walk_timer * 0.5f * g_player_visual_cfg.walk_bob_speed)) * g_player_visual_cfg.walk_weight_amp
-        : 0.0f;
-    float mine_impact = g_player.is_mining ? g_player.mine_anim : 0.0f;
-    float bob = breath + walk_bob - walk_weight - mine_impact * 0.06f;
-    float arm_bob = g_player.is_mining
-        ? std::sin(g_player.mine_anim * 20.0f + g_player.anim_frame * 4.0f) * 0.14f
-        : breath * 0.35f;
-
-    constexpr float kArmSep = 0.28f;
-    float ra_x = px + perp_x * kArmSep;
-    float ra_z = pz + perp_z * kArmSep;
-    float gun_y = py + 0.25f + bob + arm_bob + mine_impact * 0.05f;
-
-    // 0.385 / +0.020: a PONTA do emissor no modelo novo da arma (ver o bloco da pistola em
-    // main.cpp - o halo aditivo fica exatamente aqui). Era 0.32 / +0.03, a ponta do modelo antigo
-    // de 3 cubos; com a arma refeita mais comprida o traco do tiro passaria a nascer DENTRO do cano.
-    float tip_x = ra_x + sin_rot * 0.385f;
-    float tip_z = ra_z + cos_rot * 0.385f;
-    return {tip_x, gun_y + 0.020f, tip_z};
-}
+// get_weapon_muzzle_pos() mora em player_visual.cpp, junto da mao que segura a arma.
 
 // ============= Movement / Collision =============
 float approach(float cur, float target, float max_delta) {
@@ -199,9 +149,7 @@ void respawn_player_at_base(const char* death_reason) {
     g_player.jetpack_fuel = 50.0f;
     
     // Feedback visual
-    char msg[128];
-    snprintf(msg, sizeof(msg), "Resgatado na base! (%s)", death_reason);
-    set_toast(msg, 4.0f);
+    ui::avisar(std::string("Resgatado na base: ") + death_reason + ".");
     
     // Pequena penalidade nos recursos da base
     g_base_energy = std::max(0.0f, g_base_energy - 10.0f);
@@ -254,7 +202,6 @@ void spawn_player_new_game(World& world) {
     
     // Clear construction queue
     g_construction_queue.clear();
-    g_alerts.clear();
     
     // Sync legacy variables
     g_energy = g_base_energy;

@@ -1,5 +1,6 @@
 #include "ui_menu.h"
 
+#include "ui/hud.h"             // avisar
 #include "ui/menu_state.h"
 #include "ui/ui_canvas.h"
 
@@ -21,6 +22,8 @@
 #include <filesystem>
 
 extern float g_day_time;
+extern MiniMapRuntime g_minimap;
+extern bool g_show_build_menu;
 extern int g_base_x;
 extern int g_base_y;
 extern bool g_mouse_left_clicked;
@@ -33,7 +36,7 @@ EstadoMenu g_menu;
 SESSION_STATE(g_menu);
 std::vector<Area> g_areas;
 
-float escala_menu() { return std::min(g_settings.ui_scale, 1.0f); }
+float escala_menu() { return g_settings.ui_scale; }
 
 bool progresso_nao_salvo() { return g_day_time != g_menu.salvo_em; }
 
@@ -91,7 +94,7 @@ std::vector<Ajuste> ajustes(int aba) {
     }
     if (aba == 1) {
         return {
-            opcao("Qualidade gráfica", "Muda a distância de visão e o nível de detalhe.", {"Baixa", "Média", "Alta"},
+            opcao("Qualidade gráfica", "Muda a nitidez da imagem e o alcance das sombras.", {"Baixa", "Média", "Alta"},
                   &s.graphics_quality),
             chave("Tela cheia", "Ocupa o monitor inteiro.", "Não", "Sim", &s.fullscreen),
             chave("Sincronia vertical", "Evita cortes na imagem ao girar a câmera.", "Desligada", "Ligada", &s.vsync),
@@ -177,7 +180,7 @@ bool carregar_mundo(int slot) {
     g_menu.mundos_aberto = false;
     g_menu.mundo_atual = slot;
     g_menu.salvo_em = g_day_time;
-    set_toast("Jogo carregado.");
+    ui::avisar("Jogo carregado.");
     return true;
 }
 
@@ -236,7 +239,7 @@ void executar(Acao acao) {
             } else {
                 respawn_player_at_base("resgate");
                 g_state = GameState::Playing;
-                set_toast("Você voltou à base.");
+                ui::avisar("Você voltou à base.");
             }
             break;
     }
@@ -386,7 +389,7 @@ void usar_mouse(Tela t) {
 }  // namespace
 }  // namespace ui
 
-bool menu_covers_screen() { return g_state != GameState::Playing; }
+bool menu_covers_screen() { return g_state != GameState::Playing || g_show_build_menu || g_minimap.world_map_open; }
 
 void menu_preview_worlds(bool novo) { ui::abrir_mundos(novo); }
 

@@ -1,4 +1,5 @@
 #include "config_io.h"
+#include <vector>
 #include "user_paths.h"
 #include "game_state.h" // GameSettings, g_settings (reload_game_settings/save_game_settings)
 
@@ -65,125 +66,52 @@ bool parse_json_bool(const std::string& text, const char* key, bool& out_value) 
     return false;
 }
 
-// Resolucao de caminho de config. A ordem importa e cada degrau tem uma razao:
-//
-//   1. exe_dir()       - os configs distribuidos junto do jogo. E' o unico candidato que funciona
-//                        independente do diretorio de trabalho, e portanto o unico que funciona
-//                        quando a Steam (ou um atalho, ou um duplo-clique) lanca o exe com um CWD
-//                        que nao e' a pasta dele.
-//   2. user_data_dir() - override do jogador/desenvolvedor, num lugar sempre gravavel. Tambem e'
-//                        onde um default e' semeado quando nada e' encontrado.
-//   3. CWD e ..\, ..\..\, ..\..\ - conveniencia de desenvolvimento (exe em BuildAgent\, JSONs na
-//                        raiz do repo). Mantidos por ultimo, e numa instalacao real nunca sao
-//                        alcancados porque o degrau 1 acerta. Vale registrar o risco que eles
-//                        carregam: com CWD = steamapps\common\TerraForm\, "..\..\" aponta para
-//                        steamapps\ - um JSON solto ali seria carregado. Por isso ficam DEPOIS do
-//                        diretorio do exe, e nao antes, como era.
-//
-// Com --data-dir o degrau 3 nao existe (ver set_user_data_dir): um terrain_config.json solto no
-// diretorio de trabalho geraria OUTRO mundo para a mesma semente.
-//
-// Se nada e' encontrado o jogo cai nos defaults compilados (reload_config usa `Cfg cfg = Cfg{}`).
-// Isso acontecia em SILENCIO; agora fica no log, porque "o jogo esta com tuning diferente do
-// esperado" e' exatamente o tipo de sintoma que ninguem consegue diagnosticar sem essa linha.
-std::string find_or_seed_config_path(const char* filename, bool create_if_missing,
-                                      const std::function<void(const std::string&)>& write_default) {
-    std::string candidates[6];
-    int n = 0;
-    if (!exe_dir().empty())       candidates[n++] = exe_dir() + filename;
-    if (!user_data_dir().empty()) candidates[n++] = user_data_dir() + filename;
+// Onde procurar um config a partir do diretorio de trabalho (conveniencia de desenvolvimento).
+std::vector<std::string> config_dev_candidates(const char* filename) {
+    std::vector<std::string> out;
+    for (const char* pasta : {"", "..\\", "..\\..\\", "..\\..\\..\\"}) out.push_back(std::string(pasta) + filename);
+    return out;
+}
+
+// Ordem da busca:
+//   1. exe_dir()       - os configs que acompanham o jogo; funciona com qualquer diretorio de trabalho.
+//   2. user_data_dir() - override do jogador, que so' vale com "config_version" igual a kConfigVersion.
+//   3. CWD e ate tres niveis acima - conveniencia de desenvolvimento (exe em BuildAgent\, JSONs na raiz).
+//      Com --data-dir este degrau nao existe: um terrain_config.json solto geraria outro mundo.
+// Sem nenhum, valem os padroes compilados. O jogo nunca grava copia deles: a copia venceria para sempre
+// os padroes das versoes seguintes.
+
+// Versoes antigas semeavam o padrao da epoca na pasta de dados. Arquivo sem a versao atual fica como
+// esta', so' nao e' lido.
+static bool outdated_player_config(const std::string& path, const char* filename) {
+    std::error_code ec;
+    if (!std::filesystem::equivalent(path, user_data_dir() + filename, ec)) return false;
+    // Sem APPDATA a pasta de dados e' a do exe, e ali estao os configs do proprio jogo.
+    if (std::filesystem::equivalent(user_data_dir(), exe_dir(), ec)) return false;
+    std::ifstream f(path);
+    const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    float version = 0.0f;
+    return !parse_json_number(text, "config_version", version) || version != (float)kConfigVersion;
+}
+
+std::string find_config_path(const char* filename) {
+    std::vector<std::string> candidates;
+    if (!exe_dir().empty())       candidates.push_back(exe_dir() + filename);
+    if (!user_data_dir().empty()) candidates.push_back(user_data_dir() + filename);
     if (!user_data_dir_is_custom()) {
-        candidates[n++] = std::string(filename);
-        candidates[n++] = std::string("..\\") + filename;
-        candidates[n++] = std::string("..\..\\") + filename;
-        candidates[n++] = std::string("..\..\..\\") + filename;
+        for (const std::string& c : config_dev_candidates(filename)) candidates.push_back(c);
     }
 
-    for (int i = 0; i < n; ++i) {
-        if (file_exists(candidates[i])) return candidates[i];
+    for (const std::string& c : candidates) {
+        if (!file_exists(c)) continue;
+        if (!outdated_player_config(c, filename)) return c;
+        log_line("config '%s' ignorado: sem \"config_version\": %d (arquivo mantido)", c.c_str(), kConfigVersion);
     }
-
-    // Nada encontrado. O default vai para o diretorio do usuario, nunca para o diretorio de
-    // instalacao: em Program Files a escrita falha, e falhava sem avisar.
-    std::string seed_path = user_data_dir().empty() ? std::string(filename)
-                                                    : (user_data_dir() + filename);
-    log_line("config '%s' nao encontrado em nenhum caminho candidato; usando defaults compilados%s",
-             filename, create_if_missing ? " e semeando em user data" : "");
-    if (create_if_missing) write_default(seed_path);
-    return seed_path;
+    log_line("config '%s' sem arquivo valido; usando os padroes do jogo", filename);
+    return {};
 }
 
 // ============= Physics config =============
-// write_default_physics_config / apply_physics_config_overrides extracted verbatim from
-// main.cpp (original lines ~3086-3225). reload_physics_config shrinks to a one-line
-// wrapper around the generic reload_config<Cfg> template.
-
-static void write_default_physics_config(const std::string& path) {
-    std::ofstream f(path, std::ios::trunc);
-    if (!f) return;
-    f <<
-"{\n"
-"  \"fixed_timestep\": 0.008333333,\n"
-"  \"max_substeps\": 10,\n"
-"  \"max_speed\": 4.8,\n"
-"  \"run_multiplier\": 1.42,\n"
-"  \"ground_acceleration\": 26.0,\n"
-"  \"ground_deceleration\": 22.0,\n"
-"  \"air_acceleration\": 9.0,\n"
-"  \"air_deceleration\": 6.5,\n"
-"  \"ground_friction\": 19.0,\n"
-"  \"air_friction\": 1.4,\n"
-"  \"gravity\": 24.0,\n"
-"  \"rise_multiplier\": 1.0,\n"
-"  \"fall_multiplier\": 2.05,\n"
-"  \"jump_velocity\": 8.1,\n"
-"  \"jump_buffer\": 0.12,\n"
-"  \"coyote_time\": 0.10,\n"
-"  \"jump_cancel_multiplier\": 2.8,\n"
-"  \"terminal_velocity\": 38.0,\n"
-"  \"fall_damage_min_speed\": 14.0,\n"
-"  \"fall_damage_per_unit\": 3.5,\n"
-"  \"fall_damage_max\": 70.0,\n"
-"  \"landing_assist_trigger_height\": 4.0,\n"
-"  \"landing_assist_safe_margin\": 1.0,\n"
-"  \"ground_tolerance\": 0.06,\n"
-"  \"step_height\": 2.0,\n"
-"  \"step_down_snap\": 0.55,\n"
-"  \"slope_limit_normal_y\": 0.67,\n"
-"  \"slope_slide_accel\": 7.5,\n"
-"  \"slope_uphill_speed_mult\": 0.82,\n"
-"  \"slope_downhill_speed_mult\": 1.08,\n"
-"  \"max_move_per_substep\": 0.34,\n"
-"  \"collision_skin\": 0.0015,\n"
-"  \"collider_width\": 0.62,\n"
-"  \"collider_depth\": 0.62,\n"
-"  \"collider_height\": 1.80,\n"
-"  \"rotation_smoothing\": 14.0,\n"
-"  \"terrain_ice_speed\": 1.04,\n"
-"  \"terrain_ice_accel\": 0.55,\n"
-"  \"terrain_ice_decel\": 0.07,\n"
-"  \"terrain_ice_friction\": 0.10,\n"
-"  \"terrain_sand_speed\": 0.74,\n"
-"  \"terrain_sand_accel\": 0.80,\n"
-"  \"terrain_sand_friction\": 1.30,\n"
-"  \"terrain_stone_speed\": 1.00,\n"
-"  \"terrain_stone_accel\": 1.00,\n"
-"  \"terrain_stone_friction\": 1.00,\n"
-"  \"terrain_mud_speed\": 0.58,\n"
-"  \"terrain_mud_accel\": 0.65,\n"
-"  \"terrain_mud_friction\": 1.95,\n"
-"  \"terrain_water_speed\": 0.42,\n"
-"  \"terrain_water_accel\": 0.45,\n"
-"  \"terrain_water_friction\": 1.70,\n"
-"  \"jetpack_thrust\": 12.0,\n"
-"  \"jetpack_fuel_consume\": 15.0,\n"
-"  \"jetpack_fuel_regen\": 25.0,\n"
-"  \"jetpack_gravity_mult\": 0.35,\n"
-"  \"jetpack_max_up_speed\": 6.0,\n"
-"  \"jetpack_speed_mult\": 1.8,\n"
-"  \"jetpack_air_accel\": 22.0\n"
-"}\n";
-}
 
 static void apply_physics_config_overrides(const std::string& text, PhysicsConfig& cfg) {
     auto setf = [&](const char* key, float& value) {
@@ -280,27 +208,12 @@ static void apply_physics_config_overrides(const std::string& text, PhysicsConfi
     cfg.slope_limit_normal_y = std::clamp(cfg.slope_limit_normal_y, 0.10f, 0.98f);
 }
 
-bool reload_physics_config(bool create_if_missing) {
-    return reload_config<PhysicsConfig>("physics_config.json", g_physics_cfg, create_if_missing,
-                                         write_default_physics_config, apply_physics_config_overrides,
-                                         &g_physics_config_path);
+bool reload_physics_config(bool) {
+    return reload_config<PhysicsConfig>("physics_config.json", g_physics_cfg, apply_physics_config_overrides, &g_physics_config_path);
 }
 
 // ============= Terrain config =============
 // Extracted verbatim from main.cpp (original lines ~3264-3403).
-
-static void write_default_terrain_config(const std::string& path) {
-    std::ofstream f(path, std::ios::trunc);
-    if (!f) return;
-    f <<
-"{\n"
-"  \"sea_height\": 20.0,\n"
-"  \"mountain_height\": 185.0,\n"
-"  \"volcano_height\": 130.0,\n"
-"  \"canyon_depth\": 76.0,\n"
-"  \"ore_coverage\": 0.005\n"
-"}\n";
-}
 
 // O arquivo de uma versao antiga traz dezenas de chaves do gerador anterior: sao ignoradas, porque
 // nenhuma das de hoje reaproveita um nome com outro sentido.
@@ -323,52 +236,12 @@ static void apply_terrain_config_overrides(const std::string& text, TerrainConfi
     cfg.ore_coverage = std::clamp(cfg.ore_coverage, 0.0f, 0.02f);
 }
 
-bool reload_terrain_config(bool create_if_missing) {
-    return reload_config<TerrainConfig>("terrain_config.json", g_terrain_cfg, create_if_missing,
-                                         write_default_terrain_config, apply_terrain_config_overrides,
-                                         &g_terrain_config_path);
+bool reload_terrain_config(bool) {
+    return reload_config<TerrainConfig>("terrain_config.json", g_terrain_cfg, apply_terrain_config_overrides, &g_terrain_config_path);
 }
 
 // ============= Sky config =============
 // Extracted verbatim from main.cpp (original lines ~3405-3547).
-
-static void write_default_sky_config(const std::string& path) {
-    std::ofstream f(path, std::ios::trunc);
-    if (!f) return;
-    f <<
-"{\n"
-"  \"stars_density\": 2600.0,\n"
-"  \"stars_parallax\": 0.008,\n"
-"  \"nebula_alpha\": 0.22,\n"
-"  \"nebula_parallax\": 0.016,\n"
-"  \"cloud_alpha\": 0.20,\n"
-"  \"cloud_parallax\": 0.050,\n"
-"  \"planet_radius\": 300.0,\n"
-"  \"planet_distance\": 1150.0,\n"
-"  \"planet_orbit_speed\": 0.060,\n"
-"  \"planet_parallax\": 0.028,\n"
-"  \"sun_radius\": 52.0,\n"
-"  \"sun_distance\": 820.0,\n"
-"  \"sun_halo_size\": 2.25,\n"
-"  \"bloom_intensity\": 0.45,\n"
-"  \"moon_radius\": 36.0,\n"
-"  \"moon_distance\": 940.0,\n"
-"  \"moon_orbit_speed\": 0.48,\n"
-"  \"moon_parallax\": 0.040,\n"
-"  \"moon2_radius\": 22.0,\n"
-"  \"moon2_distance\": 1010.0,\n"
-"  \"moon2_orbit_speed\": 0.98,\n"
-"  \"moon2_parallax\": 0.050,\n"
-"  \"atmosphere_horizon_boost\": 0.45,\n"
-"  \"atmosphere_zenith_boost\": 0.24,\n"
-"  \"horizon_fade\": 0.28,\n"
-"  \"fog_start_factor\": 0.34,\n"
-"  \"fog_end_factor\": 0.80,\n"
-"  \"fog_distance_bonus\": 15.0,\n"
-"  \"eclipse_frequency_days\": 8.0,\n"
-"  \"eclipse_strength\": 0.50\n"
-"}\n";
-}
 
 static void apply_sky_config_overrides(const std::string& text, SkyConfig& cfg) {
     auto setf = [&](const char* key, float& value) {
@@ -439,59 +312,14 @@ static void apply_sky_config_overrides(const std::string& text, SkyConfig& cfg) 
     cfg.eclipse_strength = std::clamp(cfg.eclipse_strength, 0.0f, 1.0f);
 }
 
-bool reload_sky_config(bool create_if_missing) {
-    return reload_config<SkyConfig>("sky_config.json", g_sky_cfg, create_if_missing,
-                                     write_default_sky_config, apply_sky_config_overrides,
-                                     &g_sky_config_path);
+bool reload_sky_config(bool) {
+    return reload_config<SkyConfig>("sky_config.json", g_sky_cfg, apply_sky_config_overrides, &g_sky_config_path);
 }
 
-// ============= Camera config (write_default/apply only — see config_io.h for why
+// ============= Camera config (apply only — see config_io.h for why
 // reload_camera_config itself is defined in main.cpp instead) =============
-// Extracted verbatim from main.cpp (original lines ~3549-3671). NOT static: main.cpp's
+// Extracted verbatim from main.cpp. NOT static: main.cpp's
 // reload_camera_config needs to call these by name.
-
-void write_default_camera_config(const std::string& path) {
-    std::ofstream f(path, std::ios::trunc);
-    if (!f) return;
-    f <<
-"{\n"
-"  \"spawn_distance\": 4.2,\n"
-"  \"spawn_pitch\": 24.0,\n"
-"  \"spawn_yaw\": 180.0,\n"
-"  \"open_pitch\": 26.0,\n"
-"  \"semi_pitch\": 50.0,\n"
-"  \"cave_pitch\": 72.0,\n"
-"  \"emergency_pitch\": 87.0,\n"
-"  \"open_distance_scale\": 1.00,\n"
-"  \"semi_distance_scale\": 0.86,\n"
-"  \"cave_distance_scale\": 0.74,\n"
-"  \"emergency_distance_scale\": 0.62,\n"
-"  \"open_target_lift\": 0.06,\n"
-"  \"semi_target_lift\": 0.46,\n"
-"  \"cave_target_lift\": 1.16,\n"
-"  \"emergency_target_lift\": 1.72,\n"
-"  \"pitch_lerp\": 0.14,\n"
-"  \"distance_lerp\": 0.14,\n"
-"  \"lift_lerp\": 0.15,\n"
-"  \"step_height_lerp\": 0.22,\n"
-"  \"pitch_sensitivity\": 0.85,\n"
-"  \"min_pitch\": -38.0,\n"
-"  \"max_pitch\": 89.0,\n"
-"  \"cave_depth_start\": 0.45,\n"
-"  \"cave_depth_end\": 2.60,\n"
-"  \"enclosed_start\": 0.28,\n"
-"  \"enclosed_end\": 0.76,\n"
-"  \"occlusion_full\": 0.64,\n"
-"  \"emergency_hidden_time\": 0.50,\n"
-"  \"transparency_alpha\": 0.30,\n"
-"  \"transparency_fade_in\": 10.0,\n"
-"  \"transparency_fade_out\": 5.0,\n"
-"  \"collision_probe_step\": 0.14,\n"
-"  \"collision_padding\": 0.34,\n"
-"  \"min_collision_distance\": 0.70,\n"
-"  \"debug_ray_length\": 8.0\n"
-"}\n";
-}
 
 void apply_camera_config_overrides(const std::string& text, CameraConfig& cfg) {
     auto setf = [&](const char* key, float& value) {
@@ -595,28 +423,6 @@ void apply_camera_config_overrides(const std::string& text, CameraConfig& cfg) {
 // ============= Mining config =============
 // Extracted verbatim from main.cpp (original lines ~3712-3811).
 
-static void write_default_mining_config(const std::string& path) {
-    std::ofstream f(path, std::ios::trunc);
-    if (!f) return;
-    f <<
-"{\n"
-"  \"hit_interval\": 0.20,\n"
-"  \"hit_interval_min\": 0.09,\n"
-"  \"early_game_speed_mult\": 1.12,\n"
-"  \"late_game_speed_mult\": 0.85,\n"
-"  \"hits_sand\": 1,\n"
-"  \"hits_dirt\": 2,\n"
-"  \"hits_ice\": 2,\n"
-"  \"hits_snow\": 2,\n"
-"  \"hits_stone\": 3,\n"
-"  \"hits_metal\": 4,\n"
-"  \"hits_crystal\": 5,\n"
-"  \"hits_ore\": 4,\n"
-"  \"hits_wood\": 2,\n"
-"  \"hits_modules\": 4\n"
-"}\n";
-}
-
 static void apply_mining_config_overrides(const std::string& text, MiningConfig& cfg) {
     auto setf = [&](const char* key, float& value) {
         float parsed = 0.0f;
@@ -659,36 +465,12 @@ static void apply_mining_config_overrides(const std::string& text, MiningConfig&
     cfg.hits_modules = std::clamp(cfg.hits_modules, 1, 14);
 }
 
-bool reload_mining_config(bool create_if_missing) {
-    return reload_config<MiningConfig>("mining_config.json", g_mining_cfg, create_if_missing,
-                                        write_default_mining_config, apply_mining_config_overrides,
-                                        &g_mining_config_path);
+bool reload_mining_config(bool) {
+    return reload_config<MiningConfig>("mining_config.json", g_mining_cfg, apply_mining_config_overrides, &g_mining_config_path);
 }
 
 // ============= Player visual config =============
 // Extracted verbatim from main.cpp (original lines ~3813-3907).
-
-static void write_default_player_visual_config(const std::string& path) {
-    std::ofstream f(path, std::ios::trunc);
-    if (!f) return;
-    f <<
-"{\n"
-"  \"breathing_amp\": 0.018,\n"
-"  \"breathing_speed\": 2.2,\n"
-"  \"walk_bob_amp\": 0.060,\n"
-"  \"walk_bob_speed\": 12.5,\n"
-"  \"walk_weight_amp\": 0.10,\n"
-"  \"mine_impact_amp\": 0.19,\n"
-"  \"idle_sway_amp\": 0.016,\n"
-"  \"idle_sway_speed\": 1.6,\n"
-"  \"visor_reflect_alpha\": 0.36,\n"
-"  \"headlamp_intensity\": 0.74,\n"
-"  \"suit_wear_strength\": 0.20,\n"
-"  \"suit_dirt_strength\": 0.24,\n"
-"  \"suit_frost_strength\": 0.32,\n"
-"  \"suit_damage_strength\": 0.45\n"
-"}\n";
-}
 
 static void apply_player_visual_config_overrides(const std::string& text, PlayerVisualConfig& cfg) {
     auto setf = [&](const char* key, float& value) {
@@ -727,11 +509,8 @@ static void apply_player_visual_config_overrides(const std::string& text, Player
     cfg.suit_damage_strength = std::clamp(cfg.suit_damage_strength, 0.0f, 1.0f);
 }
 
-bool reload_player_visual_config(bool create_if_missing) {
-    return reload_config<PlayerVisualConfig>("player_visual.json", g_player_visual_cfg, create_if_missing,
-                                              write_default_player_visual_config,
-                                              apply_player_visual_config_overrides,
-                                              &g_player_visual_config_path);
+bool reload_player_visual_config(bool) {
+    return reload_config<PlayerVisualConfig>("player_visual.json", g_player_visual_cfg, apply_player_visual_config_overrides, &g_player_visual_config_path);
 }
 
 // ============= Game Settings (unico config que o jogador altera e precisa SALVAR) =========
@@ -785,7 +564,7 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     cfg.lighting_vignette_intensity = std::clamp(cfg.lighting_vignette_intensity, 0.0f, 0.6f);
 }
 
-// game_settings.json NAO passa por find_or_seed_config_path, ao contrario dos outros seis. A razao
+// game_settings.json NAO passa por find_config_path, ao contrario dos outros seis. A razao
 // e' que ele e' o unico config que o JOGADOR escreve: e' regravado a cada ajuste no menu de
 // Configuracoes. Se fosse resolvido pela cadeia generica, uma copia ao lado do exe ganharia do
 // diretorio do usuario e o jogo tentaria regravar dentro da pasta de instalacao - que em

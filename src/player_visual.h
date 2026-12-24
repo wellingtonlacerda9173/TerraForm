@@ -1,0 +1,21 @@
+#pragma once
+
+#include "gfx/gfx.h"
+#include "math_core.h"
+
+// O corpo do jogador: lê g_player, a física e a arma, monta a pose (anim::Biped) e desenha o astronauta
+// com o que ele leva (player_gear.h).
+void player_visual_load();              // com a janela aberta; se o modelo faltar, desenha um vulto simples
+void player_visual_unload();
+
+void player_visual_update();            // uma vez por quadro desenhado, antes da luz
+void player_visual_draw(gfx::Pass pass);
+
+struct PlayerLights {
+    Vector3 headlamp{};                 // um passo à frente do rosto
+    Vector3 jet{};                      // entre as duas chamas
+    bool jet_on = false;
+};
+PlayerLights player_visual_lights();
+
+float player_visual_stride();           // fase do passo, 0..1; 0 = o pé esquerdo toca o chão

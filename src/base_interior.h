@@ -1,6 +1,7 @@
 #pragma once
 
 #include "blocks.h"   // Block
+#include "gfx/gfx.h"
 
 struct World;
 
@@ -19,7 +20,7 @@ struct World;
 // pra por nervuras, faixas e detalhe tecnico de graca.
 //
 // MOBILIA/MAQUINARIO COM FISICA: kFurniture e' a fonte unica. generate_base() a le pra estampar
-// blocos INVISIVEIS de colisao (FurnitureLow/Mid/Tall/Huge) e render_base_interior() le a MESMA
+// blocos INVISIVEIS de colisao (FurnitureLow/Mid/Tall/Huge) e base_interior_draw() le a MESMA
 // tabela pra desenhar - a forma visivel e a que colide nao podem divergir.
 
 // Peca de mobilia/maquinario. Coordenadas em TILES relativas ao CENTRO DO DISTRITO (o mesmo
@@ -39,7 +40,7 @@ extern const int kFurnitureCount;
 
 void base_interior_stamp_furniture(World& world);
 
-// Luminarias: UMA tabela, lida pelo desenho e pela coleta de luzes do lightmap 2D
+// Luminarias: UMA tabela, lida pelo desenho e pela coleta de luzes
 // (lighting.cpp/collect_lights).
 struct BaseLamp {
     int interior;
@@ -52,18 +53,9 @@ struct BaseLamp {
 extern const BaseLamp kBaseLamps[];
 extern const int      kBaseLampCount;
 
-// Luz AMBIENTE ABSOLUTA dentro do complexo. Retorna false no exterior (o chamador usa o ambiente de
-// dia/noite normal); true dentro, preenchendo a cor.
-//
-// Era um MULTIPLICADOR (indoor_ambient_mul = 0.45) aplicado sobre o ambiente de dia/noite. De noite
-// isso dava 0.06 * 0.45 = 0.027, e ainda tingido do azul da noite: paredes e teto renderizavam PRETO
-// e o interior virava um vazio escuro com uma bola de luz flutuando - o bug do screenshot. Uma
-// instalacao pressurizada tem iluminacao artificial 24h; o ambiente dela NAO pode depender do sol.
-// Valor absoluto elimina a falha por construcao, em vez de calibrar um multiplicador que sempre vai
-// colapsar em alguma hora do dia.
+// Luz ambiente dentro do complexo, por sala. Falso no exterior. Uma instalacao pressurizada tem
+// iluminacao artificial 24h: nao depende do sol.
 bool base_interior_ambient(float world_x, float world_z, float& out_r, float& out_g, float& out_b);
 
-// Desenha o complexo em volta do jogador (nada se ele estiver no exterior). Chamar dentro da regiao 3D
-// de render_world(), DEPOIS do loop de terreno e ANTES do jogador. Entrada: depth test ON, depth mask
-// ON, backface culling OFF, blend ALPHA, g_frame_fog preenchido.
-void render_base_interior();
+// Desenha o complexo em volta do jogador (nada se ele estiver longe dele).
+void base_interior_draw(gfx::Pass pass);

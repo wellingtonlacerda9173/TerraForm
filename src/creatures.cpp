@@ -5,7 +5,7 @@
 #include "player_physics.h"
 #include "ui_hud.h"          // g_hud_pointer_over_button (nao atirar clicando na HUD)
 #include "camera.h"           // g_camera / get_mouse_ray_direction (mira e projecao do HUD)
-#include "font.h"             // draw_text / estimate_text_w_px (barra de vida)
+#include "ui/hud.h"
 #include "interiors.h"      // interior_at (nao spawnar criatura dentro de uma sala)
 #include "game_state.h"        // set_toast, rng_next_f01, kDayLength
 #include "input.h"             // key_down / mouse_button_down / mouse_position (gatilho e mira)
@@ -20,25 +20,27 @@
 #include <algorithm>
 #include <string>
 
-// add_alert() nao tem header proprio (padrao ja usado por modules_building.cpp/
-// minimap.cpp) - so' declaracao local, definida em main.cpp.
-void add_alert(const std::string& msg, float r, float g, float b, float duration = 3.0f, float cooldown = 5.0f);
 // g_day_time idem: definido em main.cpp, extern local (mesmo padrao de building_interaction.cpp).
 extern float g_day_time;
 // Fase da terraformacao: define QUAIS criaturas podem aparecer (pick_spawn_type). Definida em
 // main.cpp, extern local - mesmo padrao de g_day_time acima.
 extern TerraPhase g_phase;
 
+float g_laser_hit_timer = 0.0f;
+SESSION_STATE(g_laser_hit_timer);
+// Numeros de dano: vetor reaproveitado, no maximo 8 vivos.
+std::vector<DamageNumber> g_damage_numbers;
+
 std::vector<Creature> g_creatures;
 std::vector<CreatureProjectile> g_creature_projectiles;
 
 float g_player_hit_timer = 0.0f;
-float g_player_hit_dir_x = 0.0f, g_player_hit_dir_z = 0.0f;
 int   g_player_hit_amount = 0;
+float g_player_hit_dir_x = 0.0f, g_player_hit_dir_z = 0.0f;
 SESSION_STATE(g_player_hit_timer);
+SESSION_STATE(g_player_hit_amount);
 SESSION_STATE(g_player_hit_dir_x);
 SESSION_STATE(g_player_hit_dir_z);
-SESSION_STATE(g_player_hit_amount);
 
 namespace {
 
@@ -106,7 +108,7 @@ constexpr float kExplosionRingLife = 0.30f;   // anel de estilhacos - sub-janela
 constexpr float kExplosionFlashLife = 0.14f;  // flash central - mais rapido, "momento da detonacao"
 constexpr float kScorchMarkDuration = 25.0f;
 constexpr float kFlinchDuration = 0.22f;   // duracao da piscada/recuo ao ser atingido
-constexpr float kHpBarVisibleSeconds = 3.0f; // barra fica visivel apos o ultimo dano
+constexpr float kHpBarVisibleSeconds = 4.0f;   // igual a ui::kVidaInimigoSegundos
 constexpr float kPlayerHitFlashSeconds = 0.55f;
 
 // ============= TABELA DE NIVEIS DA ARMA =============
@@ -177,7 +179,7 @@ int g_kills_by_type[kEnemyTypeCount] = {0, 0, 0, 0};
 // cada encontro pedir uma decisao diferente.
 const EnemyArchetype kArchetypes[kEnemyTypeCount] = {
     // ---------------- CRAWLER: baixo, 6 pernas, rapido, morre facil ----------------
-    { "CRAWLER",
+    { "Rastejador",
       /*hp*/ 20, /*def*/ 0, /*dmg*/ 3, /*range*/ 1.0f, /*atk_cd*/ 0.9f, /*windup*/ 0.15f,
       /*flinch*/ 1.0f,
       // Sem ataque a distancia: e o bicho que CHEGA em cima, rapido e barato.
@@ -191,7 +193,7 @@ const EnemyArchetype kArchetypes[kEnemyTypeCount] = {
       HitSoundClass::Light, 1.35f },
 
     // ---------------- STALKER: alto, esguio, 2 pernas longas, reposiciona ----------------
-    { "STALKER",
+    { "Espreitador",
       /*hp*/ 55, /*def*/ 2, /*dmg*/ 7, /*range*/ 1.4f, /*atk_cd*/ 1.5f, /*windup*/ 0.35f,
       /*flinch*/ 0.7f,
       // DARDO: reto (gravidade 0), rapido, alcance longo. Dano 5 (MENOR que o golpe de 7 - o
@@ -207,7 +209,7 @@ const EnemyArchetype kArchetypes[kEnemyTypeCount] = {
       HitSoundClass::Light, 0.95f },
 
     // ---------------- BRUTE: massa, carapaca, 4 pernas curtas, quase nao reage ----------------
-    { "BRUTE",
+    { "Bruto",
       /*hp*/ 150, /*def*/ 5, /*dmg*/ 16, /*range*/ 1.9f, /*atk_cd*/ 2.6f, /*windup*/ 0.80f,
       /*flinch*/ 0.12f,
       // LOB: arco balistico (gravidade 9), lento, telegrafe LONGO de 1.1s. Dano 12, recarga 4.5s.
@@ -224,7 +226,7 @@ const EnemyArchetype kArchetypes[kEnemyTypeCount] = {
       HitSoundClass::Armored, 0.62f },
 
     // ---------------- ALPHA: elite, nucleo energetico, chifres, agressivo ----------------
-    { "ALPHA",
+    { "Alfa",
       /*hp*/ 240, /*def*/ 7, /*dmg*/ 22, /*range*/ 2.2f, /*atk_cd*/ 1.8f, /*windup*/ 0.55f,
       /*flinch*/ 0.06f,
       // Sem ataque a distancia: o elite e corpo-a-corpo puro, rapido e devastador de perto.
@@ -238,16 +240,7 @@ const EnemyArchetype kArchetypes[kEnemyTypeCount] = {
       HitSoundClass::Armored, 0.48f },
 };
 
-// Numeros de dano flutuantes. Efemeros, sem alocacao por frame - vetor reaproveitado.
-struct DamageNumber {
-    float x, y, z;
-    int amount;
-    float timer;
-    bool blocked;   // dano cortado pela defesa: cor/texto diferentes
-};
-std::vector<DamageNumber> g_damage_numbers;
-constexpr float kDamageNumberLife = 0.85f;
-constexpr size_t kMaxDamageNumbers = 32;
+constexpr size_t kMaxDamageNumbers = 8;
 
 const EnemyArchetype& archetype_of(const Creature& c) {
     int i = (int)c.type;
@@ -367,6 +360,7 @@ void notify_player_respawned() {
 
 void update_creatures(float dt) {
     g_fire_cooldown = std::max(0.0f, g_fire_cooldown - dt);
+    g_laser_hit_timer = std::max(0.0f, g_laser_hit_timer - dt);
     g_laser_trace_timer = std::max(0.0f, g_laser_trace_timer - dt);
     g_respawn_grace = std::max(0.0f, g_respawn_grace - dt);
     g_muzzle_flash_timer = std::max(0.0f, g_muzzle_flash_timer - dt);
@@ -679,7 +673,6 @@ void update_creatures(float dt) {
                     g_player_hit_dir_z = ddz / dl;
                     g_player_hit_timer = kPlayerHitFlashSeconds;
                     g_player_hit_amount = a.contact_damage;
-                    g_screen_flash_red = std::max(g_screen_flash_red, 0.16f);
                     if (g_player.hp <= 0) {
                         g_player.hp = 0;
                         respawn_player_at_base(a.name);   // o nome do arquetipo ja diz o que matou
@@ -730,7 +723,6 @@ void update_creatures(float dt) {
                 g_player_hit_dir_z = ddz / dl;
                 g_player_hit_timer = kPlayerHitFlashSeconds;
                 g_player_hit_amount = p.damage;
-                g_screen_flash_red = std::max(g_screen_flash_red, 0.20f);
                 if (g_player.hp <= 0) {
                     g_player.hp = 0;
                     respawn_player_at_base("Tiro de criatura");
@@ -756,397 +748,366 @@ void update_creatures(float dt) {
     }
 }
 
-void render_creatures() {
-    // Marcas de queimado (decais escuros no chao) - desenhadas primeiro, embaixo de tudo.
-    for (const ScorchMark& s : g_scorch_marks) {
-        float a = clamp01(s.timer / kScorchMarkDuration) * 0.55f;
-        render_plane_3d(s.pos.x, s.pos.y + 0.015f, s.pos.z, 0.65f, 0.05f, 0.04f, 0.03f, a);
+namespace {
+
+// Postura de uma criatura neste quadro: o corpo e os brilhos dela partem da mesma conta.
+struct CreaturePose {
+    float S;                    // escala
+    float cx, cz, base_y;
+    float fwd_x, fwd_z;
+    float step, spd_frac;       // marcha
+    float pulse, hit_flash;
+    float box_yaw, lean;
+    Vec3 at(float f, float u, float s) const {
+        return {cx + fwd_x * f + fwd_z * s, base_y + u, cz + fwd_z * f - fwd_x * s};
     }
+};
 
-    for (const Creature& c : g_creatures) {
-        const EnemyArchetype& a = archetype_of(c);
-        // ---- MARCHA ----
-        // `step` vem de gait_phase (regida por DISTANCIA percorrida, ver update_creatures), nao mais
-        // de anim_timer*6*gait. Consequencias diretas no que o jogador ve:
-        //   - parado, step congela: o bicho para de marchar no lugar;
-        //   - correndo, a cadencia acompanha a velocidade: o pe nao patina no chao.
-        bool chasing = (c.state == Creature::State::Chasing);
-        float step = std::sin(c.gait_phase * 2.0f * kPi);
-        // Fracao da velocidade maxima: escala amplitude de passo, bob e balanco do corpo. Parado da
-        // 0 e tudo desliga menos a respiracao.
-        float spd_frac = clamp01(std::sqrt(c.vel_x * c.vel_x + c.vel_z * c.vel_z) /
-                                 std::max(0.5f, a.chase_speed));
-        // RESPIRACAO no lugar: pequena, lenta, sempre presente. Sem ela um bicho parado fica uma
-        // estatua absoluta - o oposto do problema da marcha no lugar, mas igualmente morto.
-        float breath = std::sin(c.anim_timer * 1.6f + (float)(int)c.type) * 0.012f * (1.0f - spd_frac);
-        float pulse = 0.74f + 0.26f * std::sin(c.anim_timer * 3.0f + (float)(int)c.type);
-        float S = a.scale;
+CreaturePose creature_pose(const Creature& c, const EnemyArchetype& a) {
+    CreaturePose p;
+    p.S = a.scale;
+    // ---- MARCHA ----
+    // `step` vem de gait_phase (regida por DISTANCIA percorrida, ver update_creatures). Parado, congela:
+    // o bicho nao marcha no lugar; correndo, a cadencia acompanha a velocidade e o pe nao patina.
+    p.step = std::sin(c.gait_phase * 2.0f * kPi);
+    // Fracao da velocidade maxima: escala amplitude de passo, bob e balanco do corpo. Parado da
+    // 0 e tudo desliga menos a respiracao.
+    p.spd_frac = clamp01(std::sqrt(c.vel_x * c.vel_x + c.vel_z * c.vel_z) / std::max(0.5f, a.chase_speed));
+    // RESPIRACAO no lugar: pequena, lenta, sempre presente. Sem ela um bicho parado vira estatua.
+    const float breath = std::sin(c.anim_timer * 1.6f + (float)(int)c.type) * 0.012f * (1.0f - p.spd_frac);
+    p.pulse = 0.74f + 0.26f * std::sin(c.anim_timer * 3.0f + (float)(int)c.type);
 
-        // Reacao ao dano: piscada branca + recuo. flinch_scale da tabela controla o quanto - um
-        // Brute quase nao se move (massa), um Crawler e' jogado pra tras. Sem isso o combate nao
-        // tinha peso: o inimigo absorvia tiro sem dar sinal nenhum.
-        float fl = clamp01(c.flinch / kFlinchDuration);
-        float hit_flash = fl * 0.8f;
-        float knock = fl * a.flinch_scale * 0.22f;
+    // Reacao ao dano: piscada branca + recuo. flinch_scale da tabela controla o quanto - um Brute quase
+    // nao se move (massa), um Crawler e' jogado pra tras.
+    const float fl = clamp01(c.flinch / kFlinchDuration);
+    const float knock = fl * a.flinch_scale * 0.22f;
+    p.hit_flash = fl * 0.45f;
 
-        // Bob: amplitude proporcional a VELOCIDADE (parado nao balanca) e regida pela marcha, nao
-        // por um seno solto no tempo. Os pesados sobem e descem menos (inercia). A respiracao entra
-        // por cima pra o bicho parado nao virar estatua.
-        float bob_amp = ((a.scale > 1.4f) ? 0.030f : 0.065f) * spd_frac;
-        float bob = std::fabs(std::sin(c.gait_phase * 2.0f * kPi)) * bob_amp + breath;
+    // Bob: amplitude proporcional a VELOCIDADE e regida pela marcha. Os pesados sobem e descem menos.
+    const float bob_amp = ((a.scale > 1.4f) ? 0.030f : 0.065f) * p.spd_frac;
+    const float bob = std::fabs(std::sin(c.gait_phase * 2.0f * kPi)) * bob_amp + breath;
 
-        float fwd_x = std::cos(c.yaw), fwd_z = std::sin(c.yaw);
-        float box_yaw = std::atan2(fwd_x, fwd_z);
-        float sd_x = fwd_z, sd_z = -fwd_x;
-        // Inclinacao combinada. render_box_tilted_3d aceita um pitch; combino mergulho (aceleracao)
-        // e rolagem (curva) num angulo unico - com pecas em caixa a diferenca entre os dois eixos
-        // nao le, e um valor so evita duplicar a geometria.
-        float lean = c.lean_pitch + c.lean_roll * 0.6f;
-        float base_y = c.y + bob;
-        float cx = c.x + c.flinch_dx * knock;
-        float cz = c.z + c.flinch_dz * knock;
-        auto P = [&](float f, float u, float s) -> Vec3 {
-            return Vec3{cx + fwd_x * f + sd_x * s, base_y + u, cz + fwd_z * f + sd_z * s};
-        };
-        // Peca de corpo: cor base * pulso + piscada de impacto.
-        auto B = [&](float f, float u, float s, float sx, float sy, float sz,
-                     float r, float g, float b) {
-            float m = pulse;
-            // box TILTED (nao oriented): a inclinacao de aceleracao/curva (lean_pitch/lean_roll) e o
-            // que da peso ao movimento - sem ela o corpo fica sempre perpendicular ao chao, que e
-            // metade da leitura de "boneco duro".
-            render_box_tilted_3d(P(f * S, u * S, s * S), sx * S, sy * S, sz * S, box_yaw, lean,
-                                 r * m + hit_flash, g * m + hit_flash, b * m + hit_flash, 1.0f);
-        };
-        // Emissivo (olhos, nucleo): sem pulse, com a piscada.
-        auto E = [&](float f, float u, float s, float sx, float sy, float sz,
-                     float r, float g, float b) {
-            render_box_tilted_3d(P(f * S, u * S, s * S), sx * S, sy * S, sz * S, box_yaw, lean,
-                                 r + hit_flash, g + hit_flash, b + hit_flash, 1.0f);
-        };
+    p.fwd_x = std::cos(c.yaw);
+    p.fwd_z = std::sin(c.yaw);
+    p.box_yaw = std::atan2(p.fwd_x, p.fwd_z);
+    // Inclinacao combinada. render_box_tilted_3d aceita um pitch; combino mergulho (aceleracao)
+    // e rolagem (curva) num angulo unico - com pecas em caixa a diferenca entre os dois eixos
+    // nao le, e um valor so evita duplicar a geometria.
+    p.lean = c.lean_pitch + c.lean_roll * 0.6f;
+    p.base_y = c.y + bob;
+    p.cx = c.x + c.flinch_dx * knock;
+    p.cz = c.z + c.flinch_dz * knock;
+    return p;
+}
 
-        // Marca no chao: mais forte no elite.
-        rlSetBlendMode(RL_BLEND_ADDITIVE);
-        rlDisableDepthMask();
-        render_glow_disc_3d({cx, c.y + 0.02f, cz}, 0.34f * S,
-                            a.body_r, a.body_g, a.body_b, (a.elite ? 0.26f : 0.15f) * pulse, 12);
-        rlEnableDepthMask();
-        rlSetBlendMode(RL_BLEND_ALPHA);
+void draw_creature_body(const Creature& c) {
+    const EnemyArchetype& a = archetype_of(c);
+    const CreaturePose pose = creature_pose(c, a);
+    if (!gfx::visible({pose.cx, c.y + 0.6f * pose.S, pose.cz}, 1.6f * pose.S)) return;
+    const float S = pose.S, step = pose.step, spd_frac = pose.spd_frac;
 
-        // ================= SILHUETAS: cada tipo monta um corpo diferente =================
-        // Nao e' o mesmo corpo em escalas diferentes - a proporcao, a postura, a contagem de
-        // membros e as pecas mudam, entao a silhueta e' reconhecivel de longe.
-        switch (c.type) {
-        case EnemyType::Crawler:
-            // BAIXO E LARGO, rente ao chao, sem cabeca destacada - um "inseto rasteiro".
-            B(-0.06f, 0.16f, 0.0f, 0.40f, 0.16f, 0.44f, a.body_r, a.body_g, a.body_b);
-            B(0.16f, 0.17f, 0.0f, 0.28f, 0.14f, 0.22f, a.head_r, a.head_g, a.head_b);
-            for (int p = 0; p < a.plates; ++p) {
-                B(-0.14f + (float)p * 0.14f, 0.25f, 0.0f, 0.26f, 0.05f, 0.09f,
-                  a.plate_r, a.plate_g, a.plate_b);
-            }
-            for (float sgn : {-1.0f, 1.0f}) {
-                E(0.28f, 0.19f, 0.05f * sgn, 0.05f, 0.05f, 0.04f, a.eye_r, a.eye_g, a.eye_b);
-                // Palpos curtos.
-                B(0.30f, 0.12f, 0.06f * sgn, 0.05f, 0.04f, 0.10f, a.plate_r, a.plate_g, a.plate_b);
-            }
-            break;
+    // Peca de corpo: cor base * pulso + piscada de impacto. Caixa TILTED (nao oriented): a inclinacao de
+    // aceleracao/curva e' o que da' peso ao movimento.
+    auto B = [&](float f, float u, float s, float sx, float sy, float sz, float r, float g, float b) {
+        const float m = pose.pulse, flash = pose.hit_flash;
+        render_box_tilted_3d(pose.at(f * S, u * S, s * S), sx * S, sy * S, sz * S, pose.box_yaw, pose.lean,
+                             clamp01(r * m + flash), clamp01(g * m + flash), clamp01(b * m + flash), 1.0f);
+    };
+    // Olhos e nucleo: brilham no escuro.
+    auto E = [&](float f, float u, float s, float sx, float sy, float sz, float r, float g, float b) {
+        gfx::Emissive bright(2.0f);
+        render_box_tilted_3d(pose.at(f * S, u * S, s * S), sx * S, sy * S, sz * S, pose.box_yaw, pose.lean,
+                             clamp01(r + pose.hit_flash), clamp01(g + pose.hit_flash), clamp01(b + pose.hit_flash), 1.0f);
+    };
 
-        case EnemyType::Stalker:
-            // ALTO E ESGUIO: pernas longas, tronco vertical estreito, cabeca inclinada a frente.
-            B(0.0f, 0.74f, 0.0f, 0.20f, 0.44f, 0.20f, a.body_r, a.body_g, a.body_b);
-            B(-0.02f, 0.44f, 0.0f, 0.16f, 0.24f, 0.16f, a.body_r * 0.9f, a.body_g * 0.9f, a.body_b * 0.9f);
-            B(0.10f, 1.02f, 0.0f, 0.17f, 0.15f, 0.24f, a.head_r, a.head_g, a.head_b);
-            for (int p = 0; p < a.plates; ++p) {
-                B(-0.08f, 0.88f - (float)p * 0.14f, 0.0f, 0.22f, 0.06f, 0.07f,
-                  a.plate_r, a.plate_g, a.plate_b);
-            }
-            for (float sgn : {-1.0f, 1.0f}) {
-                E(0.19f, 1.06f, 0.05f * sgn, 0.05f, 0.04f, 0.04f, a.eye_r, a.eye_g, a.eye_b);
-                // Bracos longos pendendo - a leitura de "alcance".
-                B(0.06f, 0.66f, 0.15f * sgn, 0.06f, 0.34f, 0.06f, a.limb_r, a.limb_g, a.limb_b);
-                B(0.12f, 0.44f, 0.17f * sgn, 0.05f, 0.22f, 0.05f, a.limb_r, a.limb_g, a.limb_b);
-            }
-            break;
-
-        case EnemyType::Brute:
-            // MASSA: tronco enorme e largo, ombros salientes, cabeca afundada entre eles, carapaca
-            // de placas. Ocupa muito mais espaco lateral que altura.
-            B(-0.10f, 0.42f, 0.0f, 0.62f, 0.44f, 0.56f, a.body_r, a.body_g, a.body_b);
-            B(0.08f, 0.56f, 0.0f, 0.54f, 0.30f, 0.40f, a.body_r * 1.1f, a.body_g * 1.1f, a.body_b * 1.1f);
-            // Ombros.
-            for (float sgn : {-1.0f, 1.0f}) {
-                B(0.02f, 0.62f, 0.30f * sgn, 0.22f, 0.24f, 0.22f, a.plate_r, a.plate_g, a.plate_b);
-            }
-            // Cabeca baixa, entre os ombros.
-            B(0.28f, 0.50f, 0.0f, 0.26f, 0.22f, 0.24f, a.head_r, a.head_g, a.head_b);
-            // Carapaca dorsal escalonada.
-            for (int p = 0; p < a.plates; ++p) {
-                float t = (float)p / (float)std::max(1, a.plates - 1);
-                B(-0.28f + t * 0.34f, 0.68f - t * 0.03f, 0.0f, 0.44f - t * 0.10f, 0.10f, 0.10f,
-                  a.plate_r, a.plate_g, a.plate_b);
-            }
-            for (float sgn : {-1.0f, 1.0f}) {
-                E(0.40f, 0.54f, 0.07f * sgn, 0.06f, 0.05f, 0.04f, a.eye_r, a.eye_g, a.eye_b);
-                // Presas grossas pra frente.
-                B(0.42f, 0.40f, 0.09f * sgn, 0.08f, 0.08f, 0.16f, a.plate_r, a.plate_g, a.plate_b);
-            }
-            break;
-
-        case EnemyType::Alpha:
-            // ELITE: corpo escuro quase preto com NUCLEO ENERGETICO exposto no peito, coroa de
-            // chifres e placas dorsais altas. Domina em altura E largura.
-            B(-0.10f, 0.52f, 0.0f, 0.58f, 0.52f, 0.52f, a.body_r, a.body_g, a.body_b);
-            B(0.12f, 0.70f, 0.0f, 0.46f, 0.34f, 0.36f, a.head_r, a.head_g, a.head_b);
-            // Nucleo: pulsa forte, e' o que marca "esta e' diferente".
-            {
-                float core = 0.6f + 0.4f * std::sin(c.anim_timer * 4.5f);
-                E(0.30f, 0.62f, 0.0f, 0.16f, 0.16f, 0.10f,
-                  a.eye_r * core, a.eye_g * core * 0.8f, a.eye_b * core * 0.4f);
-                rlSetBlendMode(RL_BLEND_ADDITIVE);
-                rlDisableDepthMask();
-                render_glow_disc_3d(P(0.36f * S, 0.62f * S, 0.0f), 0.30f * S,
-                                    1.0f, 0.78f, 0.30f, 0.40f * core, 14);
-                rlEnableDepthMask();
-                rlSetBlendMode(RL_BLEND_ALPHA);
-            }
-            // Coroa de chifres.
-            for (int h = 0; h < 3; ++h) {
-                float sgn = (h == 1) ? 0.0f : ((h == 0) ? -1.0f : 1.0f);
-                B(0.16f, 0.96f + (h == 1 ? 0.08f : 0.0f), 0.13f * sgn,
-                  0.07f, 0.26f + (h == 1 ? 0.10f : 0.0f), 0.07f,
-                  a.plate_r, a.plate_g, a.plate_b);
-            }
-            // Placas dorsais altas.
-            for (int p = 0; p < a.plates; ++p) {
-                float t = (float)p / (float)std::max(1, a.plates - 1);
-                B(-0.32f + t * 0.30f, 0.84f + t * 0.06f, 0.0f, 0.36f - t * 0.08f, 0.18f, 0.07f,
-                  a.plate_r, a.plate_g, a.plate_b);
-            }
-            for (float sgn : {-1.0f, 1.0f}) {
-                E(0.34f, 0.80f, 0.09f * sgn, 0.06f, 0.06f, 0.04f, a.eye_r, a.eye_g, a.eye_b);
-            }
-            break;
+    // ================= SILHUETAS: cada tipo monta um corpo diferente =================
+    // Nao e' o mesmo corpo em escalas diferentes - a proporcao, a postura, a contagem de
+    // membros e as pecas mudam, entao a silhueta e' reconhecivel de longe.
+    switch (c.type) {
+    case EnemyType::Crawler:
+        // BAIXO E LARGO, rente ao chao, sem cabeca destacada - um "inseto rasteiro".
+        B(-0.06f, 0.16f, 0.0f, 0.40f, 0.16f, 0.44f, a.body_r, a.body_g, a.body_b);
+        B(0.16f, 0.17f, 0.0f, 0.28f, 0.14f, 0.22f, a.head_r, a.head_g, a.head_b);
+        for (int p = 0; p < a.plates; ++p) {
+            B(-0.14f + (float)p * 0.14f, 0.25f, 0.0f, 0.26f, 0.05f, 0.09f,
+              a.plate_r, a.plate_g, a.plate_b);
         }
+        for (float sgn : {-1.0f, 1.0f}) {
+            E(0.28f, 0.19f, 0.05f * sgn, 0.05f, 0.05f, 0.04f, a.eye_r, a.eye_g, a.eye_b);
+            // Palpos curtos.
+            B(0.30f, 0.12f, 0.06f * sgn, 0.05f, 0.04f, 0.10f, a.plate_r, a.plate_g, a.plate_b);
+        }
+        break;
 
-        // ---- PERNAS: a contagem vem da tabela (6 / 2 / 4 / 4) ----
-        // Uma so' rotina pros 4 tipos: as pernas se distribuem ao longo do corpo, com fase
-        // alternada. Nao ha implementacao de perna por arquetipo.
+    case EnemyType::Stalker:
+        // ALTO E ESGUIO: pernas longas, tronco vertical estreito, cabeca inclinada a frente.
+        B(0.0f, 0.74f, 0.0f, 0.20f, 0.44f, 0.20f, a.body_r, a.body_g, a.body_b);
+        B(-0.02f, 0.44f, 0.0f, 0.16f, 0.24f, 0.16f, a.body_r * 0.9f, a.body_g * 0.9f, a.body_b * 0.9f);
+        B(0.10f, 1.02f, 0.0f, 0.17f, 0.15f, 0.24f, a.head_r, a.head_g, a.head_b);
+        for (int p = 0; p < a.plates; ++p) {
+            B(-0.08f, 0.88f - (float)p * 0.14f, 0.0f, 0.22f, 0.06f, 0.07f,
+              a.plate_r, a.plate_g, a.plate_b);
+        }
+        for (float sgn : {-1.0f, 1.0f}) {
+            E(0.19f, 1.06f, 0.05f * sgn, 0.05f, 0.04f, 0.04f, a.eye_r, a.eye_g, a.eye_b);
+            // Bracos longos pendendo - a leitura de "alcance".
+            B(0.06f, 0.66f, 0.15f * sgn, 0.06f, 0.34f, 0.06f, a.limb_r, a.limb_g, a.limb_b);
+            B(0.12f, 0.44f, 0.17f * sgn, 0.05f, 0.22f, 0.05f, a.limb_r, a.limb_g, a.limb_b);
+        }
+        break;
+
+    case EnemyType::Brute:
+        // MASSA: tronco enorme e largo, ombros salientes, cabeca afundada entre eles, carapaca
+        // de placas. Ocupa muito mais espaco lateral que altura.
+        B(-0.10f, 0.42f, 0.0f, 0.62f, 0.44f, 0.56f, a.body_r, a.body_g, a.body_b);
+        B(0.08f, 0.56f, 0.0f, 0.54f, 0.30f, 0.40f, a.body_r * 1.1f, a.body_g * 1.1f, a.body_b * 1.1f);
+        // Ombros.
+        for (float sgn : {-1.0f, 1.0f}) {
+            B(0.02f, 0.62f, 0.30f * sgn, 0.22f, 0.24f, 0.22f, a.plate_r, a.plate_g, a.plate_b);
+        }
+        // Cabeca baixa, entre os ombros.
+        B(0.28f, 0.50f, 0.0f, 0.26f, 0.22f, 0.24f, a.head_r, a.head_g, a.head_b);
+        // Carapaca dorsal escalonada.
+        for (int p = 0; p < a.plates; ++p) {
+            float t = (float)p / (float)std::max(1, a.plates - 1);
+            B(-0.28f + t * 0.34f, 0.68f - t * 0.03f, 0.0f, 0.44f - t * 0.10f, 0.10f, 0.10f,
+              a.plate_r, a.plate_g, a.plate_b);
+        }
+        for (float sgn : {-1.0f, 1.0f}) {
+            E(0.40f, 0.54f, 0.07f * sgn, 0.06f, 0.05f, 0.04f, a.eye_r, a.eye_g, a.eye_b);
+            // Presas grossas pra frente.
+            B(0.42f, 0.40f, 0.09f * sgn, 0.08f, 0.08f, 0.16f, a.plate_r, a.plate_g, a.plate_b);
+        }
+        break;
+
+    case EnemyType::Alpha:
+        // ELITE: corpo escuro quase preto com NUCLEO ENERGETICO exposto no peito, coroa de
+        // chifres e placas dorsais altas. Domina em altura E largura.
+        B(-0.10f, 0.52f, 0.0f, 0.58f, 0.52f, 0.52f, a.body_r, a.body_g, a.body_b);
+        B(0.12f, 0.70f, 0.0f, 0.46f, 0.34f, 0.36f, a.head_r, a.head_g, a.head_b);
+        // Nucleo: pulsa forte, e' o que marca "esta e' diferente".
         {
-            int n = a.legs;
-            float body_len = (c.type == EnemyType::Crawler) ? 0.34f : 0.26f;
-            float hip_y  = (c.type == EnemyType::Stalker) ? 0.42f : ((c.type == EnemyType::Crawler) ? 0.14f : 0.34f);
-            float leg_len = (c.type == EnemyType::Stalker) ? 0.42f : ((c.type == EnemyType::Crawler) ? 0.12f : 0.30f);
-            float spread = (c.type == EnemyType::Crawler) ? 0.24f : ((c.type == EnemyType::Stalker) ? 0.10f : 0.30f);
-            int per_side = std::max(1, n / 2);
-            for (int i = 0; i < n; ++i) {
-                int side = (i % 2 == 0) ? -1 : 1;
-                int idx = i / 2;
-                float along = (per_side == 1) ? 0.0f
-                            : (-body_len + (float)idx * (2.0f * body_len / (float)(per_side - 1)));
-                float phase = ((i % 2 == 0) == (idx % 2 == 0)) ? step : -step;
-                // Amplitudes ANTES: avanco 0.04 e levantada 0.05 - 4 e 5 cm num bicho de escala 1,
-                // praticamente invisivel, o que fazia as pernas parecerem pinos rigidos. Agora sao
-                // 0.17 e 0.13, e escalam com a velocidade (spd_frac): parado a perna nao mexe.
-                float swing = phase * 0.17f * spd_frac;
-                float lift = std::max(0.0f, phase) * 0.13f * spd_frac;
-                B(along + swing * 0.45f, hip_y + lift * 0.5f, spread * (float)side,
-                  0.07f, leg_len, 0.07f, a.limb_r, a.limb_g, a.limb_b);
-                B(along + swing, hip_y - leg_len * 0.55f + lift, spread * 1.12f * (float)side,
-                  0.06f, leg_len * 0.55f, 0.06f, a.limb_r * 0.82f, a.limb_g * 0.82f, a.limb_b * 0.82f);
-            }
+            float core = 0.6f + 0.4f * std::sin(c.anim_timer * 4.5f);
+            E(0.30f, 0.62f, 0.0f, 0.16f, 0.16f, 0.10f,
+              a.eye_r * core, a.eye_g * core * 0.8f, a.eye_b * core * 0.4f);
         }
-
-        // Antenas (so' quem tem na tabela).
-        if (a.antenna > 0.0f) {
-            for (float sgn : {-1.0f, 1.0f}) {
-                float base_up = (c.type == EnemyType::Stalker) ? 1.12f
-                              : ((c.type == EnemyType::Crawler) ? 0.26f : 0.92f);
-                B(0.12f, base_up + a.antenna * 0.5f, 0.06f * sgn, 0.03f, a.antenna, 0.03f,
-                  a.plate_r, a.plate_g, a.plate_b);
-            }
+        // Coroa de chifres.
+        for (int h = 0; h < 3; ++h) {
+            float sgn = (h == 1) ? 0.0f : ((h == 0) ? -1.0f : 1.0f);
+            B(0.16f, 0.96f + (h == 1 ? 0.08f : 0.0f), 0.13f * sgn,
+              0.07f, 0.26f + (h == 1 ? 0.10f : 0.0f), 0.07f,
+              a.plate_r, a.plate_g, a.plate_b);
         }
-
-        // Species-specific anatomy follows the body frame and gait.
-        if (c.type == EnemyType::Crawler) {
-            for (int k = 0; k < 3; ++k) {
-                float tail = -0.43f - k * 0.16f;
-                float sway = std::sin(c.gait_phase * 6.2831853f - k * 0.7f) * 0.035f;
-                B(tail, 0.46f - k * 0.035f, sway, 0.19f, 0.16f - k * 0.025f,
-                  0.32f - k * 0.065f, a.plate_r, a.plate_g, a.plate_b);
-            }
-        } else if (c.type == EnemyType::Stalker) {
-            for (float side : {-1.0f, 1.0f}) {
-                B(-0.12f, 0.96f, side * 0.22f, 0.18f, 0.32f, 0.09f,
-                  a.plate_r, a.plate_g, a.plate_b);
-                E(-0.10f, 1.08f, side * 0.27f, 0.08f, 0.09f, 0.025f,
-                  a.eye_r, a.eye_g, a.eye_b);
-            }
-        } else if (c.type == EnemyType::Brute) {
-            for (float side : {-1.0f, 1.0f}) {
-                B(0.0f, 0.71f, side * 0.43f, 0.48f, 0.26f, 0.20f,
-                  a.plate_r, a.plate_g, a.plate_b);
-                for (int k = 0; k < 3; ++k)
-                    B(-0.18f + k * 0.16f, 0.86f, side * 0.43f, 0.09f, 0.09f, 0.17f,
-                      a.body_r, a.body_g, a.body_b);
-            }
-        } else if (c.type == EnemyType::Alpha) {
-            for (int k = 0; k < 4; ++k) {
-                float f = -0.36f + k * 0.19f;
-                B(f, 0.86f, 0.0f, 0.12f, 0.19f, 0.30f, a.plate_r, a.plate_g, a.plate_b);
-                E(f, 0.97f, 0.0f, 0.055f, 0.035f, 0.16f, a.eye_r, a.eye_g, a.eye_b);
-            }
+        // Placas dorsais altas.
+        for (int p = 0; p < a.plates; ++p) {
+            float t = (float)p / (float)std::max(1, a.plates - 1);
+            B(-0.32f + t * 0.30f, 0.84f + t * 0.06f, 0.0f, 0.36f - t * 0.08f, 0.18f, 0.07f,
+              a.plate_r, a.plate_g, a.plate_b);
         }
-
-        // TELEGRAFE DO GOLPE: enquanto carrega, um anel cresce no chao e o corpo se abaixa. E' o
-        // aviso que da ao jogador a chance de sair - sobretudo do Brute, cuja carga dura 0.8s.
-        if (c.windup > 0.0f) {
-            float w = 1.0f - clamp01(c.windup / std::max(0.01f, contact_windup(c, a)));
-            float reach = contact_reach(c, a);
-            rlSetBlendMode(RL_BLEND_ADDITIVE);
-            rlDisableDepthMask();
-            render_glow_disc_3d({cx, c.y + 0.05f, cz}, reach * (0.25f + 0.75f * w),
-                                1.0f, 0.45f, 0.22f, 0.18f + 0.28f * w, 20);
-            if (c.type != EnemyType::Brute) {
-                float angle = c.type == EnemyType::Stalker ? 1.82f : 1.21f;
-                float yaw = std::atan2(c.attack_dir_z, c.attack_dir_x);
-                for (float side : {-1.0f, 1.0f}) {
-                    float dir = yaw + side * angle;
-                    render_line_3d({cx, c.y + 0.07f, cz},
-                                   {cx + std::cos(dir) * reach, c.y + 0.07f, cz + std::sin(dir) * reach},
-                                   1.0f, 0.58f, 0.25f, 0.45f);
-                }
-            }
-            rlEnableDepthMask();
-            rlSetBlendMode(RL_BLEND_ALPHA);
+        for (float sgn : {-1.0f, 1.0f}) {
+            E(0.34f, 0.80f, 0.09f * sgn, 0.06f, 0.06f, 0.04f, a.eye_r, a.eye_g, a.eye_b);
         }
+        break;
+    }
 
-        // Perseguindo: anel de agressao (elite mais forte).
-        if (chasing) {
-            rlSetBlendMode(RL_BLEND_ADDITIVE);
-            rlDisableDepthMask();
-            render_glow_disc_3d({cx, c.y + 0.04f, cz}, 0.46f * S,
-                                a.eye_r, a.eye_g, a.eye_b,
-                                (a.elite ? 0.16f : 0.09f) + 0.07f * std::sin(c.anim_timer * 9.0f), 14);
-            rlEnableDepthMask();
-            rlSetBlendMode(RL_BLEND_ALPHA);
+    // ---- PERNAS: a contagem vem da tabela (6 / 2 / 4 / 4) ----
+    // Uma so' rotina pros 4 tipos: as pernas se distribuem ao longo do corpo, com fase
+    // alternada. Nao ha implementacao de perna por arquetipo.
+    {
+        int n = a.legs;
+        float body_len = (c.type == EnemyType::Crawler) ? 0.34f : 0.26f;
+        float hip_y  = (c.type == EnemyType::Stalker) ? 0.42f : ((c.type == EnemyType::Crawler) ? 0.14f : 0.34f);
+        float leg_len = (c.type == EnemyType::Stalker) ? 0.42f : ((c.type == EnemyType::Crawler) ? 0.12f : 0.30f);
+        float spread = (c.type == EnemyType::Crawler) ? 0.24f : ((c.type == EnemyType::Stalker) ? 0.10f : 0.30f);
+        int per_side = std::max(1, n / 2);
+        for (int i = 0; i < n; ++i) {
+            int side = (i % 2 == 0) ? -1 : 1;
+            int idx = i / 2;
+            float along = (per_side == 1) ? 0.0f
+                        : (-body_len + (float)idx * (2.0f * body_len / (float)(per_side - 1)));
+            float phase = ((i % 2 == 0) == (idx % 2 == 0)) ? step : -step;
+            // Amplitudes ANTES: avanco 0.04 e levantada 0.05 - 4 e 5 cm num bicho de escala 1,
+            // praticamente invisivel, o que fazia as pernas parecerem pinos rigidos. Agora sao
+            // 0.17 e 0.13, e escalam com a velocidade (spd_frac): parado a perna nao mexe.
+            float swing = phase * 0.17f * spd_frac;
+            float lift = std::max(0.0f, phase) * 0.13f * spd_frac;
+            B(along + swing * 0.45f, hip_y + lift * 0.5f, spread * (float)side,
+              0.07f, leg_len, 0.07f, a.limb_r, a.limb_g, a.limb_b);
+            B(along + swing, hip_y - leg_len * 0.55f + lift, spread * 1.12f * (float)side,
+              0.06f, leg_len * 0.55f, 0.06f, a.limb_r * 0.82f, a.limb_g * 0.82f, a.limb_b * 0.82f);
         }
     }
 
-    // Feixe grosso e brilhante (nucleo + halo) - substitui a linha de 1px de antes, que nao
-    // tinha espessura/brilho nenhum (feedback do jogador). Aditivo, com escrita de
-    // profundidade desligada enquanto desenha os 2 quads sobrepostos deste mesmo efeito
-    // (senao brigam por z-order entre si e aparece uma costura visivel).
+    // Antenas (so' quem tem na tabela).
+    if (a.antenna > 0.0f) {
+        for (float sgn : {-1.0f, 1.0f}) {
+            float base_up = (c.type == EnemyType::Stalker) ? 1.12f
+                          : ((c.type == EnemyType::Crawler) ? 0.26f : 0.92f);
+            B(0.12f, base_up + a.antenna * 0.5f, 0.06f * sgn, 0.03f, a.antenna, 0.03f,
+              a.plate_r, a.plate_g, a.plate_b);
+        }
+    }
+
+    // Species-specific anatomy follows the body frame and gait.
+    if (c.type == EnemyType::Crawler) {
+        for (int k = 0; k < 3; ++k) {
+            float tail = -0.43f - k * 0.16f;
+            float sway = std::sin(c.gait_phase * 6.2831853f - k * 0.7f) * 0.035f;
+            B(tail, 0.46f - k * 0.035f, sway, 0.19f, 0.16f - k * 0.025f,
+              0.32f - k * 0.065f, a.plate_r, a.plate_g, a.plate_b);
+        }
+    } else if (c.type == EnemyType::Stalker) {
+        for (float side : {-1.0f, 1.0f}) {
+            B(-0.12f, 0.96f, side * 0.22f, 0.18f, 0.32f, 0.09f,
+              a.plate_r, a.plate_g, a.plate_b);
+            E(-0.10f, 1.08f, side * 0.27f, 0.08f, 0.09f, 0.025f,
+              a.eye_r, a.eye_g, a.eye_b);
+        }
+    } else if (c.type == EnemyType::Brute) {
+        for (float side : {-1.0f, 1.0f}) {
+            B(0.0f, 0.71f, side * 0.43f, 0.48f, 0.26f, 0.20f,
+              a.plate_r, a.plate_g, a.plate_b);
+            for (int k = 0; k < 3; ++k)
+                B(-0.18f + k * 0.16f, 0.86f, side * 0.43f, 0.09f, 0.09f, 0.17f,
+                  a.body_r, a.body_g, a.body_b);
+        }
+    } else if (c.type == EnemyType::Alpha) {
+        for (int k = 0; k < 4; ++k) {
+            float f = -0.36f + k * 0.19f;
+            B(f, 0.86f, 0.0f, 0.12f, 0.19f, 0.30f, a.plate_r, a.plate_g, a.plate_b);
+            E(f, 0.97f, 0.0f, 0.055f, 0.035f, 0.16f, a.eye_r, a.eye_g, a.eye_b);
+        }
+    }
+}
+
+// Halos do bicho: marca no chao, nucleo do Alfa, aviso de golpe e anel de perseguicao.
+void draw_creature_glow(const Creature& c) {
+    const EnemyArchetype& a = archetype_of(c);
+    const CreaturePose pose = creature_pose(c, a);
+    const float S = pose.S;
+    render_glow_disc_3d({pose.cx, c.y + 0.02f, pose.cz}, 0.34f * S,
+                        a.body_r, a.body_g, a.body_b, (a.elite ? 0.26f : 0.15f) * pose.pulse, 12);
+    if (c.type == EnemyType::Alpha) {
+        const float core = 0.6f + 0.4f * std::sin(c.anim_timer * 4.5f);
+        render_glow_disc_3d(pose.at(0.36f * S, 0.62f * S, 0.0f), 0.30f * S, 1.0f, 0.78f, 0.30f, 0.40f * core, 14);
+    }
+
+    // TELEGRAFE DO GOLPE: enquanto carrega, um anel cresce no chao e o corpo se abaixa. E' o
+    // aviso que da ao jogador a chance de sair - sobretudo do Brute, cuja carga dura 0.8s.
+    if (c.windup > 0.0f) {
+        const float w = 1.0f - clamp01(c.windup / std::max(0.01f, contact_windup(c, a)));
+        const float reach = contact_reach(c, a);
+        render_glow_disc_3d({pose.cx, c.y + 0.05f, pose.cz}, reach * (0.25f + 0.75f * w),
+                            1.0f, 0.45f, 0.22f, 0.18f + 0.28f * w, 20);
+        if (c.type != EnemyType::Brute) {
+            const float angle = c.type == EnemyType::Stalker ? 1.82f : 1.21f;
+            const float yaw = std::atan2(c.attack_dir_z, c.attack_dir_x);
+            for (float side : {-1.0f, 1.0f}) {
+                const float dir = yaw + side * angle;
+                render_line_3d({pose.cx, c.y + 0.07f, pose.cz},
+                               {pose.cx + std::cos(dir) * reach, c.y + 0.07f, pose.cz + std::sin(dir) * reach},
+                               1.0f, 0.58f, 0.25f, 0.45f);
+            }
+        }
+    }
+    if (c.state == Creature::State::Chasing) {
+        render_glow_disc_3d({pose.cx, c.y + 0.04f, pose.cz}, 0.46f * S, a.eye_r, a.eye_g, a.eye_b,
+                            (a.elite ? 0.16f : 0.09f) + 0.07f * std::sin(c.anim_timer * 9.0f), 14);
+    }
+}
+
+// Nucleo solido do projetil: gira, pra ler como objeto e nao como luz.
+void draw_projectile_cores() {
+    gfx::Emissive bright(2.0f);
+    for (const CreatureProjectile& p : g_creature_projectiles) {
+        render_box_oriented_3d({p.x, p.y, p.z}, p.radius * 1.5f, p.radius * 1.5f, p.radius * 2.6f,
+                               std::atan2(p.vx, p.vz) + p.spin * 0.15f,
+                               std::min(1.0f, p.r + 0.35f), std::min(1.0f, p.g + 0.35f),
+                               std::min(1.0f, p.b + 0.35f), 1.0f);
+    }
+}
+
+// Rastro: alguns pontos ao longo da trajetoria RECENTE (integracao pra tras), cada um menor e mais
+// apagado. E' o que torna o tiro LEGIVEL: um risco curto mostra de onde vem e pra onde vai.
+void draw_projectile_trails() {
+    constexpr int kTrail = 6;
+    for (const CreatureProjectile& p : g_creature_projectiles) {
+        for (int k = 1; k <= kTrail; ++k) {
+            const float t = (float)k * 0.030f;
+            const float f = 1.0f - (float)k / (float)(kTrail + 1);
+            render_glow_disc_3d({p.x - p.vx * t, p.y - p.vy * t + 0.5f * p.gravity * t * t, p.z - p.vz * t},
+                                p.radius * (0.9f * f + 0.25f), p.r, p.g, p.b, 0.30f * f, 8);
+        }
+        render_glow_disc_3d({p.x, p.y, p.z}, p.radius * 2.2f, p.r, p.g, p.b, 0.55f, 12);
+    }
+}
+
+// Tiro do jogador: feixe grosso (nucleo + halo), clarao no cano e clarao no impacto.
+void draw_shot_glows() {
+    const WeaponTier& wt = cur_tier();
     if (g_laser_trace_timer > 0.0f) {
-        const WeaponTier& wt = cur_tier();
-        float alpha = clamp01(g_laser_trace_timer / wt.trace_duration);
-        rlSetTexture(0);
-        rlSetBlendMode(RL_BLEND_ADDITIVE);
-        rlDisableDepthMask();
+        const float alpha = clamp01(g_laser_trace_timer / wt.trace_duration);
+        g_laser_trace_a = get_weapon_muzzle_pos();      // o cano se mexe com o recuo
         render_beam_3d(g_laser_trace_a, g_laser_trace_b, wt.beam_halo_w, wt.halo_r, wt.halo_g, wt.halo_b, alpha * 0.38f);
         render_beam_3d(g_laser_trace_a, g_laser_trace_b, wt.beam_core_w, wt.core_r, wt.core_g, wt.core_b, alpha * 0.9f);
-        rlEnableDepthMask();
-        rlSetBlendMode(RL_BLEND_ALPHA);
     }
-
-    // Flash do cano (todo tiro, acerto ou erro - reforca "saiu da arma") - desenhado aqui
-    // porque so' esta funcao roda todo frame independente de main.cpp; a POSICAO usada e' a
-    // mesma get_weapon_muzzle_pos() usada em try_fire_laser_pistol.
     if (g_muzzle_flash_timer > 0.0f) {
-        float t = clamp01(g_muzzle_flash_timer / kMuzzleFlashDuration);
-        Vec3 muzzle = get_weapon_muzzle_pos();
-        rlSetTexture(0);
-        rlSetBlendMode(RL_BLEND_ADDITIVE);
-        rlDisableDepthMask();
-        const WeaponTier& mt = cur_tier();
-        render_glow_disc_3d(muzzle, mt.muzzle_radius, mt.core_r, mt.core_g, mt.core_b, t * 0.85f, 14);
-        rlEnableDepthMask();
-        rlSetBlendMode(RL_BLEND_ALPHA);
+        const float t = clamp01(g_muzzle_flash_timer / kMuzzleFlashDuration);
+        render_glow_disc_3d(get_weapon_muzzle_pos(), wt.muzzle_radius, wt.core_r, wt.core_g, wt.core_b, t * 0.85f, 14);
     }
-
-    // Explosao de verdade no impacto (so' quando o tiro acerta uma criatura, ver
-    // try_fire_laser_pistol) - anel de estilhacos (mesma tecnica ja aprovada da onda de
-    // choque de pouso do jetpack, main.cpp, reescalada pro tamanho de uma criatura e
-    // retintada laranja/ambar) + flash central branco->ciano (mais rapido, "momento da
-    // detonacao") + as faiscas pequenas que ja existiam, por cima, sem custo extra.
     for (const ImpactFlash& f : g_impact_flashes) {
-        float elapsed = kImpactFlashDuration - f.timer;
+        const float t = clamp01((kImpactFlashDuration - f.timer) / kExplosionFlashLife);
+        if (t < 1.0f)
+            render_glow_disc_3d(f.pos, 0.20f + t * 0.25f, 0.90f, 0.95f, 1.0f, (1.0f - t) * 0.9f, 16);
+    }
+}
 
-        float ring_t = clamp01(elapsed / kExplosionRingLife);
-        if (ring_t < 1.0f) {
-            // Raio e numero de estilhacos escalam com o nivel da arma: o impacto do Mk III le como
-            // um golpe bem mais forte, nao so' um numero de dano maior.
-            const WeaponTier& it = cur_tier();
-            float ring_radius = 0.15f + ring_t * it.ring_radius;
-            float ring_alpha = (1.0f - ring_t) * 0.85f;
-            const int kRingChunks = it.ring_chunks;
-            for (int i = 0; i < kRingChunks; ++i) {
-                float ang = ((float)i / (float)kRingChunks) * 2.0f * kPi + hash01(i, f.pos.x) * 0.35f;
-                float r = ring_radius * (0.80f + hash01(i, f.pos.z + 2.0f) * 0.35f);
-                float dx = std::cos(ang) * r;
-                float dz = std::sin(ang) * r;
-                float size = (0.10f + hash01(i, 3.0f) * 0.08f) * (1.0f - ring_t * 0.3f);
-                float shade = 0.85f + hash01(i, 4.0f) * 0.15f;
-                render_plane_3d(f.ground_pos.x + dx, f.ground_pos.y + 0.02f, f.ground_pos.z + dz,
-                                size, shade, shade * 0.55f, shade * 0.22f, ring_alpha);
-            }
+// Estilhacos e faiscas do impacto: o anel se abre rente ao chao (mesma tecnica da onda de choque do
+// pouso) e o tamanho cresce com o nivel da arma, para o Mk III ler como um golpe mais forte.
+void draw_impact_debris() {
+    gfx::Emissive bright;
+    const WeaponTier& tier = cur_tier();
+    for (const ImpactFlash& f : g_impact_flashes) {
+        const float ring_t = clamp01((kImpactFlashDuration - f.timer) / kExplosionRingLife);
+        const float ring_radius = 0.15f + ring_t * tier.ring_radius;
+        for (int i = 0; ring_t < 1.0f && i < tier.ring_chunks; ++i) {
+            const float ang = ((float)i / (float)tier.ring_chunks) * 2.0f * kPi + hash01(i, f.pos.x) * 0.35f;
+            const float r = ring_radius * (0.80f + hash01(i, f.pos.z + 2.0f) * 0.35f);
+            const float size = (0.10f + hash01(i, 3.0f) * 0.08f) * (1.0f - ring_t * 0.3f);
+            const float shade = 0.85f + hash01(i, 4.0f) * 0.15f;
+            render_plane_3d(f.ground_pos.x + std::cos(ang) * r, f.ground_pos.y + 0.02f, f.ground_pos.z + std::sin(ang) * r,
+                            size, shade, shade * 0.55f, shade * 0.22f, (1.0f - ring_t) * 0.85f);
         }
-
-        float flash_t = clamp01(elapsed / kExplosionFlashLife);
-        if (flash_t < 1.0f) {
-            float flash_radius = 0.20f + flash_t * 0.25f;
-            float flash_alpha = (1.0f - flash_t);
-            rlSetTexture(0);
-            rlSetBlendMode(RL_BLEND_ADDITIVE);
-            rlDisableDepthMask();
-            render_glow_disc_3d(f.pos, flash_radius, 0.90f, 0.95f, 1.0f, flash_alpha * 0.9f, 16);
-            rlEnableDepthMask();
-            rlSetBlendMode(RL_BLEND_ALPHA);
-        }
-
-        float t = clamp01(f.timer / kImpactFlashDuration);
+        const float t = clamp01(f.timer / kImpactFlashDuration);
+        const float spread = (1.0f - t) * 0.30f;
         for (int k = 0; k < 5; ++k) {
-            float ang = (float)k / 5.0f * 2.0f * kPi + f.pos.x * 3.7f;
-            float spread = (1.0f - t) * 0.30f;
-            float sx = f.pos.x + std::cos(ang) * spread;
-            float sz = f.pos.z + std::sin(ang) * spread;
-            float sy = f.pos.y + spread * 0.6f;
-            render_cube_3d(sx, sy, sz, 0.05f + 0.05f * t, 1.0f, 0.80f, 0.35f, t, false);
+            const float ang = (float)k / 5.0f * 2.0f * kPi + f.pos.x * 3.7f;
+            render_cube_3d(f.pos.x + std::cos(ang) * spread, f.pos.y + spread * 0.6f, f.pos.z + std::sin(ang) * spread,
+                           0.05f + 0.05f * t, 1.0f, 0.80f, 0.35f, t, false);
         }
     }
+}
 
-    // ================= PROJETEIS =================
-    // Corpo pequeno solido + brilho aditivo + rastro. O rastro e' o que torna o tiro LEGIVEL: um
-    // ponto voando some no cenario, um risco curto na direcao do voo mostra de onde vem e pra onde
-    // vai, que e' a informacao necessaria pra desviar.
-    if (!g_creature_projectiles.empty()) {
-        for (const CreatureProjectile& p : g_creature_projectiles) {
-            float sp = std::sqrt(p.vx * p.vx + p.vy * p.vy + p.vz * p.vz);
-            // Rastro: alguns pontos ao longo da trajetoria RECENTE (integracao pra tras), cada um
-            // menor e mais apagado. Reproduz a gravidade, entao o lob do Brute deixa risco curvo.
-            const int kTrail = 6;
-            rlSetBlendMode(RL_BLEND_ADDITIVE);
-            rlDisableDepthMask();
-            for (int k = 1; k <= kTrail; ++k) {
-                float t = (float)k * 0.030f;
-                float tx = p.x - p.vx * t;
-                float tz = p.z - p.vz * t;
-                float ty = p.y - p.vy * t - 0.5f * p.gravity * t * t * -1.0f;
-                float f = 1.0f - (float)k / (float)(kTrail + 1);
-                render_glow_disc_3d({tx, ty, tz}, p.radius * (0.9f * f + 0.25f),
-                                    p.r, p.g, p.b, 0.30f * f, 8);
-            }
-            render_glow_disc_3d({p.x, p.y, p.z}, p.radius * 2.2f, p.r, p.g, p.b, 0.55f, 12);
-            rlEnableDepthMask();
-            rlSetBlendMode(RL_BLEND_ALPHA);
-            // Nucleo solido: gira, pra ler como objeto e nao como luz.
-            render_box_oriented_3d({p.x, p.y, p.z}, p.radius * 1.5f, p.radius * 1.5f, p.radius * 2.6f,
-                                   std::atan2(p.vx, p.vz) + p.spin * 0.15f,
-                                   std::min(1.0f, p.r + 0.35f), std::min(1.0f, p.g + 0.35f),
-                                   std::min(1.0f, p.b + 0.35f), 1.0f);
-            (void)sp;
-        }
+}  // namespace
+
+void creatures_draw(gfx::Pass pass) {
+    rlSetTexture(rlGetTextureIdDefault());
+    if (pass != gfx::Pass::Transparent) {
+        for (const Creature& c : g_creatures) draw_creature_body(c);
+        if (pass == gfx::Pass::Opaque) draw_projectile_cores();
+        return;
     }
+    // Marcas de queimado: decais escuros no chao, embaixo de tudo.
+    for (const ScorchMark& s : g_scorch_marks) {
+        const float a = clamp01(s.timer / kScorchMarkDuration) * 0.55f;
+        render_plane_3d(s.pos.x, s.pos.y + 0.015f, s.pos.z, 0.65f, 0.05f, 0.04f, 0.03f, a);
+    }
+    draw_impact_debris();
+    gfx::begin_glow();
+    for (const Creature& c : g_creatures) draw_creature_glow(c);
+    draw_projectile_trails();
+    draw_shot_glows();
+    gfx::end_glow();
 }
 
 void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
@@ -1238,8 +1199,9 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
     // 4x, nao 2.4x como a razao de dano bruto sugeriria.
     int raw = wt.damage;
     int dealt = std::max(1, raw - ha.defense);
-    bool blocked = (ha.defense > 0 && dealt < raw);
     hit.hp -= dealt;
+    hit.perda = dealt;
+    g_laser_hit_timer = 0.12f;
 
     // Reacao ao dano: piscada + recuo na direcao do tiro, escalados por flinch_scale (1.0 no
     // Crawler, 0.06 no Alpha). O Brute NAO pode ser travado por tiros rapidos - com 0.12 ele
@@ -1251,12 +1213,9 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
     hit.flinch_dz = kdz / kdl;
     hit.hp_bar_timer = kHpBarVisibleSeconds;
 
-    // Numero de dano flutuante no ponto do impacto. "def" quando a defesa cortou parte do dano -
-    // e' a leitura de "esse bicho e' resistente" sem abrir menu nenhum.
-    if (g_damage_numbers.size() < kMaxDamageNumbers) {
-        g_damage_numbers.push_back({hit.x, hit.y + 0.9f * ha.scale, hit.z, dealt,
-                                    kDamageNumberLife, blocked});
-    }
+    // Numero de dano no ponto do impacto; o mais velho sai para caber o novo.
+    if (g_damage_numbers.size() >= kMaxDamageNumbers) g_damage_numbers.erase(g_damage_numbers.begin());
+    g_damage_numbers.push_back({hit.x, hit.y + 0.45f * ha.scale, hit.z, dealt, kDamageNumberLife});
 
     // Som de impacto POR CLASSE DE PESO, com pitch do arquetipo: corpo mole da um estalo seco,
     // carapaca da um clank metalico. Antes havia um unico som de impacto de laser, igual pra tudo.
@@ -1286,11 +1245,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
     ++g_kills;
     ++g_kills_by_type[(int)dead_type];
     // Elite abatido merece destaque - o resto usa a cor padrao de sucesso.
-    if (dead_type == EnemyType::Alpha) {
-        add_alert(std::string(dead_name) + " ABATIDO!", 1.0f, 0.82f, 0.30f, 5.0f);
-    } else {
-        add_alert(std::string(dead_name) + " abatido", 0.3f, 1.0f, 0.5f);
-    }
+    if (dead_type == EnemyType::Alpha) ui::avisar(std::string(dead_name) + " abatido.");
 }
 
 // Ver comentario da declaracao em creatures.h.
@@ -1341,177 +1296,6 @@ int creature_kills_of(EnemyType t) {
     int i = (int)t;
     if (i < 0 || i >= kEnemyTypeCount) return 0;
     return g_kills_by_type[i];
-}
-
-// ============= HUD DE COMBATE - ver comentario em creatures.h =============
-// Nao existia barra de vida nenhuma: o jogador atirava e nao tinha como saber se estava progredindo.
-// Aqui a barra aparece SO' em combate (mirando ou por kHpBarVisibleSeconds apos o ultimo dano) e
-// nao ha objeto de UI persistente por inimigo - o desenho e' imediato, como todo o resto do HUD.
-int creature_under_aim() {
-    if (g_inventory[(int)Block::LaserPistol] <= 0) return -1;
-    if (g_selected != Block::LaserPistol) return -1;
-    // Mesmo teste de acerto do tiro (raio da camera pelo cursor), pra a barra mostrar exatamente
-    // quem levaria o proximo disparo - nao um alvo "proximo o suficiente" diferente.
-    Vec3 ray_o = g_camera.position;
-    Vec2 mp = mouse_position();
-    Vec3 ray_d = get_mouse_ray_direction((int)mp.x, (int)mp.y, GetScreenWidth(), GetScreenHeight());
-    const WeaponTier& wt = cur_tier();
-    float best_t = wt.range;
-    int best = -1;
-    for (int i = 0; i < (int)g_creatures.size(); ++i) {
-        const Creature& c = g_creatures[(size_t)i];
-        Vec3 cp = {c.x, c.y + 0.45f * archetype_of(c).scale, c.z};
-        Vec3 rel = vec3_sub(cp, ray_o);
-        float t = vec3_dot(rel, ray_d);
-        if (t < 0.2f || t > best_t) continue;
-        Vec3 closest = vec3_add(ray_o, vec3_scale(ray_d, t));
-        Vec3 diff = vec3_sub(cp, closest);
-        if (vec3_dot(diff, diff) <= wt.hit_radius * wt.hit_radius) { best_t = t; best = i; }
-    }
-    return best;
-}
-
-// ============= PAINEL DE AMEACAS (canto da tela) =============
-// A versao anterior desenhava uma barra flutuante SOBRE A CABECA de cada criatura, projetando a
-// posicao do mundo pra tela. Dois problemas: (1) era chamada antes de render_hud, que e' quem troca
-// a projecao pra ortho 2D - entao as barras saiam desenhadas com a projecao PERSPECTIVA ainda ativa
-// e "nao apareciam corretamente"; (2) mesmo corrigida a ordem, barra sobre a cabeca se perde atras
-// de terreno, sai da tela quando a criatura esta fora do enquadramento e fica ilegivel de longe.
-//
-// Agora e' uma LISTA FIXA no canto: uma linha por criatura que esta efetivamente em combate
-// (perseguindo ou levou dano recentemente). Sempre no mesmo lugar, sempre legivel, e responde a
-// pergunta que importa - "quem esta me atacando e quanto falta pra cada um morrer".
-void render_creature_hud(int win_w, int win_h) {
-    // ---- coleta as ameacas ativas ----
-    // Ordena por fracao de vida (mais ferido primeiro): quem esta perto de morrer sobe na lista,
-    // que e' a informacao acionavel - termina esse antes de trocar de alvo.
-    struct Threat { int idx; float frac; float dist2; };
-    Threat list[16];
-    int n = 0;
-    for (int i = 0; i < (int)g_creatures.size() && n < 16; ++i) {
-        const Creature& c = g_creatures[(size_t)i];
-        bool in_combat = (c.state == Creature::State::Chasing) || (c.hp_bar_timer > 0.0f);
-        if (!in_combat) continue;
-        float ddx = c.x - g_player.pos.x, ddz = c.z - g_player.pos.y;
-        list[n].idx = i;
-        list[n].frac = (float)c.hp / (float)std::max(1, c.max_hp);
-        list[n].dist2 = ddx * ddx + ddz * ddz;
-        ++n;
-    }
-    // Insertion sort (n <= 16): elite primeiro, depois mais ferido, depois mais perto.
-    for (int i = 1; i < n; ++i) {
-        Threat k = list[i];
-        bool k_elite = enemy_archetype(g_creatures[(size_t)k.idx].type).elite;
-        int j = i - 1;
-        while (j >= 0) {
-            bool j_elite = enemy_archetype(g_creatures[(size_t)list[j].idx].type).elite;
-            bool swap = (k_elite && !j_elite) ||
-                        (k_elite == j_elite && k.frac < list[j].frac) ||
-                        (k_elite == j_elite && k.frac == list[j].frac && k.dist2 < list[j].dist2);
-            if (!swap) break;
-            list[j + 1] = list[j];
-            --j;
-        }
-        list[j + 1] = k;
-    }
-
-    int aimed = creature_under_aim();
-
-    // ---- painel ----
-    // Canto DIREITO, logo abaixo do painel de fase. O minimapa saiu daqui pro canto inferior
-    // esquerdo, entao esta faixa ficou livre - e o lado direito e' onde o jogador ja olha por
-    // status, nao por acao.
-    if (n > 0) {
-        const float row_h = 26.0f;
-        const float pw = 196.0f;
-        float px = (float)win_w - pw - 20.0f;
-        float py = hud_right_panel_bottom_y() + 14.0f;
-        float ph = 22.0f + (float)n * row_h;
-
-        // Fundo + borda de alerta (vermelha quando ha elite na lista).
-        bool any_elite = false;
-        for (int i = 0; i < n; ++i)
-            if (enemy_archetype(g_creatures[(size_t)list[i].idx].type).elite) any_elite = true;
-        render_quad(px - 6.0f, py - 6.0f, pw + 12.0f, ph + 12.0f, 0.05f, 0.05f, 0.07f, 0.80f);
-        render_quad(px - 6.0f, py - 6.0f, pw + 12.0f, 1.0f,
-                    any_elite ? 1.0f : 0.92f, any_elite ? 0.82f : 0.38f, any_elite ? 0.30f : 0.30f, 0.85f);
-
-        char hdr[48];
-        snprintf(hdr, sizeof(hdr), "AMEACAS  %d", n);
-        draw_text(px, py + 12.0f, hdr, 0.92f, 0.45f, 0.40f, 0.95f);
-
-        float y = py + 24.0f;
-        for (int i = 0; i < n; ++i) {
-            const Creature& c = g_creatures[(size_t)list[i].idx];
-            const EnemyArchetype& a = enemy_archetype(c.type);
-            bool is_aimed = (list[i].idx == aimed);
-            float frac = clamp01(list[i].frac);
-            float dist = std::sqrt(list[i].dist2);
-
-            // Realce da linha do alvo atualmente sob a mira - liga a lista ao que o tiro vai acertar.
-            if (is_aimed) {
-                render_quad(px - 4.0f, y - 11.0f, pw + 8.0f, row_h - 2.0f, 0.16f, 0.24f, 0.34f, 0.85f);
-                render_quad(px - 4.0f, y - 11.0f, 2.0f, row_h - 2.0f, 0.40f, 0.82f, 1.0f, 0.95f);
-            }
-
-            // Marca de tipo: quadradinho na cor do corpo (a cor volta a ser complemento, nao a
-            // identidade - quem identifica e' o nome + a silhueta no mundo).
-            render_quad(px, y - 8.0f, 7.0f, 7.0f, a.body_r, a.body_g, a.body_b, 0.95f);
-            if (a.elite) {
-                render_quad(px - 1.0f, y - 9.0f, 9.0f, 1.0f, 1.0f, 0.82f, 0.30f, 0.95f);
-                render_quad(px - 1.0f, y - 1.0f, 9.0f, 1.0f, 1.0f, 0.82f, 0.30f, 0.95f);
-            }
-
-            // Nome + distancia.
-            draw_text(px + 12.0f, y, a.name,
-                      a.elite ? 1.0f : 0.90f, a.elite ? 0.85f : 0.92f, a.elite ? 0.40f : 0.95f, 0.95f);
-            char dtxt[24];
-            snprintf(dtxt, sizeof(dtxt), "%.0fm", dist);
-            float dw = estimate_text_w_px(dtxt);
-            draw_text(px + pw - dw, y, dtxt, 0.55f, 0.58f, 0.66f, 0.90f);
-
-            // Barra proporcional. Largura maior no elite (hierarquia pedida: comum pequena,
-            // pesado normal, elite destacada).
-            float bw = a.elite ? pw : (a.scale > 1.4f ? pw * 0.88f : pw * 0.76f);
-            float bh = a.elite ? 6.0f : (a.scale > 1.4f ? 5.0f : 4.0f);
-            float by = y + 5.0f;
-            render_quad(px, by, bw, bh, 0.13f, 0.13f, 0.17f, 0.92f);
-            float hr = (frac > 0.5f) ? (1.0f - (frac - 0.5f) * 1.4f) : 1.0f;
-            float hg = (frac > 0.35f) ? 0.85f : 0.28f;
-            render_quad(px, by, bw * frac, bh, hr, hg, 0.26f, 0.95f);
-            // Marcas de 25% - da leitura de proporcao sem ler numero.
-            for (int q = 1; q < 4; ++q)
-                render_quad(px + bw * 0.25f * (float)q, by, 1.0f, bh, 0.05f, 0.05f, 0.07f, 0.9f);
-
-            // Numeros + aviso de blindagem, so' na linha mirada (o resto fica limpo).
-            if (is_aimed) {
-                char hp[56];
-                snprintf(hp, sizeof(hp), "%d / %d%s", c.hp, c.max_hp,
-                         a.defense >= 5 ? "  BLINDADO" : "");
-                draw_text(px + 12.0f, by + bh + 11.0f, hp, 0.72f, 0.78f, 0.86f, 0.92f);
-                y += 12.0f;
-            }
-            y += row_h;
-        }
-    }
-
-    // ---- NUMEROS DE DANO ----
-    // Continuam no mundo (sobem do ponto do impacto), agora desenhados no passe 2D correto. Sao
-    // pequenos e vivem 0.85s: o pedido foi nao poluir a tela.
-    for (const DamageNumber& d : g_damage_numbers) {
-        float t = 1.0f - clamp01(d.timer / kDamageNumberLife);
-        Vec3 p = {d.x, d.y + t * 0.85f, d.z};
-        float spx, spy;
-        if (!world_to_screen(p, win_w, win_h, spx, spy)) continue;
-        if (spx < 0.0f || spy < 0.0f || spx > (float)win_w || spy > (float)win_h) continue;
-        char buf[24];
-        snprintf(buf, sizeof(buf), "-%d%s", d.amount, d.blocked ? " def" : "");
-        float w = estimate_text_w_px(buf);
-        float alpha = (1.0f - t) * 0.95f;
-        // Amarelo quando a defesa cortou (leitura de "resistiu"), branco-quente quando entrou cheio.
-        if (d.blocked) draw_text(spx - w * 0.5f, spy, buf, 0.98f, 0.80f, 0.32f, alpha);
-        else           draw_text(spx - w * 0.5f, spy, buf, 1.0f, 0.95f, 0.90f, alpha);
-    }
 }
 
 // Ver comentario da declaracao em creatures.h. Fora do namespace anonimo: e' API publica (o HUD e

@@ -11,11 +11,18 @@
 #include "modules_building.h"
 #include "objectives.h"
 #include "player_physics.h"
+#include "ui/hud.h"
+#include "ui/ui_theme.h"
 #include "ui_menu.h"
+#include "player_visual.h"
+#include "terrain_surface.h"
+#include "minimap.h"
+#include "ui/map_screen.h"
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
 #include "verify_places.h"
 #include "world.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -26,7 +33,9 @@ extern float g_temperature, g_co2_level, g_atmosphere;
 extern TerraPhase g_phase;
 extern int g_base_x, g_base_y;
 extern bool g_show_build_menu;
+extern int g_build_menu_selection;
 extern MiniMapRuntime g_minimap;
+extern UnlockProgress g_unlocks;
 
 namespace {
 
@@ -222,7 +231,6 @@ void prepare_terraformed() {
 
     stage(find_viewpoint(lake, {10.0f, 40.0f, 2}), 14.0f, 6.0f);
     set_time_of_day(0.5f);
-    g_toast_time = 0.0f;
 }
 
 // ============= Personagem e criaturas =============
@@ -239,6 +247,8 @@ void prepare_jetpack() {
 }
 
 void hold_jetpack() { simulate_key(KEY_SPACE, true); }
+
+void hold_pulse() { simulate_key(KEY_Q, true); }
 
 bool jetpack_burning() { return g_player.jetpack_active; }
 
@@ -278,16 +288,137 @@ void shoot_first_creature() {
 
 bool just_fired() { return laser_cooldown_fraction() > 0.85f; }
 
+void aim_and_shoot() {
+    aim_at_first_creature();
+    simulate_mouse_button(MOUSE_BUTTON_RIGHT, true);
+    simulate_key(KEY_E, true);
+}
+
+// ============= Animacoes do personagem =============
+// O quadro e' congelado num instante escolhido pelo proprio movimento (fase do passo, altura do pulo),
+// nunca por contagem de tempo: assim a foto mostra sempre a mesma pose.
+
+// De lado para a camera, em terreno aberto, com espaco para correr.
+void prepare_side_view(float orbit, float distance) {
+    stage(nearest_open_ground(south_of_base(60), 8), 90.0f, 7.0f, distance);
+    orbit_camera(orbit);
+    set_time_of_day(0.5f);
+}
+
+void prepare_walk() { prepare_side_view(-55.0f, 3.2f); }
+void prepare_run() { prepare_side_view(-90.0f, 3.4f); }
+void prepare_jump() { prepare_side_view(-120.0f, 3.4f); }
+
+// Anda para onde o personagem olha, seja qual for o lado de que a camera o ve'.
+void walk_ahead(bool run) {
+    const float turn = std::remainder(g_camera.yaw + 180.0f - 90.0f, 360.0f);     // da camera ate' o rumo (leste)
+    simulate_key(KEY_W, std::fabs(turn) < 67.5f);
+    simulate_key(KEY_S, std::fabs(turn) > 112.5f);
+    simulate_key(KEY_D, turn > 22.5f && turn < 157.5f);
+    simulate_key(KEY_A, turn < -22.5f && turn > -157.5f);
+    simulate_key(KEY_LEFT_SHIFT, run);
+}
+void keep_walking() { walk_ahead(false); }
+void keep_running() { walk_ahead(true); }
+
+// Um pe' acabou de sair e o outro vai chegar: a passada no ponto mais aberto.
+bool stride_open() { return player_visual_stride() > 0.30f && player_visual_stride() < 0.39f; }
+
+void jump_ahead() {
+    walk_ahead(false);
+    simulate_key(KEY_SPACE, g_player.on_ground);
+}
+bool near_jump_top() { return !g_player.on_ground && g_player.vel_y > 0.0f && g_player.vel_y < 3.0f; }
+
+// O bloco solto mais perto do jogador.
+Spot nearest_loose_block() {
+    const Spot here{world_to_tile(g_player.pos.x), world_to_tile(g_player.pos.y)};
+    Spot nearest = here;
+    int best = 1000;
+    for (int dz = -4; dz <= 4; ++dz) {
+        for (int dx = -4; dx <= 4; ++dx) {
+            const int distance = dx*dx + dz*dz;
+            if (distance >= best || !is_mineable(object_block_at(*g_world, here.x + dx, here.z + dz))) continue;
+            best = distance;
+            nearest = {here.x + dx, here.z + dz};
+        }
+    }
+    return nearest;
+}
+
+void prepare_mining() {
+    stage(find_viewpoint(richest_ore_outcrop(), {2.0f, 5.0f, 1}), 24.0f, 3.2f);
+    // Encostado no bloco: o tile entre ele e o jogador esta' livre, senao o mais perto seria outro.
+    const Spot block = nearest_loose_block();
+    const Spot beside{block.x + std::clamp(world_to_tile(g_player.pos.x) - block.x, -1, 1),
+                      block.z + std::clamp(world_to_tile(g_player.pos.y) - block.z, -1, 1)};
+    stage(beside, heading_between(beside, block), 16.0f, 3.0f);
+    orbit_camera(110.0f);
+    set_time_of_day(0.5f);
+}
+void mine_ahead() {
+    const Spot block = nearest_loose_block();
+    aim_mouse_at({tile_center(block.x), terrain_surface_y(*g_world, (float)block.x, (float)block.z) + 0.7f, tile_center(block.z)});
+    simulate_key(KEY_E, true);
+}
+bool tool_biting() { return g_player.is_mining && g_player.mine_anim > 0.12f; }
+
+void hold_aim() {
+    aim_at_first_creature();
+    simulate_mouse_button(MOUSE_BUTTON_RIGHT, true);
+}
+
+void prepare_swim() {
+    const std::vector<Spot> lake = nearest_patch(Block::Water, 400);
+    stage(lake[lake.size()/2], 90.0f, 12.0f, 4.2f);
+    orbit_camera(-60.0f);
+    set_time_of_day(0.5f);
+}
+bool swimming() { return g_physics.in_water; }
+
 // ============= Telas =============
+
+void prepare_dial_critical() {
+    prepare_base_day();
+    g_player_oxygen = 9.0f;
+    add_waypoint((int)g_player.pos.x + 30, (int)g_player.pos.y + 25);
+}
 
 void prepare_world_map() {
     furnish_base();
     g_minimap.world_map_open = true;
+    g_minimap.world_zoom = 4.0f;
+    const int x = (int)g_player.pos.x, y = (int)g_player.pos.y;
+    g_minimap.world_pan_x = g_player.pos.x;
+    g_minimap.world_pan_y = g_player.pos.y + 20.0f;
+    add_waypoint(x - 20, y + 110);
+    ui::locais_do_mapa() = {{x + 260, y - 30, "missao_principal", "Posto Vésper", true},
+                            {x - 150, y - 60, "destroco", "Aurora"},
+                            {x + 70, y - 110, "antena", "Antena"},
+                            {x - 110, y + 10, "registro", ""}};
+}
+
+void prepare_world_map_far() {
+    prepare_world_map();
+    g_minimap.world_zoom = 1.0f;
+}
+
+void prepare_world_map_near() {
+    prepare_world_map();
+    g_minimap.world_zoom = 16.0f;
 }
 
 void prepare_build_menu() {
     prepare_base_day();
     g_show_build_menu = true;
+    g_build_menu_selection = 2;   // gerador de oxigenio, faltando gelo
+    g_unlocks.o2_generator_unlocked = true;
+    g_unlocks.water_extractor_unlocked = true;
+    g_inventory[(int)Block::Iron] = 86;
+    g_inventory[(int)Block::Copper] = 31;
+    g_inventory[(int)Block::Ice] = 34;
+    g_construction_queue.push_back({Block::WaterExtractor, 0, 14.0f, 25.0f, true});
+    g_build_slots.push_back({g_base_x + 38, g_base_y, Block::Air, "Slot"});
 }
 
 void prepare_pause() {
@@ -331,6 +462,54 @@ void prepare_death() {
     g_state = GameState::Dead;
 }
 
+// ============= HUD da campanha (dados de exemplo das maquetes) =============
+
+void prepare_hud_radio() {
+    prepare_base_day();
+    ui::campanha_radio({"Dra. Helena Prado", ui::kHelena,
+                        "…alguém na escuta? Aqui é Helena Prado, do Posto Vésper. Por favor, não desligue a antena."});
+}
+
+void prepare_hud_anuncio() {
+    prepare_base_day();
+    ui::campanha_anuncio({"Missão concluída", "Voz no ruído", "O mapa agora mostra os locais ao redor.",
+                          {{"mapa", "Mapa atualizado"}, {"componentes", "6 Componentes"}, {"radio", "Novo contato: Helena"}},
+                          true});
+}
+
+void prepare_hud_escolha() {
+    prepare_base_day();
+    const ui::Escolha escolha{"Helena quer voltar pelos dados do laboratório. O cerco está fechando.",
+                              {"Buscar os dados", "Partir agora"},
+                              {"Mais um ataque, mais 4 componentes", "Caminho livre até a base"}, 0, 0.62f};
+    ui::campanha_escolha(&escolha);
+}
+
+void prepare_hud_cena() {
+    prepare_base_day();
+    const ui::Cinema cena{"Comando, aqui é LIA. Perdi contato com a Aurora às quatro e doze.", 0.4f};
+    ui::campanha_cinema(&cena);
+}
+
+void prepare_hud_chefe() {
+    prepare_combat();
+    const ui::Chefe chefe{"O Guardião", 0.54f, 2};
+    ui::campanha_chefe(&chefe);
+    ui::campanha_radio({"LIA", ui::kLume, "O núcleo abre quando ele carrega. Espere e atire."});
+}
+
+void prepare_hud_ondas() {
+    prepare_combat();
+    const ui::Ondas ondas{2, 3, 7, 0.61f};
+    ui::campanha_ondas(&ondas);
+}
+
+void prepare_hud_rover() {
+    prepare_base_day();
+    const ui::PainelRover rover{38, 62, 88, 5.8f, true};
+    ui::campanha_rover(&rover);
+}
+
 }  // namespace
 
 const std::vector<VerifyScene>& verify_scenes() {
@@ -349,12 +528,21 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"minerios_perto",             "afloramento com varios minerios, de perto",             prepare_ores},
         {"personagem_frente",          "rosto e visor do traje, a 3 m",                         prepare_player_front},
         {"personagem_costas_jetpack",  "costas do traje, voando com o jetpack aceso",           prepare_jetpack, hold_jetpack, jetpack_burning},
-        {"pistola_mira",               "pistola na mao, mirando uma criatura",                  prepare_pistol, aim_at_first_creature},
+        {"pistola_mira",               "pistola na mao, mirando uma criatura",                  prepare_pistol, hold_aim},
+        {"anim_andar",                 "passada aberta, andando",                               prepare_walk, keep_walking, stride_open},
+        {"anim_correr",                "passada aberta, correndo",                              prepare_run, keep_running, stride_open},
+        {"anim_pular",                 "perto do alto do pulo",                                 prepare_jump, jump_ahead, near_jump_top},
+        {"anim_minerar",               "ferramenta batendo no bloco",                           prepare_mining, mine_ahead, tool_biting},
+        {"anim_mirar",                 "camera sobre o ombro e o recuo do tiro",                prepare_pistol, aim_and_shoot, just_fired},
+        {"anim_nadar",                 "bracada na superficie do lago",                         prepare_swim, keep_walking, swimming},
         {"criaturas",                  "os 4 tipos lado a lado",                                prepare_creatures},
         {"combate",                    "criaturas atacando e o tiro da pistola no ar",          prepare_combat, shoot_first_creature, just_fired},
         {"voo_alto",                   "a base e o lago vistos de 45 m de altura",              prepare_high_flight, hold_jetpack},
         {"terraformado_dia",           "planeta terraformado: lago, grama e arvores",           prepare_terraformed},
+        {"mostrador_critico",          "mostrador com oxigenio critico",                        prepare_dial_critical, nullptr, nullptr, 3},
         {"mapa_mundi",                 "mapa-mundi aberto (tecla M)",                           prepare_world_map, nullptr, nullptr, 3},
+        {"mapa_1x",                    "mapa-mundi com o mundo inteiro",                        prepare_world_map_far, nullptr, nullptr, 3},
+        {"mapa_16x",                   "mapa-mundi no zoom maximo",                             prepare_world_map_near, nullptr, nullptr, 3},
         {"menu_construcao",            "menu de construcao (Tab)",                              prepare_build_menu},
         {"pausa",                      "menu de pausa (ESC)",                                   prepare_pause, nullptr, nullptr, 75},
         {"configuracoes",              "tela de configuracoes",                                 prepare_settings, nullptr, nullptr, 75},
@@ -367,6 +555,14 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"configuracoes_video",        "configuracoes, aba Video",                              prepare_settings_video, nullptr, nullptr, 75},
         {"configuracoes_audio",        "configuracoes, aba Audio",                              prepare_settings_audio, nullptr, nullptr, 75},
         {"configuracoes_controles",    "configuracoes, aba Controles",                          prepare_settings_controls, nullptr, nullptr, 75},
+        {"hud_radio",                  "HUD: fala de radio com legenda",                        prepare_hud_radio, nullptr, nullptr, 180},
+        {"hud_anuncio",                "HUD: anuncio de missao concluida",                      prepare_hud_anuncio, nullptr, nullptr, 75},
+        {"hud_escolha",                "HUD: escolha com duas opcoes",                          prepare_hud_escolha, nullptr, nullptr, 60},
+        {"hud_cena",                   "HUD: cena com barras e legenda",                        prepare_hud_cena, nullptr, nullptr, 30},
+        {"hud_chefe",                  "HUD: barra do chefe em combate",                        prepare_hud_chefe, shoot_first_creature, just_fired},
+        {"hud_ondas",                  "HUD: ondas em combate",                                 prepare_hud_ondas, shoot_first_creature, just_fired},
+        {"hud_pulso",                  "HUD: pulso aberto (tecla Q)",                           prepare_base_day, hold_pulse, nullptr, 60},
+        {"hud_rover",                  "HUD: painel do rover",                                  prepare_hud_rover},
     };
     return scenes;
 }

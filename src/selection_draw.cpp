@@ -1,0 +1,86 @@
+#include "world_parts.h"
+
+#include "blocks.h"
+#include "math_core.h"          // kHeightScale, DEBUG_DRAW_COLLISIONS
+#include "player_physics.h"
+#include "render_primitives.h"
+#include "terrain_surface.h"
+#include "textures.h"
+#include "world.h"
+
+#include <algorithm>
+
+extern bool g_debug;
+extern bool g_has_target, g_has_place_target;
+extern int g_target_x, g_target_y, g_place_x, g_place_y;
+extern int g_mine_block_x, g_mine_block_y;
+extern float g_mine_progress;
+
+namespace {
+
+bool is_player_tile(int tx, int tz) {
+    const Vec2 pos = get_player_render_pos();
+    return tx == world_to_tile(pos.x) && tz == world_to_tile(pos.y);
+}
+
+// Altura em que uma marca pousa sobre o tile.
+float mark_height(int tx, int tz) {
+    const Block block = g_world->get(tx, tz);
+    float base_y = terrain_grid_y(*g_world, 2 * tx, 2 * tz);
+    if (block == Block::Water) terrain_water_level(*g_world, (float)tx, (float)tz, base_y);
+    if (block == Block::Leaves) return base_y + 0.60f;
+    if (block == Block::Water) return base_y - 0.18f;
+    if (block == Block::Air || is_ground_like(block)) return base_y + 0.01f;
+    return base_y + get_block_height(block);
+}
+
+void tile_outline(int tx, int tz, float r, float g, float b, float a) {
+    const float half = 0.52f, y = mark_height(tx, tz) + 0.01f;
+    const Vec3 corner[4] = {{(float)tx - half, y, (float)tz - half}, {(float)tx + half, y, (float)tz - half},
+                            {(float)tx + half, y, (float)tz + half}, {(float)tx - half, y, (float)tz + half}};
+    for (int i = 0; i < 4; ++i) render_line_3d(corner[i], corner[(i + 1) % 4], r, g, b, a);
+}
+
+void flat_bar(float x, float y, float z, float w, float h, float r, float g, float b, float a) {
+    rlBegin(RL_QUADS);
+    rlColor4f(r, g, b, a);
+    rlVertex3f(x, y, z);
+    rlVertex3f(x + w, y, z);
+    rlVertex3f(x + w, y, z + h);
+    rlVertex3f(x, y, z + h);
+    rlEnd();
+}
+
+}  // namespace
+
+void selection_draw(gfx::Pass pass) {
+    if (pass != gfx::Pass::Transparent) return;
+    rlSetTexture(rlGetTextureIdDefault());
+
+    // Contornos do alvo (branco) e de onde o bloco sera colocado (azul): so' no diagnostico de fisica.
+    if (g_debug && DEBUG_DRAW_COLLISIONS) {
+        gfx::Emissive bright;
+        if (g_has_target && g_world->in_bounds(g_target_x, g_target_y) && !is_player_tile(g_target_x, g_target_y))
+            tile_outline(g_target_x, g_target_y, 1.0f, 1.0f, 1.0f, 0.80f);
+        if (g_has_place_target && g_world->in_bounds(g_place_x, g_place_y) && !is_player_tile(g_place_x, g_place_y))
+            tile_outline(g_place_x, g_place_y, 0.05f, 0.65f, 1.0f, 0.65f);
+    }
+
+    const bool mining = g_has_target && g_tex_atlas != 0 && g_mine_progress > 0.001f &&
+                        g_mine_block_x == g_target_x && g_mine_block_y == g_target_y;
+    if (!mining) return;
+
+    const float y = mark_height(g_target_x, g_target_y) + 0.002f;
+    const int level = std::clamp((int)(g_mine_progress * 8.0f), 0, 7);
+    rlSetTexture(g_tex_atlas);
+    render_plane_3d_tex((float)g_target_x, y, (float)g_target_y, 1.04f, (Tile)((int)Tile::Crack1 + level), 1.0f, 1.0f, 1.0f);
+    rlSetTexture(rlGetTextureIdDefault());
+
+    // Barra de progresso: brilha, para se ler tambem de noite.
+    if (is_player_tile(g_target_x, g_target_y)) return;
+    gfx::Emissive bright;
+    const float w = 0.84f, h = 0.06f, x = (float)g_target_x - w * 0.5f, z = (float)g_target_y - 0.56f;
+    flat_bar(x, y + 0.012f, z, w, h, 0.02f, 0.02f, 0.03f, 0.78f);
+    flat_bar(x + 0.01f, y + 0.013f, z + 0.01f, std::clamp(g_mine_progress, 0.0f, 1.0f) * (w - 0.02f), h - 0.02f,
+             0.95f, 0.82f, 0.26f, 0.92f);
+}

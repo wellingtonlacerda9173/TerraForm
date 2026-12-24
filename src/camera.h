@@ -105,6 +105,11 @@ Vec3 get_mouse_ray_direction(int mouse_x, int mouse_y, int win_w, int win_h);
 float camera_occluder_alpha_for_tile(int tx, int tz);
 
 void check_camera_collision();
+
+// Tremor curto ao levar dano, pousar forte ou ter um impacto perto (opcao "Tremor de camera"). Uma vez por
+// quadro de jogo; apply_look_at() aplica o deslocamento.
+void camera_shake_update(float dt);
+float camera_shake_amount();   // 0 = parada, 1 = o mais forte
 void update_camera_for_frame();
 
 // Definidas em main.cpp (leem g_physics, cuja extracao para player_physics.h/.cpp e uma

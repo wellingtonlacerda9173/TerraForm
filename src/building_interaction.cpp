@@ -14,6 +14,7 @@
 #include "player_physics.h"
 #include "items_particles.h"
 #include "ui_hud.h"             // g_hud_pointer_over_button
+#include "ui/hud.h"
 #include "modules_building.h"
 #include "inventory_crafting.h"
 #include "render_primitives.h"
@@ -347,7 +348,7 @@ void update_mining_and_placement(float dt) {
         }
 
         if (!g_onboarding.shown_first_mine && is_mineable(b)) {
-            show_tip("Segure clique esquerdo (ou E) para minerar blocos", g_onboarding.shown_first_mine);
+            show_tip("botão esquerdo", "Segure para minerar", g_onboarding.shown_first_mine);
         }
         break;
     }
@@ -434,7 +435,7 @@ void update_mining_and_placement(float dt) {
         SESSION_STATE(base_warn_cd);
         base_warn_cd -= dt;
         if (base_warn_cd <= 0.0f) {
-            show_error("Nao pode destruir estruturas da base!");
+            ui::avisar("Não dá para quebrar a base.", ui::TipoAviso::Aviso);
             base_warn_cd = 1.0f;
         }
     }
@@ -453,7 +454,7 @@ void update_mining_and_placement(float dt) {
         // Virar na direcao do alvo
         float dx = tile_center(g_target_x) - g_player.pos.x;
         float dz = tile_center(g_target_y) - g_player.pos.y;
-        g_player.target_rotation = std::atan2(-dx, -dz) * (180.0f / kPi);
+        g_player.target_rotation = std::atan2(dx, dz) * (180.0f / kPi);
         if (g_player.target_rotation < 0.0f) g_player.target_rotation += 360.0f;
 
         // Se mudou de bloco alvo, resetar progresso/hits.
@@ -479,7 +480,6 @@ void update_mining_and_placement(float dt) {
 
             // Impacto visivel por hit.
             g_player.mine_anim = std::max(g_player.mine_anim, g_player_visual_cfg.mine_impact_amp);
-            g_screen_flash_green = std::max(g_screen_flash_green, 0.07f);
             // Beep(880, 1) removed (raylib migration): Win32's Beep() has no raylib
             // equivalent without loading an actual audio asset/device (InitAudioDevice +
             // LoadSound), which is out of scope here - the visual feedback above (mine_anim
@@ -682,7 +682,7 @@ void update_mining_and_placement(float dt) {
                 if (is_module(g_selected)) {
                     // Check if module is unlocked first
                     if (!is_unlocked(g_selected)) {
-                        set_toast("Modulo nao desbloqueado! Colete mais recursos.");
+                        ui::avisar("Módulo bloqueado. Colete mais recursos.", ui::TipoAviso::Aviso);
                     } else {
                         // Antes usava module_cost() (custos ~10x mais baratos que o menu de
                         // construcao, ex. Painel Solar ferro 3/pedra 2 vs o real 30/10) - um
@@ -702,12 +702,12 @@ void update_mining_and_placement(float dt) {
 
                             // Special messages for certain modules
                             if (g_selected == Block::CO2Factory) {
-                                set_toast("Fabrica de CO2 colocada! Aquecendo o planeta...", 3.0f);
+                                ui::avisar("Fábrica de CO₂ ligada. Marte vai esquentar.");
                             } else if (g_selected == Block::TerraformerBeacon) {
-                                show_success("Terraformador ativo! (Requer fase de Degelo)");
+                                ui::avisar("Terraformador ligado. Ele precisa da fase Degelo.");
                             }
                         } else {
-                            show_error("Recursos insuficientes!");
+                            ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
                         }
                     }
                 } else if (g_inventory[(int)g_selected] > 0) {
@@ -743,7 +743,7 @@ void update_mining_and_placement(float dt) {
                             g_surface_dirty = true;
                             g_place_cd = 0.12f;
                         } else {
-                            set_toast("Nao da pra empilhar mais alto aqui.");
+                            ui::avisar("Não dá para empilhar mais.", ui::TipoAviso::Aviso);
                         }
                     } else {
                         g_inventory[(int)g_selected]--;

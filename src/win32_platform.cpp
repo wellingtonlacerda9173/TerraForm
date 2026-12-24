@@ -1,11 +1,15 @@
+#include "ui/map_screen.h"
+#include "ui/map_texture.h"
 #include "win32_platform.h"
 
 #include "app_options.h"
 #include "game_clock.h"
+#include "input.h"
 #include "raylib_platform.h"
 #include "math_core.h"
 #include "world.h"
 #include "player_physics.h"
+#include "player_visual.h"
 #include "game_state.h"
 #include "config_types.h"
 #include "config_io.h"
@@ -14,7 +18,7 @@
 #include "save_load.h"
 #include "ui/menu_state.h"
 #include "ui/ui_canvas.h"
-#include "scene_effects.h"
+#include "gfx/gfx.h"
 #include "camera.h"
 #include "prop_meshes.h"
 #include "version.h"
@@ -74,10 +78,7 @@ static void process_input_events() {
         if (g_hud_pointer_over_elements) {
             hud_elements_scroll_by(wheel > 0.0f ? -1 : 1);
         } else if (g_minimap.world_map_open) {
-            float zoom_delta = wheel * 0.12f;
-            g_minimap.world_zoom += zoom_delta;
-            g_minimap.world_zoom = std::clamp(g_minimap.world_zoom,
-                g_map_cfg.world_map_zoom_min, g_map_cfg.world_map_zoom_max);
+            ui::mapa_zoom_no_cursor(wheel, GetMousePosition(), GetScreenWidth(), GetScreenHeight());
         } else {
             g_camera.distance -= wheel * 0.6f;
             g_camera.distance = std::clamp(g_camera.distance, g_camera.min_distance, g_camera.max_distance);
@@ -91,13 +92,16 @@ static void process_input_events() {
     // "Girar camera sempre" (desligado por padrao) e' a unica outra forma, e solta o cursor nos menus.
     const bool always = g_settings.mouse_look_always && !g_show_build_menu && !g_minimap.world_map_open;
     const bool capture = g_state == GameState::Playing && (always || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE));
-    if (capture != g_mouse_captured) {
+    // Mirando, o cursor e' de aim_camera; ao soltar a mira, o estado daqui volta a ser aplicado.
+    if (input_mouse_captured()) {
+        g_mouse_captured = false;
+    } else if (capture != g_mouse_captured) {
         g_mouse_captured = capture;
         if (capture) DisableCursor();
         else EnableCursor();
     }
 
-    if (g_mouse_captured) {
+    if (g_mouse_captured && !input_mouse_captured()) {   // mirando, quem gira e' aim_camera
         Vector2 delta = GetMouseDelta();
         // Rotacionar camera (mouse direita = camera gira direita) - mesma matematica de
         // sensitivity de antes.
@@ -116,7 +120,7 @@ static void process_input_events() {
 
     // Sempre atualiza posicao do mouse (equivalente ao antigo WM_MOUSEMOVE, que sempre
     // atualizava g_mouse_x/g_mouse_y mesmo fora da captura de camera).
-    Vector2 mouse_pos = GetMousePosition();
+    const Vec2 mouse_pos = mouse_position();
     g_mouse_x = (int)mouse_pos.x;
     g_mouse_y = (int)mouse_pos.y;
 
@@ -131,12 +135,12 @@ static void process_input_events() {
 
 // ============= Abertura e fechamento dos sistemas =============
 void load_game_configs() {
-    reload_physics_config(true);
-    reload_terrain_config(true);
-    reload_sky_config(true);
-    reload_camera_config(true);
-    reload_mining_config(true);
-    reload_player_visual_config(true);
+    reload_physics_config();
+    reload_terrain_config();
+    reload_sky_config();
+    reload_camera_config();
+    reload_mining_config();
+    reload_player_visual_config();
 }
 
 // Janela escondida (testes e verificacao) nunca vira tela cheia.
@@ -152,7 +156,6 @@ void apply_game_settings() {
     g_lighting.enabled = g_settings.lighting_enabled;
     g_lighting.shadows_enabled = g_settings.lighting_shadows_enabled;
     g_lighting.bloom_intensity = g_settings.lighting_bloom_intensity;
-    g_lighting.bloom_enabled = (g_lighting.bloom_intensity > 0.0f);
     g_lighting.vignette_intensity = g_settings.lighting_vignette_intensity;
     apply_audio_settings(g_settings.music_volume, g_settings.music_enabled,
                           g_settings.sfx_volume, g_settings.sfx_enabled);
@@ -166,6 +169,7 @@ void load_game_systems(bool with_audio) {
     // Atlas pixel-art (Minicraft/Minecraft-like) + fonte padrao da raylib.
     init_texture_atlas();
     draw_loading_screen(0.30f);
+    player_visual_load();
     prop_meshes_init();   // depende do atlas: as UV dos props sao remapeadas para ele aqui
     init_font();
     if (with_audio) init_game_audio();
@@ -189,9 +193,11 @@ void unload_game_systems() {
 
     terrain_mesh_shutdown();
     prop_meshes_shutdown();
+    player_visual_unload();
     ui::descarregar_fundo();
+    ui::mapa_textura_descarregar();
     ui::descarregar();
-    shutdown_scene_effects();
+    gfx::shutdown();
     shutdown_game_audio();
     CloseWindow();
 }

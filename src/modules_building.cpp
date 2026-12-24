@@ -1,4 +1,5 @@
 #include "modules_building.h"
+#include "ui/hud.h"
 
 #include "inventory_crafting.h" // CraftCost, get_module_cost, can_afford, spend_cost
 #include "world.h"              // World, g_world, object_block_at, surface_block_at, terraform_step, melt_ice_around, update_phase
@@ -50,23 +51,11 @@ extern int g_base_y;
 extern bool g_surface_dirty;
 extern UnlockProgress g_unlocks;
 
-// g_day_time/g_alerts/g_alert_cooldowns/g_base_cfg: same pattern, but each needed its
-// "static" removed in main.cpp specifically because update_modules() below now reads/
-// writes them from this other translation unit (they were previously only touched by
-// code that stayed inside main.cpp).
+// g_day_time e g_base_cfg: definidos em main.cpp.
 extern float g_day_time;
-extern std::vector<Alert> g_alerts;
-extern std::unordered_map<std::string, float> g_alert_cooldowns;
 extern BaseConfig g_base_cfg;
 
-// add_alert()/update_shooting_stars(): both stay defined in main.cpp (alert system and
-// sky/day-night system respectively - out of scope for this stage), but update_modules()
-// below calls both, so each lost the "static" it had in main.cpp. Plain forward
-// declarations here (pattern (a): the callee doesn't have an incomplete-type issue, so no
-// wrapper function is needed like clear_construction_queue() used to be for
-// ConstructionJob). The default arguments on add_alert() must be repeated here since this
-// is the only declaration of it visible in this translation unit.
-void add_alert(const std::string& msg, float r, float g, float b, float duration = 3.0f, float cooldown = 5.0f);
+// Definida em main.cpp.
 void update_shooting_stars(float dt, float day_phase);
 
 // kBaseEnergyMax/kBaseWaterMax/kBaseOxygenMax/kBaseFoodMax/kBaseIntegrityMax/
@@ -285,9 +274,8 @@ void generate_base(World& world) {
     // === PLATAFORMA CIRCULAR DA BASE (3D) ===
     // NAO e' mais "um domo geodesico decorativo sem colisao". O exterior da base sao volumes
     // SOLIDOS de Block::BaseShell estampados por base_exterior_stamp() logo abaixo, desenhados
-    // por render_base_exterior()/draw_drum() (base_exterior.cpp) - render_geodesic_dome() nao e'
-    // chamada por ninguem. A pista existe como piso: os tambores tem parede de verdade e vaos
-    // reais, entao o jogador NAO anda livremente por baixo deles em qualquer direcao.
+    // por base_exterior_draw() (base_exterior.cpp). A pista existe como piso: os tambores tem parede
+    // de verdade e vaos reais, entao o jogador NAO anda livremente por baixo deles.
     static constexpr float kPadRadius = 20.0f;
 
     // Levantar 1 unidade de heightmap (=> 0.25 no mundo) para dar volume na borda.
@@ -560,7 +548,7 @@ static const char* status_string(ModuleStatus s) {
 bool start_construction(Block module_type, int slot_index) {
     CraftCost cost = get_module_cost(module_type);
     if (!can_afford(cost)) {
-        add_alert("Recursos insuficientes!", 1.0f, 0.3f, 0.3f);
+        ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
         return false;
     }
 
@@ -575,7 +563,16 @@ bool start_construction(Block module_type, int slot_index) {
     job.active = true;
     g_construction_queue.push_back(job);
 
-    add_alert("Construcao iniciada: " + std::string(stats.name), 0.3f, 1.0f, 0.5f);
+    // Onde a obra ficou, em relacao a quem pediu.
+    std::string onde = ".";
+    if (slot_index >= 0 && slot_index < (int)g_build_slots.size()) {
+        const float dx = tile_center(g_build_slots[slot_index].x) - g_player.pos.x;
+        const float dz = tile_center(g_build_slots[slot_index].y) - g_player.pos.y;
+        const char* rumo = std::fabs(dx) > std::fabs(dz) ? (dx > 0 ? "leste" : "oeste") : (dz > 0 ? "sul" : "norte");
+        onde = ", " + std::to_string((int)std::lround(std::hypot(dx, dz))) + " m a " + rumo + ".";
+    }
+    ui::avisar("Obra iniciada: " + std::string(ui::nome_do_modulo(module_type)) + ", " +
+               std::to_string((int)std::ceil(stats.construction_time)) + " s" + onde);
     return true;
 }
 
@@ -587,14 +584,14 @@ bool try_upgrade_module(int tx, int ty) {
 
         CraftCost cost = get_module_upgrade_cost(m.type);
         if (!can_afford(cost)) {
-            add_alert("Recursos insuficientes pro upgrade!", 1.0f, 0.3f, 0.3f);
+            ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
             return false;
         }
 
         spend_cost(cost);
         m.upgraded = true;
         ModuleStats stats = get_module_stats(m.type);
-        add_alert("Modulo aprimorado: " + std::string(stats.name), 0.3f, 1.0f, 0.5f);
+        ui::avisar(std::string(ui::nome_do_modulo(m.type)) + " aprimorado.");
         if (g_world) {
             spawn_block_particles(Block::Crystal, tile_center(tx), tile_center(ty), g_world->h);
         }
@@ -614,26 +611,26 @@ SESSION_STATE(g_refine_cooldown);
 
 bool try_refine_at_workshop(int tx, int ty) {
     if (g_refine_cooldown > 0.0f) {
-        set_toast("Oficina recarregando...", 1.0f);
+        ui::avisar("Oficina ocupada.", ui::TipoAviso::Aviso);
         return false;
     }
     for (Module& m : g_modules) {
         if (m.x != tx || m.y != ty || m.type != Block::Workshop) continue;
         if (m.status == ModuleStatus::Damaged) {
-            add_alert("Oficina danificada - repare antes de refinar!", 1.0f, 0.4f, 0.2f);
+            ui::avisar("Oficina danificada. Repare antes.", ui::TipoAviso::Aviso);
             return false;
         }
 
         CraftCost cost = get_refine_cost();
         if (!can_afford(cost)) {
-            add_alert("Recursos insuficientes para refinar!", 1.0f, 0.3f, 0.3f);
+            ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
             return false;
         }
 
         spend_cost(cost);
         g_inventory[(int)Block::RefinedAlloy] += kRefineBatchSize;
         g_refine_cooldown = kRefineCooldownSeconds;
-        add_alert("Liga Refinada produzida! (+" + std::to_string(kRefineBatchSize) + ")", 0.3f, 1.0f, 0.5f);
+        add_collect_popup(Block::RefinedAlloy, kRefineBatchSize);
         if (g_world) {
             spawn_block_particles(Block::Metal, tile_center(tx), tile_center(ty), g_world->h);
         }
@@ -660,19 +657,19 @@ SESSION_STATE(g_components_cooldown);
 
 bool try_fabricate_components(int tx, int ty) {
     if (g_components_cooldown > 0.0f) {
-        set_toast("Oficina recarregando...", 1.0f);
+        ui::avisar("Oficina ocupada.", ui::TipoAviso::Aviso);
         return false;
     }
     for (Module& m : g_modules) {
         if (m.x != tx || m.y != ty || m.type != Block::Workshop) continue;
         if (m.status == ModuleStatus::Damaged) {
-            add_alert("Oficina danificada - repare antes de fabricar!", 1.0f, 0.4f, 0.2f);
+            ui::avisar("Oficina danificada. Repare antes.", ui::TipoAviso::Aviso);
             return false;
         }
 
         CraftCost cost = get_components_cost();
         if (!can_afford(cost)) {
-            add_alert("Recursos insuficientes para fabricar componentes!", 1.0f, 0.3f, 0.3f);
+            ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
             return false;
         }
 
@@ -681,7 +678,7 @@ bool try_fabricate_components(int tx, int ty) {
         g_unlocks.total_components += kComponentsBatchSize;
         check_unlocks();
         g_components_cooldown = kComponentsCooldownSeconds;
-        add_alert("Componentes fabricados! (+" + std::to_string(kComponentsBatchSize) + ")", 0.3f, 1.0f, 0.5f);
+        add_collect_popup(Block::Components, kComponentsBatchSize);
         if (g_world) {
             spawn_block_particles(Block::Components, tile_center(tx), tile_center(ty), g_world->h);
         }
@@ -706,11 +703,11 @@ static constexpr float kWeaponUpgradeRange = 6.0f;
 
 bool try_upgrade_weapon(int aim_x, int aim_y, bool has_aim) {
     if (g_inventory[(int)Block::LaserPistol] <= 0) {
-        set_toast("Voce nao tem a Pistola de Laser.", 1.5f);
+        ui::avisar("Você não tem a pistola.", ui::TipoAviso::Aviso);
         return false;
     }
     if (weapon_level() >= kWeaponMaxLevel) {
-        set_toast("Pistola de Laser ja esta no Mk III (nivel maximo).", 1.5f);
+        ui::avisar("A pistola já está no Mk III.");
         return false;
     }
 
@@ -731,26 +728,24 @@ bool try_upgrade_weapon(int aim_x, int aim_y, bool has_aim) {
         }
     }
     if (!shop) {
-        set_toast("Chegue perto de uma Oficina construida para aprimorar a arma.", 2.0f);
+        ui::avisar("Chegue perto de uma Oficina.", ui::TipoAviso::Aviso);
         return false;
     }
     if (shop->status == ModuleStatus::Damaged) {
-        add_alert("Oficina danificada - repare antes de aprimorar a arma!", 1.0f, 0.4f, 0.2f);
+        ui::avisar("Oficina danificada. Repare antes.", ui::TipoAviso::Aviso);
         return false;
     }
 
     int to_level = weapon_level() + 1;
     CraftCost cost = get_weapon_upgrade_cost(to_level);
     if (!can_afford(cost)) {
-        add_alert("Recursos insuficientes pro upgrade da arma! (" + module_cost_string(cost) + ")",
-                  1.0f, 0.3f, 0.3f);
+        ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
         return false;
     }
 
     spend_cost(cost);
     if (!weapon_level_up()) return false;   // nao deveria acontecer (guarda acima), mas nao gasta em vao
-    add_alert(std::string("Pistola de Laser aprimorada: ") + weapon_level_name() + "!", 0.4f, 0.95f, 1.0f);
-    show_unlock_popup("Arma aprimorada!", std::string("Nucleo Laser ") + weapon_level_name());
+    ui::avisar(std::string("Pistola aprimorada: ") + weapon_level_name() + ".");
     if (g_world) spawn_block_particles(Block::Crystal, tile_center(shop->x), tile_center(shop->y), g_world->h);
     return true;
 }
@@ -762,19 +757,19 @@ bool try_upgrade_weapon(int aim_x, int aim_y, bool has_aim) {
 // e bloqueado antes de gastar recurso a toa.
 bool try_craft_laser_pistol() {
     if (g_inventory[(int)Block::LaserPistol] > 0) {
-        set_toast("Voce ja possui uma Pistola de Laser.", 1.5f);
+        ui::avisar("Você já tem a pistola.");
         return false;
     }
 
     CraftCost cost = get_weapon_cost();
     if (!can_afford(cost)) {
-        add_alert("Recursos insuficientes para fabricar a pistola! (" + module_cost_string(cost) + ")", 1.0f, 0.3f, 0.3f);
+        ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
         return false;
     }
 
     spend_cost(cost);
     g_inventory[(int)Block::LaserPistol] = 1;
-    add_alert("Pistola de Laser fabricada!", 0.3f, 1.0f, 0.5f);
+    ui::avisar("Pistola de laser pronta.");
     if (g_world) {
         spawn_block_particles(Block::Metal, g_player.pos.x, g_player.pos.y, g_world->h);
     }
@@ -912,23 +907,6 @@ void update_modules(World& world, float dt) {
 
     update_shooting_stars(dt, day_phase);
 
-    // Update alerts timer
-    for (auto it = g_alerts.begin(); it != g_alerts.end();) {
-        it->time_remaining -= dt;
-        if (it->time_remaining <= 0.0f) {
-            it = g_alerts.erase(it);
-        } else {
-            ++it;
-        }
-    }
-
-    // Update alert cooldowns
-    for (auto& pair : g_alert_cooldowns) {
-        if (pair.second > 0.0f) {
-            pair.second -= dt;
-        }
-    }
-
     // ========== PROCESS CONSTRUCTION QUEUE ==========
     for (auto& job : g_construction_queue) {
         if (!job.active) continue;
@@ -964,13 +942,13 @@ void update_modules(World& world, float dt) {
                 // exatamente o numero que passa a aparecer no BALANCO do menu de construcao.
                 std::string gain;
                 char g1[48];
-                if (stats.energy_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.0f Energia/min", stats.energy_production); gain = g1; }
-                else if (stats.oxygen_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.1f O2/min", stats.oxygen_production); gain = g1; }
-                else if (stats.water_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.1f Agua/min", stats.water_production); gain = g1; }
-                else if (stats.food_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.1f Comida/min", stats.food_production); gain = g1; }
-                else if (stats.integrity_bonus > 0.0f) { snprintf(g1, sizeof(g1), "+%.0f Reparo/min", stats.integrity_bonus); gain = g1; }
-                else gain = "acelera a terraformacao";
-                add_alert(std::string(stats.name) + " ativo: " + gain, 0.3f, 1.0f, 0.5f, 6.0f);
+                if (stats.energy_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.0f de energia/min", stats.energy_production); gain = g1; }
+                else if (stats.oxygen_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.1f de oxigênio/min", stats.oxygen_production); gain = g1; }
+                else if (stats.water_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.1f de água/min", stats.water_production); gain = g1; }
+                else if (stats.food_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.1f de comida/min", stats.food_production); gain = g1; }
+                else if (stats.integrity_bonus > 0.0f) { snprintf(g1, sizeof(g1), "+%.0f de reparo/min", stats.integrity_bonus); gain = g1; }
+                else gain = "acelera a terraformação";
+                ui::avisar(std::string(ui::nome_do_modulo(job.module_type)) + " funcionando. " + gain + ".");
                 // A obra terminou: tira o marcador que o menu de construcao deixou no mapa, senao o
                 // minimapa acumularia um waypoint por modulo construido.
                 if (job.slot_index >= 0 && job.slot_index < (int)g_build_slots.size()) {
@@ -979,7 +957,7 @@ void update_modules(World& world, float dt) {
                 }
             }
         } else {
-            add_alert("Construcao parada - Sem energia!", 1.0f, 0.5f, 0.2f);
+            ui::avisar("Obra parada: falta energia.", ui::TipoAviso::Aviso);
         }
     }
 
@@ -1084,7 +1062,7 @@ void update_modules(World& world, float dt) {
             float water_produced = (float)water_count * water_rate * (0.5f + 0.5f * temp_bonus) * dt;
             g_base_water = std::clamp(g_base_water + water_produced, 0.0f, kBaseWaterMax);
         } else {
-            add_alert("Purificador parado - Sem energia!", 1.0f, 0.5f, 0.2f);
+            ui::avisar("Extrator de água parado: falta energia.", ui::TipoAviso::Aviso);
         }
     }
 
@@ -1100,7 +1078,7 @@ void update_modules(World& world, float dt) {
             g_base_oxygen = std::clamp(g_base_oxygen + o2_produced, 0.0f, kBaseOxygenMax);
             g_atmosphere = std::clamp(g_atmosphere + o2_produced * 0.1f, 0.0f, 100.0f);
         } else {
-            add_alert("Gerador O2 parado - Sem energia!", 1.0f, 0.5f, 0.2f);
+            ui::avisar("Gerador de oxigênio parado: falta energia.", ui::TipoAviso::Aviso);
         }
     }
 
@@ -1118,7 +1096,7 @@ void update_modules(World& world, float dt) {
         float food_rate = 1.0f / 60.0f;  // Per second
 
         if (g_base_water <= 0.0f) {
-            add_alert("Estufa parada - Sem agua!", 0.2f, 0.6f, 1.0f);
+            ui::avisar("Estufa parada: falta água.", ui::TipoAviso::Aviso);
         } else if (g_base_energy >= e_cost && g_base_water >= w_cost) {
             g_base_energy -= e_cost;
             g_base_water -= w_cost;
@@ -1127,7 +1105,7 @@ void update_modules(World& world, float dt) {
             g_base_oxygen = std::clamp(g_base_oxygen + food_produced * 0.2f, 0.0f, kBaseOxygenMax);
             g_greenhouse_output = (float)greenhouse_count;
         } else {
-            add_alert("Estufa parada - Sem energia!", 1.0f, 0.5f, 0.2f);
+            ui::avisar("Estufa parada: falta energia.", ui::TipoAviso::Aviso);
         }
     }
 
@@ -1152,7 +1130,7 @@ void update_modules(World& world, float dt) {
                 }
             }
         } else {
-            add_alert("Oficina parada - Sem energia!", 1.0f, 0.5f, 0.2f);
+            ui::avisar("Oficina parada: falta energia.", ui::TipoAviso::Aviso);
         }
     }
 
@@ -1176,7 +1154,7 @@ void update_modules(World& world, float dt) {
 
             g_atmosphere = std::clamp(g_atmosphere + co2_produce * 0.5f, 0.0f, 100.0f);
         } else {
-            add_alert("Fabrica CO2 parada - Sem energia!", 1.0f, 0.5f, 0.2f);
+            ui::avisar("Fábrica de CO₂ parada: falta energia.", ui::TipoAviso::Aviso);
         }
     }
 
@@ -1216,7 +1194,7 @@ void update_modules(World& world, float dt) {
                     melt_ice_around(world, m.x, m.y, 8);
                 }
             } else {
-                add_alert("Terraformador parado - Recursos!", 0.8f, 0.3f, 0.8f);
+                ui::avisar("Terraformador parado: faltam recursos.", ui::TipoAviso::Aviso);
             }
         }
     }
@@ -1269,27 +1247,22 @@ void update_modules(World& world, float dt) {
                 g_base_energy -= energy_cost;
             }
         }
-
-        // Can't recharge if base O2 too low!
-        if (g_base_oxygen < 10.0f && g_player_oxygen < 50.0f) {
-            add_alert("Oxigenio da base muito baixo!", 1.0f, 0.3f, 0.3f);
-        }
     }
 
     // ========== FAILURE CONSEQUENCES ==========
 
     // Oxygen = 0 -> Can't recharge player
     if (g_base_oxygen <= 0.0f) {
-        add_alert("O2 ZERADO - Nao pode recarregar!", 1.0f, 0.2f, 0.2f);
+        ui::avisar("A base ficou sem oxigênio.", ui::TipoAviso::Critico);
     } else if (g_base_oxygen < 20.0f) {
-        add_alert("O2 BAIXO", 1.0f, 0.6f, 0.2f);
+        ui::avisar("Pouco oxigênio na base.", ui::TipoAviso::Aviso);
     }
 
     // Energy = 0 -> Modules shut down
     if (g_base_energy <= 0.0f) {
-        add_alert("ENERGIA CRITICA - Modulos desligados!", 1.0f, 0.8f, 0.2f);
+        ui::avisar("Sem energia. Módulos desligados.", ui::TipoAviso::Critico);
     } else if (g_base_energy < 20.0f) {
-        add_alert("Energia baixa", 1.0f, 0.8f, 0.4f);
+        ui::avisar("Pouca energia na base.", ui::TipoAviso::Aviso);
     }
 
     // Check for damaged modules
@@ -1298,12 +1271,12 @@ void update_modules(World& world, float dt) {
         if (m.status == ModuleStatus::Damaged) damaged_count++;
     }
     if (damaged_count > 0) {
-        add_alert("Modulos danificados: " + std::to_string(damaged_count) + " - Construa Oficina!", 1.0f, 0.5f, 0.2f);
+        ui::avisar((damaged_count == 1 ? std::string("1 módulo danificado.") : std::to_string(damaged_count) + " módulos danificados.") + " Construa uma Oficina.", ui::TipoAviso::Aviso);
     }
 
     // Integrity = 0 -> Base collapse (severe damage)
     if (g_base_integrity <= 0.0f) {
-        add_alert("BASE EM COLAPSO!", 1.0f, 0.0f, 0.0f);
+        ui::avisar("A base está caindo.", ui::TipoAviso::Critico);
         // Leak resources rapidly
         g_base_oxygen = std::max(0.0f, g_base_oxygen - 5.0f * dt);
         g_base_water = std::max(0.0f, g_base_water - 3.0f * dt);
@@ -1312,7 +1285,7 @@ void update_modules(World& world, float dt) {
             g_player.hp = std::max(0, g_player.hp - 1);
         }
     } else if (g_base_integrity < 30.0f) {
-        add_alert("Integridade critica - Construa Oficina!", 1.0f, 0.5f, 0.3f);
+        ui::avisar("Base avariada. Construa uma Oficina.", ui::TipoAviso::Aviso);
     }
 
     // ========== NATURAL PROCESSES ==========
