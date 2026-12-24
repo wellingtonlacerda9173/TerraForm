@@ -285,9 +285,8 @@ void generate_base(World& world) {
     // === PLATAFORMA CIRCULAR DA BASE (3D) ===
     // NAO e' mais "um domo geodesico decorativo sem colisao". O exterior da base sao volumes
     // SOLIDOS de Block::BaseShell estampados por base_exterior_stamp() logo abaixo, desenhados
-    // por render_base_exterior()/draw_drum() (base_exterior.cpp) - render_geodesic_dome() nao e'
-    // chamada por ninguem. A pista existe como piso: os tambores tem parede de verdade e vaos
-    // reais, entao o jogador NAO anda livremente por baixo deles em qualquer direcao.
+    // por base_exterior_draw() (base_exterior.cpp). A pista existe como piso: os tambores tem parede
+    // de verdade e vaos reais, entao o jogador NAO anda livremente por baixo deles.
     static constexpr float kPadRadius = 20.0f;
 
     // Levantar 1 unidade de heightmap (=> 0.25 no mundo) para dar volume na borda.

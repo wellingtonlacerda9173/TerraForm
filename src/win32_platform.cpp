@@ -14,7 +14,7 @@
 #include "save_load.h"
 #include "ui/menu_state.h"
 #include "ui/ui_canvas.h"
-#include "scene_effects.h"
+#include "gfx/gfx.h"
 #include "camera.h"
 #include "prop_meshes.h"
 #include "version.h"
@@ -152,7 +152,6 @@ void apply_game_settings() {
     g_lighting.enabled = g_settings.lighting_enabled;
     g_lighting.shadows_enabled = g_settings.lighting_shadows_enabled;
     g_lighting.bloom_intensity = g_settings.lighting_bloom_intensity;
-    g_lighting.bloom_enabled = (g_lighting.bloom_intensity > 0.0f);
     g_lighting.vignette_intensity = g_settings.lighting_vignette_intensity;
     apply_audio_settings(g_settings.music_volume, g_settings.music_enabled,
                           g_settings.sfx_volume, g_settings.sfx_enabled);
@@ -191,7 +190,7 @@ void unload_game_systems() {
     prop_meshes_shutdown();
     ui::descarregar_fundo();
     ui::descarregar();
-    shutdown_scene_effects();
+    gfx::shutdown();
     shutdown_game_audio();
     CloseWindow();
 }

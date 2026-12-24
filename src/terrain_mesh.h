@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gfx/gfx.h"
+
 // ============= Terreno distante: cache de malha (GPU) por chunk =============
 // Motivacao (pedido do jogador: "o jogo esta ficando complexo e pesado, lide com isso"):
 // medido ao vivo com um contador de debug, o loop de terreno de render_world() (main.cpp)
@@ -24,7 +26,7 @@ constexpr int kTerrainChunkTiles = 16;
 
 // Verdade se o tile pertence a um chunk "longe" (coberto pela malha cacheada) em vez de
 // "perto" (modo imediato, desenhado por render_world() em main.cpp). Esta e' a UNICA fonte
-// da verdade pra essa fronteira - main.cpp (loop de terreno) e terrain_mesh_render_far()
+// da verdade pra essa fronteira - main.cpp (loop de terreno) e terrain_mesh_update()
 // (abaixo) chamam esta mesma funcao, garantindo que cada tile caia em exatamente um dos 2
 // caminhos. Usar criterios diferentes nos 2 lados (ex.: distancia por tile de um lado,
 // distancia por centro de chunk do outro) fazia alguns tiles perto da fronteira serem
@@ -36,16 +38,15 @@ bool terrain_mesh_tile_is_far(int tile_x, int tile_z, int player_tile_x, int pla
 // internamente - ver world.h). Barato (so' marca 1 flag) - seguro de chamar com frequencia.
 void terrain_mesh_mark_dirty(int tile_x, int tile_y);
 
-// Desenha os chunks visiveis fora de near_radius e dentro de far_radius (reconstruindo os
-// sujos/obsoletos, limitado a poucos por frame pra nao gerar soluco). Requer que o atlas de
-// textura ja esteja ligado (rlSetTexture(g_tex_atlas), mesmo estado que render_world() ja
-// deixa antes do loop de terreno) - so funciona com use_textures=true (sem textura nao vale
-// a pena cachear, o fallback sem atlas so' e usado quando a textura falha ao carregar).
-// Retorna quantos chunks foram desenhados neste frame (usado pelo overlay de diagnostico).
-int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radius, int far_radius);
+// Escolhe os chunks visiveis fora de near_radius e dentro de far_radius e reconstroi os sujos ou
+// obsoletos (poucos por quadro, para nao gerar soluco). Uma vez por quadro, antes dos passes. Devolve
+// quantos chunks a camera ve, para o F3.
+int terrain_mesh_update(int player_tile_x, int player_tile_z, int near_radius, int far_radius);
+
+void terrain_mesh_draw(gfx::Pass pass);
 
 // Quantos chunks visiveis ficaram para os proximos quadros na ultima chamada de
-// terrain_mesh_render_far(). Zero = o terreno na tela esta completo.
+// terrain_mesh_update(). Zero = o terreno na tela esta completo.
 int terrain_mesh_pending();
 
 // Reconstrucoes permitidas por quadro. Zero devolve o padrao do jogo; o modo de verificacao sobe o
@@ -53,6 +54,6 @@ int terrain_mesh_pending();
 void terrain_mesh_set_rebuild_budget(int per_frame);
 
 // Descarta todas as malhas em cache (chamar antes de fechar o jogo, ou se precisar forcar
-// reconstrucao total). terrain_mesh_render_far ja detecta sozinho quando g_world foi trocado
+// reconstrucao total). terrain_mesh_update ja detecta sozinho quando g_world foi trocado
 // (Novo Jogo/Carregar) e reconstroi tudo automaticamente - isso aqui e so' pra shutdown.
 void terrain_mesh_shutdown();

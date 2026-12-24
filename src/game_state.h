@@ -103,7 +103,9 @@ struct GameSettings {
     bool camera_shake = true;
     bool hud_always_visible = false;
     int subtitles = 1;                // 0 desligadas, 1 normais, 2 grandes
-    int graphics_quality = 1;         // 0 baixa, 1 media, 2 alta
+    // 0 baixa, 1 media, 2 alta: resolucao interna da cena (render_options, main.cpp). g_render_quality e'
+    // outra coisa: o alcance de visao, que o jogo ajusta sozinho pela velocidade da maquina.
+    int graphics_quality = 1;
     bool fullscreen = true;
     bool vsync = true;
 };

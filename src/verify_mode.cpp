@@ -3,6 +3,7 @@
 #include "app_options.h"
 #include "game_clock.h"
 #include "game_state.h"
+#include "gfx/gfx.h"
 #include "input.h"
 #include "raylib_platform.h"
 #include "save_load.h"
@@ -95,6 +96,7 @@ struct SceneResult {
     FrameStats cpu;         // simular + montar e enviar os comandos
     FrameStats total;       // idem + esperar a GPU terminar
     FrameStats refreshing;  // total, enquanto o terreno e' refeito
+    gfx::Timings gfx{};     // parcelas do motor de desenho, em media por quadro
 };
 
 // De onde vem o mundo de cada cena: copia de um mundo recem-gerado, ou o save de --load.
@@ -186,7 +188,9 @@ Timing time_frames(const VerifyScene& scene, const AppOptions& options, int fram
 void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
     terrain_mesh_set_rebuild_budget(0);
     const auto deadline = Clock::now() + std::chrono::milliseconds((int)kMeasureBudgetMs);
+    gfx::take_timings();    // descarta as do aquecimento
     const Timing steady = time_frames(scene, options, kMeasuredFrames, deadline);
+    result.gfx = gfx::take_timings();
     result.cpu = steady.cpu;
     result.total = steady.total;
     result.measured_frames = steady.frames;
@@ -263,6 +267,11 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
                  << ", \"cpu_ms\": " << json_stats(result.cpu)
                  << ", \"total_ms\": " << json_stats(result.total)
                  << ", \"total_refazendo_terreno_ms\": " << json_stats(result.refreshing);
+            char gfx_ms[160];
+            std::snprintf(gfx_ms, sizeof(gfx_ms),
+                          ", \"sombra_cpu_ms\": %.2f, \"sombra_gpu_ms\": %.2f, \"cena_gpu_ms\": %.2f, \"pos_gpu_ms\": %.2f",
+                          result.gfx.shadow_cpu, result.gfx.shadow_gpu, result.gfx.scene_gpu, result.gfx.post_gpu);
+            file << gfx_ms;
         } else {
             file << ", \"ok\": false, \"erro\": " << json_string(result.error);
         }

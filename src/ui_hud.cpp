@@ -237,7 +237,6 @@ void render_hud(int win_w, int win_h) {
     // *agora*, enquanto a projecao/view 3D de render_world() ainda esta ativa, antes de trocar
     // para a projecao 2D do HUD.
     rlDrawRenderBatchActive();
-    g_frame_fog.enabled = false; // era glDisable(GL_FOG)
     rlDisableDepthTest();
     rlMatrixMode(RL_PROJECTION);
     rlLoadIdentity();
@@ -245,98 +244,11 @@ void render_hud(int win_w, int win_h) {
     rlMatrixMode(RL_MODELVIEW);
     rlLoadIdentity();
 
-    // === VINHETA (RTX FAKE - efeito cinematico) ===
-    if (g_lighting.enabled && g_lighting.vignette_intensity > 0.0f) {
-        rlSetBlendMode(RL_BLEND_ALPHA);
-
-        // Desenhar vinheta como gradiente radial usando quads
-        float cx = win_w * 0.5f;
-        float cy = win_h * 0.5f;
-        float max_dist = std::sqrt(cx * cx + cy * cy);
-        float vignette_start = g_lighting.vignette_radius * max_dist;
-
-        // Criar overlay de vinheta com gradiente
-        int segments = 32;
-        for (int ring = 0; ring < 8; ++ring) {
-            float inner_r = vignette_start + ring * (max_dist - vignette_start) / 8.0f;
-            float outer_r = vignette_start + (ring + 1) * (max_dist - vignette_start) / 8.0f;
-            float inner_alpha = (float)ring / 8.0f * g_lighting.vignette_intensity;
-            float outer_alpha = (float)(ring + 1) / 8.0f * g_lighting.vignette_intensity;
-
-            // GL_QUAD_STRIP -> RL_QUADS: buffer o par de vertices anterior (outer,inner) e,
-            // a partir da 2a iteracao, emite o quad (prev_outer, prev_inner, cur_inner,
-            // cur_outer) na mesma ordem que a strip original produziria.
-            rlBegin(RL_QUADS);
-            float prev_ox = 0, prev_oy = 0, prev_oa = 0;
-            float prev_ix = 0, prev_iy = 0, prev_ia = 0;
-            bool have_prev = false;
-            for (int i = 0; i <= segments; ++i) {
-                float angle = (float)i / segments * 2.0f * kPi;
-                float cos_a = std::cos(angle);
-                float sin_a = std::sin(angle);
-
-                float ox = cx + outer_r * cos_a, oy = cy + outer_r * sin_a;
-                float ix = cx + inner_r * cos_a, iy = cy + inner_r * sin_a;
-
-                if (have_prev) {
-                    rlColor4f(0.0f, 0.0f, 0.0f, prev_oa); rlVertex2f(prev_ox, prev_oy);
-                    rlColor4f(0.0f, 0.0f, 0.0f, prev_ia); rlVertex2f(prev_ix, prev_iy);
-                    rlColor4f(0.0f, 0.0f, 0.0f, inner_alpha); rlVertex2f(ix, iy);
-                    rlColor4f(0.0f, 0.0f, 0.0f, outer_alpha); rlVertex2f(ox, oy);
-                }
-                prev_ox = ox; prev_oy = oy; prev_oa = outer_alpha;
-                prev_ix = ix; prev_iy = iy; prev_ia = inner_alpha;
-                have_prev = true;
-            }
-            rlEnd();
-        }
-    }
-    
     if (g_hide_hud) return;
 
-    // === DEBUG: VISUALIZAR LIGHTMAP ===
-    if (g_debug_lightmap && g_lighting.enabled) {
-        float debug_size = 150.0f;
-        float debug_x = win_w - debug_size - 10.0f;
-        float debug_y = 10.0f;
-        float cell_size = debug_size / kLightmapSize;
-        
-        // Fundo
-        rlBegin(RL_QUADS);
-        rlColor4f(0.0f, 0.0f, 0.0f, 0.8f);
-        rlVertex2f(debug_x - 5, debug_y - 5);
-        rlVertex2f(debug_x + debug_size + 5, debug_y - 5);
-        rlVertex2f(debug_x + debug_size + 5, debug_y + debug_size + 5);
-        rlVertex2f(debug_x - 5, debug_y + debug_size + 5);
-        rlEnd();
-
-        // Lightmap pixels
-        for (int z = 0; z < kLightmapSize; ++z) {
-            for (int x = 0; x < kLightmapSize; ++x) {
-                int idx = z * kLightmapSize + x;
-                float r = std::min(1.0f, g_lightmap_r[idx]);
-                float g = std::min(1.0f, g_lightmap_g[idx]);
-                float b = std::min(1.0f, g_lightmap_b[idx]);
-
-                float px = debug_x + x * cell_size;
-                float py = debug_y + z * cell_size;
-                rlBegin(RL_QUADS);
-                rlColor4f(r, g, b, 1.0f);
-                rlVertex2f(px, py);
-                rlVertex2f(px + cell_size, py);
-                rlVertex2f(px + cell_size, py + cell_size);
-                rlVertex2f(px, py + cell_size);
-                rlEnd();
-            }
-        }
-        
-        // Label
-        draw_text(debug_x, debug_y + debug_size + 10.0f, "LIGHTMAP DEBUG", 0.9f, 0.9f, 0.3f, 1.0f);
-    }
-    
     // === DEBUG: VISUALIZAR LUZES ===
     if (g_debug_lights && g_lighting.enabled) {
-        float debug_y = g_debug_lightmap ? 180.0f : 10.0f;
+        float debug_y = 10.0f;
         char buf[128];
         snprintf(buf, sizeof(buf), "Luzes ativas: %d", (int)g_lights.size());
         draw_text(win_w - 200.0f, debug_y, buf, 0.9f, 0.9f, 0.3f, 1.0f);

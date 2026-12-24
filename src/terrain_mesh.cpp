@@ -1,15 +1,16 @@
 #include "terrain_mesh.h"
 
+#include "gfx/gfx.h"
 #include "raylib_platform.h"
+#include "raymath.h"      // MatrixIdentity
 #include "math_core.h"    // Vec3, kPi, clamp01, kHeightScale
 #include "noise.h"        // lerp
 #include "blocks.h"       // Block, is_ground_like
 #include "textures.h"     // Tile, UvRect, atlas_uv, BlockTex, block_tex, block_color, g_tex_atlas
 #include "world.h"        // World, g_world, surface_block_at
-#include "render_primitives.h" // FrameFogParams, g_frame_fog
 #include "camera.h"       // GameCamera, g_camera
 #include "game_clock.h"   // game_time
-#include "lighting.h"     // LightingSettings, g_lighting, sample_lightmap, compute_depth_factor, apply_color_grading
+#include "lighting.h"     // kLavaGlow, sample_lightmap, compute_depth_factor, apply_color_grading
 #include "player_physics.h" // get_player_render_y (for compute_depth_factor's player_height param)
 
 #include <vector>
@@ -47,6 +48,11 @@ bool g_material_ready = false;
 constexpr int kMaxRebuildsPerFrame = 4;
 int g_rebuild_budget = kMaxRebuildsPerFrame;
 int g_pending_rebuilds = 0;
+
+// O que terrain_mesh_update decidiu para este quadro.
+std::vector<int> g_visible;
+int g_draw_tx = 0, g_draw_tz = 0, g_draw_near = 0, g_draw_far = 0;
+
 // Nevoa/iluminacao dependem de posicao da camera/hora do dia (mudam todo frame) - um chunk
 // distante e' reconstruido de novo depois desse tempo OU se o jogador andou o bastante perto
 // dele, pra nao "congelar" a neblina/luz no valor de quando foi construido pela ultima vez.
@@ -88,19 +94,6 @@ void ensure_chunks_for_world() {
         g_terrain_material.maps[MATERIAL_MAP_DIFFUSE].texture = atlas_tex;
         g_material_ready = true;
     }
-}
-
-void apply_baked_fog(float wx, float wy, float wz, float& r, float& g, float& b) {
-    if (!g_frame_fog.enabled) return;
-    float dx = wx - g_camera.position.x;
-    float dy = wy - g_camera.position.y;
-    float dz = wz - g_camera.position.z;
-    float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-    float span = std::max(0.0001f, g_frame_fog.end - g_frame_fog.start);
-    float factor = clamp01((g_frame_fog.end - dist) / span);
-    r = lerp(g_frame_fog.r, r, factor);
-    g = lerp(g_frame_fog.g, g, factor);
-    b = lerp(g_frame_fog.b, b, factor);
 }
 
 // Buffers de construcao (CPU), reusados a cada chunk pra nao realocar toda hora.
@@ -252,22 +245,23 @@ void bake_tile(MeshBuild& mb, int tx, int tz, float rpy) {
     // proximo de main.cpp, senao a fronteira entre malha assada e desenho imediato
     // mostraria duas artes diferentes no MESMO tile.
     UvRect uv_top = atlas_uv(tile_variant(gtex.top, tx, tz));
+    if (is_lava) {
+        const float glow = gfx::emissive_u(kLavaGlow);
+        uv_top.u0 += glow;
+        uv_top.u1 += glow;
+    }
 
     if (surface == Block::Water) {
         float water_y = base_y - 0.18f;
-        float fr = tint_r, fg = tint_g, fb = tint_b;
-        apply_baked_fog(world_x, water_y, world_z, fr, fg, fb);
         mb.push_quad({world_x - half, water_y, world_z - half}, {world_x + half, water_y, world_z - half},
                      {world_x + half, water_y, world_z + half}, {world_x - half, water_y, world_z + half},
-                     uv_top, fr, fg, fb, a);
+                     uv_top, tint_r, tint_g, tint_b, a);
     } else {
         constexpr float kTopEps = 0.01f;
         float top_y = base_y + kTopEps;
-        float fr = tint_r, fg = tint_g, fb = tint_b;
-        apply_baked_fog(world_x, top_y, world_z, fr, fg, fb);
         mb.push_quad({world_x - half, top_y, world_z - half}, {world_x + half, top_y, world_z - half},
                      {world_x + half, top_y, world_z + half}, {world_x - half, top_y, world_z + half},
-                     uv_top, fr, fg, fb, a);
+                     uv_top, tint_r, tint_g, tint_b, a);
     }
 
     // Paredes (mesma logica de render_world(): sempre fecha a lacuna entre os topos dos 2
@@ -277,8 +271,6 @@ void bake_tile(MeshBuild& mb, int tx, int tz, float rpy) {
     // numa faixa fina alias/treme com o movimento da camera ("chao piscando"). Diferencas
     // pequenas usam uma UV degenerada (1 ponto so', ver uv_flat) - cor solida sem gradiente,
     // sem lacuna nenhuma.
-    constexpr float side_shade = 0.72f;
-    constexpr float dark_shade = 0.52f;
     constexpr float kFlatWallThreshold = 1.2f;
     // PAREDE DE TILE DE LAVA = ROCHA. Mesma correcao do loop de perto (main.cpp): a lateral usava a
     // textura/tint do proprio solo, e num tile de lava em encosta isso desenhava um paredao de lava
@@ -323,38 +315,41 @@ void bake_tile(MeshBuild& mb, int tx, int tz, float rpy) {
     uv_flat.u1 = uv_flat.u0 = (uv_side.u0 + uv_side.u1) * 0.5f;
     uv_flat.v1 = uv_flat.v0 = (uv_side.v0 + uv_side.v1) * 0.5f;
 
-    auto wall_color = [&](float shade_mult, float wy0, float wy1, float& r, float& g, float& b) {
-        r = wtint_r * shade_mult; g = wtint_g * shade_mult; b = wtint_b * shade_mult;
-        apply_baked_fog(world_x, (wy0 + wy1) * 0.5f, world_z, r, g, b);
+    struct Wall { UvRect uv; float r, g, b; };
+    auto wall_towards = [&](int dx, int dz, float low) -> Wall {
+        const bool step = h_here - low <= kFlatWallThreshold;
+        if (is_lava && h_here - low <= kLavaFallMax && surface_block_at(*g_world, tx + dx, tz + dz) == Block::Lava) {
+            UvRect uv = atlas_uv(gtex.side);
+            uv.u0 = uv.u1 = (uv.u0 + uv.u1) * 0.5f + gfx::emissive_u(kLavaFallGlow);
+            uv.v0 = uv.v1 = (uv.v0 + uv.v1) * 0.5f;
+            return {uv, tint_r * 0.85f, tint_g * 0.85f, tint_b * 0.85f};
+        }
+        return {step ? uv_flat : uv_side, wtint_r, wtint_g, wtint_b};
     };
 
     if (h_e < h_here) {
-        float r, g, b; wall_color(side_shade, h_e, h_here, r, g, b);
-        const UvRect& uv = ((h_here - h_e) <= kFlatWallThreshold) ? uv_flat : uv_side;
+        const Wall wall = wall_towards(1, 0, h_e);
         mb.push_quad({world_x + half, h_e, world_z - half}, {world_x + half, h_e, world_z + half},
                      {world_x + half, h_here, world_z + half}, {world_x + half, h_here, world_z - half},
-                     uv, r, g, b, a);
+                     wall.uv, wall.r, wall.g, wall.b, a);
     }
     if (h_w < h_here) {
-        float r, g, b; wall_color(dark_shade, h_w, h_here, r, g, b);
-        const UvRect& uv = ((h_here - h_w) <= kFlatWallThreshold) ? uv_flat : uv_side;
+        const Wall wall = wall_towards(-1, 0, h_w);
         mb.push_quad({world_x - half, h_w, world_z + half}, {world_x - half, h_w, world_z - half},
                      {world_x - half, h_here, world_z - half}, {world_x - half, h_here, world_z + half},
-                     uv, r, g, b, a);
+                     wall.uv, wall.r, wall.g, wall.b, a);
     }
     if (h_s < h_here) {
-        float r, g, b; wall_color(side_shade, h_s, h_here, r, g, b);
-        const UvRect& uv = ((h_here - h_s) <= kFlatWallThreshold) ? uv_flat : uv_side;
+        const Wall wall = wall_towards(0, 1, h_s);
         mb.push_quad({world_x - half, h_s, world_z + half}, {world_x + half, h_s, world_z + half},
                      {world_x + half, h_here, world_z + half}, {world_x - half, h_here, world_z + half},
-                     uv, r, g, b, a);
+                     wall.uv, wall.r, wall.g, wall.b, a);
     }
     if (h_n < h_here) {
-        float r, g, b; wall_color(dark_shade, h_n, h_here, r, g, b);
-        const UvRect& uv = ((h_here - h_n) <= kFlatWallThreshold) ? uv_flat : uv_side;
+        const Wall wall = wall_towards(0, -1, h_n);
         mb.push_quad({world_x + half, h_n, world_z - half}, {world_x - half, h_n, world_z - half},
                      {world_x - half, h_here, world_z - half}, {world_x + half, h_here, world_z - half},
-                     uv, r, g, b, a);
+                     wall.uv, wall.r, wall.g, wall.b, a);
     }
 }
 
@@ -452,7 +447,10 @@ void terrain_mesh_mark_dirty(int tile_x, int tile_y) {
     g_chunks[chunk_index(cx, cz)].dirty = true;
 }
 
-int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radius, int far_radius) {
+int terrain_mesh_update(int player_tile_x, int player_tile_z, int near_radius, int far_radius) {
+    g_visible.clear();
+    g_draw_tx = player_tile_x; g_draw_tz = player_tile_z;
+    g_draw_near = near_radius; g_draw_far = far_radius;
     if (!g_world || g_tex_atlas == 0) return 0;
     ensure_chunks_for_world();
     if (g_chunks.empty()) return 0;
@@ -473,10 +471,6 @@ int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radiu
     struct PendingRebuild { int cx, cz; float d2; };
     static std::vector<PendingRebuild> pending;
     pending.clear();
-
-    struct VisibleChunk { int cx, cz; };
-    static std::vector<VisibleChunk> visible;
-    visible.clear();
 
     Vec3 forward = vec3_normalize(vec3_sub(g_camera.target, g_camera.position));
     Vec3 right = vec3_normalize(vec3_cross(forward, g_camera.up));
@@ -516,7 +510,7 @@ int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radiu
                     std::fabs(vec3_dot(relative, right)) > depth * tan_h + radius * pad_h ||
                     std::fabs(vec3_dot(relative, up)) > depth * tan_v + radius * pad_v) continue;
             }
-            visible.push_back({cx, cz});
+            g_visible.push_back(chunk_index(cx, cz));
             if (chunk_needs_rebuild(chunk, player_tile_x, player_tile_z)) {
                 pending.push_back({cx, cz, d2});
             }
@@ -532,19 +526,30 @@ int terrain_mesh_render_far(int player_tile_x, int player_tile_z, int near_radiu
         TerrainChunk& chunk = g_chunks[chunk_index(pending[i].cx, pending[i].cz)];
         build_chunk(chunk, pending[i].cx, pending[i].cz, player_tile_x, player_tile_z);
     }
+    return (int)g_visible.size();
+}
 
-    // Passo 2: desenhar tudo que ja tem malha pronta (inclusive as recem-reconstruidas acima).
-    int drawn = 0;
-    Matrix identity = { 1,0,0,0,  0,1,0,0,  0,0,1,0,  0,0,0,1 };
-    for (const auto& v : visible) {
-        TerrainChunk& chunk = g_chunks[chunk_index(v.cx, v.cz)];
-        if (chunk.has_mesh) {
-            DrawMesh(chunk.mesh, g_terrain_material, identity);
-            drawn++;
+void terrain_mesh_draw(gfx::Pass pass) {
+    if (pass == gfx::Pass::Transparent || g_chunks.empty() || !g_material_ready) return;
+    if (pass == gfx::Pass::Opaque) {
+        g_terrain_material.shader = gfx::mesh_shader();
+        for (int index : g_visible)
+            if (g_chunks[index].has_mesh) DrawMesh(g_chunks[index].mesh, g_terrain_material, MatrixIdentity());
+        return;
+    }
+    // A sombra de um morro atras da camera chega a tela: aqui valem todos os chunks do raio, nao so'
+    // os visiveis.
+    const int cx0 = std::max(0, (g_draw_tx - g_draw_far) / kTerrainChunkTiles);
+    const int cx1 = std::min(g_chunks_w - 1, (g_draw_tx + g_draw_far) / kTerrainChunkTiles);
+    const int cz0 = std::max(0, (g_draw_tz - g_draw_far) / kTerrainChunkTiles);
+    const int cz1 = std::min(g_chunks_h - 1, (g_draw_tz + g_draw_far) / kTerrainChunkTiles);
+    for (int cz = cz0; cz <= cz1; ++cz) {
+        for (int cx = cx0; cx <= cx1; ++cx) {
+            const TerrainChunk& chunk = g_chunks[chunk_index(cx, cz)];
+            if (!chunk.has_mesh || !gfx::visible({chunk.bounds_center.x, chunk.bounds_center.y, chunk.bounds_center.z}, chunk.bounds_radius)) continue;
+            if (terrain_mesh_tile_is_far(cx * kTerrainChunkTiles, cz * kTerrainChunkTiles, g_draw_tx, g_draw_tz, g_draw_near)) gfx::draw_shadow(chunk.mesh);
         }
     }
-
-    return drawn;
 }
 
 int terrain_mesh_pending() { return g_pending_rebuilds; }
