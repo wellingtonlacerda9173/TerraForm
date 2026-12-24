@@ -9,8 +9,7 @@
 12_cabeca_frente   0,0.16,0.26       0.75     0     6   26
 13_leque           0,0.26,-0.02      0.95   150    38   26
 14_perna           leg0_lower        0.62    70    10   26
-15_ventre          0,0.15,0.0        1.10    60   -14   27
 21_passo           0,0.16,0.0        1.75    50    14   27  crawler_passo
-22_ataque          0,0.18,0.0        1.75    45    10   27  crawler_ataque
-23_ataque_perfil   0,0.18,0.0        1.75    90     4   27  crawler_ataque
+22_ataque          0,0.27,0.05        2.10    45    10   27  crawler_ataque
+23_ataque_perfil   0,0.27,0.05        2.10    90     4   27  crawler_ataque
 31_quarenta_metros 0,0.17,0.0       12.0     40     8   27
