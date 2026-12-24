@@ -1246,7 +1246,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
 
     // Numero de dano no ponto do impacto; o mais velho sai para caber o novo.
     if (g_damage_numbers.size() >= kMaxDamageNumbers) g_damage_numbers.erase(g_damage_numbers.begin());
-    g_damage_numbers.push_back({hit.x, hit.y + 0.9f * ha.scale, hit.z, dealt, kDamageNumberLife});
+    g_damage_numbers.push_back({hit.x, hit.y + 0.45f * ha.scale, hit.z, dealt, kDamageNumberLife});
 
     // Som de impacto POR CLASSE DE PESO, com pitch do arquetipo: corpo mole da um estalo seco,
     // carapaca da um clank metalico. Antes havia um unico som de impacto de laser, igual pra tudo.

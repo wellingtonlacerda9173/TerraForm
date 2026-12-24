@@ -4,7 +4,7 @@ struct Player;
 
 // ============= Player Rendering (top-down astronaut) =============
 // Extracted verbatim from main.cpp (original lines ~758-919, interleaved between
-// render_rounded_rect() and render_cube_outline_3d() in the render_primitives cluster -
+// render_ellipse() and render_cube_outline_3d() in the render_primitives cluster -
 // same stage, split into its own file since this pair needs Player from player_physics.h
 // and draws itself out of render_primitives' render_circle()/render_ellipse()/render_quad()).
 //

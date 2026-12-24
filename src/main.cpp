@@ -156,12 +156,6 @@ UnlockProgress g_unlocks;
 // translation unit - same pattern as g_terrain_cfg/g_base_cfg etc. above.
 GameSettings g_settings;
 
-// ============= FEEDBACK VISUAL =============
-// g_screen_flash_red/green, g_hotbar_bounce(+_slot), the CollectPopup struct +
-// g_collect_popups, and the unlock-popup globals all moved to
-// game_state.h/game_state.cpp (this is the game state / feedback / onboarding
-// extraction stage).
-
 // Base location (landing site). g_base_x/g_base_y/g_show_build_menu/g_build_menu_selection
 // lost "static": spawn_player_at_base()/spawn_player_new_game() (extracted to
 // player_physics.cpp) read/write them - same pattern as g_oxygen/g_water_res/etc. in
@@ -466,9 +460,9 @@ void clear_alert_cooldowns();
 // set up the landing site on a new game) now gets it from that header too,
 // instead of its own local forward declaration.
 
-// GameState enum + g_state, the toast/screen-flash/collect-popup/unlock-popup globals,
-// the feedback functions (set_toast/show_error/show_success/add_collect_popup/
-// show_unlock_popup/bounce_hotbar_slot), the onboarding functions (show_tip/
+// GameState enum + g_state, the collect-popup globals,
+// the feedback functions (set_toast/show_error/add_collect_popup/
+// bounce_hotbar_slot), the onboarding functions (show_tip/
 // update_onboarding), and the small xorshift RNG (g_rng/rng_next_u32/rng_next_f01) all
 // moved to game_state.h/game_state.cpp (game state / feedback / onboarding extraction
 // stage).
@@ -758,7 +752,7 @@ static constexpr float kBaseIntegrityDecayRate = 0.5f;  // Per minute without wo
 // win32_platform extraction stage. It is only ever called from WinMain (also moved there),
 // so it needed no declaration anywhere else.
 
-// render_quad/render_quad_tex/render_bar/render_circle/render_ellipse/render_rounded_rect
+// render_quad/render_quad_tex/render_circle/render_ellipse
 // (2D primitives) and render_player_topdown/render_astronaut (top-down player rendering,
 // interleaved with the primitives right here in the original file) moved out as part of the
 // render_primitives/render_player extraction stage: the first group to render_primitives.h/

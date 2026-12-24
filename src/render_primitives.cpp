@@ -149,28 +149,16 @@ void render_quad_tex(float x, float y, float w, float h, Tile tile, float tint_r
     DrawTexturePro(atlas_tex, src, dst, {0.0f, 0.0f}, 0.0f, color_f(tint_r, tint_g, tint_b, a));
 }
 
-void render_bar(float x, float y, float w, float h, float pct, float r, float g, float b) {
-    render_quad(x, y, w, h, 0.0f, 0.0f, 0.0f, 0.55f);
-    render_quad(x + 2.0f, y + 2.0f, (w - 4.0f) * clamp01(pct), h - 4.0f, r, g, b, 0.92f);
-}
-
 // ============= Astronaut Rendering =============
 void render_circle(float cx, float cy, float radius, float r, float g, float b, float a, int segments) {
     // DrawCircleSector: startAngle/endAngle in degrees, segment count matches the old
-    // GL_TRIANGLE_FAN's `segments` fan slices exactly (render_rounded_rect calls this with
-    // segments=8 for its deliberately low-poly corners - preserved here).
+    // GL_TRIANGLE_FAN's `segments` fan slices exactly.
     DrawCircleSector({cx, cy}, radius, 0.0f, 360.0f, segments, color_f(r, g, b, a));
 }
 
 void render_ellipse(float cx, float cy, float rx, float ry, float r, float g, float b, float a, int segments) {
     (void)segments; // DrawEllipse has no segment-count parameter; confirmed safe (see plan).
     DrawEllipse((int)cx, (int)cy, rx, ry, color_f(r, g, b, a));
-}
-
-void render_rounded_rect(float x, float y, float w, float h, float radius, float r, float g, float b, float a) {
-    float roundness = clamp01(radius / (0.5f * std::min(w, h)));
-    Rectangle rec{x, y, w, h};
-    DrawRectangleRounded(rec, roundness, 8, color_f(r, g, b, a));
 }
 
 // ============= Renderizacao 3D (Estilo Minicraft) =============

@@ -3,7 +3,7 @@
 #include "blocks.h"        // is_module, is_solid, block_name
 #include "textures.h"      // block_color
 #include "ui/hud.h"
-#include "game_state.h"    // rng_next_f01, add_collect_popup, show_tip, show_unlock_popup, g_onboarding, OnboardingState, UnlockProgress
+#include "game_state.h"    // rng_next_f01, add_collect_popup, show_tip, g_onboarding, OnboardingState, UnlockProgress
 #include "world.h"         // World, g_world, surface_height_at
 #include "player_physics.h" // g_player
 #include "modules_building.h" // check_unlocks
