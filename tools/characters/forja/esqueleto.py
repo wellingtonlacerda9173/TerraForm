@@ -12,6 +12,7 @@ lados igual; em Y (torção) e Z (abertura) o sinal inverte entre os lados.
 
 from __future__ import annotations
 
+import re
 from typing import NamedTuple
 
 import numpy as np
@@ -19,6 +20,7 @@ import numpy as np
 from .sdf import base, unitario, vec
 
 ESPELHO = np.array([-1.0, 1.0, 1.0])
+_PAR = re.compile(r"(leg|petal|plate)(\d+)(.*)")  # numerados em pares: par = esquerda, ímpar = direita
 
 
 class Osso(NamedTuple):
@@ -42,7 +44,13 @@ def outro_lado(nome: str) -> str:
         return nome[:-2] + "_r"
     if nome.endswith("_r"):
         return nome[:-2] + "_l"
-    return nome
+    par = _PAR.fullmatch(nome)
+    return f"{par[1]}{int(par[2]) ^ 1}{par[3]}" if par else nome
+
+
+def _da_esquerda(nome: str) -> bool:
+    par = _PAR.fullmatch(nome)
+    return nome.endswith("_l") or bool(par and int(par[2]) % 2 == 0)
 
 
 class Esqueleto:
@@ -55,18 +63,18 @@ class Esqueleto:
         self.ossos.append(Osso(nome, pai, a, b, base(b - a, frente)))
 
     def espelhar(self):
-        """Cria os ossos e encaixes `_r` que faltam a partir dos `_l`."""
+        """Cria os ossos e encaixes da direita que faltam: `_r` a partir de `_l`, `leg1` a partir de `leg0`."""
         nomes = {o.nome for o in self.ossos}
         for o in list(self.ossos):
             n = outro_lado(o.nome)
-            if o.nome.endswith("_l") and n not in nomes:
+            if _da_esquerda(o.nome) and n not in nomes:
                 pai = outro_lado(o.pai) if o.pai else None
                 self.ossos.append(Osso(n, pai, o.cabeca * ESPELHO, o.cauda * ESPELHO,
                                        base((o.cauda - o.cabeca) * ESPELHO, o.R[:, 2] * ESPELHO)))
         nomes = {e.nome for e in self.encaixes}
         for e in list(self.encaixes):
             n = outro_lado(e.nome)
-            if e.nome.endswith("_l") and n not in nomes:
+            if _da_esquerda(e.nome) and n not in nomes:
                 self.encaixes.append(Encaixe(n, outro_lado(e.osso), e.pos * ESPELHO,
                                              base(e.R[:, 1] * ESPELHO, e.R[:, 2] * ESPELHO), dict(e.extras)))
 

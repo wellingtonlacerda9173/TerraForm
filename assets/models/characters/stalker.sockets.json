@@ -1,0 +1,12 @@
+{
+  "model": "stalker.glb",
+  "sockets": [
+    {"name": "socket_eye0_l", "bone": "jaw_l", "bone_index": 6, "position": [-0.03975, 0.18459, 0.06488], "rotation": [-0.477841, 0.437543, 0.646833, -0.402283]},
+    {"name": "socket_eye1_l", "bone": "jaw_l", "bone_index": 6, "position": [-0.03325, 0.1261, 0.03454], "rotation": [-0.477841, 0.437543, 0.646833, -0.402283]},
+    {"name": "socket_eye0_r", "bone": "jaw_r", "bone_index": 16, "position": [0.03975, 0.18459, 0.06488], "rotation": [0.477841, 0.437543, 0.646833, 0.402283]},
+    {"name": "socket_eye1_r", "bone": "jaw_r", "bone_index": 16, "position": [0.03325, 0.1261, 0.03454], "rotation": [0.477841, 0.437543, 0.646833, 0.402283]},
+    {"name": "socket_muzzle", "bone": "head", "bone_index": 5, "position": [0.0, 0.4, -0.005], "rotation": [0.0, 0.707107, 0.707107, 0.0]},
+    {"name": "socket_core", "bone": "spine1", "bone_index": 3, "position": [0.0, 0.18945, 0.13604], "rotation": [-0.250939, 0.0, 0.0, 0.968003], "radius": 0.1},
+    {"name": "socket_hit", "bone": "spine1", "bone_index": 3, "position": [0.0, 0.09796, 0.05028], "rotation": [-0.202408, 0.0, 0.0, 0.979301], "radius": 0.32}
+  ]
+}

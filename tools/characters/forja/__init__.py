@@ -12,6 +12,9 @@ def prioridade_baixa():
     if os.name == "nt":
         import ctypes
         abaixo_do_normal = 0x4000
+        # Sem os tipos, o identificador do processo vai truncado e o Windows recusa a troca em silêncio.
+        ctypes.windll.kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+        ctypes.windll.kernel32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
         ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), abaixo_do_normal)
     else:
         os.nice(10)

@@ -1,0 +1,18 @@
+# nome             alvo              dist  azim  elev  fov  pose
+01_frente          0,1.50,0.0        9.40     0     4   27
+02_frente_34       0,1.50,0.0        9.80    40     6   27
+03_perfil          0,1.50,-0.3      11.20    90     3   27
+04_costas_34       0,1.50,-0.3      10.60   145    12   27
+05_costas          0,1.50,0.0        9.40   180     6   27
+11_cabeca          0,2.05,1.70       3.90    38     4   27
+12_cabeca_frente   0,2.05,1.60       3.90     4     0   27
+13_cabeca_direita  0,2.05,1.70       3.90   -50     8   27
+14_ombro           0.2,2.00,0.35     4.60    72     8   27
+15_ombro_direito  -0.2,2.00,0.35     4.60   -72     8   27
+16_perna           leg2_lower        4.20    70     2   27
+17_pe              leg0_foot         2.40    40     8   27
+21_passo           0,1.45,-0.2      10.60    58     5   27  alpha_passo
+22_ataque          0,1.45,-0.1      10.60    40     5   27  alpha_ataque
+23_ataque_perfil   0,1.45,-0.3      11.20    90     3   27  alpha_ataque
+24_bocarra         0,1.85,1.90       4.20    26     0   27  alpha_ataque
+31_quarenta_metros 0,1.50,0.0       40.0     40     4   27

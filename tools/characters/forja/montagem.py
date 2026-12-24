@@ -96,6 +96,8 @@ class Casca:
     quina: float
     eps: float
     minimo: int = 0
+    minimo_tecida: int = 0
+    ilha: float = 4e-6  # m²: pedaço solto menor que isto é sobra de recorte
     ops: list = field(default_factory=list)
     pinturas: list = field(default_factory=list)
 
@@ -334,7 +336,7 @@ class Casca:
                       for p in self.pinturas]
             aparencias = [str(self._aparencia(i)[:2]) if not callable(self._aparencia(i)[1]) else f"f{i}"
                           for i in range(len(self.ops))]
-            ch2 = _sig(VERSAO_ROTULOS, ch, tintas, aparencias, alvo, custo_max)
+            ch2 = _sig(VERSAO_ROTULOS, ch, tintas, aparencias, alvo, custo_max, *([self.ilha] if self.ilha != Casca.ilha else []))
             partes.append(_com_cache(cache, f"{self.nome}-b", ch2, lambda: self._cortar_e_enxugar(V, F, alvo, custo_max)))
         for i, o in enumerate(self.ops):
             if isinstance(o, Peca) and o.grade is not None:
@@ -373,7 +375,7 @@ class Casca:
                 V[np.abs(V[:, 0]) < 1e-7, 0] = 0.0
         C = V[F].mean(axis=1).T.astype(np.float32)
         rot = [limpar_rotulos(F, self._rotular(C, s)) for s in (1, -1)]
-        fica = remover_ilhas(V, F, 4e-6)
+        fica = remover_ilhas(V, F, self.ilha)
         V, F, _ = compactar(V, F[fica])
         rot = [r[fica] for r in rot]
         junto = np.unique(rot[0] * 1_000_000 + rot[1], return_inverse=True)[1]
@@ -503,7 +505,7 @@ class Modelo:
             if nivel > 0:
                 finas = [j + 1 for j, p in enumerate(c.pinturas) if p.fina]
                 r1, r2 = (np.where(np.isin(r % 64, finas), r // 64 * 64, r) for r in (r1, r2))
-            minimo[2 * i] = round(c.minimo * escala)
+            minimo[2 * i], minimo[2 * i + 1] = round(c.minimo * escala), round(c.minimo_tecida * escala)
             grupo = np.full(len(V), 2 * i)
             grupo[F[tecida]] = 2 * i + 1
             grupos.append(grupo)

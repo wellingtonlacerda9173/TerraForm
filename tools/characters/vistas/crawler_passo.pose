@@ -1,0 +1,20 @@
+# tripé: 0, 3 e 4 no ar e à frente; 1, 2 e 5 apoiadas e atrás
+pelvis       0   0  0   0 0 0.065
+spine        2   0  2
+head        -6   0  4
+tail0       10   0  6
+tail1       12   0  8
+leg0_hip     0   0 -16
+leg0_upper  20   0  0
+leg0_lower  14   0  0
+leg3_hip     0   0  16
+leg3_upper  20   0  0
+leg3_lower  12   0  0
+leg4_hip     0   0 -14
+leg4_upper  18   0  0
+leg4_lower  12   0  0
+leg1_hip     0   0 -13
+leg2_hip     0   0  13
+leg5_hip     0   0 -13
+jaw_l        0   0 10
+jaw_r        0   0 -10
