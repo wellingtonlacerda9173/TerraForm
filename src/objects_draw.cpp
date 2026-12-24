@@ -5,6 +5,7 @@
 #include "math_core.h"
 #include "prop_meshes.h"        // ore_mesh_queue, ore_mesh_flush
 #include "render_primitives.h"
+#include "terrain_surface.h"
 #include "textures.h"
 #include "world.h"
 
@@ -105,7 +106,7 @@ Block stacked_at_height(int tx, int tz, float y) {
     if (!g_world->in_bounds(tx, tz)) return Block::Air;
     const int count = g_world->stack_height_at(tx, tz);
     if (count <= 0) return Block::Air;
-    const float base = (float)g_world->height_at(tx, tz)*kHeightScale + get_block_height(object_block_at(*g_world, tx, tz));
+    const float base = terrain_grid_y(*g_world, 2*tx, 2*tz) + get_block_height(object_block_at(*g_world, tx, tz));
     const int layer = (int)std::floor(y - base + 0.5f);
     return layer >= 0 && layer < count ? g_world->stack_block_at(tx, tz, layer) : Block::Air;
 }
@@ -177,11 +178,15 @@ void objects_collect(int center_x, int center_z, int radius) {
                     const int stack = g_world->stack_height_at(tx, tz);
                     if (!drawn_here(object) && stack <= 0) continue;
                     const int dx = tx - center_x, dz = tz - center_z, height = g_world->height_at(tx, tz);
-                    const float ground = (float)height*kHeightScale;
+                    // Bloco de água boia na superfície; o resto assenta no solo.
+                    float ground = 0.0f;
+                    if (object != Block::Water || !terrain_water_level(*g_world, (float)tx, (float)tz, ground))
+                        ground = terrain_grid_y(*g_world, 2*tx, 2*tz);
                     s_tiles.push_back({tx, tz, dx*dx + dz*dz, ground, object, stack});
                     cell.low = std::min(cell.low, ground);
                     cell.high = std::max(cell.high, ground + (float)stack + 1.5f);
                     mix(((uint64_t)(uint16_t)height << 32) | ((uint64_t)object << 16) | (uint64_t)((tz - cz*kCellTiles)*kCellTiles + tx - cx*kCellTiles));
+                    mix((uint64_t)std::llround(ground*1000.0f));
                     for (int layer = 0; layer < stack; ++layer) mix((uint64_t)g_world->stack_block_at(tx, tz, layer) + 1);
                 }
             }

@@ -3,6 +3,7 @@
 #include "math_core.h"   // clamp01, smoothstep01, kHeightScale
 #include "noise.h"
 #include "terrain_mesh.h"   // kTerrainChunkTiles
+#include "terrain_surface.h"
 #include "worldgen/generator.h"
 #include "config_types.h" // TerrainConfig, MiningConfig (types of the extern globals below)
 #include "game_state.h"  // rng_next_u32, rng_next_f01, set_toast
@@ -58,6 +59,13 @@ unsigned long long WorldIdentity::next() {
 }
 
 // O mundo em si nasce em src/worldgen/.
+// Onde nascem respingo, vapor e brasa de uma coluna: no solo ou, se ela tem água, na superfície.
+static float fx_height(const World& world, int x, int z) {
+    const float soil = terrain_surface_y(world, (float)x, (float)z);
+    float water = 0.0f;
+    return terrain_water_level(world, (float)x, (float)z, water) ? std::max(soil, water) : soil;
+}
+
 void World::gen() {
     init_permutation(seed);   // o ruido de noise.h ainda decide onde a vegetacao brota (terraform_step)
 
@@ -104,17 +112,6 @@ Block object_block_at(const World& world, int tx, int tz) {
     Block top = world.get(tx, tz);
     if (top != Block::Air && !is_ground_like(top)) return top;
     return Block::Air;
-}
-
-float surface_height_at(const World& world, int tx, int tz) {
-    float h = (float)world.height_at(tx, tz) * kHeightScale;
-    Block obj = object_block_at(world, tx, tz);
-    if (obj != Block::Air) h += get_block_height(obj);
-    return h;
-}
-
-float stack_top_height_at(const World& world, int tx, int tz) {
-    return surface_height_at(world, tx, tz) + (float)world.stack_height_at(tx, tz) * 1.0f;
 }
 
 Block stack_top_block_at(const World& world, int tx, int tz) {
@@ -839,7 +836,7 @@ void update_water_flow(World& world, float dt) {
                         world.set_ground(reach_x[k], reach_z[k], Block::Lava);
                         world.set(reach_x[k], reach_z[k], Block::Lava);
                         g_lava_quench.push_back({reach_x[k], reach_z[k], c.depth + 1});
-                        float sy = (float)world.height_at(reach_x[k], reach_z[k]) * kHeightScale;
+                        float sy = fx_height(world, reach_x[k], reach_z[k]);
                         spawn_water_fx((float)reach_x[k], sy, (float)reach_z[k], true);
                     }
                     g_surface_dirty = true;
@@ -872,7 +869,7 @@ void update_water_flow(World& world, float dt) {
                 (void)wlvl;   // a cota da agua nao e' mais usada: a rocha fica onde a lava estava
                 g_surface_dirty = true;
 
-                float wy = (float)world.height_at(c.x, c.z) * kHeightScale;
+                float wy = fx_height(world, c.x, c.z);
                 spawn_water_fx((float)c.x, wy, (float)c.z, true);
                 play_steam_hiss_sound();
 
@@ -963,7 +960,7 @@ void update_water_flow(World& world, float dt) {
                 if (world.get(c.x, c.z) == Block::Lava) world.set(c.x, c.z, Block::Basalt);
                 g_surface_dirty = true;
                 // Brasa apagando, SEM chiado de vapor: esfriar no ar nao e' apagar na agua.
-                spawn_lava_fx((float)c.x, (float)world.height_at(c.x, c.z) * kHeightScale, (float)c.z);
+                spawn_lava_fx((float)c.x, fx_height(world, c.x, c.z), (float)c.z);
             }
             // UMA vez por anel, nao por tile: rebuild_surface_cache e O(w*h) = 1.18M iteracoes.
             if (!ring.empty()) world.rebuild_surface_cache();
@@ -1065,7 +1062,7 @@ void update_water_flow(World& world, float dt) {
                     g_lava_spill_left--;
                     world.set_height(c.x, c.z, (int16_t)(h + 1));
                     g_surface_dirty = true;
-                    spawn_lava_fx((float)c.x, (float)(h + 1) * kHeightScale, (float)c.z);
+                    spawn_lava_fx((float)c.x, fx_height(world, c.x, c.z), (float)c.z);
                     lava_flow_enqueue(c.x, c.z, (int16_t)(h + 1), c.head, (int16_t)(c.budget - 1), true);
                     lava_acted++;
                     continue;
@@ -1083,7 +1080,7 @@ void update_water_flow(World& world, float dt) {
                 world.set_ground(c.x, c.z, Block::Lava);
                 world.set(c.x, c.z, Block::Lava);
                 g_surface_dirty = true;
-                spawn_lava_fx((float)c.x, (float)here * kHeightScale, (float)c.z);
+                spawn_lava_fx((float)c.x, fx_height(world, c.x, c.z), (float)c.z);
 
                 // Encostou em agua? Endurece na hora - a interacao vale nos dois sentidos.
                 bool near_water = false;
@@ -1164,7 +1161,7 @@ void update_water_flow(World& world, float dt) {
         processed++;
         g_water_spill_left--;
 
-        spawn_water_fx((float)c.x, (float)c.level * kHeightScale, (float)c.z, false);
+        spawn_water_fx((float)c.x, fx_height(world, c.x, c.z), (float)c.z, false);
         // Encheu encostando em lava? Entao a lava vai apagar.
         lava_quench_enqueue_around(world, c.x, c.z, 0);   // lava recem-escorrida: contato novo
 

@@ -4,7 +4,8 @@
 #include "player_physics.h"   // g_player, teleport_player_to
 #include "camera.h"           // g_camera (orientacao coerente com a porta)
 #include "game_state.h"       // set_toast
-#include "math_core.h"        // kHeightScale, kPi, clamp01
+#include "math_core.h"        // kPi, clamp01
+#include "terrain_surface.h"
 #include "modules_building.h" // g_build_slots, BuildSlotInfo
 #include "session_state.h"
 
@@ -214,7 +215,7 @@ float interior_floor_y() {
     if (!g_world) return 0.0f;
     int ox, oz;
     interior_district_center(ox, oz);
-    return (float)g_world->height_at(ox, oz) * kHeightScale;
+    return terrain_surface_y(*g_world, (float)ox, (float)oz);
 }
 
 float interior_ceiling_at(float wx, float wz) {

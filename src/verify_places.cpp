@@ -3,6 +3,7 @@
 #include "math_core.h"
 #include "verify_scenes.h"   // SceneError
 #include "world.h"
+#include "terrain_surface.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,7 +33,7 @@ float distance_between(Spot a, Spot b) { return std::hypot((float)(a.x - b.x), (
 
 Spot base_center() { return {g_base_x, g_base_y}; }
 
-float surface_y(Spot spot) { return stack_top_height_at(*g_world, spot.x, spot.z); }
+float surface_y(Spot spot) { return terrain_support_y(*g_world, (float)spot.x, (float)spot.z); }
 
 Spot offset(Spot from, float heading, float distance) {
     return {from.x + (int)std::lround(std::sin(to_radians(heading)) * distance),

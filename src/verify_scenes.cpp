@@ -13,6 +13,7 @@
 #include "player_physics.h"
 #include "ui_menu.h"
 #include "player_visual.h"
+#include "terrain_surface.h"
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
 #include "verify_places.h"
 #include "world.h"
@@ -350,7 +351,7 @@ void prepare_mining() {
 }
 void mine_ahead() {
     const Spot block = nearest_loose_block();
-    aim_mouse_at({tile_center(block.x), g_world->height_at(block.x, block.z)*kHeightScale + 0.7f, tile_center(block.z)});
+    aim_mouse_at({tile_center(block.x), terrain_surface_y(*g_world, (float)block.x, (float)block.z) + 0.7f, tile_center(block.z)});
     simulate_key(KEY_E, true);
 }
 bool tool_biting() { return g_player.is_mining && g_player.mine_anim > 0.12f; }
