@@ -42,8 +42,12 @@ void play_steam_hiss_sound();
 //
 // Antes NAO existia som nenhum ao acertar criatura nem ao ser atingido por ela - o jogador so'
 // via o numero de HP mudar.
-void play_creature_hit_light_sound(float pitch);    // impacto em corpo mole (Crawler/Stalker)
-void play_creature_hit_armored_sound(float pitch);  // impacto em carapaca (Brute/Alpha)
-void play_creature_death_sound(float pitch);        // morte
-void play_creature_windup_sound(float pitch);       // telegrafe: criatura iniciando o golpe
-void play_creature_attack_hit_sound(float pitch);   // criatura ACERTOU o jogador
+// `volume` 0..1: quem chama ja' desconta a distancia.
+void play_creature_hit_light_sound(float pitch, float volume = 1.0f);    // impacto em corpo mole (Crawler/Stalker)
+void play_creature_hit_armored_sound(float pitch, float volume = 1.0f);  // impacto em carapaca (Brute/Alpha)
+void play_creature_hit_weak_sound(float pitch, float volume = 1.0f);     // impacto no ponto fraco: nucleo que trinca
+void play_creature_death_sound(float pitch, float volume = 1.0f);        // morte
+void play_creature_windup_sound(float pitch, float volume = 1.0f);       // telegrafe: criatura iniciando o golpe
+void play_creature_attack_hit_sound(float pitch, float volume = 1.0f);   // criatura ACERTOU o jogador
+void play_creature_howl_sound(float pitch, float volume = 1.0f);         // uivo do Alfa, rugido do Guardiao
+void play_creature_stomp_sound(float pitch, float volume = 1.0f);        // pata pesada, pisao, corpo que cai

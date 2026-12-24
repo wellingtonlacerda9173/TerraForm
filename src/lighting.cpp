@@ -3,6 +3,7 @@
 #include "math_core.h"          // Vec2, kPi, kHeightScale, compute_daylight, smoothstep01
 #include "noise.h"              // lerp
 #include "blocks.h"
+#include "creatures.h"          // creatures_collect_lights
 #include "terrain_surface.h"
 #include "world.h"
 #include "player_physics.h"
@@ -146,6 +147,7 @@ void collect_lights(Vec2 pos, float pos_y, bool indoors) {
         collect_interior_lights();
         return;
     }
+    creatures_collect_lights(g_lights);
     for (const Module& mod : g_modules) {
         if (mod.status != ModuleStatus::Active) continue;
         Light2D light = module_light(mod);

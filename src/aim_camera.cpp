@@ -101,16 +101,11 @@ void end_aim() {
 bool aim_camera_active() { return s_aim.active; }
 
 Vec3 aim_point() {
-    constexpr float kRange = 40.0f, kStep = 0.25f, kCreatureRadius = 0.8f;
+    constexpr float kRange = 40.0f, kStep = 0.25f;
     const Vec2 cursor = mouse_position();
     const Vec3 eye = g_camera.position;
     const Vec3 ray = get_mouse_ray_direction((int)cursor.x, (int)cursor.y, GetScreenWidth(), GetScreenHeight());
-    float reach = kRange;
-    for (const Creature& c : g_creatures) {
-        const Vec3 to = vec3_sub({c.x, c.y + 0.45f, c.z}, eye);
-        const float along = vec3_dot(to, ray);
-        if (along > 0.5f && along < reach && vec3_length(vec3_sub(to, vec3_scale(ray, along))) < kCreatureRadius) reach = along;
-    }
+    float reach = creatures_ray_distance(eye, ray, kRange);     // a mesma conta do tiro
     for (float t = kStep; g_world && t < reach; t += kStep) {
         const Vec3 p = vec3_add(eye, vec3_scale(ray, t));
         if (blocked(p, 0.0f)) reach = t;
