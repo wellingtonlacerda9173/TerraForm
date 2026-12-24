@@ -245,6 +245,71 @@ Viewpoint find_mountain_view(float wanted_heading, float tolerance) {
     return best;
 }
 
+Viewpoint find_canyon_view() {
+    const World& world = *g_world;
+    Viewpoint best;
+    float best_score = 0.0f;
+    for (int z = 40; z < world.h - 40; z += 12) {
+        for (int x = 40; x < world.w - 40; x += 12) {
+            const Spot stand = {x, z};
+            if (!is_open_ground(stand, 2) || has_lava_around(stand, 40)) continue;
+            const float here = surface_y(stand);
+            for (int i = 0; i < kHeadings; i += 2) {
+                const float heading = 360.0f * (float)i / (float)kHeadings;
+                float lowest = here, wall = 0.0f;
+                for (float distance = 6.0f; distance <= 90.0f; distance += 4.0f) {
+                    const Spot spot = offset(stand, heading, distance);
+                    if (!world.in_bounds(spot.x, spot.z)) break;
+                    const float y = surface_y(spot);
+                    lowest = std::min(lowest, y);
+                    wall = std::max(wall, y - lowest);
+                }
+                // Fundo abaixo dos pes e, do outro lado, uma parede que volta perto da altura de ca'.
+                const float score = std::min(here - lowest, wall);
+                if (score <= best_score) continue;
+                best_score = score;
+                best = {stand, heading};
+            }
+        }
+    }
+    if (best_score < 12.0f) throw SceneError("este mundo nao tem canion a vista");
+    return best;
+}
+
+Viewpoint find_crater_view() {
+    const World& world = *g_world;
+    Viewpoint best;
+    float best_depth = 0.0f;
+    for (int z = 60; z < world.h - 60; z += 8) {
+        for (int x = 60; x < world.w - 60; x += 8) {
+            const Spot center = {x, z};
+            const Block ground = world.get_ground(x, z);
+            if (ground == Block::Water || ground == Block::Lava || has_lava_around(center, 30)) continue;
+            const float floor = surface_y(center);
+            for (float radius = 14.0f; radius <= 38.0f; radius += 6.0f) {
+                float rim = 1e9f, outside = -1e9f;
+                for (int i = 0; i < kHeadings; i += 2) {
+                    const float heading = 360.0f * (float)i / (float)kHeadings;
+                    rim = std::min(rim, surface_y(offset(center, heading, radius)));
+                    outside = std::max(outside, surface_y(offset(center, heading, 1.8f * radius)));
+                }
+                const float depth = std::min(rim - floor, 2.0f * (rim - outside) + 4.0f);
+                if (depth <= best_depth) continue;
+                for (int i = 0; i < kHeadings; i += 2) {
+                    const float heading = 360.0f * (float)i / (float)kHeadings;
+                    const Spot stand = offset(center, heading, -radius - 5.0f);
+                    if (!is_open_ground(stand, 1)) continue;
+                    best_depth = depth;
+                    best = {stand, heading};
+                    break;
+                }
+            }
+        }
+    }
+    if (best_depth < 1.0f) throw SceneError("este mundo nao tem cratera a vista");
+    return best;
+}
+
 std::vector<Spot> richest_ore_outcrop() {
     constexpr int kCell = 6;
     const World& world = *g_world;

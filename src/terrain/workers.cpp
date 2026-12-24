@@ -9,7 +9,13 @@ std::unique_ptr<Result> build(const Request& request) {
     build_maps(*request.region, result->maps);
     result->far_ground = build_far_ground(*request.region);
     result->has_detail = request.detail;
-    if (request.detail) result->fine_ground = build_fine_ground(*request.region);
+    result->lava = find_lava(*request.region);
+    if (request.detail) {
+        result->fine_ground = build_fine_ground(*request.region);
+        result->water = build_water(*request.region);
+        result->outcrops = build_outcrops(*request.region);
+        result->stones = build_stones(*request.region);
+    }
     return result;
 }
 

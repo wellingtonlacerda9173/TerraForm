@@ -25,13 +25,8 @@ constexpr int kMaxTerrainUnits = 4000;
 // heightmap/erosion/biome generator) is the one method converted to an out-of-line
 // definition, declared here and defined in world.cpp — see the comment there for details;
 // its body is unchanged from the original.
-// Definido em terrain_mesh.cpp - World::set/set_ground/set_height (abaixo) chamam isso pra
-// invalidar o chunk de malha cacheada dono do tile (ver terrain_mesh.h). Declarado aqui (nao
-// incluindo terrain_mesh.h, que dependeria de World e criaria inclusao circular) - mesmo
-// padrao de declaracao solta ja usado no projeto pra evitar dependencia cruzada de headers.
-// Precisa vir ANTES de "struct World": os metodos inline abaixo chamam esta funcao livre, e
-// lookup de nome de funcao livre (sem ADL, so' recebe ints) segue a ordem normal de
-// declaracao no arquivo mesmo dentro de um corpo de metodo inline de classe.
+// Definido em src/terrain/terrain.cpp: o solo, a altura ou a pilha desta coluna mudou, e a malha em volta
+// dela tem de ser refeita. Declarado aqui, antes de World, porque os metodos abaixo chamam.
 void terrain_mesh_mark_dirty(int tile_x, int tile_y);
 void report_world_loading(const char* message, float progress);
 

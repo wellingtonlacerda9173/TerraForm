@@ -5,6 +5,7 @@
 #include "math_core.h"
 #include "prop_meshes.h"        // ore_mesh_queue, ore_mesh_flush
 #include "render_primitives.h"
+#include "terrain/terrain.h"
 #include "terrain_surface.h"
 #include "textures.h"
 #include "world.h"
@@ -50,7 +51,7 @@ gfx::ShadowCache s_shadows[kCacheSide*kCacheSide];
 
 // Movel e' colisao invisivel (quem o desenha e' base_interior.cpp) e modulo tem modelo proprio
 // (module_models.cpp).
-bool drawn_here(Block b) { return b != Block::Air && !is_invisible_collider(b) && !is_module(b); }
+bool drawn_here(Block b) { return b != Block::Air && !is_invisible_collider(b) && !is_module(b) && !terrain::draws(b); }
 
 BlockTex textures_of(Block block) {
     BlockTex tex = block_tex(block);

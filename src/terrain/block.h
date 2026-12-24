@@ -68,6 +68,10 @@ struct Ground {
 Ground build_fine_ground(const Region& region);
 Ground build_far_ground(const Region& region);
 
+// Superfície da água em triângulos soltos, no formato do solo: em coarse_y vai a fundura, negativa onde a
+// margem aflora. Vazio se não há água. Só para perto; longe quem mostra a água é o material do solo.
+std::vector<GroundVertex> build_water(const Region& region);
+
 // Pedaço do bloco nos mapas do mundo inteiro (1 texel por coluna), com as reduções em sequência. São eles
 // que dão cor e normal: por isso o solo tem a mesma cara em qualquer nível de malha.
 constexpr int kMapTexels = 32*32 + 16*16 + 8*8 + 4*4 + 2*2 + 1;
@@ -80,5 +84,12 @@ struct Maps {
 void build_maps(const Region& region, Maps& out);
 
 enum class FloorKind : uint8_t { None, LandingPad, BuildSlot, BaseFloor, Planter };
+
+// Coluna de lava, para as brasas e a fumaça.
+struct LavaPoint {
+    float x, y, z;
+    enum Kind : uint8_t { Flow, Crater, Tip } kind;     // Tip: ponta do rio, onde a lava esfria
+};
+std::vector<LavaPoint> find_lava(const Region& region);
 
 }  // namespace terrain

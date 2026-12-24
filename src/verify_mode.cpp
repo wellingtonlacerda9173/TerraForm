@@ -8,7 +8,7 @@
 #include "raylib_platform.h"
 #include "save_load.h"
 #include "session_state.h"
-#include "terrain_mesh.h"
+#include "terrain/terrain.h"
 #include "ui_hud.h"
 #include "user_paths.h"
 #include "verify_scenes.h"
@@ -53,18 +53,8 @@ constexpr int kMeasuredFrames = 120;
 constexpr double kMeasureBudgetMs = 6000.0;
 constexpr int kMinMeasuredFrames = 5;
 
-// O jogo refaz o terreno em rodizio: cada pedaco a cada 8 s, alguns por quadro. No fim do aquecimento
-// todos sao novos e os quadros acima nao pagam por isso. Estes pagam: o relogio salta para todos
-// vencerem de uma vez.
-constexpr int kTerrainRefreshFrames = 30;
-constexpr float kTerrainRefreshAge = 9.0f;
-
 // Mundo com lago, montanha, areia e vulcao todos perto da base.
 constexpr unsigned kDefaultSeed = 42;
-
-// No aquecimento nao ha ninguem olhando: reconstruir muitos pedacos de terreno por quadro troca
-// alguns quadros lentos por centenas de quadros de espera.
-constexpr int kWarmupTerrainRebuilds = 64;
 
 // Uma cena que ainda nao ficou pronta depois disto nao vai ficar (10 s de jogo).
 constexpr int kMaxWarmupSteps = 600;
@@ -92,10 +82,9 @@ struct SceneResult {
     std::string error;      // vazio = deu certo
     int warmup_steps = 0;
     int measured_frames = 0;
-    int refreshing_frames = 0;
     FrameStats cpu;         // simular + montar e enviar os comandos
     FrameStats total;       // idem + esperar a GPU terminar
-    FrameStats refreshing;  // total, enquanto o terreno e' refeito
+    FrameStats jump;        // so' em cena com percurso: quanto cada quadro difere do anterior (0 a 255)
     gfx::Timings gfx{};     // parcelas do motor de desenho, em media por quadro
 };
 
@@ -149,13 +138,12 @@ void save_screenshot(const AppOptions& options, const std::string& path) {
 }
 
 void warm_up_and_capture(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
-    terrain_mesh_set_rebuild_budget(kWarmupTerrainRebuilds);
     for (;;) {
         simulate_step(scene);
         draw_frame(options);
         ++result.warmup_steps;
 
-        const bool ready = result.warmup_steps >= scene.warmup_steps && terrain_mesh_pending() == 0 &&
+        const bool ready = result.warmup_steps >= scene.warmup_steps && terrain::stats().waiting == 0 &&
                            (!scene.ready || scene.ready());
         if (ready) save_screenshot(options, options.out_dir + scene.name + ".png");
         EndDrawing();
@@ -185,8 +173,45 @@ Timing time_frames(const VerifyScene& scene, const AppOptions& options, int fram
     return {summarize(cpu), summarize(total), (int)total.size()};
 }
 
+// Tela reduzida a blocos de 8x8 pixels, em luminancia: basta para ver o que pisca ou salta.
+std::vector<float> small_frame(const AppOptions& options) {
+    constexpr int kCell = 8;
+    unsigned char* pixels = rlReadScreenPixels(options.width, options.height);
+    const int columns = options.width / kCell, rows = options.height / kCell;
+    std::vector<float> small((size_t)columns * (size_t)rows, 0.0f);
+    for (int y = 0; y < rows * kCell; ++y) {
+        for (int x = 0; x < columns * kCell; ++x) {
+            const unsigned char* p = pixels + ((size_t)y * (size_t)options.width + (size_t)x) * 4;
+            small[(size_t)(y / kCell) * (size_t)columns + (size_t)(x / kCell)] += (0.30f * p[0] + 0.59f * p[1] + 0.11f * p[2]) / (kCell * kCell);
+        }
+    }
+    MemFree(pixels);
+    return small;
+}
+
+// Percurso da cena: compara cada quadro com o anterior. Troca de nivel ou solo que pisca aparece como um
+// quadro muito mais diferente que os vizinhos. Grava uma imagem a cada dez avos do caminho.
+void film(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
+    std::vector<double> jumps;
+    std::vector<float> previous;
+    for (int frame = 0; frame < scene.film_frames; ++frame) {
+        simulate_step(scene);
+        draw_frame(options);
+        std::vector<float> now = small_frame(options);
+        if (frame % (scene.film_frames / 10) == 0)
+            save_screenshot(options, options.out_dir + scene.name + "_" + std::to_string(frame) + ".png");
+        EndDrawing();
+        if (!previous.empty()) {
+            double sum = 0.0;
+            for (size_t i = 0; i < now.size(); ++i) sum += std::abs(now[i] - previous[i]);
+            jumps.push_back(sum / (double)now.size());
+        }
+        previous = std::move(now);
+    }
+    result.jump = summarize(jumps);
+}
+
 void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
-    terrain_mesh_set_rebuild_budget(0);
     const auto deadline = Clock::now() + std::chrono::milliseconds((int)kMeasureBudgetMs);
     gfx::take_timings();    // descarta as do aquecimento
     const Timing steady = time_frames(scene, options, kMeasuredFrames, deadline);
@@ -194,11 +219,6 @@ void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& r
     result.cpu = steady.cpu;
     result.total = steady.total;
     result.measured_frames = steady.frames;
-
-    for (float skipped = 0.0f; skipped < kTerrainRefreshAge; skipped += kStepSeconds) game_clock_advance();
-    const Timing refreshing = time_frames(scene, options, kTerrainRefreshFrames, deadline);
-    result.refreshing = refreshing.total;
-    result.refreshing_frames = refreshing.frames;
 }
 
 SceneResult run_scene(const VerifyScene& scene, const WorldSource& source, const AppOptions& options) {
@@ -217,6 +237,7 @@ SceneResult run_scene(const VerifyScene& scene, const WorldSource& source, const
         }
         scene.prepare();
         warm_up_and_capture(scene, options, result);
+        if (scene.film_frames) film(scene, options, result);
         measure(scene, options, result);
     } catch (const SceneError& error) {
         result.error = error.what();
@@ -263,10 +284,9 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
         if (result.error.empty()) {
             file << ", \"ok\": true, \"aquecimento_passos\": " << result.warmup_steps
                  << ", \"quadros_medidos\": " << result.measured_frames
-                 << ", \"quadros_refazendo_terreno\": " << result.refreshing_frames
                  << ", \"cpu_ms\": " << json_stats(result.cpu)
-                 << ", \"total_ms\": " << json_stats(result.total)
-                 << ", \"total_refazendo_terreno_ms\": " << json_stats(result.refreshing);
+                 << ", \"total_ms\": " << json_stats(result.total);
+            if (result.jump.max > 0.0) file << ", \"diferenca_entre_quadros\": " << json_stats(result.jump);
             char gfx_ms[160];
             std::snprintf(gfx_ms, sizeof(gfx_ms),
                           ", \"sombra_cpu_ms\": %.2f, \"sombra_gpu_ms\": %.2f, \"cena_gpu_ms\": %.2f, \"pos_gpu_ms\": %.2f",

@@ -3,6 +3,7 @@
 #include "gfx/gfx.h"
 
 struct World;
+enum class Block : uint8_t;
 
 // Desenho do solo do planeta. Um quadro é: update() antes dos passes e draw() em cada um.
 //
@@ -24,6 +25,9 @@ struct Look {
 void update(const World& world, Vector3 eye, const Look& look);
 void draw(gfx::Pass pass);
 void shutdown();
+
+// Minério e pedra são parte do solo: quem desenha os outros blocos pula estes.
+bool draws(Block block);
 
 // Até onde há relevo desenhado: é o que a névoa e a projeção usam.
 constexpr float kHorizon = 2200.0f;

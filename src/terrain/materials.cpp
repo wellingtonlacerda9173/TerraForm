@@ -215,6 +215,7 @@ void Program::load(const char* vertex, const char* fragment) {
     const struct { const char* name; int unit; } samplers[] = {
         {"albedoMap", kAlbedoUnit}, {"reliefMap", kReliefUnit}, {"noiseMap", kNoiseUnit}, {"waveMap", kWaveUnit},
         {"surfaceMap", kSurfaceUnit}, {"soilMapA", kSoilAUnit}, {"soilMapB", kSoilBUnit}, {"floorMap", kFloorUnit},
+        {"stoneColor", kStoneColorUnit}, {"stoneNormal", kStoneNormalUnit},
     };
     for (const auto& sampler : samplers) glUniform1i(glGetUniformLocation(shader.id, sampler.name), sampler.unit);
     glUseProgram(0);

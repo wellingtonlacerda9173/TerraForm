@@ -204,6 +204,72 @@ void prepare_high_flight() {
     reset_player_physics_runtime(true);
 }
 
+// Parede do canion: o maior desnivel em poucos metros, visto da borda oposta.
+void prepare_canyon() {
+    stage(find_canyon_view(), 16.0f, 6.0f);
+    set_time_of_day(0.42f);
+}
+
+void prepare_crater() {
+    stage(find_crater_view(), 18.0f, 7.0f);
+    set_time_of_day(0.36f);
+}
+
+// Um poco de 2 m e uma vala de 1 m cavados na planicie.
+void dig(Spot spot, int dx, int dz, int units) {
+    const int x = spot.x + dx, z = spot.z + dz;
+    g_world->set_height(x, z, (int16_t)(g_world->height_at(x, z) - units));
+}
+void prepare_dug_hole() {
+    const Spot spot = nearest_open_ground(south_of_base(60), 9);
+    stage(spot, 0.0f, 30.0f, 5.5f);
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx) dig(offset_from_player(6.0f, 0.0f), dx, dz, 8);
+    for (int dx = 2; dx <= 6; ++dx) dig(offset_from_player(6.0f, 0.0f), dx, 0, 4);
+    set_time_of_day(0.40f);
+}
+
+void prepare_lake_shore() {
+    const std::vector<Spot> lake = nearest_patch(Block::Water, 400);
+    stage(find_viewpoint(lake, {4.0f, 40.0f, 1}), 24.0f, 4.0f);
+    // Anda ate' a beira.
+    for (int step = 0; step < 60; ++step) {
+        const Spot ahead = offset_from_player(2.0f, 0.0f);
+        if (g_world->get_ground(ahead.x, ahead.z) == Block::Water) break;
+        const Spot next = offset_from_player(1.0f, 0.0f);
+        stage(next, g_player.rotation, 24.0f, 4.0f);
+    }
+    set_time_of_day(0.45f);
+}
+
+// ============= Percursos =============
+// O jogador e' levado em linha reta, a passo constante, para o quadro so' mudar pelo movimento.
+
+constexpr float kTravelStep = 0.25f;                // 15 m/s
+constexpr int kTravelFrames = 800;                  // 200 m
+
+void advance(float pos_y) {
+    const float radians = g_player.rotation * (kPi / 180.0f);
+    g_player.pos.x += std::sin(radians) * kTravelStep;
+    g_player.pos.y += std::cos(radians) * kTravelStep;
+    g_player.pos_y = pos_y;
+    g_player.vel_y = 0.0f;
+}
+
+void prepare_walk_far() {
+    stage(nearest_open_ground(south_of_base(60), 6), 25.0f, 10.0f, 6.0f);
+    set_time_of_day(0.42f);
+}
+void travel_on_foot() { advance(terrain_support_y(*g_world, g_player.pos.x, g_player.pos.y)); }
+
+void prepare_fly_far() {
+    const Spot start = south_of_base(60);
+    stage(start, heading_between(start, nearest_patch(Block::Water, 400).front()), 14.0f, 7.0f);
+    g_player.pos_y += 40.0f;
+    set_time_of_day(0.42f);
+}
+void travel_flying() { advance(g_player.pos_y); }
+
 void prepare_terraformed() {
     const std::vector<Spot> lake = nearest_patch(Block::Water, 400);
     g_temperature = 30.0f;
@@ -451,6 +517,12 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"combate",                    "criaturas atacando e o tiro da pistola no ar",          prepare_combat, shoot_first_creature, just_fired},
         {"voo_alto",                   "a base e o lago vistos de 45 m de altura",              prepare_high_flight, hold_jetpack},
         {"terraformado_dia",           "planeta terraformado: lago, grama e arvores",           prepare_terraformed},
+        {"canion",                     "parede do canion em camadas, vista da borda",           prepare_canyon},
+        {"cratera",                    "cratera inteira, vista da borda",                       prepare_crater},
+        {"buraco_cavado",              "poco e vala abertos na planicie",                       prepare_dug_hole},
+        {"margem_do_lago",             "a linha d'agua, de perto",                              prepare_lake_shore},
+        {"percurso_a_pe",              "200 m em linha reta pelo chao",                         prepare_walk_far, travel_on_foot, nullptr, 75, true, kTravelFrames},
+        {"percurso_voando",            "200 m em linha reta a 40 m de altura",                  prepare_fly_far, travel_flying, nullptr, 75, true, kTravelFrames},
         {"mapa_mundi",                 "mapa-mundi aberto (tecla M)",                           prepare_world_map, nullptr, nullptr, 3},
         {"menu_construcao",            "menu de construcao (Tab)",                              prepare_build_menu},
         {"pausa",                      "menu de pausa (ESC)",                                   prepare_pause, nullptr, nullptr, 75},

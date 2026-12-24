@@ -26,7 +26,7 @@
 #include "audio.h"
 #include "ui_hud.h"             // g_hud_pointer_over_elements / hud_elements_scroll_by (roda na barra)
 #include "lighting.h"
-#include "terrain_mesh.h"
+#include "terrain/terrain.h"
 
 #include <cstdio>
 
@@ -192,7 +192,7 @@ void unload_game_systems() {
     delete g_world;
     g_world = nullptr;
 
-    terrain_mesh_shutdown();
+    terrain::shutdown();
     prop_meshes_shutdown();
     player_visual_unload();
     ui::descarregar_fundo();

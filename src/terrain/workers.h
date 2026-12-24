@@ -1,6 +1,7 @@
 #pragma once
 
 #include "terrain/block.h"
+#include "terrain/rocks.h"
 
 #include <condition_variable>
 #include <deque>
@@ -24,8 +25,12 @@ struct Result {
     uint32_t version = 0;
     Maps maps;
     Ground far_ground;
+    std::vector<LavaPoint> lava;
     bool has_detail = false;
     Ground fine_ground;
+    std::vector<GroundVertex> water;    // daqui para baixo, só com detalhe
+    Outcrops outcrops;
+    std::vector<Stone> stones;
 };
 
 std::unique_ptr<Result> build(const Request& request);

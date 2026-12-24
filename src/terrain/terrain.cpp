@@ -2,7 +2,10 @@
 
 #include "game_clock.h"
 #include "gfx/gl.h"
+#include "raymath.h"
+#include "terrain/lava_fx.h"
 #include "terrain/materials.h"
+#include "terrain/rock_draw.h"
 #include "terrain/schedule.h"
 #include "terrain/workers.h"
 #include "world.h"
@@ -28,6 +31,9 @@ constexpr int kInFlight = 8, kInFlightLoading = 96;
 struct Cell {
     float low = 0.0f, high = 0.0f;
     int slot = -1;                          // na malha de perto
+    std::vector<LavaPoint> lava;
+    unsigned water_array = 0, water_buffer = 0;
+    int water_vertices = 0;
 };
 
 // Faixas de um desenho múltiplo, uma por nível.
@@ -57,10 +63,18 @@ private:
     void release_far_detail(Vec2 eye);
     int free_slot(Vec2 eye);
     void submit(const World& world, Vec2 eye, int limit);
-    void accept(const Result& result, Vec2 eye);
+    void accept(Result& result, Vec2 eye);
     void write_maps(int block, const Maps& maps);
     void flush_staging();
     void select(const float (&copy)[4]);
+    void draw_lava();
+    void draw_ground(const Program& program, bool shadow);
+    void draw_water(const Program& program);
+    void upload_water(Cell& cell, const std::vector<GroundVertex>& vertices);
+    void release_detail(int block);
+    template <class Draw> void each_copy(const Program& program, const Draw& draw);
+    float away_from(const Cell& cell, float x, float z) const;
+    Vec2 water_fade() const { return {0.72f*kRanges[m_quality].end[kFineLevels - 1], 0.96f*kRanges[m_quality].end[kFineLevels - 1]}; }
     int level_of(const Cell& cell, float x, float z) const;
     float detail_radius() const { return kRanges[m_look.quality].end[kFineLevels - 1] + kAhead; }
 
@@ -74,7 +88,9 @@ private:
     Vector3 m_eye{};
 
     Materials m_materials;
-    Program m_ground, m_shadow, m_plain;
+    Program m_ground, m_water, m_shadow, m_plain;
+    LavaFx m_lava_fx;
+    RockDraw m_rocks;
     bool m_loaded = false, m_textured = false;
     unsigned m_vertex_arrays[2] = {}, m_buffers[2] = {}, m_indices = 0;     // [0] perto, [1] longe
     unsigned m_maps[3] = {}, m_floor = 0;
@@ -108,7 +124,10 @@ Renderer::~Renderer() {
     glDeleteTextures(3, m_maps);
     glDeleteTextures(1, &m_floor);
     m_materials.unload();
-    for (Program* program : {&m_ground, &m_shadow, &m_plain}) program->unload();
+    m_lava_fx.unload();
+    m_rocks.unload();
+    for (Cell& cell : m_cells) upload_water(cell, {});
+    for (Program* program : {&m_ground, &m_water, &m_shadow, &m_plain}) program->unload();
 }
 
 void Renderer::create_buffers() {
@@ -157,7 +176,9 @@ void Renderer::adopt(const World& world) {
     m_identity = world.identity.number;
     m_workers.discard();
     m_schedule.reset(world.w, world.h);
+    for (Cell& cell : m_cells) upload_water(cell, {});
     m_cells.assign((size_t)m_schedule.count(), Cell{});
+    m_rocks.resize(m_schedule.count());
     m_quality = -1;
     const int width = m_schedule.columns()*kBlockTiles, height = m_schedule.rows()*kBlockTiles;
     create_maps(width, height);
@@ -178,6 +199,8 @@ void Renderer::resize_detail(int quality) {
     for (int slot = m_slots - 1; slot >= 0; --slot) m_free_slots.push_back(slot);
     for (int i = 0; i < (int)m_cells.size(); ++i) {
         m_cells[(size_t)i].slot = -1;
+        upload_water(m_cells[(size_t)i], {});
+        m_rocks.clear(i);
         m_schedule.forget_detail(i);
     }
     glBindBuffer(GL_ARRAY_BUFFER, m_buffers[0]);
@@ -191,12 +214,35 @@ void Renderer::resize_detail(int quality) {
 
 void Renderer::release_far_detail(Vec2 eye) {
     for (int i = 0; i < (int)m_cells.size(); ++i) {
-        Cell& cell = m_cells[(size_t)i];
-        if (cell.slot < 0 || m_schedule.distance(i, eye) < detail_radius() + kKeep) continue;
-        m_free_slots.push_back(cell.slot);
-        cell.slot = -1;
-        m_schedule.forget_detail(i);
+        if (m_cells[(size_t)i].slot >= 0 && m_schedule.distance(i, eye) >= detail_radius() + kKeep) release_detail(i);
     }
+}
+
+void Renderer::release_detail(int block) {
+    Cell& cell = m_cells[(size_t)block];
+    m_free_slots.push_back(cell.slot);
+    cell.slot = -1;
+    upload_water(cell, {});
+    m_rocks.clear(block);
+    m_schedule.forget_detail(block);
+}
+
+void Renderer::upload_water(Cell& cell, const std::vector<GroundVertex>& vertices) {
+    cell.water_vertices = (int)vertices.size();
+    if (vertices.empty()) {
+        if (cell.water_array) glDeleteVertexArrays(1, &cell.water_array);
+        if (cell.water_buffer) glDeleteBuffers(1, &cell.water_buffer);
+        cell.water_array = cell.water_buffer = 0;
+        return;
+    }
+    if (!cell.water_array) {
+        glGenVertexArrays(1, &cell.water_array);
+        glGenBuffers(1, &cell.water_buffer);
+        describe_vertices(cell.water_array, cell.water_buffer, 0);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, cell.water_buffer);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(vertices.size()*sizeof(GroundVertex)), vertices.data(), GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 void Renderer::submit(const World& world, Vec2 eye, int limit) {
@@ -255,16 +301,14 @@ int Renderer::free_slot(Vec2 eye) {
         int farthest = -1;
         for (int i = 0; i < (int)m_cells.size(); ++i)
             if (m_cells[(size_t)i].slot >= 0 && (farthest < 0 || m_schedule.distance(i, eye) > m_schedule.distance(farthest, eye))) farthest = i;
-        m_free_slots.push_back(m_cells[(size_t)farthest].slot);
-        m_cells[(size_t)farthest].slot = -1;
-        m_schedule.forget_detail(farthest);
+        release_detail(farthest);
     }
     const int slot = m_free_slots.back();
     m_free_slots.pop_back();
     return slot;
 }
 
-void Renderer::accept(const Result& result, Vec2 eye) {
+void Renderer::accept(Result& result, Vec2 eye) {
     write_maps(result.block, result.maps);
     Cell& cell = m_cells[(size_t)result.block];
     auto upload = [&](unsigned buffer, int place, const Ground& ground) {
@@ -279,9 +323,12 @@ void Renderer::accept(const Result& result, Vec2 eye) {
     if (result.has_detail) {
         if (cell.slot < 0) cell.slot = free_slot(eye);
         upload(m_buffers[0], cell.slot, result.fine_ground);
+        upload_water(cell, result.water);
+        m_rocks.set(result.block, result.outcrops, std::move(result.stones));
         cell.low = std::min(cell.low, result.fine_ground.low);
         cell.high = std::max(cell.high, result.fine_ground.high);
     }
+    cell.lava = std::move(result.lava);
     m_schedule.accept(result.block, result.version, result.has_detail);
     ++stats.built;
 }
@@ -295,7 +342,9 @@ void Renderer::update(const World& world, Vector3 eye, const Look& look) {
         m_plain.load("terrain_plain.vs", "terrain_plain.fs");
         m_shadow.load("terrain_shadow.vs", "shadow.fs");
         m_ground.load("terrain.vs", "terrain.fs");
-        m_textured = m_materials.load() && m_ground.ready() && m_shadow.ready();
+        m_water.load("terrain_water.vs", "terrain_water.fs");
+        m_rocks.load();
+        m_textured = m_materials.load() && m_ground.ready() && m_water.ready() && m_shadow.ready();
     }
     const Vec2 at{eye.x, eye.z};
     const bool new_world = m_identity != world.identity.number;
@@ -324,12 +373,17 @@ void Renderer::update(const World& world, Vector3 eye, const Look& look) {
     stats.waiting = m_schedule.waiting(at, detail_radius());
 }
 
-// Nível pela distância até a caixa do bloco. Sem a malha de perto na placa, serve a distante.
-int Renderer::level_of(const Cell& cell, float x, float z) const {
+// Do olho até a caixa do bloco centrado em (x, z).
+float Renderer::away_from(const Cell& cell, float x, float z) const {
     const float half = 0.5f*(float)kBlockTiles;
     const float dx = std::max(std::fabs(m_eye.x - x) - half, 0.0f), dz = std::max(std::fabs(m_eye.z - z) - half, 0.0f);
     const float dy = std::max({cell.low - m_eye.y, m_eye.y - cell.high, 0.0f});
-    const float away = std::sqrt(dx*dx + dy*dy + dz*dz);
+    return std::sqrt(dx*dx + dy*dy + dz*dz);
+}
+
+// Sem a malha de perto na placa, serve a distante.
+int Renderer::level_of(const Cell& cell, float x, float z) const {
+    const float away = away_from(cell, x, z);
     int level = 0;
     while (level < kLevels - 1 && away >= kRanges[m_quality].end[level]) ++level;
     return cell.slot < 0 ? std::max(level, kFineLevels) : level;
@@ -361,19 +415,86 @@ void Renderer::select(const float (&copy)[4]) {
     }
 }
 
+void Renderer::draw_lava() {
+    static std::vector<const std::vector<LavaPoint>*> blocks;
+    blocks.clear();
+    for (int i = 0; i < (int)m_cells.size(); ++i) {
+        const Cell& cell = m_cells[(size_t)i];
+        if (cell.lava.empty()) continue;
+        const Vector3 center{((float)(i%m_schedule.columns()) + 0.5f)*(float)kBlockTiles, cell.high, ((float)(i/m_schedule.columns()) + 0.5f)*(float)kBlockTiles};
+        if (gfx::visible(center, 60.0f)) blocks.push_back(&cell.lava);      // com folga para a fumaça
+    }
+    m_lava_fx.draw(blocks, m_eye);
+}
+
+// O mundo e, além de cada borda, a imagem dele no espelho: o planeta não acaba num precipício.
+template <class Draw>
+void Renderer::each_copy(const Program& program, const Draw& draw) {
+    const float width = (float)m_map_width, height = (float)m_map_height;
+    for (int mz = -1; mz <= 1; ++mz) {
+        for (int mx = -1; mx <= 1; ++mx) {
+            const float copy[4] = {mx ? -1.0f : 1.0f, mz ? -1.0f : 1.0f, mx > 0 ? 2.0f*width : 0.0f, mz > 0 ? 2.0f*height : 0.0f};
+            glUniform4fv(program.copy, 1, copy);
+            draw(copy);
+        }
+    }
+}
+
+void Renderer::draw_ground(const Program& program, bool shadow) {
+    glUniform1f(program.thaw, m_look.thaw);
+    each_copy(program, [&](const float (&copy)[4]) {
+        select(copy);
+        for (int level = 0; level < kLevels; ++level) {
+            Batch& batch = m_batches[level];
+            if (batch.bases.empty()) continue;
+            const IndexRange& range = m_ranges[level];
+            const int count = shadow ? range.surface_count : range.count;
+            batch.counts.assign(batch.bases.size(), count);
+            batch.offsets.assign(batch.bases.size(), (const void*)((size_t)range.first*sizeof(uint16_t)));
+            const bool last = level == kLevels - 1;
+            const float end = last ? 1e9f : kRanges[m_quality].end[level];
+            const float start = last ? 1e8f : std::max(0.70f*end, level ? kRanges[m_quality].end[level - 1] + kBlockDiagonal : 0.0f);
+            glUniform1i(program.level, level);
+            glUniform2f(program.slide, std::min(start, end - 4.0f), end);
+            glBindVertexArray(m_vertex_arrays[level < kFineLevels ? 0 : 1]);
+            glMultiDrawElementsBaseVertex(GL_TRIANGLES, batch.counts.data(), GL_UNSIGNED_SHORT, batch.offsets.data(), (GLsizei)batch.bases.size(),
+                                          batch.bases.data());
+            if (shadow) continue;
+            stats.drawn += (int)batch.bases.size();
+            stats.triangles += (int)batch.bases.size()*count/3;
+        }
+    });
+}
+
+void Renderer::draw_water(const Program& program) {
+    each_copy(program, [&](const float (&copy)[4]) {
+        for (int i = 0; i < (int)m_cells.size(); ++i) {
+            const Cell& cell = m_cells[(size_t)i];
+            if (!cell.water_vertices) continue;
+            const float x = ((float)(i%m_schedule.columns()) + 0.5f)*(float)kBlockTiles*copy[0] + copy[2];
+            const float z = ((float)(i/m_schedule.columns()) + 0.5f)*(float)kBlockTiles*copy[1] + copy[3];
+            const float rise = 0.5f*(cell.high - cell.low);
+            if (away_from(cell, x, z) > water_fade().y || !gfx::visible({x, cell.low + rise, z}, std::sqrt(512.0f + rise*rise))) continue;
+            glBindVertexArray(cell.water_array);
+            glDrawArrays(GL_TRIANGLES, 0, cell.water_vertices);
+        }
+    });
+}
+
 void Renderer::draw(gfx::Pass pass) {
-    if (m_cells.empty() || pass == gfx::Pass::Transparent) return;
-    const bool simple = gfx::mesh_shader().id == rlGetShaderIdDefault(), shadow = pass == gfx::Pass::Shadow;
-    const Program& program = simple || !m_textured ? m_plain : shadow ? m_shadow : m_ground;
-    if (!program.ready() || (shadow && &program != &m_shadow)) return;
-    if (!shadow) stats.drawn = stats.triangles = 0;
+    if (m_cells.empty()) return;
+    const bool simple = gfx::mesh_shader().id == rlGetShaderIdDefault() || !m_textured;
+    const bool shadow = pass == gfx::Pass::Shadow, water = pass == gfx::Pass::Transparent;
+    if (simple && pass != gfx::Pass::Opaque) return;
+    const Program& program = simple ? m_plain : shadow ? m_shadow : water ? m_water : m_ground;
+    if (!program.ready()) return;
+    if (pass == gfx::Pass::Opaque) stats.drawn = stats.triangles = 0;
 
     rlDrawRenderBatchActive();
     glUseProgram(program.shader.id);
     const Matrix mvp = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
     glUniformMatrix4fv(program.mvp, 1, GL_FALSE, MatrixToFloatV(mvp).v);
-    glUniform1f(program.thaw, m_look.thaw);
-    glUniform2f(program.water_fade, 0.0f, 0.001f);
+    glUniform2f(program.water_fade, water_fade().x, water_fade().y);
     if (!shadow) {
         m_materials.bind();
         const unsigned maps[] = {m_maps[0], m_maps[1], m_maps[2], m_floor};
@@ -382,39 +503,15 @@ void Renderer::draw(gfx::Pass pass) {
             glBindTexture(GL_TEXTURE_2D, maps[i]);
         }
         glActiveTexture(GL_TEXTURE0);
-        rlDisableBackfaceCulling();             // a saia é vista dos dois lados
+        rlDisableBackfaceCulling();             // a saia é vista dos dois lados, e a água também por baixo
     }
-
-    const float width = (float)m_map_width, height = (float)m_map_height;
-    for (int mz = -1; mz <= 1; ++mz) {
-        for (int mx = -1; mx <= 1; ++mx) {
-            const float copy[4] = {mx ? -1.0f : 1.0f, mz ? -1.0f : 1.0f, mx > 0 ? 2.0f*width : 0.0f, mz > 0 ? 2.0f*height : 0.0f};
-            select(copy);
-            glUniform4fv(program.copy, 1, copy);
-            for (int level = 0; level < kLevels; ++level) {
-                Batch& batch = m_batches[level];
-                if (batch.bases.empty()) continue;
-                const IndexRange& range = m_ranges[level];
-                const int count = shadow ? range.surface_count : range.count;
-                batch.counts.assign(batch.bases.size(), count);
-                batch.offsets.assign(batch.bases.size(), (const void*)((size_t)range.first*sizeof(uint16_t)));
-                const float end = level < kLevels - 1 ? kRanges[m_quality].end[level] : 1e9f;
-                const float start = level < kLevels - 1 ? std::max(0.70f*end, level ? kRanges[m_quality].end[level - 1] + kBlockDiagonal : 0.0f) : 1e8f;
-                glUniform1i(program.level, level);
-                glUniform2f(program.slide, std::min(start, end - 4.0f), end);
-                glBindVertexArray(m_vertex_arrays[level < kFineLevels ? 0 : 1]);
-                glMultiDrawElementsBaseVertex(GL_TRIANGLES, batch.counts.data(), GL_UNSIGNED_SHORT, batch.offsets.data(), (GLsizei)batch.bases.size(),
-                                              batch.bases.data());
-                if (!shadow) {
-                    stats.drawn += (int)batch.bases.size();
-                    stats.triangles += (int)batch.bases.size()*count/3;
-                }
-            }
-        }
-    }
+    if (water) draw_water(program);
+    else draw_ground(program, shadow);
+    if (!simple) m_rocks.draw(pass, m_eye, kRanges[m_quality].end[kFineLevels - 1]);
     glBindVertexArray(0);
     glUseProgram(0);
     if (!shadow) rlEnableBackfaceCulling();
+    if (water) draw_lava();
 }
 
 }  // namespace
@@ -430,6 +527,10 @@ void draw(gfx::Pass pass) {
 
 void shutdown() { s_renderer.reset(); }
 
+bool draws(Block block) {
+    return block == Block::Stone || block == Block::Coal || block == Block::Iron || block == Block::Copper || block == Block::Crystal || block == Block::Metal;
+}
+
 const Stats& stats() {
     if (s_renderer) s_last_stats = s_renderer->stats;
     return s_last_stats;
@@ -437,7 +538,7 @@ const Stats& stats() {
 
 }  // namespace terrain
 
-// Contrato com World: toda mudança de solo, altura ou pilha passa por aqui. Sem mundo na placa não faz nada.
-void terrain_mark_dirty(int tile_x, int tile_z) {
+// Contrato com World (declarada em world.h): toda mudança de solo, altura ou pilha passa por aqui.
+void terrain_mesh_mark_dirty(int tile_x, int tile_z) {
     if (terrain::s_renderer) terrain::s_renderer->mark_dirty(tile_x, tile_z);
 }

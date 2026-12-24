@@ -390,4 +390,27 @@ void build_maps(const Region& region, Maps& out) {
     reduce(out.soil_b);
 }
 
+// Pedido do jogador: fumaça só no pico do vulcão e na ponta do rio de lava. Quem diz o que é cada coluna são
+// as vizinhas: na cratera quase todo o 7x7 em volta é lava, e na ponta do rio só há lava de um lado.
+std::vector<LavaPoint> find_lava(const Region& region) {
+    const World& columns = region.columns();
+    std::vector<LavaPoint> points;
+    for (int z = kMargin; z < kMargin + kBlockTiles; ++z) {
+        for (int x = kMargin; x < kMargin + kBlockTiles; ++x) {
+            if (columns.get_ground(x, z) != Block::Lava) continue;
+            int around = 0, touching = 0;
+            for (int dz = -3; dz <= 3; ++dz) {
+                for (int dx = -3; dx <= 3; ++dx) {
+                    if ((dx == 0 && dz == 0) || columns.get_ground(x + dx, z + dz) != Block::Lava) continue;
+                    ++around;
+                    touching += std::abs(dx) <= 1 && std::abs(dz) <= 1;
+                }
+            }
+            const LavaPoint::Kind kind = around >= 40 ? LavaPoint::Crater : touching <= 1 ? LavaPoint::Tip : LavaPoint::Flow;
+            points.push_back({(float)region.world_x(x), terrain_surface_y(columns, (float)x, (float)z), (float)region.world_z(z), kind});
+        }
+    }
+    return points;
+}
+
 }  // namespace terrain
