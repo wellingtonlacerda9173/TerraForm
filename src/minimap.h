@@ -1,13 +1,7 @@
 #pragma once
 
-// ============= Minimap / World Map / Waypoints =============
-// Extracted verbatim from main.cpp (original lines ~846-1399): fog-of-war tracking,
-// waypoint management, and the two minimap renderers (corner HUD minimap + fullscreen
-// world map). All six functions lost "static": main.cpp's update_game()/render_world()
-// (out of scope for this stage) still call all of them - same pattern as g_world/g_camera
-// in earlier extraction stages. get_minimap_color() is NOT declared here on purpose - it
-// is only ever used internally by render_minimap()/render_world_map() (both moved here
-// too), so it stays file-local (static) to minimap.cpp.
+// ============= Marcadores, scanner e descoberta =============
+// O desenho mora em src/ui: map_texture (relevo), dial (mostrador) e map_screen (mapa-mundi).
 // Tick por frame do mapa: cooldown do scanner, latch da missao de exploracao e remocao automatica
 // do marcador ao chegar nele. Chamava-se update_fog_of_war ate a nevoa ser removida - o nome virou
 // mentira e o resto do trabalho ficou, entao o nome mudou junto.
@@ -15,8 +9,7 @@ void update_map_tick(float dt);
 void add_waypoint(int x, int y, const char* label = nullptr);
 void remove_nearest_waypoint(int x, int y);
 void clear_all_waypoints();
-void render_minimap(int win_w, int win_h);
-void render_world_map(int win_w, int win_h);
+void render_minimap(int win_w, int win_h);   // ui::mostrador_draw() (ui/dial.cpp), chamado pela HUD
 
 // Scanner (tecla T, main.cpp) - varre uma area ao redor do jogador por POI/minerio raro
 // e cria um waypoint apontando pro achado mais proximo. Ver comentario completo em
@@ -35,11 +28,7 @@ bool poi_ever_found();
 void poi_discovery_load(bool found);   // save/load (bloco v11)
 void reset_poi_discovery();            // novo jogo
 
-// ============= Geometria do minimapa (fonte unica) =============
-// Borda DIREITA do minimapa em pixels. Existe pelo mesmo motivo de hud_right_panel_right_x/
-// bottom_y (ui_hud.h): o minimapa passou pro canto inferior esquerdo e o texto de "Alvo:"/debug
-// ficava por cima dele. Quem precisa desviar do mapa pergunta aqui, em vez de recalcular o
-// tamanho (que e' clampado por largura/altura da janela) e divergir na primeira mudanca.
+// Borda DIREITA do mostrador em pixels: o texto de "Alvo:"/debug da HUD desvia dele.
 float minimap_right_edge_x(int win_w, int win_h);
 
 // ============= Debug de distribuicao geologica (SO' desenvolvimento) =============

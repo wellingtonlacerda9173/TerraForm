@@ -19,7 +19,9 @@ static bool g_ui_font_loaded = false;
 
 void init_font() {
     if (g_ui_font_loaded) return;
-    Font f = LoadFontEx("C:\\Windows\\Fonts\\consola.ttf", kFontSize, nullptr, 0);
+    int letras[224];
+    for (int i = 0; i < 224; ++i) letras[i] = 32 + i;   // ASCII e Latin-1
+    Font f = LoadFontEx("C:\\Windows\\Fonts\\consola.ttf", kFontSize, letras, 224);
     if (f.texture.id != 0) {
         g_ui_font = f;
         SetTextureFilter(g_ui_font.texture, TEXTURE_FILTER_BILINEAR);

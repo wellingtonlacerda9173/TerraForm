@@ -15,6 +15,8 @@
 #include "modules_building.h"
 #include "font.h"                // init_font/draw_text/estimate_text_w_px (font extraction stage)
 #include "save_load.h"           // save_game/load_game (save_load extraction stage)
+#include "ui/dial.h"
+#include "ui/map_screen.h"
 #include "minimap.h"             // fog of war, waypoints, minimap/world map render (minimap extraction stage)
 #include "render_primitives.h"   // render_quad/render_cube_3d/render_wall_3d_tex/etc. (render_primitives extraction stage)
 #include "render_player.h"       // render_player_topdown/render_astronaut (render_player extraction stage)
@@ -3130,12 +3132,13 @@ void render_world(int win_w, int win_h) {
     
     if (scene_effects_active) end_scene_effects();
     // Menu aberto nao tem HUD por baixo.
-    if (!menu_covers_screen()) render_hud(win_w, win_h);
+    const bool tela_propria = menu_covers_screen() || g_show_build_menu || g_minimap.world_map_open;
+    if (!tela_propria) render_hud(win_w, win_h);
 
     // HUD de combate (painel de ameacas + numeros de dano). Tem que vir DEPOIS de render_hud: e'
     // render_hud que troca a projecao pra ortho 2D. Chamado antes, o painel era desenhado com a
     // projecao PERSPECTIVA ainda ativa - por isso a barra de vida "nao aparecia corretamente".
-    if (!g_hide_hud && !menu_covers_screen()) render_creature_hud(win_w, win_h);
+    if (!g_hide_hud && !tela_propria) render_creature_hud(win_w, win_h);
 
     // Linha de diagnostico de desempenho: FPS real, raio de visao/paredes, paredes desenhadas
     // neste frame e a escala adaptativa de qualidade. Foi o que identificou a causa raiz do
@@ -3206,7 +3209,7 @@ void render_world(int win_w, int win_h) {
 
     // === MAPA GRANDE (sobreposicao) ===
     if (g_minimap.world_map_open) {
-        render_world_map(win_w, win_h);
+        ui::mapa_mundi_draw(win_w, win_h);
     }
 
     // Resetar clique do mouse no final do frame
@@ -3538,16 +3541,9 @@ void update_game(float dt) {
             g_prev_esc = true;  // Consumir o ESC para nao pausar
         }
         
-        // WASD para mover o mapa
-        float pan_speed = g_map_cfg.world_map_pan_speed * dt / g_minimap.world_zoom;
-        if (key_down(KEY_W) || key_down(KEY_UP)) g_minimap.world_pan_y -= pan_speed;
-        if (key_down(KEY_S) || key_down(KEY_DOWN)) g_minimap.world_pan_y += pan_speed;
-        if (key_down(KEY_A) || key_down(KEY_LEFT)) g_minimap.world_pan_x -= pan_speed;
-        if (key_down(KEY_D) || key_down(KEY_RIGHT)) g_minimap.world_pan_x += pan_speed;
-
-        // Limitar pan aos limites do mundo
-        g_minimap.world_pan_x = std::clamp(g_minimap.world_pan_x, 0.0f, (float)g_world->w);
-        g_minimap.world_pan_y = std::clamp(g_minimap.world_pan_y, 0.0f, (float)g_world->h);
+        const float dir_x = (float)(key_down(KEY_D) || key_down(KEY_RIGHT)) - (float)(key_down(KEY_A) || key_down(KEY_LEFT));
+        const float dir_y = (float)(key_down(KEY_S) || key_down(KEY_DOWN)) - (float)(key_down(KEY_W) || key_down(KEY_UP));
+        ui::mapa_mover(dir_x, dir_y, dt);
 
         // Clique para adicionar waypoint. A conversao tela->tile vive em minimap.cpp, junto do
         // desenho do mapa - ver world_map_screen_to_tile(). Antes toda a geometria era re-derivada
@@ -3749,12 +3745,7 @@ void update_game(float dt) {
     // contagem regressiva por frame; render_world() desenha enquanto > 0.
     g_physics.landing_dust_timer = std::max(0.0f, g_physics.landing_dust_timer - dt);
 
-    if (key_down(KEY_KP_ADD) || key_down(KEY_EQUAL)) {
-        g_camera.distance = std::max(g_camera.min_distance, g_camera.distance - 10.0f * dt);
-    }
-    if (key_down(KEY_KP_SUBTRACT) || key_down(KEY_MINUS)) {
-        g_camera.distance = std::min(g_camera.max_distance, g_camera.distance + 10.0f * dt);
-    }
+    ui::mostrador_teclas();
 
     g_player.anim_frame += dt;
     g_player.is_moving = vec2_length(g_player.vel) > 0.15f;

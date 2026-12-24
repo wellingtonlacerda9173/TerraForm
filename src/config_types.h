@@ -315,7 +315,6 @@ struct BaseConfig {
 };
 
 struct MapConfig {
-    float minimap_size = 188.0f;
     float minimap_zoom = 1.0f;
     float minimap_zoom_min = 0.45f;
     float minimap_zoom_max = 2.8f;
@@ -340,7 +339,6 @@ struct MapConfig {
     float world_map_zoom = 1.0f;
     float world_map_zoom_min = 1.0f;
     float world_map_zoom_max = 16.0f;
-    float world_map_pan_speed = 85.0f;
     float waypoint_pick_radius = 2.2f;
     int max_waypoints = 24;
 };
