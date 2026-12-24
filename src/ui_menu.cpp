@@ -1,5 +1,6 @@
 #include "ui_menu.h"
 
+#include "ui/hud.h"             // avisar
 #include "ui/menu_state.h"
 #include "ui/ui_canvas.h"
 
@@ -21,6 +22,8 @@
 #include <filesystem>
 
 extern float g_day_time;
+extern MiniMapRuntime g_minimap;
+extern bool g_show_build_menu;
 extern int g_base_x;
 extern int g_base_y;
 extern bool g_mouse_left_clicked;
@@ -177,7 +180,7 @@ bool carregar_mundo(int slot) {
     g_menu.mundos_aberto = false;
     g_menu.mundo_atual = slot;
     g_menu.salvo_em = g_day_time;
-    set_toast("Jogo carregado.");
+    ui::avisar("Jogo carregado.");
     return true;
 }
 
@@ -236,7 +239,7 @@ void executar(Acao acao) {
             } else {
                 respawn_player_at_base("resgate");
                 g_state = GameState::Playing;
-                set_toast("Você voltou à base.");
+                ui::avisar("Você voltou à base.");
             }
             break;
     }
@@ -386,7 +389,7 @@ void usar_mouse(Tela t) {
 }  // namespace
 }  // namespace ui
 
-bool menu_covers_screen() { return g_state != GameState::Playing; }
+bool menu_covers_screen() { return g_state != GameState::Playing || g_show_build_menu || g_minimap.world_map_open; }
 
 void menu_preview_worlds(bool novo) { ui::abrir_mundos(novo); }
 

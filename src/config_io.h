@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 #include <functional>
 #include <fstream>
 
@@ -22,6 +23,8 @@
 bool file_exists(const std::string& path);
 bool parse_json_number(const std::string& text, const char* key, float& out_value);
 bool parse_json_bool(const std::string& text, const char* key, bool& out_value);
+
+std::vector<std::string> config_dev_candidates(const char* filename);   // CWD e ate tres niveis acima
 
 // Busca os 4 caminhos candidatos relativos ("<filename>", "..\\<filename>",
 // "..\\..\\<filename>", "..\\..\\..\\<filename>"), retornando o primeiro que existir.

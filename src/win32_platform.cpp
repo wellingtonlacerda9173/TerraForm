@@ -1,3 +1,5 @@
+#include "ui/map_screen.h"
+#include "ui/map_texture.h"
 #include "win32_platform.h"
 
 #include "app_options.h"
@@ -76,10 +78,7 @@ static void process_input_events() {
         if (g_hud_pointer_over_elements) {
             hud_elements_scroll_by(wheel > 0.0f ? -1 : 1);
         } else if (g_minimap.world_map_open) {
-            float zoom_delta = wheel * 0.12f;
-            g_minimap.world_zoom += zoom_delta;
-            g_minimap.world_zoom = std::clamp(g_minimap.world_zoom,
-                g_map_cfg.world_map_zoom_min, g_map_cfg.world_map_zoom_max);
+            ui::mapa_zoom_no_cursor(wheel, GetMousePosition(), GetScreenWidth(), GetScreenHeight());
         } else {
             g_camera.distance -= wheel * 0.6f;
             g_camera.distance = std::clamp(g_camera.distance, g_camera.min_distance, g_camera.max_distance);
@@ -196,6 +195,7 @@ void unload_game_systems() {
     prop_meshes_shutdown();
     player_visual_unload();
     ui::descarregar_fundo();
+    ui::mapa_textura_descarregar();
     ui::descarregar();
     gfx::shutdown();
     shutdown_game_audio();

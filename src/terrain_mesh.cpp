@@ -1,4 +1,5 @@
 #include "terrain_mesh.h"
+#include "ui/map_texture.h"
 
 #include "gfx/gfx.h"
 #include "raylib_platform.h"
@@ -440,6 +441,7 @@ bool terrain_mesh_tile_is_far(int tile_x, int tile_z, int player_tile_x, int pla
 }
 
 void terrain_mesh_mark_dirty(int tile_x, int tile_y) {
+    ui::mapa_textura_marcar(tile_x, tile_y);
     if (g_chunks.empty() || g_chunks_world != g_world) return; // ainda nao inicializado - ok, primeiro desenho ja constroi tudo do zero
     int cx = tile_x / kTerrainChunkTiles;
     int cz = tile_y / kTerrainChunkTiles;

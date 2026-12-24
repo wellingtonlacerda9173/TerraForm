@@ -295,9 +295,6 @@ void update_phase() {
     }
 
     // Notify phase changes
-    if (old_phase != g_phase && !g_victory) {
-        set_toast(std::string("Fase: ") + phase_name(g_phase), 4.0f);
-    }
 }
 
 void melt_ice_around(World& world, int cx, int cy, int radius) {

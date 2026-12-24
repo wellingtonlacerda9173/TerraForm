@@ -171,6 +171,7 @@ struct Creature {
     // Barra de vida: aparece ao receber dano e some depois. Nao ha barra permanente sobre todo
     // bicho do mapa - poluiria a tela (pedido explicito).
     float hp_bar_timer = 0.0f;
+    int perda = 0;          // ultimo dano, para o trecho branco da barra
 };
 
 extern std::vector<Creature> g_creatures;
@@ -230,24 +231,22 @@ void reset_creature_state();
 // Save/load - mesmo par estreito de acessores que objectives.h usa pra g_current/g_ever_built.
 void creature_stats_load(int kills);
 
-// ============= HUD de combate =============
-// Barra de vida + nome do tipo + numeros de dano flutuantes. Desenhado em 2D (projeta a posicao do
-// mundo com GetWorldToScreen), entao precisa ser chamado DEPOIS do passe 3D e antes do resto do HUD.
-// So' desenha o que esta em combate: barra aparece ao mirar ou ao levar dano e some sozinha - nao ha
-// objeto de UI persistente por inimigo.
-void render_creature_hud(int win_w, int win_h);
-
-// Aponta pra criatura atualmente sob a mira (a mesma logica de acerto do tiro), ou -1. Usado pelo
-// HUD pra mostrar a barra de quem o jogador esta mirando, mesmo sem ter atirado ainda.
-int creature_under_aim();
+// ============= Para a HUD =============
+// Numeros de dano flutuantes: nascem no tiro, a HUD desenha.
+struct DamageNumber {
+    float x, y, z;
+    int amount;
+    float timer;
+};
+extern std::vector<DamageNumber> g_damage_numbers;
+constexpr float kDamageNumberLife = 0.7f;
+extern float g_laser_hit_timer;   // > 0 = o tiro acabou de acertar
 
 // ============= Feedback de dano NO JOGADOR =============
-// Antes, ser atingido produzia so' um toast e o HP caindo - o jogador nao sabia de onde vinha nem
-// tinha resposta imediata. Estes campos alimentam o indicador direcional e o pulso no HUD
-// (ui_hud.cpp). Direcao aponta DA criatura pro jogador (de onde veio o golpe).
-extern float g_player_hit_timer;    // > 0 = mostrar feedback
+// Alimentam a cunha da HUD. A direcao aponta para quem bateu.
+extern float g_player_hit_timer;    // > 0 = golpe recente
+extern int   g_player_hit_amount;   // dano do ultimo golpe: a animacao reage na mesma medida
 extern float g_player_hit_dir_x, g_player_hit_dir_z;
-extern int   g_player_hit_amount;
 
 // Abates por tipo (arquitetura pronta pra objetivos como "derrote 3 Brutes"). Indice = EnemyType.
 int creature_kills_of(EnemyType t);

@@ -27,13 +27,6 @@
 // e incluido (direta ou transitivamente) por todos esses arquivos.
 static constexpr float kDayLength = 240.0f; // segundos (era 150 - mais tempo pra ver o ceu noturno)
 
-// ---- Base alert entries (g_alerts vector stays owned by main.cpp) ----
-struct Alert {
-    std::string message;
-    float r, g, b;
-    float time_remaining;
-};
-
 // ---- Unlock progress (g_unlocks instance stays owned by main.cpp) ----
 struct UnlockProgress {
     int total_stone = 0;
@@ -69,8 +62,10 @@ struct OnboardingState {
     bool shown_return_to_base = false;
     bool shown_low_oxygen = false;
     bool shown_low_water = false;
+    bool shown_pulse = false;
     float tip_timer = 0.0f;        // Timer para mostrar dicas
     std::string current_tip = "";  // Dica atual
+    std::string tecla;             // tecla que a dica mostra
 };
 
 // ---- Accessibility settings (g_settings instance stays owned by main.cpp) ----
@@ -110,14 +105,11 @@ struct GameSettings {
     bool vsync = true;
 };
 
-// ---- Floating collect popup (g_collect_popups vector now owned by game_state.cpp) ----
+// ---- Coleta (g_collect_popups: uma linha por item, a mais nova no fim) ----
 struct CollectPopup {
-    float x, y;
     Block item = Block::Air;
-    int amount = 1;
-    std::string text;
-    float life;
-    float r, g, b;
+    int amount = 0;
+    float life = 0.0f;
 };
 
 // ============= RNG =============
@@ -141,35 +133,11 @@ enum class GameState {
 // enum and the variable live in this new translation unit.
 extern GameState g_state;
 
-// ============= Toast / feedback globals =============
-// All of these are written by the feedback functions below (now defined in
-// game_state.cpp) and also read by update/render code that stays in main.cpp, so they
-// need external linkage - same pattern as g_oxygen/g_tex_atlas in earlier extraction
-// stages (see textures.h/config_io.h).
-extern float g_toast_time;
-extern std::string g_toast;
-extern float g_screen_flash_red;    // Flash vermelho (erro/dano)
-extern float g_screen_flash_green;  // Flash verde (sucesso)
-extern float g_hotbar_bounce;       // Animacao de bounce na hotbar
+// ============= Feedback =============
 extern std::vector<CollectPopup> g_collect_popups;
-extern float g_unlock_popup_timer;
-extern std::string g_unlock_popup_text;
-extern std::string g_unlock_popup_subtitle;
 extern OnboardingState g_onboarding;
 
-// NOTE: g_hotbar_bounce_slot (the slot index that bounce_hotbar_slot() sets) is NOT
-// declared here on purpose - grep across the whole file shows it is only ever written
-// by bounce_hotbar_slot(), never read anywhere (main.cpp's hotbar rendering only reacts
-// to g_hotbar_bounce, not the slot index). Since nothing outside this subsystem touches
-// it, it stays `static` (internal) inside game_state.cpp instead of being exposed here.
-
-// ============= Feedback / onboarding functions =============
-void set_toast(const std::string& msg, float seconds = 2.0f);
-void show_error(const std::string& msg);
-void show_success(const std::string& msg);
-void add_collect_popup(float x, float y, const std::string& text, float r, float g, float b,
-                        Block item = Block::Air, int amount = 1);
-void show_unlock_popup(const std::string& title, const std::string& subtitle);
-void bounce_hotbar_slot(int slot);
-void show_tip(const std::string& tip, bool& shown_flag);
+void add_collect_popup(Block item, int amount);
+void show_tip(const char* tecla, const char* texto, bool& shown_flag);
 void update_onboarding(float dt);
+void update_collect_popups(float dt);

@@ -15,10 +15,8 @@
 // calls render_cube_outline_3d()) all call these from another translation unit now.
 void render_quad(float x, float y, float w, float h, float r, float g, float b, float a = 1.0f);
 void render_quad_tex(float x, float y, float w, float h, Tile tile, float tint_r, float tint_g, float tint_b, float a = 1.0f);
-void render_bar(float x, float y, float w, float h, float pct, float r, float g, float b);
 void render_circle(float cx, float cy, float radius, float r, float g, float b, float a, int segments = 16);
 void render_ellipse(float cx, float cy, float rx, float ry, float r, float g, float b, float a, int segments = 16);
-void render_rounded_rect(float x, float y, float w, float h, float radius, float r, float g, float b, float a);
 
 void render_cube_outline_3d(float x, float y, float z, float size, float line_width = 1.5f);
 void render_cube_3d(float x, float y, float z, float size, float r, float g, float b, float a = 1.0f, bool outline = false);
