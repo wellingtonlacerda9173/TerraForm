@@ -146,12 +146,10 @@ static void write_default_physics_config(const std::string& path) {
 "  \"fall_damage_max\": 70.0,\n"
 "  \"landing_assist_trigger_height\": 4.0,\n"
 "  \"landing_assist_safe_margin\": 1.0,\n"
-"  \"ground_snap\": 0.20,\n"
 "  \"ground_tolerance\": 0.06,\n"
 "  \"step_height\": 2.0,\n"
-"  \"step_probe_distance\": 0.54,\n"
 "  \"step_down_snap\": 0.55,\n"
-"  \"slope_limit_normal_y\": 0.70,\n"
+"  \"slope_limit_normal_y\": 0.67,\n"
 "  \"slope_slide_accel\": 7.5,\n"
 "  \"slope_uphill_speed_mult\": 0.82,\n"
 "  \"slope_downhill_speed_mult\": 1.08,\n"
@@ -215,10 +213,8 @@ static void apply_physics_config_overrides(const std::string& text, PhysicsConfi
     setf("fall_damage_max", cfg.fall_damage_max);
     setf("landing_assist_trigger_height", cfg.landing_assist_trigger_height);
     setf("landing_assist_safe_margin", cfg.landing_assist_safe_margin);
-    setf("ground_snap", cfg.ground_snap);
     setf("ground_tolerance", cfg.ground_tolerance);
     setf("step_height", cfg.step_height);
-    setf("step_probe_distance", cfg.step_probe_distance);
     setf("step_down_snap", cfg.step_down_snap);
     setf("slope_limit_normal_y", cfg.slope_limit_normal_y);
     setf("slope_slide_accel", cfg.slope_slide_accel);
@@ -298,109 +294,33 @@ static void write_default_terrain_config(const std::string& path) {
     if (!f) return;
     f <<
 "{\n"
-"  \"macro_scale\": 0.00045,\n"
-"  \"ridge_scale\": 0.0032,\n"
-"  \"valley_scale\": 0.0013,\n"
-"  \"detail_scale\": 0.0095,\n"
-"  \"warp_scale\": 0.0022,\n"
-"  \"warp_strength\": 34.0,\n"
-"  \"macro_weight\": 0.50,\n"
-"  \"ridge_weight\": 0.62,\n"
-"  \"valley_weight\": 0.64,\n"
-"  \"detail_weight\": 0.06,\n"
-"  \"plateau_level\": 0.57,\n"
-"  \"plateau_flatten\": 0.35,\n"
-"  \"min_height\": 2.0,\n"
-"  \"max_height\": 130.0,\n"
 "  \"sea_height\": 20.0,\n"
-"  \"snow_height\": 98.0,\n"
-"  \"thermal_erosion_passes\": 4,\n"
-"  \"hydraulic_erosion_passes\": 4,\n"
-"  \"smooth_passes\": 2,\n"
-"  \"erosion_strength\": 0.38,\n"
-"  \"thermal_talus\": 0.021,\n"
-"  \"temp_scale\": 0.0016,\n"
-"  \"moisture_scale\": 0.0019,\n"
-"  \"biome_blend\": 0.16,\n"
-"  \"fissure_scale\": 0.0080,\n"
-"  \"fissure_depth\": 0.060,\n"
-"  \"crater_scale\": 0.0022,\n"
-"  \"crater_depth\": 0.11,\n"
-"  \"detail_object_density\": 0.060,\n"
-"  \"river_seed_count\": 16,\n"
-"  \"volcano_seed_count\": 5\n"
+"  \"mountain_height\": 185.0,\n"
+"  \"volcano_height\": 130.0,\n"
+"  \"canyon_depth\": 76.0,\n"
+"  \"ore_coverage\": 0.005\n"
 "}\n";
 }
 
+// O arquivo de uma versao antiga traz dezenas de chaves do gerador anterior: sao ignoradas, porque
+// nenhuma das de hoje reaproveita um nome com outro sentido.
 static void apply_terrain_config_overrides(const std::string& text, TerrainConfig& cfg) {
     auto setf = [&](const char* key, float& value) {
         float parsed = 0.0f;
         if (parse_json_number(text, key, parsed)) value = parsed;
     };
-    auto seti = [&](const char* key, int& value) {
-        float parsed = 0.0f;
-        if (parse_json_number(text, key, parsed)) value = (int)std::lround(parsed);
-    };
 
-    setf("macro_scale", cfg.macro_scale);
-    setf("ridge_scale", cfg.ridge_scale);
-    setf("valley_scale", cfg.valley_scale);
-    setf("detail_scale", cfg.detail_scale);
-    setf("warp_scale", cfg.warp_scale);
-    setf("warp_strength", cfg.warp_strength);
-    setf("macro_weight", cfg.macro_weight);
-    setf("ridge_weight", cfg.ridge_weight);
-    setf("valley_weight", cfg.valley_weight);
-    setf("detail_weight", cfg.detail_weight);
-    setf("plateau_level", cfg.plateau_level);
-    setf("plateau_flatten", cfg.plateau_flatten);
-    setf("min_height", cfg.min_height);
-    setf("max_height", cfg.max_height);
     setf("sea_height", cfg.sea_height);
-    setf("snow_height", cfg.snow_height);
-    seti("thermal_erosion_passes", cfg.thermal_erosion_passes);
-    seti("hydraulic_erosion_passes", cfg.hydraulic_erosion_passes);
-    seti("smooth_passes", cfg.smooth_passes);
-    setf("erosion_strength", cfg.erosion_strength);
-    setf("thermal_talus", cfg.thermal_talus);
-    setf("temp_scale", cfg.temp_scale);
-    setf("moisture_scale", cfg.moisture_scale);
-    setf("biome_blend", cfg.biome_blend);
-    setf("fissure_scale", cfg.fissure_scale);
-    setf("fissure_depth", cfg.fissure_depth);
-    setf("crater_scale", cfg.crater_scale);
-    setf("crater_depth", cfg.crater_depth);
-    setf("detail_object_density", cfg.detail_object_density);
-    seti("river_seed_count", cfg.river_seed_count);
-    seti("volcano_seed_count", cfg.volcano_seed_count);
+    setf("mountain_height", cfg.mountain_height);
+    setf("volcano_height", cfg.volcano_height);
+    setf("canyon_depth", cfg.canyon_depth);
+    setf("ore_coverage", cfg.ore_coverage);
 
-    cfg.macro_scale = std::clamp(cfg.macro_scale, 0.0001f, 0.02f);
-    cfg.ridge_scale = std::clamp(cfg.ridge_scale, 0.0005f, 0.04f);
-    cfg.valley_scale = std::clamp(cfg.valley_scale, 0.0003f, 0.03f);
-    cfg.detail_scale = std::clamp(cfg.detail_scale, 0.002f, 0.10f);
-    cfg.warp_scale = std::clamp(cfg.warp_scale, 0.0003f, 0.03f);
-    cfg.warp_strength = std::clamp(cfg.warp_strength, 0.0f, 80.0f);
-    cfg.plateau_level = std::clamp(cfg.plateau_level, 0.25f, 0.9f);
-    cfg.plateau_flatten = std::clamp(cfg.plateau_flatten, 0.0f, 0.8f);
-    cfg.min_height = std::clamp(cfg.min_height, 0.0f, 160.0f);
-    cfg.max_height = std::clamp(cfg.max_height, cfg.min_height + 4.0f, 255.0f);
-    cfg.sea_height = std::clamp(cfg.sea_height, cfg.min_height, cfg.max_height - 1.0f);
-    cfg.snow_height = std::clamp(cfg.snow_height, cfg.sea_height + 1.0f, cfg.max_height);
-    cfg.thermal_erosion_passes = std::clamp(cfg.thermal_erosion_passes, 0, 12);
-    cfg.hydraulic_erosion_passes = std::clamp(cfg.hydraulic_erosion_passes, 0, 12);
-    cfg.smooth_passes = std::clamp(cfg.smooth_passes, 0, 8);
-    cfg.erosion_strength = std::clamp(cfg.erosion_strength, 0.0f, 1.0f);
-    cfg.thermal_talus = std::clamp(cfg.thermal_talus, 0.001f, 0.2f);
-    cfg.temp_scale = std::clamp(cfg.temp_scale, 0.0002f, 0.02f);
-    cfg.moisture_scale = std::clamp(cfg.moisture_scale, 0.0002f, 0.02f);
-    cfg.biome_blend = std::clamp(cfg.biome_blend, 0.0f, 1.0f);
-    cfg.fissure_scale = std::clamp(cfg.fissure_scale, 0.0005f, 0.05f);
-    cfg.fissure_depth = std::clamp(cfg.fissure_depth, 0.0f, 0.4f);
-    cfg.crater_scale = std::clamp(cfg.crater_scale, 0.0005f, 0.05f);
-    cfg.crater_depth = std::clamp(cfg.crater_depth, 0.0f, 0.4f);
-    cfg.detail_object_density = std::clamp(cfg.detail_object_density, 0.0f, 0.4f);
-    cfg.river_seed_count = std::clamp(cfg.river_seed_count, 0, 200);
-    cfg.volcano_seed_count = std::clamp(cfg.volcano_seed_count, 0, 60);
+    cfg.sea_height = std::clamp(cfg.sea_height, 1.0f, 40.0f);
+    cfg.mountain_height = std::clamp(cfg.mountain_height, 60.0f, 260.0f);
+    cfg.volcano_height = std::clamp(cfg.volcano_height, 40.0f, 200.0f);
+    cfg.canyon_depth = std::clamp(cfg.canyon_depth, 20.0f, 80.0f);
+    cfg.ore_coverage = std::clamp(cfg.ore_coverage, 0.0f, 0.02f);
 }
 
 bool reload_terrain_config(bool create_if_missing) {

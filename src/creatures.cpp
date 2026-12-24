@@ -14,6 +14,7 @@
 #include "render_primitives.h"
 #include "audio.h"              // play_laser_fire_sound, play_laser_impact_sound
 #include "session_state.h"
+#include "terrain_surface.h"
 
 #include <cmath>
 #include <algorithm>
@@ -269,13 +270,6 @@ bool tile_is_wet_or_lava(const World& world, int tx, int tz) {
     return g == Block::Water || g == Block::Ice || g == Block::Lava;
 }
 
-float creature_ground_y(const World& world, float x, float z) {
-    int tx = world_to_tile(x);
-    int tz = world_to_tile(z);
-    if (!world.in_bounds(tx, tz)) return 0.0f;
-    return stack_top_height_at(world, tx, tz);
-}
-
 // A FAUNA ACOMPANHA A TERRAFORMACAO. Pedido do jogador: "Marte congelado -> criaturas mais simples;
 // Degelo -> novas criaturas; Habitavel -> mais fortes; Terraformado -> raras/especiais". Sai de
 // graca porque g_phase ja existe e ja e' extern-visivel.
@@ -513,8 +507,8 @@ void update_creatures(float dt) {
         // (virava 180 graus num frame) e altura colada no terreno (pulinho a cada degrau de tile).
         // Era isso que lia como "movimento estranho".
         //
-        // Agora ha 3 suavizacoes, todas parametrizadas por arquetipo (peso vem de numeros, nao de
-        // codigo separado): aceleracao pra velocidade, taxa de giro pro yaw, e lerp pra altura.
+        // Agora ha 2 suavizacoes, parametrizadas por arquetipo (peso vem de numeros, nao de codigo
+        // separado): aceleracao pra velocidade e taxa de giro pro yaw. A altura segue o relevo continuo.
         float des_vx = 0.0f, des_vz = 0.0f;
         float mdx = tx_move - c.x;
         float mdz = tz_move - c.z;
@@ -592,14 +586,14 @@ void update_creatures(float dt) {
         want_roll *= (0.45f + 0.55f * a.flinch_scale);
         c.lean_roll += (want_roll - c.lean_roll) * std::min(1.0f, 7.0f * dt);
 
-        // ---- ALTURA SUAVIZADA ----
-        float ground = creature_ground_y(*g_world, c.x, c.z);
-        if (!c.y_init) { c.smooth_y = ground; c.y_init = true; }
-        // Sobe rapido (nao afunda em degrau) e desce um pouco mais devagar (nao "cai" de repente).
-        float yk = (ground > c.smooth_y) ? std::min(1.0f, 14.0f * dt) : std::min(1.0f, 8.0f * dt);
-        c.smooth_y += (ground - c.smooth_y) * yk;
-        c.y = c.smooth_y;
-
+        // ---- ALTURA ----
+        // O pe segue o solo exatamente: atrasar a altura inteira faria a criatura afundar na subida e
+        // flutuar na descida. So' o que ha' em cima do solo (rocha, bloco) e' degrau, e so' ele e' suavizado:
+        // sobe rapido e desce um pouco mais devagar.
+        const float soil = terrain_surface_y(*g_world, c.x, c.z);
+        const float lift = terrain_rest_y(*g_world, c.x, c.z) - soil;
+        c.lift += (lift - c.lift) * std::min(1.0f, (lift > c.lift ? 14.0f : 8.0f) * dt);
+        c.y = soil + c.lift;
 
         // ================= ATAQUE A DISTANCIA =================
         // Uma rotina so' pros dois tipos que atiram. O que muda entre o dardo do Stalker e o lob do
@@ -736,7 +730,7 @@ void update_creatures(float dt) {
         if (!gone && g_world) {
             int tx = world_to_tile(p.x), tz = world_to_tile(p.z);
             if (!g_world->in_bounds(tx, tz)) gone = true;
-            else if (p.y <= creature_ground_y(*g_world, p.x, p.z)) gone = true;
+            else if (p.y <= terrain_rest_y(*g_world, p.x, p.z)) gone = true;
         }
 
         if (gone) {
@@ -1188,8 +1182,10 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
             int tx = world_to_tile(p.x);
             int tz = world_to_tile(p.z);
             if (!g_world->in_bounds(tx, tz)) { best_t = t; hit_terrain = true; break; }
-            float h = stack_top_height_at(*g_world, tx, tz);
-            if (p.y <= h) { best_t = t; hit_terrain = true; best_idx = -1; break; }
+            // O teto da coluna descarta quase todo o caminho do tiro sem calcular a superficie.
+            const float above_soil = get_block_height(object_block_at(*g_world, tx, tz)) + (float)g_world->stack_height_at(tx, tz);
+            if (p.y > terrain_ceiling_y(*g_world, tx, tz) + above_soil) continue;
+            if (p.y <= terrain_rest_y(*g_world, p.x, p.z)) { best_t = t; hit_terrain = true; best_idx = -1; break; }
         }
     }
 
@@ -1342,7 +1338,8 @@ Creature make_creature(EnemyType type, float x, float z) {
     c.type = type;
     c.x = x;
     c.z = z;
-    c.y = stack_top_height_at(*g_world, world_to_tile(x), world_to_tile(z));
+    c.y = terrain_rest_y(*g_world, x, z);
+    c.lift = c.y - terrain_surface_y(*g_world, x, z);
     c.wander_target_x = x;
     c.wander_target_z = z;
     // HP vem do arquetipo, nao de um literal na struct - adicionar um tipo novo nao exige tocar aqui.

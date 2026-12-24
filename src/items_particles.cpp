@@ -4,7 +4,8 @@
 #include "textures.h"      // block_color
 #include "ui/hud.h"
 #include "game_state.h"    // rng_next_f01, add_collect_popup, show_tip, g_onboarding, OnboardingState, UnlockProgress
-#include "world.h"         // World, g_world, surface_height_at
+#include "terrain_surface.h"
+#include "world.h"         // World, g_world
 #include "player_physics.h" // g_player
 #include "modules_building.h" // check_unlocks
 #include "inventory_crafting.h" // g_inventory
@@ -190,15 +191,8 @@ void update_item_drops(float dt) {
         d.vy -= kGravity * dt;
         d.y += d.vy * dt;
 
-        // Repouso no chao REAL (altura do heightmap), nao em Y constante (montanhas!)
-        float rest_y = kRestOffset;
-        if (g_world) {
-            int tx = world_to_tile(d.x);
-            int tz = world_to_tile(d.z);
-            if (g_world->in_bounds(tx, tz)) {
-                rest_y = stack_top_height_at(*g_world, tx, tz) + kRestOffset;
-            }
-        }
+        // Repousa no solo sob o proprio item; na agua, boia.
+        const float rest_y = (g_world ? terrain_rest_y(*g_world, d.x, d.z) : 0.0f) + kRestOffset;
 
         if (d.y < rest_y) {
             d.y = rest_y;

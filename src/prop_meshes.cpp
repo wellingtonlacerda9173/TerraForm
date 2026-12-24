@@ -5,7 +5,8 @@
                               // mantido local a este arquivo para nao espalhar os nomes de
                               // raymath (Clamp/Lerp/Normalize) pelo resto da base.
 #include "generated_props.h"   // kPropRock*  (gerado por tools/gen_props.py)
-#include "math_core.h"         // kHeightScale
+#include "math_core.h"
+#include "terrain_surface.h"
 #include "blocks.h"            // Block, is_base_structure
 #include "textures.h"          // Tile, UvRect, atlas_uv, g_tex_atlas, kAtlasSizePx
 #include "world.h"             // World, g_world
@@ -127,9 +128,9 @@ int prop_meshes_render(int player_tile_x, int player_tile_z, int radius) {
             if (g_world->get(tx, tz) != ground) continue;
             if (g_world->stack_height_at(tx, tz) > 0) continue;
 
-            const float base_y = (float)g_world->height_at(tx, tz) * kHeightScale;
             const float wx = (float)tx + (hash01(tx, tz, 0x11u) - 0.5f) * 0.6f;
             const float wz = (float)tz + (hash01(tx, tz, 0x22u) - 0.5f) * 0.6f;
+            const float base_y = terrain_surface_y(*g_world, wx, wz);
 
             // Iluminacao e neblina por INSTANCIA, na cor do material: o sombreado por face ja
             // esta assado nas cores de vertice (o projeto nao manda normais para a GPU em

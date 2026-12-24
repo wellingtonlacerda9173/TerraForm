@@ -160,9 +160,8 @@ struct Creature {
     // seco - o movimento lia como teleporte em passos, sobretudo nos pesados. Com inercia, o Brute
     // demora pra engrenar e pra parar (massa) e o Crawler e' agil.
     float vel_x = 0.0f, vel_z = 0.0f;
-    // Altura suavizada: seguir o terreno direto fazia a criatura pular a cada degrau de tile.
-    float smooth_y = 0.0f;
-    bool  y_init = false;
+    // Quanto a criatura esta' acima do solo por pisar em rocha ou bloco (suavizado).
+    float lift = 0.0f;
     // Lado do strafe do Stalker. Guardado na criatura (nao derivado de anim_timer a cada frame),
     // senao o alvo de movimento mudava de lado no meio do passo e ele tremia no lugar.
     float strafe_side = 1.0f;

@@ -8,6 +8,7 @@
 #include "render_primitives.h"
 #include "modules_building.h"
 #include "game_state.h"
+#include "terrain_surface.h"
 
 #include <algorithm>
 #include <cmath>
@@ -364,7 +365,7 @@ void model_scaffold(const Ctx& c, float progress) {
 void draw_one(Block type, int tx, int tz, bool upgraded, bool active, float progress, bool building) {
     if (!g_world) return;
     float wx = tile_center(tx), wz = tile_center(tz);
-    float base_y = stack_top_height_at(*g_world, tx, tz);
+    float base_y = terrain_grid_y(*g_world, 2 * tx, 2 * tz);
 
     Ctx c{};
     c.x = wx; c.y = base_y; c.z = wz;

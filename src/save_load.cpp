@@ -433,7 +433,7 @@ bool load_game(const char* path) {
             nw->tiles[i] = (tv < (uint8_t)kBlockTypeCount) ? (Block)tv : Block::Air;
 
             int16_t hh = raw_h[i];
-            nw->heightmap[i] = (int16_t)std::clamp((int)hh, 0, 256);
+            nw->heightmap[i] = (int16_t)std::clamp((int)hh, 0, kMaxTerrainUnits);
         }
     } else {
         // v1..v4: apenas tiles (mundo era "plano").
@@ -455,21 +455,8 @@ bool load_game(const char* path) {
 
     delete g_world;
     g_world = nw;
-    g_player.pos = pos;
+    stand_player_at(*g_world, pos.x, pos.y);
     g_player.vel = vel;
-    g_player.vel_y = 0.0f;
-    {
-        int tx = world_to_tile(g_player.pos.x);
-        int tz = world_to_tile(g_player.pos.y);
-        if (g_world->in_bounds(tx, tz)) {
-            g_player.pos_y = surface_height_at(*g_world, tx, tz);
-        } else {
-            g_player.pos_y = 0.0f;
-        }
-        g_player.ground_height = g_player.pos_y;
-        g_player.on_ground = true;
-        g_player.can_jump = true;
-    }
     g_player.hp = std::clamp((int)hp, 0, 100);
     g_selected = ((int)sel >= 0 && (int)sel < kBlockTypeCount) ? (Block)sel : Block::Dirt;
     g_inventory = inv;

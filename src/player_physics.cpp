@@ -14,6 +14,7 @@
 #include "minimap.h"            // reset_poi_discovery (novo jogo)
 #include "interiors.h"          // interior_ceiling_at (o unico teto do jogo)
 #include "session_state.h"
+#include "terrain_surface.h"
 
 #include <algorithm>
 #include <array>
@@ -148,50 +149,15 @@ float approach(float cur, float target, float max_delta) {
     return target;
 }
 
-// Top-down: coloca jogador em posicao segura (walkable)
-static void place_player_near(World& world, int x) {
-    x = std::clamp(x, 0, world.w - 1);
-    // Em top-down, usar centro do mapa em Y
-    int y = world.h / 2;
-    
-    // Encontrar tile walkable proximo
-    for (int radius = 0; radius < 20; ++radius) {
-        for (int dy = -radius; dy <= radius; ++dy) {
-            for (int dx = -radius; dx <= radius; ++dx) {
-                int tx = x + dx, ty = y + dy;
-                if (tx < 1 || tx >= world.w - 1 || ty < 1 || ty >= world.h - 1) continue;
-                if (!is_solid(world.get(tx, ty))) {
-                    g_player.pos = {(float)tx, (float)ty};
-                    g_player.vel = {0.0f, 0.0f};
-                    g_player.pos_y = stack_top_height_at(world, tx, ty);
-                    g_player.ground_height = g_player.pos_y;
-                    g_player.on_ground = true;
-                    reset_player_physics_runtime(true);
-                    return;
-                }
-            }
-        }
-    }
-    // Fallback
-    g_player.pos = {(float)x, (float)y};
+// Parado, de pe, sobre o que houver neste ponto: solo, obstaculo ou superficie da agua.
+void stand_player_at(const World& world, float x, float z) {
+    g_player.pos = {x, z};
     g_player.vel = {0.0f, 0.0f};
-    g_player.pos_y = stack_top_height_at(world, x, y);
+    g_player.vel_y = 0.0f;
+    g_player.pos_y = std::max(0.0f, terrain_rest_y(world, x, z));
     g_player.ground_height = g_player.pos_y;
     g_player.on_ground = true;
-    reset_player_physics_runtime(true);
-}
-
-static int find_spawn_x(const World& world) {
-    int mid = world.w / 2;
-    for (int off = 0; off < world.w / 2; ++off) {
-        for (int s = 0; s < 2; ++s) {
-            int x = mid + (s == 0 ? off : -off);
-            if (x < 0 || x >= world.w) continue;
-            int sy = world.surface_y[(size_t)x];
-            if (sy < world.sea_level - 2) return x;
-        }
-    }
-    return mid;
+    g_player.can_jump = true;
 }
 
 void spawn_player_at_base() {
@@ -200,17 +166,7 @@ void spawn_player_at_base() {
     // em modules_building.cpp pra spawn e geometria da base nao poderem discordar.
     int sx = g_base_x, sz = g_base_y;
     base_spawn_tile(sx, sz);
-    g_player.pos.x = (float)sx;
-    g_player.pos.y = (float)sz;
-    g_player.vel = {0.0f, 0.0f};
-    g_player.vel_y = 0.0f;
-    g_player.pos_y = 0.0f;
-    if (g_world && g_world->in_bounds(sx, sz)) {
-        g_player.pos_y = stack_top_height_at(*g_world, sx, sz);
-    }
-    g_player.on_ground = true;
-    g_player.can_jump = true;
-    g_player.ground_height = g_player.pos_y;
+    if (g_world) stand_player_at(*g_world, (float)sx, (float)sz);
     g_player.facing_dir = 0;   // olhando pra eclusa (a base fica em -z a partir do spawn)
     g_player.rotation = 180.0f;
     g_player.target_rotation = 180.0f;
@@ -220,20 +176,9 @@ void spawn_player_at_base() {
     reset_player_physics_runtime(true);
 }
 
-// Teleporte generico pra coordenadas arbitrarias (usado hoje pra cruzar a porta solida da
-// cupula da base) - mesmo corpo de spawn_player_at_base() acima.
+// Teleporte generico pra coordenadas arbitrarias (as portas entre a base e os interiores).
 void teleport_player_to(int x, int y) {
-    g_player.pos.x = (float)x;
-    g_player.pos.y = (float)y;
-    g_player.vel = {0.0f, 0.0f};
-    g_player.vel_y = 0.0f;
-    g_player.pos_y = 0.0f;
-    if (g_world && g_world->in_bounds(x, y)) {
-        g_player.pos_y = stack_top_height_at(*g_world, x, y);
-    }
-    g_player.on_ground = true;
-    g_player.can_jump = true;
-    g_player.ground_height = g_player.pos_y;
+    if (g_world) stand_player_at(*g_world, (float)x, (float)y);
     reset_camera_near_player(true);
     reset_player_physics_runtime(true);
 }
@@ -357,15 +302,6 @@ struct TerrainPhysicsProfile {
     const char* label = "Normal";
 };
 
-struct GroundProbeResult {
-    bool has_hit = false;
-    bool grounded = false;
-    float height = 0.0f;
-    Block surface = Block::Dirt;
-    TerrainPhysicsType terrain = TerrainPhysicsType::Normal;
-    Vec3 normal = {0.0f, 1.0f, 0.0f};
-};
-
 static TerrainPhysicsType terrain_type_from_block(Block b) {
     switch (b) {
         case Block::Ice:
@@ -444,365 +380,235 @@ static TerrainPhysicsProfile terrain_profile_for(TerrainPhysicsType t, const Phy
     return p;
 }
 
-static float sample_heightmap_continuous(const World& world, float x, float z) {
-    if (world.w <= 0 || world.h <= 0) return 0.0f;
+// ============= Chao sob o jogador =============
+// O jogador e' um PE (o centro do corpo) que anda sobre terrain_surface_y(), mais uma caixa que colide
+// com o que estiver EM CIMA do solo: objeto, modulo, pilha. Relevo nao e' parede nem degrau - quem
+// decide se ele deixa passar e' a inclinacao:
+//   ate' slope_limit_normal_y (~48 graus)   anda, com o pe colado no chao na subida e na descida
+//   barranco curto, ate' step_height        escala andando, mais devagar
+//   acima disso                             nao sobe, e quem esta' em cima escorrega
+//   obstaculo                               bloqueia sempre; so' pulando
 
-    x = std::clamp(x, 0.0f, (float)world.w - 1.001f);
-    z = std::clamp(z, 0.0f, (float)world.h - 1.001f);
+// Obstaculo com o topo ate' aqui acima do pe nao segura o jogador: ele passa a pisar em cima.
+constexpr float kStepOver = 0.08f;
 
-    int x0 = (int)std::floor(x);
-    int z0 = (int)std::floor(z);
-    int x1 = std::min(world.w - 1, x0 + 1);
-    int z1 = std::min(world.h - 1, z0 + 1);
-    float tx = x - (float)x0;
-    float tz = z - (float)z0;
+struct GroundContact {
+    float height = 0.0f;                 // apoio: o solo, ou o topo do obstaculo em que o jogador pisa
+    Block surface = Block::Dirt;
+    Vec3 normal = {0.0f, 1.0f, 0.0f};    // media em volta do pe: a de uma face so' oscila a cada passo
+    Vec3 face = {0.0f, 1.0f, 0.0f};      // a da face exata sob o pe
+    Vec2 downhill = {0.0f, 0.0f};
+    float slope = 0.0f;                  // metros de descida por metro andado, na face sob o pe
+    bool steep = false;                  // nao da' para ficar de pe aqui
+};
 
-    float h00 = (float)world.height_at(x0, z0) * kHeightScale;
-    float h10 = (float)world.height_at(x1, z0) * kHeightScale;
-    float h01 = (float)world.height_at(x0, z1) * kHeightScale;
-    float h11 = (float)world.height_at(x1, z1) * kHeightScale;
-    float hx0 = lerp(h00, h10, tx);
-    float hx1 = lerp(h01, h11, tx);
-    return lerp(hx0, hx1, tz);
+static float max_walk_slope(const PhysicsConfig& cfg) {
+    const float y = cfg.slope_limit_normal_y;
+    return std::sqrt(1.0f - y * y) / y;
 }
 
-static Vec3 compute_surface_normal(const World& world, float x, float z) {
-    int tx = world_to_tile(x);
-    int tz = world_to_tile(z);
-    if (world.in_bounds(tx, tz) && object_block_at(world, tx, tz) != Block::Air) {
-        return {0.0f, 1.0f, 0.0f};
-    }
+static float soil_at(const World& world, Vec2 point) { return terrain_surface_y(world, point.x, point.y); }
 
-    float h_l = sample_heightmap_continuous(world, x - 0.45f, z);
-    float h_r = sample_heightmap_continuous(world, x + 0.45f, z);
-    float h_d = sample_heightmap_continuous(world, x, z - 0.45f);
-    float h_u = sample_heightmap_continuous(world, x, z + 0.45f);
-    Vec3 n = vec3_normalize({h_l - h_r, 0.90f, h_d - h_u});
-    if (vec3_length(n) < 1e-5f) return {0.0f, 1.0f, 0.0f};
-    return n;
+static Vec2 uphill_at(const World& world, Vec2 point) {
+    const Vec3 normal = terrain_surface_normal(world, point.x, point.y);
+    return vec2_normalize({-normal.x, -normal.z});
 }
 
-static float sample_support_height(const World& world, float cx, float cz, float width, float depth, Block* out_surface = nullptr) {
-    float hw = width * 0.5f;
-    float hd = depth * 0.5f;
-    const Vec2 samples[5] = {
-        {0.0f, 0.0f},
-        {-hw, -hd},
-        {hw, -hd},
-        {-hw, hd},
-        {hw, hd},
-    };
-
-    float best_h = -10000.0f;
-    Block best_surface = Block::Dirt;
-    for (const Vec2& off : samples) {
-        int tx = world_to_tile(cx + off.x);
-        int tz = world_to_tile(cz + off.y);
-        if (!world.in_bounds(tx, tz)) continue;
-        float h = stack_top_height_at(world, tx, tz);
-        if (h > best_h) {
-            best_h = h;
-            best_surface = stack_top_block_at(world, tx, tz);
-        }
-    }
-
-    if (best_h <= -9999.0f) best_h = 0.0f;
-    if (out_surface) *out_surface = best_surface;
-    return best_h;
+static bool obstacle_top(const World& world, int tx, int tz, float& out_top) {
+    const float above_soil = get_block_height(object_block_at(world, tx, tz)) + (float)world.stack_height_at(tx, tz);
+    if (above_soil <= 0.0f) return false;
+    out_top = terrain_grid_y(world, 2 * tx, 2 * tz) + above_soil;
+    return true;
 }
 
-static bool column_blocks_movement(const World& world, int tx, int tz, float foot_y, float head_y, float step_allow, float& out_top) {
-    if (!world.in_bounds(tx, tz)) {
-        out_top = foot_y + step_allow + 10.0f;
-        return true;
-    }
-
-    float terrain_h = (float)world.height_at(tx, tz) * kHeightScale;
-    Block obj = object_block_at(world, tx, tz);
-    float top_h = terrain_h;
-    if (obj != Block::Air) top_h += get_block_height(obj);
-    top_h += (float)world.stack_height_at(tx, tz) * 1.0f;
-    out_top = top_h;
-
-    // UMA COLUNA DE AGUA NAO BLOQUEIA MOVIMENTO HORIZONTAL.
-    //
-    // Restricao do motor: World guarda UMA altura por coluna, entao num tile de agua a altura da
-    // coluna E' A SUPERFICIE da agua - nao existe leito separado. Sem a excecao abaixo, o solver de
-    // colisao le cada tile de agua como uma coluna SOLIDA ate a superficie, e nadar fica impossivel:
-    // com o pe abaixo da superficie, TODOS os quatro vizinhos de agua bloqueiam ao mesmo tempo.
-    //
-    // Medido antes desta excecao, num lago plano de 81x81 tiles, andando 2 segundos com input
-    // constante para +x:
-    //     profundidade 0.00 -> 0.000 tiles     profundidade 0.60 -> 0.000 tiles
-    //     profundidade 0.05 -> 0.460 tiles     profundidade 1.00 -> 0.000 tiles
-    //     profundidade 0.30 -> 0.460 tiles     profundidade 1.80 -> 0.000 tiles
-    // Os 0.46 tiles das profundidades intermediarias nao eram natacao: era try_step_climb sendo
-    // acionado repetidamente pra "subir o degrau" da propria superficie da agua, o que rende ~9x
-    // menos que a velocidade de natacao pretendida (terrain_water_speed 0.42 x max_speed 4.8 =
-    // 2.0 tiles/s). Fundo o bastante e nem o degrau resolvia: paralisia total.
-    //
-    // A excecao vale em qualquer profundidade, e nao so' quando o jogador ja esta na agua, porque o
-    // caso inverso tambem estava errado: parado num buraco ao lado de um lago com a superficie ACIMA
-    // da cabeca, a coluna de agua virava uma parede invisivel - a "parede de agua" ja reportada.
-    // Bloqueio vertical NAO muda: quem cuida da superficie e' o teto da agua no passo de fisica, e
-    // sample_support_height continua deixando o jogador apoiado na superficie ao entrar pela margem.
-    //
-    // So' Agua. Gelo tambem e' ground-like e tambem tem a altura na superficie, mas gelo e' chao
-    // solido de verdade (calota de geleira) e TEM de bloquear.
-    if (world.get_ground(tx, tz) == Block::Water && world.stack_height_at(tx, tz) == 0 &&
-        (obj == Block::Air || obj == Block::Water)) {
-        return false;
-    }
-
-    if (obj != Block::Air && !is_ground_like(obj)) {
-        float block_bottom = terrain_h;
-        float block_top = top_h;
-        bool intersects_vertical = !(head_y <= block_bottom || foot_y >= block_top);
-        if (intersects_vertical && (block_top > foot_y + step_allow + 1e-4f)) {
-            return true;
-        }
-    }
-
-    return top_h > foot_y + step_allow + 1e-4f;
+static bool obstacle_blocks(const World& world, int tx, int tz, float above_y) {
+    if (!world.in_bounds(tx, tz)) return true;
+    float top = 0.0f;
+    return obstacle_top(world, tx, tz, top) && top > above_y;
 }
 
-static bool overlaps_blocking_volume(const Player& p, const World& world, const PhysicsConfig& cfg,
-                                     float test_x, float test_z, float foot_y, float head_y) {
-    float left = test_x - p.w * 0.5f + cfg.collision_skin;
-    float right = test_x + p.w * 0.5f - cfg.collision_skin;
-    float front = test_z - p.h * 0.5f + cfg.collision_skin;
-    float back = test_z + p.h * 0.5f - cfg.collision_skin;
+// O obstaculo apoia sob qualquer parte da base do corpo: e' o que deixa ficar na beirada de um bloco.
+static float support_height(const World& world, const Player& p, float highest_top, Block* out_surface = nullptr) {
+    float height = soil_at(world, p.pos);
+    Block surface = surface_block_at(world, world_to_tile(p.pos.x), world_to_tile(p.pos.y));
+    const float hw = p.w * 0.475f, hd = p.h * 0.475f;
+    for (const Vec2& corner : {Vec2{0.0f, 0.0f}, Vec2{-hw, -hd}, Vec2{hw, -hd}, Vec2{-hw, hd}, Vec2{hw, hd}}) {
+        const int tx = world_to_tile(p.pos.x + corner.x), tz = world_to_tile(p.pos.y + corner.y);
+        float top = 0.0f;
+        if (!obstacle_top(world, tx, tz, top) || top > highest_top || top <= height) continue;
+        height = top;
+        surface = stack_top_block_at(world, tx, tz);
+    }
+    if (out_surface) *out_surface = surface;
+    return height;
+}
 
-    int x0 = world_to_tile(left);
-    int x1 = world_to_tile(right);
-    int z0 = world_to_tile(front);
-    int z1 = world_to_tile(back);
+static GroundContact probe_ground(const World& world, const PhysicsConfig& cfg, const Player& p, float highest_top) {
+    GroundContact ground;
+    const float soil = soil_at(world, p.pos);
+    ground.height = support_height(world, p, highest_top, &ground.surface);
+    if (ground.height > soil) return ground;   // em cima de bloco: plano
 
-    for (int tz = z0; tz <= z1; ++tz) {
-        for (int tx = x0; tx <= x1; ++tx) {
-            float tile_top = 0.0f;
-            if (!column_blocks_movement(world, tx, tz, foot_y, head_y, 0.0f, tile_top)) continue;
-            float tile_l = tile_min(tx);
-            float tile_r = tile_max(tx);
-            float tile_f = tile_min(tz);
-            float tile_b = tile_max(tz);
-            if (right > tile_l && left < tile_r && back > tile_f && front < tile_b) return true;
-        }
+    constexpr float kFoot = 0.28f;
+    const Vec2 around[4] = {{kFoot, 0.0f}, {-kFoot, 0.0f}, {0.0f, kFoot}, {0.0f, -kFoot}};
+    float heights[4];
+    for (int i = 0; i < 4; ++i) {
+        const Vec2 point = vec2_add(p.pos, around[i]);
+        heights[i] = soil_at(world, point);
+        g_physics.debug_rays[(size_t)i] = {{point.x, p.pos_y + 0.5f, point.y}, {point.x, heights[i], point.y}, true};
+    }
+    g_physics.debug_ray_count = 4;
+    ground.normal = vec3_normalize({heights[1] - heights[0], 2.0f * kFoot, heights[3] - heights[2]});
+
+    ground.face = terrain_surface_normal(world, p.pos.x, p.pos.y);
+    const float run = std::hypot(ground.face.x, ground.face.z);
+    if (run < 1e-4f) return ground;
+    ground.slope = run / ground.face.y;
+    ground.downhill = {ground.face.x / run, ground.face.z / run};
+
+    // Face ingreme so' derruba quando o solo continua descendo. No fundo de uma vala ou de um buraco
+    // estreito tudo em volta e' parede, e ali o jogador esta' de pe, podendo pular.
+    constexpr float kSlideProbe = 0.40f;
+    const float limit = max_walk_slope(cfg);
+    ground.steep = ground.slope > limit &&
+                   soil - soil_at(world, vec2_add(p.pos, vec2_scale(ground.downhill, kSlideProbe))) > limit * kSlideProbe;
+    return ground;
+}
+
+// ============= Atravessar o relevo =============
+
+// Barranco curto: depois do trecho ingreme ha' chao firme, a no maximo step_height de onde a subida
+// comecou? `on_face` = o ponto de partida ja' e' a parede do barranco.
+static bool reaches_ledge(const World& world, const PhysicsConfig& cfg, Vec2 from, Vec2 direction,
+                          float climb_base, bool on_face) {
+    constexpr float kStride = 0.15f;
+    constexpr int kStrides = 12;   // o barranco mais inclinado que ainda se anda ocupa 1,8 m para subir 2
+    const float walkable_rise = max_walk_slope(cfg) * kStride;
+    bool climbing = on_face;
+    float previous = soil_at(world, from);
+    for (int i = 1; i <= kStrides; ++i) {
+        const float height = soil_at(world, vec2_add(from, vec2_scale(direction, kStride * (float)i)));
+        if (height > climb_base + cfg.step_height + cfg.collision_skin) return false;
+        if (height - previous > walkable_rise) climbing = true;
+        else if (climbing) return true;
+        previous = height;
     }
     return false;
 }
 
-// ============================ STEP-UP ============================
-// Reescrita estrutural. A versao anterior media a altura do degrau com uma SONDAGEM DIRECIONAL:
-// 3 sondas a cfg.step_probe_distance na direcao do MOVIMENTO, cada uma chamando
-// sample_support_height. O problema medido nao era o limite de altura (step_height ja e' 2.0 -
-// dois blocos - e aumentar so deixaria escalar parede): era a sondagem apontar pro TILE ERRADO.
-//
-// A funcao recebia `move_dir`, a direcao completa do movimento, mas e' chamada de um resolvedor
-// POR EIXO (resolve_axis_collision roda X e depois Z, separados). Enquanto a direcao do movimento
-// coincide com o eixo bloqueado, a sonda cai no tile certo por coincidencia. Quando NAO coincide -
-// andar na diagonal ao longo de uma parede e encontrar um degrau, o caso do desenho do jogador - a
-// sonda diagonal cai no tile da PAREDE em vez do tile do degrau, le 30 unidades de altura, conclui
-// "degrau alto demais" e bloqueia. O jogador para de pe contra uma borda de 1.00 de altura.
-//
-// Medido, avanco em tiles andando 2.5s (livre = ~10-12), antiga vs esta versao:
-//   canto interno (parede num eixo, degrau no outro), 4 orientacoes:  5.06 -> 8.02
-//   canto interno colado na parede:                                   5.19 -> 10.05
-//   corredor de 1 tile com degrau, entrando na diagonal:              4.96 -> 9.23
-//   degrau reto 1u/4u/8u, degrau em angulo, dois degraus juntos,
-//   terreno irregular, quina externa, borda diagonal:                 identicos
-// Ou seja: o que travava era especificamente CANTO - exatamente o sintoma relatado ("fica parado
-// contra a borda", "canto de bloco lido como parede completa").
-//
-// A correcao e' medir o tile CERTO: resolve_axis_collision JA SABE qual tile bloqueou (o tx,tz do
-// laco dele), entao passa essa coordenada pra ca em vez de a gente re-derivar por sondagem. A
-// altura do obstaculo passa a ser exatamente a altura da face contra a qual o jogador esta.
-//
-// Duas hipoteses que eu tinha e a medicao REFUTOU (ficam registradas pra ninguem gastar tempo
-// nelas de novo): (a) "o maximo da caixa de sample_support_height contamina com geometria de 1 tile
-// adiante" - nao contamina: a caixa e' ±0.27 em torno de um ponto a 0.54, tudo dentro do tile
-// vizinho; (b) "um objeto/pilha na sonda LATERAL cancela a subida" - nao cancela: lateral e'
-// p.w*0.30 = 0.18, nunca sai do tile bloqueador. Medido: minerio nos tiles laterais nao mudou nada.
-//
-// A hierarquia pedida continua intacta:
-//   degrau pequeno (rise <= step_height)  -> sobe
-//   degrau alto    (rise >  step_height)  -> bloqueia
-//   parede/objeto/pilha construida        -> bloqueia sempre, exige pulo de verdade
-static bool try_step_climb(Player& p, const World& world, const PhysicsConfig& cfg,
-                           int block_tx, int block_tz, bool axis_x, float move_amount,
-                           bool in_water) {
-    // Nadando (in_water), o jogador nunca fica "on_ground" (esta flutuando, nao encostado no
-    // fundo) - sem essa excecao, step-climb ficava totalmente desativado ao nadar, e uma
-    // margem/praia mesmo baixa virava uma parede invisivel: nao dava pra sair da agua (o
-    // clamp vertical de nadar tambem trava em water_surface_y, abaixo da margem - preso).
-    //
-    // O gate `p.on_ground` tambem e' o que mantem o JETPACK separado (pedido explicito): voando,
-    // on_ground e' falso, entao step-up nunca dispara no ar - a colisao de voo continua sendo a
-    // atual, sem step-up nenhum interferindo.
-    if (!p.on_ground && !in_water) return false;
-    if (!world.in_bounds(block_tx, block_tz)) return false;
+struct Stride {
+    bool allowed = false;
+    float pace = 1.0f;               // fracao do passo que cabe neste quadro ao escalar
+    Vec2 blocked_by = {0.0f, 0.0f};  // direcao da subida que barrou
+};
 
-    // ---- 1) O obstaculo e' relevo de terreno? ----
-    // Minerio/pedra/modulo/qualquer coisa CONSTRUIDA (objeto ou pilha) nunca e auto-escalavel -
-    // so degrau do heightmap. Avaliado no tile que efetivamente bloqueia (antes era numa
-    // vizinhanca de 3 sondas, o que na pratica dava no mesmo - ver a nota acima).
-    if (object_block_at(world, block_tx, block_tz) != Block::Air) return false;
-    if (world.stack_height_at(block_tx, block_tz) > 0) return false;
+static Stride try_stride(const World& world, const PhysicsConfig& cfg, const Player& p, Vec2 delta, bool may_climb) {
+    const float distance = vec2_length(delta);
+    const Vec2 direction = vec2_scale(delta, 1.0f / distance);
+    const Vec2 to = vec2_add(p.pos, delta);
+    const float soil = soil_at(world, to);
+    const float walkable_rise = max_walk_slope(cfg) * distance;
+    const float rise = soil - p.pos_y;
+    constexpr float kRounding = 0.0005f;   // folga maior que isso deixa subir paredao aos milimetros
+    if (rise > walkable_rise + kRounding) {
+        if (may_climb && reaches_ledge(world, cfg, p.pos, direction, g_physics.climb_base_y, true)) {
+            g_physics.stepped = true;
+            return {true, std::max(0.15f, walkable_rise / rise)};
+        }
+        return {false, 1.0f, uphill_at(world, to)};
+    }
 
-    // ---- 2) A altura e' escalavel? ----
-    float target_h = (float)world.height_at(block_tx, block_tz) * kHeightScale;
-    float rise = target_h - p.pos_y;
-    if (rise <= cfg.collision_skin) return false;                      // nao e' subida
-    if (rise > cfg.step_height + cfg.collision_skin) return false;     // degrau alto: bloqueia
-
-    // ---- 3) Existe espaco para o CORPO, sem teto bloqueando? ----
-    // Dois testes, nao um. O antigo checava so' a posicao ATUAL do jogador na altura nova - o que
-    // nao responde "eu caibo em cima do degrau". Agora testa tambem o DESTINO (empurrado pra dentro
-    // do tile bloqueador no eixo bloqueado), que e' onde o corpo vai efetivamente ficar. E' o que
-    // impede o step-up de enfiar o jogador dentro de um teto/estrutura construida - importante com
-    // base, corredores e paredes de bloco no jogo.
-    float new_foot = target_h + cfg.collision_skin;
-    float new_head = new_foot + cfg.collider_height;
-    if (overlaps_blocking_volume(p, world, cfg, p.pos.x, p.pos.y, new_foot, new_head)) return false;
-
-    float dest_x = p.pos.x, dest_z = p.pos.y;
-    float push = p.w * 0.5f + cfg.collision_skin * 2.0f;
-    if (axis_x) dest_x = (move_amount > 0.0f) ? (tile_min(block_tx) + push) : (tile_max(block_tx) - push);
-    else        dest_z = (move_amount > 0.0f) ? (tile_min(block_tz) + push) : (tile_max(block_tz) - push);
-    if (overlaps_blocking_volume(p, world, cfg, dest_x, dest_z, new_foot, new_head)) return false;
-
-    p.pos_y = new_foot;
-    p.ground_height = target_h;
-    p.vel_y = std::max(0.0f, p.vel_y);
-    g_physics.stepped = true;
-    // SUAVIZACAO VISUAL: a fisica sobe na hora (necessario - a colisao do proximo substep tem que
-    // ver a altura nova), mas o RENDER acompanha com atraso. step_visual_offset e' quanto subtrair
-    // da altura desenhada; decai a zero em ~0.11s (ver o decaimento em update_player_physics).
-    // Sem isso um degrau de ate 2.0 num unico substep le como teletransporte - a reclamacao.
-    // A base da interpolacao de passo fixo sobe JUNTO. Sem isto o lerp(prev,cur,alpha) ainda
-    // apontava pra altura antiga enquanto o offset ja subtraia a subida inteira - medido: o salto
-    // DESENHADO entre frames virava 2.30 (pior que os 2.00 da fisica), porque o render despencava
-    // 1.7 abaixo da posicao antiga antes de voltar. Um degrau e instantaneo por natureza: nao e
-    // pra ser interpolado, e pra ser compensado pelo offset.
-    g_physics.prev_pos_y += rise;
-    g_physics.step_visual_offset = std::clamp(g_physics.step_visual_offset + rise,
-                                             -cfg.step_height, cfg.step_height);
-    return true;
+    // O corpo tem largura: diante de um paredao ele para com o ombro, nao com o centro. So' conta o que
+    // passa da cintura E que este passo aproxima - numa vala estreita os dois lados ja' encostam, e
+    // andar ao longo dela tem que continuar livre.
+    constexpr float kWaist = 0.90f, kDiagonal = 0.7071f;
+    const Vec2 side = {-direction.y, direction.x};
+    const float foot = std::max(p.pos_y, soil);
+    for (const Vec2& toward : {direction, vec2_scale(vec2_add(direction, side), kDiagonal),
+                               vec2_scale(vec2_sub(direction, side), kDiagonal)}) {
+        const Vec2 shoulder = vec2_scale(toward, p.w * 0.5f);
+        const float wall = soil_at(world, vec2_add(to, shoulder)) - foot;
+        if (wall <= kWaist) continue;
+        const float wall_before = soil_at(world, vec2_add(p.pos, shoulder)) - p.pos_y;
+        if (wall <= wall_before + walkable_rise) continue;   // rente a' parede, so' o chao a' frente sobe
+        if (may_climb && reaches_ledge(world, cfg, p.pos, direction, g_physics.climb_base_y, false)) break;
+        return {false, 1.0f, uphill_at(world, vec2_add(to, shoulder))};
+    }
+    return {true};
 }
 
-static void resolve_axis_collision(Player& p, const World& world, const PhysicsConfig& cfg,
-                                   float move_amount, bool axis_x, bool in_water) {
-    if (move_amount == 0.0f) return;
+// O passo que o relevo permite: o pedido, senao o que desliza ao longo da parede, senao um eixo so'.
+static Vec2 stride_over_terrain(Player& p, const World& world, const PhysicsConfig& cfg, Vec2 delta, bool may_climb) {
+    if (vec2_length(delta) < 1e-6f) return delta;
+    const Stride wanted = try_stride(world, cfg, p, delta, may_climb);
+    if (wanted.allowed) return vec2_scale(delta, wanted.pace);
 
-    float skin = cfg.collision_skin;
-    float foot_y = p.pos_y + skin;
-    float head_y = p.pos_y + cfg.collider_height - skin;
-    // step_allow so decide se um degrau e pequeno o bastante pra IGNORAR (nao bloquear) sem
-    // sequer chamar try_step_climb - precisa ser pequeno, NAO cfg.step_height, porque o
-    // teste de chao (probe_ground, mais abaixo) so enxerga ate ~cfg.ground_snap+0.3 acima da
-    // posicao atual do jogador. Usar cfg.step_height aqui (como era antes de descobrir este
-    // bug) deixava passar sem bloquear degraus bem maiores que esse alcance de deteccao de
-    // chao - o jogador atravessava o degrau sem nenhum ajuste de altura (try_step_climb
-    // nunca era chamado, ja que so roda quando column_blocks_movement bloqueia de verdade) e
-    // ficava preso, meio enterrado no relevo, sem chao detectado embaixo dele. Agora so uma
-    // tolerancia pequena passa direto; qualquer coisa maior forca a chamada de
-    // try_step_climb (que de fato ajusta p.pos_y na hora), ate o limite real de
-    // cfg.step_height - dai o step-climb cobrir degraus bem mais altos sem essa armadilha.
-    static constexpr float kStepPassThroughTolerance = 0.08f;
-    float step_allow = kStepPassThroughTolerance;
+    const Vec2 wall = wanted.blocked_by;
+    (std::fabs(wall.x) > std::fabs(wall.y) ? g_physics.hit_x : g_physics.hit_z) = true;
+    g_physics.collision_normal = vec2_scale(wall, -1.0f);
+    const auto without_wall = [&](Vec2 v) { return vec2_sub(v, vec2_scale(wall, std::max(0.0f, vec2_dot(v, wall)))); };
+    p.vel = without_wall(p.vel);
 
-    if (axis_x) {
-        float front = p.pos.y - p.h * 0.5f + skin;
-        float back = p.pos.y + p.h * 0.5f - skin;
-        int z0 = world_to_tile(front);
-        int z1 = world_to_tile(back);
-        if (z1 < z0) z1 = z0;
+    for (const Vec2& option : {without_wall(delta), Vec2{delta.x, 0.0f}, Vec2{0.0f, delta.y}}) {
+        if (vec2_length(option) < 1e-6f) continue;
+        const Stride stride = try_stride(world, cfg, p, option, may_climb);
+        if (stride.allowed) return vec2_scale(option, stride.pace);
+    }
+    p.vel = {0.0f, 0.0f};
+    return {0.0f, 0.0f};
+}
 
-        if (move_amount > 0.0f) {
-            int tx = world_to_tile(p.pos.x + p.w * 0.5f);
-            for (int tz = z0; tz <= z1; ++tz) {
-                float tile_top = 0.0f;
-                if (!column_blocks_movement(world, tx, tz, foot_y, head_y, step_allow, tile_top)) continue;
+// A altura muda de uma vez (aterro, buraco que encheu, descer de um bloco baixo). A fisica muda na hora,
+// porque o passo seguinte colide com ela; o desenho acompanha aos poucos (ver step_visual_offset).
+static void lift_player(Player& p, const PhysicsConfig& cfg, float rise) {
+    p.pos_y += rise;
+    g_physics.prev_pos_y += rise;
+    g_physics.step_visual_offset = std::clamp(g_physics.step_visual_offset + rise, -cfg.step_height, cfg.step_height);
+}
 
-                if (try_step_climb(p, world, cfg, tx, tz, axis_x, move_amount, in_water)) {
-                    foot_y = p.pos_y + skin;
-                    head_y = p.pos_y + cfg.collider_height - skin;
-                    float post_step_top = 0.0f;
-                    if (!column_blocks_movement(world, tx, tz, foot_y, head_y, step_allow, post_step_top)) continue;
-                }
-
-                p.pos.x = tile_min(tx) - p.w * 0.5f - skin;
-                p.vel.x = 0.0f;
-                g_physics.hit_x = true;
-                g_physics.collision_normal = {-1.0f, 0.0f};
-                break;
-            }
-        } else {
-            int tx = world_to_tile(p.pos.x - p.w * 0.5f);
-            for (int tz = z0; tz <= z1; ++tz) {
-                float tile_top = 0.0f;
-                if (!column_blocks_movement(world, tx, tz, foot_y, head_y, step_allow, tile_top)) continue;
-
-                if (try_step_climb(p, world, cfg, tx, tz, axis_x, move_amount, in_water)) {
-                    foot_y = p.pos_y + skin;
-                    head_y = p.pos_y + cfg.collider_height - skin;
-                    float post_step_top = 0.0f;
-                    if (!column_blocks_movement(world, tx, tz, foot_y, head_y, step_allow, post_step_top)) continue;
-                }
-
-                p.pos.x = tile_max(tx) + p.w * 0.5f + skin;
-                p.vel.x = 0.0f;
-                g_physics.hit_x = true;
-                g_physics.collision_normal = {1.0f, 0.0f};
-                break;
-            }
+// Cola o pe no solo depois de um passo. Sem isto toda descida vira uma sequencia de microquedas
+// ("microquedas constantes em terreno irregular", relato do jogador). Quem anda para fora de um
+// paredao perde o chao e cai de verdade.
+static void follow_ground(Player& p, const World& world, const PhysicsConfig& cfg, Vec2 moved, float slope_under_foot,
+                          bool& attached) {
+    const float support = support_height(world, p, attached ? p.pos_y + kStepOver : p.pos_y);
+    const float drop = p.pos_y - support;
+    if (drop > 0.0f && !attached) return;
+    if (drop > 0.0f) {
+        const float distance = vec2_length(moved);
+        const float steepest = std::max(max_walk_slope(cfg), slope_under_foot * 1.3f);
+        attached = drop <= steepest * distance + cfg.ground_tolerance;
+        if (!attached && distance > 1e-6f) {   // degrau curto: o solo meio metro adiante ainda esta' ao alcance
+            const Vec2 ahead = vec2_add(p.pos, vec2_scale(moved, 0.5f / distance));
+            attached = p.pos_y - soil_at(world, ahead) <= cfg.step_down_snap;
+            if (attached) lift_player(p, cfg, -drop);
         }
-    } else {
-        float left = p.pos.x - p.w * 0.5f + skin;
-        float right = p.pos.x + p.w * 0.5f - skin;
-        int x0 = world_to_tile(left);
-        int x1 = world_to_tile(right);
-        if (x1 < x0) x1 = x0;
+        if (!attached) return;
+    }
+    p.pos_y = support;
+}
 
-        if (move_amount > 0.0f) {
-            int tz = world_to_tile(p.pos.y + p.h * 0.5f);
-            for (int tx = x0; tx <= x1; ++tx) {
-                float tile_top = 0.0f;
-                if (!column_blocks_movement(world, tx, tz, foot_y, head_y, step_allow, tile_top)) continue;
+// ============= Atravessar obstaculos =============
 
-                if (try_step_climb(p, world, cfg, tx, tz, axis_x, move_amount, in_water)) {
-                    foot_y = p.pos_y + skin;
-                    head_y = p.pos_y + cfg.collider_height - skin;
-                    float post_step_top = 0.0f;
-                    if (!column_blocks_movement(world, tx, tz, foot_y, head_y, step_allow, post_step_top)) continue;
-                }
+// Para na face do primeiro obstaculo que a caixa do corpo alcancou neste eixo.
+static void resolve_axis_collision(Player& p, const World& world, const PhysicsConfig& cfg, float move, bool axis_x) {
+    if (move == 0.0f) return;
+    const float skin = cfg.collision_skin;
+    float& along = axis_x ? p.pos.x : p.pos.y;
+    const float across = axis_x ? p.pos.y : p.pos.x;
+    const float half = (axis_x ? p.w : p.h) * 0.5f;
+    const float half_across = (axis_x ? p.h : p.w) * 0.5f - skin;
 
-                p.pos.y = tile_min(tz) - p.h * 0.5f - skin;
-                p.vel.y = 0.0f;
-                g_physics.hit_z = true;
-                g_physics.collision_normal = {0.0f, -1.0f};
-                break;
-            }
-        } else {
-            int tz = world_to_tile(p.pos.y - p.h * 0.5f);
-            for (int tx = x0; tx <= x1; ++tx) {
-                float tile_top = 0.0f;
-                if (!column_blocks_movement(world, tx, tz, foot_y, head_y, step_allow, tile_top)) continue;
-
-                if (try_step_climb(p, world, cfg, tx, tz, axis_x, move_amount, in_water)) {
-                    foot_y = p.pos_y + skin;
-                    head_y = p.pos_y + cfg.collider_height - skin;
-                    float post_step_top = 0.0f;
-                    if (!column_blocks_movement(world, tx, tz, foot_y, head_y, step_allow, post_step_top)) continue;
-                }
-
-                p.pos.y = tile_max(tz) + p.h * 0.5f + skin;
-                p.vel.y = 0.0f;
-                g_physics.hit_z = true;
-                g_physics.collision_normal = {0.0f, 1.0f};
-                break;
-            }
-        }
+    const int front = world_to_tile(along + (move > 0.0f ? half : -half));
+    for (int side = world_to_tile(across - half_across); side <= world_to_tile(across + half_across); ++side) {
+        const int tx = axis_x ? front : side, tz = axis_x ? side : front;
+        if (!obstacle_blocks(world, tx, tz, p.pos_y + skin + kStepOver)) continue;
+        along = move > 0.0f ? tile_min(front) - half - skin : tile_max(front) + half + skin;
+        (axis_x ? p.vel.x : p.vel.y) = 0.0f;
+        (axis_x ? g_physics.hit_x : g_physics.hit_z) = true;
+        const float away = move > 0.0f ? -1.0f : 1.0f;
+        g_physics.collision_normal = axis_x ? Vec2{away, 0.0f} : Vec2{0.0f, away};
+        return;
     }
 }
 
@@ -810,8 +616,8 @@ static void resolve_axis_collision(Player& p, const World& world, const PhysicsC
 static void depenetrate_player_horizontal(Player& p, const World& world, const PhysicsConfig& cfg) {
     const float skin = cfg.collision_skin;
     for (int iter = 0; iter < 5; ++iter) {
-        float foot_y = p.pos_y + skin;
-        float head_y = p.pos_y + cfg.collider_height - skin;
+        // Mesma folga de resolve_axis_collision: num topo que passa por cima, o jogador sobe.
+        float foot_y = p.pos_y + skin + kStepOver;
 
         float left = p.pos.x - p.w * 0.5f + skin;
         float right = p.pos.x + p.w * 0.5f - skin;
@@ -830,8 +636,7 @@ static void depenetrate_player_horizontal(Player& p, const World& world, const P
 
         for (int tz = z0; tz <= z1; ++tz) {
             for (int tx = x0; tx <= x1; ++tx) {
-                float tile_top = 0.0f;
-                if (!column_blocks_movement(world, tx, tz, foot_y, head_y, 0.0f, tile_top)) continue;
+                if (!obstacle_blocks(world, tx, tz, foot_y)) continue;
 
                 float tile_l = tile_min(tx);
                 float tile_r = tile_max(tx);
@@ -903,89 +708,42 @@ static void depenetrate_player_horizontal(Player& p, const World& world, const P
 // kDomeWallRadius CONTINUA existindo: e' usado como numero puro pela exclusao do scanner de POI
 // (minimap.cpp) e pelo raio do piso/anel do hub.
 
-static void move_player_horizontal(Player& p, const World& world, const PhysicsConfig& cfg, const Vec2& world_delta, bool in_water) {
+static void move_player_horizontal(Player& p, const World& world, const PhysicsConfig& cfg, const Vec2& world_delta,
+                                   bool may_climb, float slope_under_foot, bool& attached) {
     float max_component = std::max(std::fabs(world_delta.x), std::fabs(world_delta.y));
     int substeps = std::max(1, (int)std::ceil(max_component / std::max(0.05f, cfg.max_move_per_substep)));
     Vec2 step_delta = vec2_scale(world_delta, 1.0f / (float)substeps);
 
     for (int i = 0; i < substeps; ++i) {
-        p.pos.x += step_delta.x;
-        resolve_axis_collision(p, world, cfg, step_delta.x, true, in_water);
+        const Vec2 from = p.pos;
+        const Vec2 stride = stride_over_terrain(p, world, cfg, step_delta, may_climb);
+        p.pos.x += stride.x;
+        resolve_axis_collision(p, world, cfg, stride.x, true);
+        p.pos.y += stride.y;
+        resolve_axis_collision(p, world, cfg, stride.y, false);
+        if (i == substeps - 1) depenetrate_player_horizontal(p, world, cfg);
 
-        p.pos.y += step_delta.y;
-        resolve_axis_collision(p, world, cfg, step_delta.y, false, in_water);
+        p.pos.x = std::clamp(p.pos.x, 0.5f, (float)world.w - 1.5f);
+        p.pos.y = std::clamp(p.pos.y, 0.5f, (float)world.h - 1.5f);
+        follow_ground(p, world, cfg, vec2_sub(p.pos, from), slope_under_foot, attached);
     }
-
-    p.pos.x = std::clamp(p.pos.x, 0.5f, (float)world.w - 1.5f);
-    p.pos.y = std::clamp(p.pos.y, 0.5f, (float)world.h - 1.5f);
-    depenetrate_player_horizontal(p, world, cfg);
 }
 
-static GroundProbeResult probe_ground(const Player& p, const World& world, const PhysicsConfig& cfg, bool capture_debug_rays) {
-    GroundProbeResult result{};
-    result.height = sample_support_height(world, p.pos.x, p.pos.y, p.w * 0.95f, p.h * 0.95f, &result.surface);
+// Empurra quem esta' num solo inclinado demais. O comando so' desvia para os lados: subir de volta nao
+// da', e descer ja' vem de graca.
+static void slide_down(Player& p, const PhysicsConfig& cfg, const GroundContact& ground, Vec2 steer,
+                       float slide_mult, float dt) {
+    constexpr float kMaxSlideSpeed = 9.0f;   // ao longo da encosta
+    const Vec2 side = {-ground.downhill.y, ground.downhill.x};
+    const float steepness = clamp01((cfg.slope_limit_normal_y - ground.face.y) / cfg.slope_limit_normal_y);
 
-    float hw = p.w * 0.45f;
-    float hd = p.h * 0.45f;
-    const Vec2 offsets[5] = {
-        {0.0f, 0.0f},
-        {-hw, 0.0f},
-        {hw, 0.0f},
-        {0.0f, -hd},
-        {0.0f, hd},
-    };
-
-    float ray_top = p.pos_y + cfg.ground_snap + 0.30f;
-    float ray_bottom = p.pos_y - (cfg.step_height + cfg.ground_snap + 0.30f);
-    float highest = -10000.0f;
-    Block highest_block = Block::Dirt;
-    Vec3 normal_accum = {0.0f, 0.0f, 0.0f};
-    int hit_count = 0;
-
-    if (capture_debug_rays) g_physics.debug_ray_count = 0;
-
-    for (const Vec2& off : offsets) {
-        float sx = p.pos.x + off.x;
-        float sz = p.pos.y + off.y;
-        int tx = world_to_tile(sx);
-        int tz = world_to_tile(sz);
-        bool in_bounds = world.in_bounds(tx, tz);
-        float sample_h = in_bounds ? stack_top_height_at(world, tx, tz) : -10000.0f;
-        bool hit = in_bounds && sample_h <= ray_top + cfg.ground_tolerance && sample_h >= ray_bottom;
-
-        if (capture_debug_rays && g_physics.debug_ray_count < (int)g_physics.debug_rays.size()) {
-            PhysicsRayDebug& dbg = g_physics.debug_rays[(size_t)g_physics.debug_ray_count++];
-            dbg.from = {sx, ray_top, sz};
-            dbg.to = {sx, hit ? sample_h : ray_bottom, sz};
-            dbg.hit = hit;
-        }
-
-        if (!hit) continue;
-        hit_count++;
-        if (sample_h > highest) {
-            highest = sample_h;
-            highest_block = stack_top_block_at(world, tx, tz);
-        }
-        normal_accum = vec3_add(normal_accum, compute_surface_normal(world, sx, sz));
-    }
-
-    if (hit_count > 0) {
-        result.has_hit = true;
-        result.height = highest;
-        result.surface = highest_block;
-        result.normal = vec3_normalize(normal_accum);
-        if (vec3_length(result.normal) < 1e-5f) result.normal = {0.0f, 1.0f, 0.0f};
-        bool touching = p.pos_y <= result.height + cfg.ground_tolerance;
-        bool snappable = (p.vel_y <= 0.0f) && (p.pos_y <= result.height + cfg.ground_snap);
-        result.grounded = touching || snappable;
-    } else {
-        result.has_hit = false;
-        result.grounded = false;
-        result.normal = {0.0f, 1.0f, 0.0f};
-    }
-
-    result.terrain = terrain_type_from_block(result.surface);
-    return result;
+    float down = vec2_dot(p.vel, ground.downhill);
+    if (down < 0.0f) down = approach(down, 0.0f, cfg.ground_deceleration * dt);   // subia no embalo
+    down += cfg.slope_slide_accel * slide_mult * lerp(0.35f, 1.0f, steepness) * dt;
+    down = std::min(down, kMaxSlideSpeed * ground.face.y);
+    const float across = approach(vec2_dot(p.vel, side), vec2_dot(steer, side) * cfg.max_speed * 0.5f,
+                                  cfg.air_acceleration * dt);
+    p.vel = vec2_add(vec2_scale(ground.downhill, down), vec2_scale(side, across));
 }
 
 static float slope_speed_multiplier(const Vec3& normal, const Vec2& move_dir, const PhysicsConfig& cfg) {
@@ -1005,57 +763,136 @@ static float slope_speed_multiplier(const Vec3& normal, const Vec2& move_dir, co
     return 1.0f;
 }
 
-// ============= "Esta na agua?" com ALTURA (nao so' "o chao embaixo e' agua") =============
-// probe_ground() preenche result.surface/result.terrain a partir do bloco do topo da COLUNA
-// sempre, inclusive quando nenhum raio acerta (jogador voando bem acima) - ou seja
-// ground.terrain e' Water em QUALQUER altitude sobre um tile de agua. Usar isso como "esta
-// nadando" era o bug "quando tento voar sobre a agua ele do nada aparece dentro dela": voando
-// sobre o mar o jogador entrava em modo natacao (jetpack desligado, gravidade off) e o teto da
-// agua no fim do passo clampava pos_y do voo direto pro nivel do mar.
+// ============= Agua =============
+// O jogador pisa no leito enquanto da' pe (vau) e boia quando a agua passa disso (nado). "O chao
+// embaixo e' agua" nao e' "estou na agua": as duas coisas dependem da ALTURA do pe em relacao a
+// superficie. Confundir as duas foi o defeito "quando tento voar sobre a agua ele do nada aparece
+// dentro dela".
 
-// Margem (unidades de mundo) acima da superficie que ainda conta como "dentro da agua". Piso
-// real: o probe de chao fica cego a partir de ground_snap + 0.30 + ground_tolerance = 0.56
-// acima da superficie, entao 0.50 mantem o teste dentro do alcance do probe. Teto: tem que
-// ficar bem abaixo de landing_assist_trigger_height (4.0) pra um voo de verdade nunca ser
-// confundido com natacao.
-static constexpr float kWaterEnterMargin = 0.50f;
+// Dois limites para o nado nao ligar e desligar em cima da linha. O de entrada e' o quanto o corpo
+// afunda ao nadar (o desenho do jogador e a ponta da arma descontam a mesma medida): trocar de um estado
+// para o outro nao muda a altura do corpo na tela.
+constexpr float kSwimDepth = 0.60f;
+constexpr float kWadeDepth = 0.50f;
 
-// Superficie da agua NA COLUNA do jogador. Mar/lagos do nivel do mar sao achatados exatamente
-// em sea_level no world-gen, entao pra eles o topo da coluna E' a superficie; rios/lagos de
-// montanha (flood_fill_lake) ficam ACIMA do nivel do mar e ai quem manda e' o topo da coluna.
-// Usar so' sea_level*kHeightScale (como fazia o antigo water_surface_y) trata um lago de
-// montanha como se a superficie estivesse dezenas de unidades abaixo do proprio fundo dele -
-// no meio de um lago alto isso clampava o jogador pra DENTRO da montanha, preso pra sempre.
-static float water_surface_for(const World& world, const GroundProbeResult& probe) {
-    return std::max((float)world.sea_level * kHeightScale, probe.height);
+struct WaterHere {
+    bool present = false;
+    float level = 0.0f;
+    float depth = 0.0f;
+};
+
+static WaterHere water_at(const World& world, const Player& p) {
+    WaterHere water;
+    water.present = terrain_water_level(world, p.pos.x, p.pos.y, water.level);
+    if (water.present) water.depth = water.level - soil_at(world, p.pos);
+    return water;
 }
 
-// Teto de saida pela margem - corpo identico ao antigo bloco "Teto da agua" (sondagem
-// direcional 8 direcoes x 10 tiles, para na primeira posicao seca), so' extraido pra ca pra
-// poder ser usado tanto pelo gate de "esta na agua" quanto pelo clamp, sem sondar 2x.
-static float water_exit_ceiling(const Player& p, const World& world, const PhysicsConfig& cfg,
-                                float water_surface_y) {
-    float ceiling = water_surface_y;
-    static const float kShoreDirs[8][2] = {
-        {1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f},
-        {0.7071f, 0.7071f}, {-0.7071f, 0.7071f}, {0.7071f, -0.7071f}, {-0.7071f, -0.7071f}
+static void update_swimming(Player& p, const WaterHere& water) {
+    const auto place_at = [&](float height) {
+        g_physics.prev_pos_y += height - p.pos_y;
+        p.pos_y = height;
     };
-    const float kMaxShoreProbeDist = 10.0f;
-    for (const auto& dir : kShoreDirs) {
-        for (float r = 1.0f; r <= kMaxShoreProbeDist; r += 1.0f) {
-            float sx = p.pos.x + dir[0] * r;
-            float sz = p.pos.y + dir[1] * r;
-            int tx = world_to_tile(sx);
-            int tz = world_to_tile(sz);
-            if (!world.in_bounds(tx, tz)) break;
-            Block ground_b = world.get_ground(tx, tz);
-            if (ground_b == Block::Water || ground_b == Block::Ice || ground_b == Block::Lava) continue;
-            float h = sample_support_height(world, sx, sz, p.w * 0.90f, p.h * 0.90f);
-            if (h > ceiling) ceiling = h;
-            break; // achou chao seco nessa direcao
+    const bool was_swimming = g_physics.in_water;
+    if (!water.present) {
+        g_physics.in_water = false;
+    } else if (was_swimming) {
+        g_physics.in_water = water.depth > kWadeDepth && p.pos_y <= water.level + 0.06f;
+        if (water.depth <= kWadeDepth && p.pos_y <= water.level + 0.06f) place_at(water.level - water.depth);
+    } else if (water.depth > kSwimDepth && p.pos_y <= water.level + 0.02f && p.vel_y <= 0.0f) {
+        g_physics.in_water = true;
+        if (p.on_ground) place_at(water.level);
+        constexpr float kSplashSpeed = 2.5f;   // a agua engole a queda, seja de que altura for
+        p.vel_y = std::max(p.vel_y, -kSplashSpeed);
+    }
+}
+
+// Sobe e desce dentro da agua, entre o leito e a superficie. Com a mochila o teto nao vale: e' assim
+// que se decola do meio de um lago.
+static void float_in_water(Player& p, const World& world, float dt) {
+    const float before = p.pos_y;
+    p.pos_y += p.vel_y * dt;
+
+    const float bed = support_height(world, p, before + kStepOver);
+    p.on_ground = p.pos_y <= bed;
+    if (p.on_ground) {
+        p.pos_y = bed;
+        p.vel_y = std::max(0.0f, p.vel_y);
+    }
+    const WaterHere water = water_at(world, p);
+    if (water.present && !g_physics.water_exit_thrust && p.pos_y > water.level) {
+        p.pos_y = water.level;
+        p.vel_y = std::min(0.0f, p.vel_y);
+    }
+    g_physics.submerged = water.present && p.pos_y + g_physics_cfg.collider_height < water.level;
+}
+
+// MARGEM ALTA. Quem esta' na agua, segura o pulo e empurra contra um barranco ou parede que nao se sobe
+// andando escala ate' o topo. E' o que faz toda margem ter saida, mesmo com a mochila vazia ("cai na
+// agua e nao consigo sair", relato do jogador).
+static void update_bank_climb(const Player& p, const World& world, const PhysicsConfig& cfg,
+                              const PlayerPhysicsInput& input, Vec2 move_dir) {
+    const bool pushing = input.has_move && input.jump_held;
+    if (g_physics.bank_climbing) {
+        g_physics.bank_climbing = pushing && p.pos_y < g_physics.bank_climb_top;
+        return;
+    }
+    if (!pushing) return;
+
+    // Encostado no barranco o pe ja' esta' um palmo fora da agua: vale a que ficou logo atras.
+    float level = 0.0f;
+    const Vec2 behind = vec2_sub(p.pos, vec2_scale(move_dir, 0.6f));
+    if (!terrain_water_level(world, p.pos.x, p.pos.y, level) && !terrain_water_level(world, behind.x, behind.y, level)) return;
+    if (p.pos_y > level + 0.3f) return;
+
+    // O barranco tem que comecar ao alcance do braco; o topo dele pode estar mais adiante.
+    constexpr float kArmReach = 1.6f, kStride = 0.2f;
+    const float walkable_rise = max_walk_slope(cfg) * kStride;
+    float top = level, previous = level;
+    bool on_wall = false;
+    for (float ahead = kStride; on_wall || ahead <= kArmReach; ahead += kStride) {
+        const Vec2 point = vec2_add(p.pos, vec2_scale(move_dir, ahead));
+        const float height = std::max(level, terrain_support_y(world, point.x, point.y));
+        if (height - previous > walkable_rise) on_wall = true;
+        else if (on_wall) break;
+        top = std::max(top, height);
+        previous = height;
+    }
+    if (top <= level + cfg.step_height) return;   // sai andando
+    g_physics.bank_climbing = true;
+    g_physics.bank_climb_top = top + 0.05f;
+}
+
+// Queda: desce o que a velocidade manda e pousa. Devolve falso se o jogador morreu do tombo.
+static bool fall_and_land(Player& p, const World& world, const PhysicsConfig& cfg, float dt) {
+    const float before = p.pos_y;
+    p.pos_y += p.vel_y * dt;
+    const GroundContact ground = probe_ground(world, cfg, p, std::max(before, p.pos_y) + kStepOver);
+    p.ground_height = ground.height;
+    if (p.pos_y > ground.height) return true;
+
+    p.pos_y = ground.height;
+    const Vec3 velocity = {p.vel.x, p.vel_y, p.vel.y};
+    const float impact_speed = -vec3_dot(velocity, ground.face);
+    if (impact_speed < 0.0f) return true;   // subindo rente a' encosta: ainda e' voo
+
+    // Pousar na agua (rio/lago/mar) nunca doi.
+    if (impact_speed > cfg.fall_damage_min_speed && !water_at(world, p).present) {
+        const float dmg = std::clamp((impact_speed - cfg.fall_damage_min_speed) * cfg.fall_damage_per_unit,
+                                     0.0f, cfg.fall_damage_max);
+        p.hp = std::max(0, p.hp - (int)std::lround(dmg));
+        if (p.hp <= 0) {
+            respawn_player_at_base("Queda");
+            return false;
         }
     }
-    return ceiling + cfg.collision_skin;
+    if (ground.steep) {   // a encosta desvia a queda morro abaixo em vez de para-la
+        const Vec3 along = vec3_add(velocity, vec3_scale(ground.face, impact_speed));
+        p.vel = {along.x, along.z};
+    }
+    p.vel_y = 0.0f;
+    p.on_ground = true;
+    return true;
 }
 
 static void apply_single_physics_step(const PlayerPhysicsInput& input, float fixed_dt) {
@@ -1071,104 +908,93 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
     g_physics.hit_x = false;
     g_physics.hit_z = false;
     g_physics.sliding = false;
+    g_physics.submerged = false;
     g_physics.collision_normal = {0.0f, 0.0f};
 
-    GroundProbeResult ground = probe_ground(p, world, cfg, true);
-    p.on_ground = ground.grounded;
-    p.ground_height = ground.height;
-    // Capturado aqui (nao mutado depois) pra saber, no bloco de pouso la embaixo, se esta e
-    // a transicao aereo->chao (onde dano de queda deve disparar) ou so mais um frame parado
-    // no chao (onde "landing"/"snap" tambem disparam todo frame, sem isso o dano repetiria).
-    bool was_on_ground = ground.grounded;
+    const float buried = soil_at(world, p.pos) - p.pos_y;
+    if (buried > 0.0f) lift_player(p, cfg, buried);
+
+    const Vec2 move_dir = input.has_move ? vec2_normalize(input.move) : Vec2{0.0f, 0.0f};
+    const GroundContact ground = probe_ground(world, cfg, p, p.pos_y + kStepOver);
+    const auto touches_ground = [&] { return p.vel_y <= 0.0f && p.pos_y <= ground.height + cfg.ground_tolerance; };
+    p.on_ground = touches_ground();
+
+    const WaterHere water = water_at(world, p);
+    update_swimming(p, water);
+    update_bank_climb(p, world, cfg, input, move_dir);
+    if (g_physics.bank_climbing) g_physics.in_water = false;
+    const bool in_water = g_physics.in_water;
+    const bool wading = !in_water && water.present && p.pos_y < water.level;
+    p.on_ground = !in_water && !g_physics.bank_climbing && touches_ground();
+    p.ground_height = water.present ? std::max(ground.height, water.level) : ground.height;
     g_physics.ground_normal = ground.normal;
 
-    // Nadar: dentro de uma coluna de agua liquida, o jogador flutua/nada livremente em vez de
-    // andar no fundo com gravidade normal. O teste agora tem ALTURA (ver water_surface_for/
-    // kWaterEnterMargin acima) - "o chao embaixo e' agua" nao e' "o jogador esta dentro da
-    // agua", e confundir os dois teleportava pra dentro do lago quem estava so' voando.
-    bool over_water = (ground.terrain == TerrainPhysicsType::Water);
-    float water_surface_y = water_surface_for(world, ground);
-    // A sondagem de margem so' importa perto da agua - evita 8x10 amostras por substep pra
-    // quem esta voando a 100 unidades de altura sobre o mar (mesmo resultado, muito mais
-    // barato: longe da agua in_water e' false de qualquer jeito).
-    bool near_water = over_water &&
-                      (g_physics.in_water || p.pos_y <= water_surface_y + kWaterEnterMargin);
-    float water_ceiling = near_water ? water_exit_ceiling(p, world, cfg, water_surface_y)
-                                     : water_surface_y;
-    // Trava de continuidade: quem JA estava nadando mantem o limite alto (o teto da sondagem
-    // de margem) - e' isso que preserva a subida assistida pra sair da agua numa margem alta
-    // ("cai na agua e nao consigo sair"), ja que try_step_climb so' dispara quando a margem
-    // esta a <= step_height (2.0) acima do jogador, e ele precisa poder subir ate lá. Sem a
-    // trava, o limite fixo de superficie+0.50 travaria a subida e margens altas voltariam a
-    // ser parede. A trava vive em g_physics (PhysicsRuntime) e nao num static local de
-    // proposito: um static sobreviveria a respawn/carregar jogo com valor velho (mesmo
-    // footgun de globais obsoletos que ja mordeu este projeto antes).
-    float water_limit = g_physics.in_water ? std::max(water_surface_y, water_ceiling)
-                                           : water_surface_y;
-    bool in_water = over_water && (p.pos_y <= water_limit + kWaterEnterMargin);
-    g_physics.in_water = in_water;
+    // De onde a escalada de um barranco conta: o ultimo lugar em que dava para ficar de pe. Sem isto, um
+    // pulo contra a parede e a escalada somariam as alturas.
+    if ((p.on_ground && !ground.steep) || p.jetpack_active || g_physics.bank_climbing) g_physics.climb_base_y = p.pos_y;
+    else g_physics.climb_base_y = std::min(g_physics.climb_base_y, p.pos_y);
+    if (water.present) g_physics.climb_base_y = std::max(g_physics.climb_base_y, water.level);
 
-    // Perfil de terreno: voando sobre agua NAO deve pegar o multiplicador de velocidade da
-    // agua (0.42) - sem esta correcao o voo sobre o mar ficava ~58% mais lento que sobre
-    // terra, com o HUD dizendo "Agua", mesmo depois de o teleporte ser corrigido.
-    TerrainPhysicsType effective_terrain =
-        (over_water && !in_water) ? TerrainPhysicsType::Normal : ground.terrain;
-    g_physics.terrain = effective_terrain;
-    TerrainPhysicsProfile terrain = terrain_profile_for(effective_terrain, cfg);
+    const bool climbing = p.on_ground && ground.steep && vec2_dot(move_dir, ground.downhill) < -0.2f &&
+                          reaches_ledge(world, cfg, p.pos, vec2_scale(ground.downhill, -1.0f), g_physics.climb_base_y, true);
+    const bool sliding = p.on_ground && ground.steep && !climbing;
+    g_physics.sliding = sliding;
+
+    // O tipo do solo so' vale para quem toca nele, e a agua segura mais quanto mais funda: entrar numa
+    // poca nao trava o passo, e voar sobre o mar nao fica lento.
+    TerrainPhysicsType terrain_type = in_water ? TerrainPhysicsType::Water : terrain_type_from_block(ground.surface);
+    if (terrain_type == TerrainPhysicsType::Water && !in_water) terrain_type = TerrainPhysicsType::Normal;
+    TerrainPhysicsProfile terrain = terrain_profile_for(terrain_type, cfg);
+    if (wading) {
+        terrain.speed_mult = lerp(terrain.speed_mult, cfg.terrain_water_speed, clamp01(water.depth / kSwimDepth));
+        terrain_type = TerrainPhysicsType::Water;
+        terrain.label = "Agua";
+    }
+    g_physics.terrain = terrain_type;
     g_physics.terrain_name = terrain.label;
 
-    if (p.on_ground) g_physics.coyote_timer = cfg.coyote_time;
+    // De um solo que escorrega nao se pula: pulando sem parar, subiria qualquer paredao.
+    if (p.on_ground && !sliding) g_physics.coyote_timer = cfg.coyote_time;
     else g_physics.coyote_timer = std::max(0.0f, g_physics.coyote_timer - fixed_dt);
 
     g_physics.water_exit_thrust = false;
-    if (in_water) {
+    bool jetpack_now = false;
+    if (g_physics.bank_climbing) {
+        g_physics.jump_buffer_timer = 0.0f;
+        g_physics.coyote_timer = 0.0f;
+        p.jetpack_active = false;
+        p.vel_y = cfg.jump_velocity * 0.5f;
+    } else if (in_water) {
         g_physics.jump_buffer_timer = 0.0f;
         g_physics.coyote_timer = 0.0f;
         p.jetpack_active = false;
 
-        // SAIDA DA AGUA COM PROPULSOR. Sem isto a agua e' uma ARMADILHA de projeto: em mar aberto o
-        // teto da agua e' superficie+0.0015 (o probe de margem so' alcanca 10 tiles), a posicao fica
-        // pregada na superficie, on_ground e' forcado a falso - entao o combustivel NUNCA regenera - e
-        // o jetpack e' suprimido. Sobra nadar a 0.42x da velocidade. Num lago maior que ~20 tiles nao
-        // existe saida vertical nenhuma: era o "buguei dentro da agua, nao consigo sair".
-        //
-        // Agora segurar o pulo na agua gasta combustivel de jetpack e LIBERA o teto (ver o clamp no
-        // fim do passo). Nao abre voo infinito: o combustivel drena e so' regenera em terra firme
-        // (on_ground), entao o alcance e' finito por construcao - exatamente o que o teto tentava
-        // garantir, mas sem transformar agua funda em prisao.
+        // SAIDA DA AGUA COM PROPULSOR. Longe da margem so' a mochila tira o jogador da agua ("buguei
+        // dentro da agua, nao consigo sair", relato): segurar o pulo gasta combustivel e libera o teto
+        // da superficie. Nao e' voo infinito, porque o tanque acaba.
         if (input.jump_held && !input.descend_held && p.jetpack_fuel > 0.0f) {
             p.jetpack_fuel = std::max(0.0f, p.jetpack_fuel - cfg.jetpack_fuel_consume * fixed_dt);
             p.jetpack_active = true;
             p.jetpack_flame_anim += fixed_dt * 15.0f;
             g_physics.water_exit_thrust = true;
-        } else {
-            // RECARGA DENTRO DA AGUA. A recarga vivia SO' no ramo `else` (fora da agua), atras de um
-            // `else if (p.on_ground)` - entao estar na agua a impedia por completo, mesmo com o
-            // jogador parado e apoiado no fundo. Medido: 3 segundos parado num lago, com
-            // on_ground=sim e in_water=sim, davam combustivel 20.0 -> 20.0, enquanto os mesmos 3
-            // segundos em terra davam 20.0 -> 95.0.
-            //
-            // O efeito pratico era uma armadilha de mao unica: o proprio jetpack e' o que tira o
-            // jogador de um lago grande (ramo acima), e gastar combustivel pra entrar num lago
-            // deixava o tanque preso naquele valor - a 277 tiles da base, sem nenhuma forma de
-            // recuperar. Foi exatamente o que o jogador reportou: "a mochila nao ta se recuperando".
-            //
-            // Recarrega a METADE da taxa de terra firme: continua compensando ter de voltar pra
-            // terra, mas deixa de ser irrecuperavel. Nao abre voo infinito - o gate esta no `else`:
-            // enquanto o jogador SEGURA o pulo (o unico jeito de subir na agua) ele esta no ramo de
-            // cima, drenando. Recarrega apenas quando nao esta impulsionando.
+        } else if (!input.jump_held) {
+            // RECARGA DENTRO DA AGUA, a metade da taxa de terra firme. Sem ela, gastar o tanque para
+            // entrar num lago grande era uma armadilha sem volta ("a mochila nao ta se recuperando",
+            // relato do jogador).
             p.jetpack_fuel = std::min(100.0f, p.jetpack_fuel + cfg.jetpack_fuel_regen * 0.5f * fixed_dt);
         }
 
         float swim_speed = cfg.jump_velocity * 0.7f;
         float swim_accel = cfg.jetpack_thrust;
+        const float below_surface = water.level - p.pos_y;
         if (input.jump_held && !input.descend_held) {
             p.vel_y = approach(p.vel_y, swim_speed, swim_accel * fixed_dt);
         } else if (input.descend_held && !input.jump_held) {
             p.vel_y = approach(p.vel_y, -swim_speed, swim_accel * fixed_dt);
+        } else if (below_surface < kSwimDepth) {
+            // Perto da superficie o corpo volta a boiar; fundo, fica onde parou.
+            p.vel_y = approach(p.vel_y, std::min(2.0f, below_surface * 8.0f), swim_accel * fixed_dt);
         } else {
-            // Flutuacao neutra - sem gravidade, so desacelera ate parar (sobe/desce devagar
-            // por inercia, nao afunda feito pedra nem dispara pra cima).
             p.vel_y = approach(p.vel_y, 0.0f, swim_accel * 0.5f * fixed_dt);
         }
     } else {
@@ -1187,7 +1013,8 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
             p.vel_y -= cfg.gravity * (cfg.jump_cancel_multiplier - 1.0f) * fixed_dt;
         }
 
-        bool jetpack_now = !p.on_ground && input.jump_held && p.jetpack_fuel > 0.0f && p.vel_y <= cfg.jump_velocity * 0.60f;
+        jetpack_now = (!p.on_ground || sliding) && input.jump_held && p.jetpack_fuel > 0.0f &&
+                      p.vel_y <= cfg.jump_velocity * 0.60f;
 
         // Assistencia de pouso: RAJADA INSTANTANEA disparada so a poucos METROS do chao
         // (cfg.landing_assist_trigger_height), nao poucos segundos - pedido do jogador:
@@ -1206,7 +1033,7 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
         if (p.on_ground) {
             g_physics.landing_assist_engaged = false;
         } else if (!g_physics.landing_assist_engaged && p.vel_y < 0.0f) {
-            float height_above_ground = p.pos_y - ground.height;
+            float height_above_ground = p.pos_y - p.ground_height;   // sobre a agua, conta a superficie
             if (height_above_ground <= cfg.landing_assist_trigger_height && -p.vel_y > safe_landing_speed) {
                 burst_impact_speed = -p.vel_y;
                 p.vel_y = -safe_landing_speed; // rajada na hora, nao "approach" gradual
@@ -1233,7 +1060,7 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
             p.vel_y += cfg.jetpack_thrust * fixed_dt;
             p.vel_y = std::min(p.vel_y, cfg.jetpack_max_up_speed);
             p.jetpack_flame_anim += fixed_dt * 15.0f;
-        } else if (p.on_ground) {
+        } else if (p.on_ground && !(sliding && input.jump_held)) {   // senao o tanque vazio pairaria no paredao
             p.jetpack_fuel = std::min(100.0f, p.jetpack_fuel + cfg.jetpack_fuel_regen * fixed_dt);
         }
 
@@ -1254,12 +1081,8 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
             p.vel_y = std::max(-cfg.terminal_velocity, p.vel_y);
         }
 
-        // Poeira de pouso NAO sobre agua: antes da correcao do gate de agua, este ramo nem
-        // rodava sobre o mar (in_water curto-circuitava tudo). Agora a queda sobre agua e' uma
-        // queda de verdade, entao a rajada dispara - mas uma nuvem de POEIRA marrom estourando
-        // na superficie do lago fica errada. A rajada/chama continua (freia a queda), so' o
-        // efeito de poeira e' suprimido.
-        if (landing_burst_fired_now && ground.terrain != TerrainPhysicsType::Water) {
+        // Sobre a agua a rajada freia a queda do mesmo jeito, mas sem nuvem de poeira.
+        if (landing_burst_fired_now && !water.present) {
             const float kLandingDustDuration = 1.1f; // deve bater com main.cpp (render)
             g_physics.landing_dust_timer = kLandingDustDuration;
             g_physics.landing_dust_pos = {p.pos.x, ground.height, p.pos.y};
@@ -1272,7 +1095,6 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
         }
     }
 
-    Vec2 move_dir = input.has_move ? vec2_normalize(input.move) : Vec2{0.0f, 0.0f};
     float slope_mult = slope_speed_multiplier(ground.normal, move_dir, cfg);
     // Voo com jetpack usava a mesma velocidade/aceleracao horizontal fraca de uma queda livre
     // comum - dava pra subir rapido (jetpack_thrust) mas quase nao avancava pra frente. Com o
@@ -1282,56 +1104,28 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
     float target_speed = cfg.max_speed * terrain.speed_mult * slope_mult * (input.run ? cfg.run_multiplier : 1.0f) * jetpack_boost;
     Vec2 target_vel = input.has_move ? vec2_scale(move_dir, target_speed) : Vec2{0.0f, 0.0f};
 
-    if (input.has_move) {
-        float accel = p.on_ground ? (cfg.ground_acceleration * terrain.accel_mult)
+    const bool has_traction = p.on_ground || in_water;
+    if (sliding) {
+        slide_down(p, cfg, ground, move_dir, terrain.slide_mult, fixed_dt);
+    } else if (input.has_move) {
+        float accel = has_traction ? (cfg.ground_acceleration * terrain.accel_mult)
                                    : (p.jetpack_active ? cfg.jetpack_air_accel : cfg.air_acceleration);
         p.vel.x = approach(p.vel.x, target_vel.x, accel * fixed_dt);
         p.vel.y = approach(p.vel.y, target_vel.y, accel * fixed_dt);
     } else {
-        float decel = p.on_ground ? (cfg.ground_deceleration * terrain.decel_mult) : cfg.air_deceleration;
+        // ATRITO E' FORCA DE PARADA, NAO DE FREIO CONTRA O PROPRIO ANDAR: so' age sem comando de
+        // movimento. Quando agia sempre, todo terreno em que ele passava da aceleracao virava
+        // intransitavel - areia, lama e agua congelavam o jogador ("nao to conseguindo andar na agua",
+        // relato). Quem diz "este terreno e' lento" e' speed_mult; friction_mult diz quao rapido se PARA.
+        float decel = has_traction ? (cfg.ground_deceleration * terrain.decel_mult) : cfg.air_deceleration;
         p.vel.x = approach(p.vel.x, 0.0f, decel * fixed_dt);
         p.vel.y = approach(p.vel.y, 0.0f, decel * fixed_dt);
-    }
-
-    // ATRITO E' FORCA DE PARADA, NAO DE FREIO CONTRA O PROPRIO ANDAR.
-    //
-    // Antes, este amortecimento rodava SEMPRE - inclusive enquanto o jogador acelerava rumo a
-    // velocidade-alvo. Como `accel_mult` e `friction_mult` do mesmo terreno ficam em lados OPOSTOS
-    // da mesma equacao, e nada garantia que a aceleracao vencesse, qualquer terreno com
-    // `ground_friction * friction_mult >= ground_acceleration * accel_mult` virava INTRANSITAVEL:
-    // o approach somava accel*dt e o atrito subtraia mais que isso, entao a velocidade nunca saia
-    // de zero. Nao era calibragem ruim, era impossibilidade por construcao.
-    //
-    // Medido (2s de input constante, distancia andada):
-    //     Terra/Neve/Pedra  accel 26.00  atrito 19.00  ->  7.767 tiles   ok
-    //     Gelo              accel 14.30  atrito  1.90  ->  8.981 tiles   ok
-    //     Areia             accel 20.80  atrito 24.70  ->  0.000 tiles   CONGELA
-    //     Agua              accel 11.70  atrito 32.30  ->  0.000 tiles   CONGELA
-    //     Lama              accel 16.90  atrito 37.05  ->  (mesma conta) CONGELA
-    // Tres dos seis tipos de terreno. O relato do jogador foi "nao to conseguindo andar na agua",
-    // mas areia tinha exatamente o mesmo defeito, esperando alguem pisar nela.
-    //
-    // O conserto e' estrutural: enquanto HA input de movimento, quem governa a velocidade e' o
-    // teto `max_speed * speed_mult` (o ramo de aceleracao acima) - e' esse o knob que significa
-    // "este terreno e' lento". Aplicar atrito por cima disso duplicava a mesma ideia e abria a
-    // possibilidade de o terreno ficar impassavel. Sem input, o atrito volta a valer integralmente,
-    // junto da desaceleracao - e ai `friction_mult` passa a ter um significado mais limpo do que
-    // antes: "quao rapido voce PARA". E' exatamente o que gelo (0.10, desliza) e lama (1.95, agarra)
-    // querem expressar.
-    if (!input.has_move) {
-        float friction = p.on_ground ? (cfg.ground_friction * terrain.friction_mult) : cfg.air_friction;
+        float friction = has_traction ? (cfg.ground_friction * terrain.friction_mult) : cfg.air_friction;
         float speed = vec2_length(p.vel);
         if (speed > 1e-5f) {
             float damped = std::max(0.0f, speed - friction * fixed_dt);
             p.vel = vec2_scale(p.vel, damped / speed);
         }
-    }
-
-    if (p.on_ground && input.has_move && ground.normal.y < cfg.slope_limit_normal_y) {
-        Vec2 downhill = vec2_normalize({-ground.normal.x, -ground.normal.z});
-        float slope_factor = clamp01((cfg.slope_limit_normal_y - ground.normal.y) / std::max(0.0001f, cfg.slope_limit_normal_y));
-        p.vel = vec2_add(p.vel, vec2_scale(downhill, cfg.slope_slide_accel * terrain.slide_mult * slope_factor * fixed_dt));
-        g_physics.sliding = slope_factor > 0.02f;
     }
 
     float max_hspeed = cfg.max_speed * cfg.run_multiplier * 2.0f;
@@ -1340,78 +1134,22 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
         p.vel = vec2_scale(p.vel, max_hspeed / hspeed);
     }
 
-    Vec2 horizontal_delta = vec2_scale(p.vel, fixed_dt);
-    move_player_horizontal(p, world, cfg, horizontal_delta, in_water);
+    bool attached = p.on_ground && !jetpack_now;
+    const bool was_attached = attached;
+    const float sink_speed = std::max(0.0f, vec2_dot(p.vel, ground.downhill) * ground.slope);
+    const bool may_climb = (p.on_ground && !sliding) || in_water;
+    move_player_horizontal(p, world, cfg, vec2_scale(p.vel, fixed_dt), may_climb,
+                           (sliding || climbing) ? ground.slope : 0.0f, attached);
 
-    p.pos_y += p.vel_y * fixed_dt;
-
-    GroundProbeResult post_ground = probe_ground(p, world, cfg, false);
-    if (post_ground.has_hit) {
-        bool landing = (p.vel_y <= 0.0f) && (p.pos_y <= post_ground.height + cfg.ground_tolerance);
-        bool snap = (p.vel_y <= 0.0f) && (p.pos_y <= post_ground.height + cfg.ground_snap);
-        // ============================ STEP-DOWN ============================
-        // Acompanhar o terreno ao DESCER pequenos desniveis, em vez de virar queda.
-        //
-        // Antes deste branch, descer UMA unidade de heightmap ja perdia o chao: kHeightScale e' 0.25
-        // e ground_snap e' 0.20, entao com pos_y = H e chao em H-0.25, nem `landing`
-        // (H <= H-0.25+0.06) nem `snap` (H <= H-0.25+0.20) davam verdadeiro. O jogador virava
-        // aereo, a gravidade puxava, ele pousava no frame seguinte - e isso repetia a cada degrau.
-        // Era a causa medida das "microquedas constantes em terreno irregular".
-        //
-        // Gates que mantem o resto intacto:
-        //   was_on_ground  -> so' quem estava andando; um salto ou queda de verdade nao entra aqui
-        //                     (no primeiro frame aereo ja e' falso), e um penhasco tambem nao (o
-        //                     desnivel excede step_down_snap na hora de sair da borda).
-        //   vel_y <= 0     -> pulo (vel_y positiva) nunca e' grudado de volta no chao.
-        //   !jetpack_active-> voando a colisao continua exatamente a atual, sem snap nenhum
-        //                     (separacao de comportamentos pedida).
-        //   !in_water      -> nadando quem manda e' o teto da agua, mais abaixo.
-        // O dano de queda tambem nao dispara: a guarda dele e' !was_on_ground, e aqui e' o oposto.
-        bool walking_down = was_on_ground && !p.jetpack_active && !in_water &&
-                            (p.vel_y <= 0.0f) &&
-                            (p.pos_y - post_ground.height) <= cfg.step_down_snap;
-        if (landing || snap || walking_down) {
-            // Dano de queda: so na transicao aereo->chao (was_on_ground==false), nunca nos
-            // frames seguintes parado no chao (landing/snap disparam todo frame ali). Pousar
-            // na agua (rio/lago/mar) nunca doi - o terrain do post_ground ja diz certinho.
-            if (!was_on_ground && post_ground.terrain != TerrainPhysicsType::Water) {
-                float impact_speed = -p.vel_y; // ainda nao foi zerado neste ponto
-                if (impact_speed > cfg.fall_damage_min_speed) {
-                    float dmg = std::clamp((impact_speed - cfg.fall_damage_min_speed) * cfg.fall_damage_per_unit,
-                                            0.0f, cfg.fall_damage_max);
-                    p.hp = std::max(0, p.hp - (int)std::lround(dmg));
-                    if (p.hp <= 0) {
-                        respawn_player_at_base("Queda");
-                        return;
-                    }
-                }
-            }
-            // Suavizacao visual da DESCIDA: mesmo mecanismo do step-up, com offset NEGATIVO
-            // (desenha mais alto que a fisica e desce suave). Só registra desnivel que valha a
-            // pena: abaixo de ground_tolerance e' o caso "parado no chao", que dispara landing/snap
-            // todo frame e nao e' degrau nenhum. Pouso de queda de verdade tambem nao entra - ali
-            // pos_y ja esta a <= ground_tolerance do chao quando `landing` vira verdadeiro.
-            float drop = p.pos_y - post_ground.height;
-            if (drop > cfg.ground_tolerance) {
-                g_physics.prev_pos_y -= drop;   // ver a nota em try_step_climb: nao interpolar o degrau
-                g_physics.step_visual_offset = std::clamp(g_physics.step_visual_offset - drop,
-                                                          -cfg.step_height, cfg.step_height);
-            }
-            p.pos_y = post_ground.height;
-            p.vel_y = 0.0f;
-            p.on_ground = true;
-            p.ground_height = post_ground.height;
-            g_physics.coyote_timer = cfg.coyote_time;
-        } else {
-            p.on_ground = false;
-            p.ground_height = post_ground.height;
-        }
-        g_physics.ground_normal = post_ground.normal;
-        g_physics.terrain = post_ground.terrain;
-        terrain = terrain_profile_for(post_ground.terrain, cfg);
-        g_physics.terrain_name = terrain.label;
+    if (in_water) {
+        float_in_water(p, world, fixed_dt);
+    } else if (attached) {
+        p.vel_y = 0.0f;
+        if (!water.present) p.ground_height = p.pos_y;
     } else {
         p.on_ground = false;
+        if (was_attached) p.vel_y = -sink_speed;   // perdeu o chao na beirada: sai com a queda que ja' trazia
+        if (!fall_and_land(p, world, cfg, fixed_dt)) return;
     }
 
     if (p.pos_y < 0.0f) {
@@ -1420,40 +1158,11 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
         p.on_ground = true;
     }
 
-    // Teto da agua: normalmente nao da pra nadar pra cima e sair flutuando acima do nivel do
-    // mar (evita voo infinito nadando em mar aberto). Mas se tiver chao solido perto (uma
-    // margem/penhasco) mais alto que o nivel do mar, o teto sobe ate esse chao em vez de
-    // travar sempre em water_surface_y - sem essa excecao, uma margem mais alta que
-    // cfg.step_height (que resolve saliencias pequenas, ver try_step_climb) virava parede
-    // intransponivel (bug reportado varias vezes - "cai na agua e nao consigo sair").
-    //
-    // A sondagem direcional de margem (8 direcoes x 10 tiles, para na primeira posicao seca)
-    // agora vive em water_exit_ceiling() la' em cima, calculada 1x no inicio do passo e
-    // reusada aqui - o jogador andou no maximo max_speed*fixed_dt na horizontal desde entao
-    // (bem menos que 1 tile, a granularidade da sondagem), entao reusar e' exato e evita
-    // sondar 2x por substep.
-    //
-    // GATE: agora e' `in_water` (com altura), nao mais so' "post_ground.terrain == Water".
-    // Aquele teste era verdadeiro em QUALQUER altitude sobre agua e este clamp teleportava
-    // pra dentro do lago quem estava so' voando por cima - o bug reportado.
-    // !water_exit_thrust: segurando o pulo com combustivel, o teto da agua NAO se aplica - e' assim
-    // que se sai de um lago fundo. Ver a nota longa no ramo `if (in_water)` acima.
-    bool still_in_water = in_water && (post_ground.terrain == TerrainPhysicsType::Water);
-    if (still_in_water && !g_physics.water_exit_thrust) {
-        float ceiling = water_ceiling;
-        if (p.pos_y > ceiling) {
-            p.pos_y = ceiling;
-            if (p.vel_y > 0.0f) p.vel_y = 0.0f;
-            p.on_ground = false;
-        }
-    }
-    g_physics.submerged = still_in_water && (p.pos_y + cfg.collider_height < water_surface_y);
-
     // ===== TETO DE INTERIOR =====
     // A UNICA parte do mundo com teto. O motor nao sabe fazer teto de bloco (World guarda uma
-    // contagem de pilha por coluna e column_blocks_movement fixa o fundo de todo bloco no terreno -
-    // um "bloco de teto" seria um pilar solido do chao pra cima), entao dentro de uma sala do
-    // distrito de interiores o teto e' o que ele PODE ser: um limite de Y por area (interiors.h).
+    // contagem de pilha por coluna, sem vaos, e todo bloco comeca no terreno - um "bloco de teto"
+    // seria um pilar solido do chao pra cima), entao dentro de uma sala do distrito de interiores o
+    // teto e' o que ele PODE ser: um limite de Y por area (interiors.h).
     // Fica bem abaixo do topo da parede (3.2 contra 5 camadas), logo nao existe altura de jetpack
     // que tire o jogador de uma sala - a saida e' a porta.
     //
@@ -1515,6 +1224,8 @@ void reset_player_physics_runtime(bool clear_timers) {
     // g_shelter_door_x/y em modules_building.h).
     g_physics.landing_assist_engaged = false;
     g_physics.water_exit_thrust = false;
+    g_physics.bank_climbing = false;
+    g_physics.climb_base_y = g_player.pos_y;
     if (clear_timers) {
         g_physics.jump_buffer_timer = 0.0f;
         g_physics.coyote_timer = 0.0f;
@@ -1530,6 +1241,10 @@ void step_player_physics(const PlayerPhysicsInput& input, float frame_dt) {
     float dt = std::clamp(frame_dt, 0.0001f, 0.1f);
     float fixed_dt = g_physics_cfg.fixed_timestep;
     if (fixed_dt <= 0.0f) fixed_dt = 1.0f / 120.0f;
+
+    // Acima de 120 quadros por segundo ha' quadros sem passo nenhum: o aperto do pulo fica guardado para
+    // o proximo passo em vez de se perder.
+    if (input.jump_pressed) g_physics.jump_buffer_timer = g_physics_cfg.jump_buffer;
 
     g_physics.accumulator += dt;
     float max_acc = fixed_dt * (float)std::max(1, g_physics_cfg.max_substeps);
@@ -1547,19 +1262,13 @@ void step_player_physics(const PlayerPhysicsInput& input, float frame_dt) {
         steps++;
     }
 
-    if (steps == 0) {
-        g_physics.prev_pos = g_player.pos;
-        g_physics.prev_pos_y = g_player.pos_y;
-        g_physics.prev_rotation = g_player.rotation;
-    }
-
     g_physics.alpha = clamp01(g_physics.accumulator / fixed_dt);
     g_physics.render_pos = vec2_lerp(g_physics.prev_pos, g_player.pos, g_physics.alpha);
     // ---- SUAVIZACAO DE DEGRAU ----
     // A interpolacao de passo fixo (prev->cur por alpha) suaviza no maximo UM frame, o que nao
-    // resolve um step de ate 2.0 aplicado num unico substep - lia como teletransporte. O offset
-    // acumulado por try_step_climb (subida, positivo) e pelo snap de descida (negativo) decai a zero
-    // aqui, com dt de frame de verdade, e e' subtraido da altura desenhada.
+    // resolve uma mudanca de altura aplicada num unico substep - lia como teletransporte. O offset
+    // acumulado por lift_player (o chao subiu sob o jogador) decai a zero aqui, com dt de frame de
+    // verdade, e e' subtraido da altura desenhada.
     //
     // Fica no RENDER, nao na fisica, de proposito: a colisao do substep seguinte precisa da altura
     // real. E fica em render_pos_y, nao em cada desenho, porque get_player_render_y() e' a fonte

@@ -280,7 +280,7 @@ void generate_base(World& world) {
     static constexpr float kPadRadius = 20.0f;
 
     // Levantar 1 unidade de heightmap (=> 0.25 no mundo) para dar volume na borda.
-    int16_t pad_h = (int16_t)std::clamp((int)base_h + 1, 0, 256);
+    int16_t pad_h = (int16_t)std::clamp((int)base_h + 1, 0, kMaxTerrainUnits);
 
     {
         float pad_r2 = kPadRadius * kPadRadius;

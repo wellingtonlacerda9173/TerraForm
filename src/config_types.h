@@ -16,50 +16,13 @@
 // write_default_*_config) and the global instances (g_terrain_cfg, etc.) stay in
 // main.cpp for now — that is a separate later extraction step (config_io / game_state).
 
+// O que da para ajustar no gerador de mundos (src/worldgen/). Vale so' para mundos novos.
 struct TerrainConfig {
-    // NOTA: esses defaults ficavam desatualizados em relacao ao JSON real ha varias sessoes
-    // (so importam no raro caso de escrever E reler o default falharem no mesmo boot) - agora
-    // sincronizados com terrain_config.json/write_default_terrain_config de proposito, ja que
-    // uma dessincronia exatamente assim contribuiu pra uma regressao de terreno nesta sessao.
-    float macro_scale = 0.00045f;
-    float ridge_scale = 0.0032f;
-    float valley_scale = 0.0013f;
-    float detail_scale = 0.0095f;
-    float warp_scale = 0.0022f;
-    float warp_strength = 34.0f;
-
-    float macro_weight = 0.50f;
-    float ridge_weight = 0.62f;
-    float valley_weight = 0.64f;
-    float detail_weight = 0.06f;
-
-    float plateau_level = 0.57f;
-    float plateau_flatten = 0.35f;
-
-    float min_height = 2.0f;
-    float max_height = 130.0f;
-    float sea_height = 20.0f;
-    float snow_height = 98.0f;
-
-    int thermal_erosion_passes = 4;
-    int hydraulic_erosion_passes = 4;
-    int smooth_passes = 2;
-    float erosion_strength = 0.38f;
-    float thermal_talus = 0.021f;
-
-    float temp_scale = 0.0016f;
-    float moisture_scale = 0.0019f;
-    float biome_blend = 0.16f;
-
-    float fissure_scale = 0.0080f;
-    float fissure_depth = 0.060f;
-    float crater_scale = 0.0022f;
-    float crater_depth = 0.11f;
-    float detail_object_density = 0.060f;
-
-    // Rios/vulcoes: quantidade de sementes geradas pro mapa (ver World::gen() Passo 3.5).
-    int river_seed_count = 16;
-    int volcano_seed_count = 5;
+    float sea_height = 20.0f;        // em passos de 0,25 m: abaixo disto o degelo inunda
+    float mountain_height = 185.0f;  // metros do pico mais alto sobre a planicie
+    float volcano_height = 130.0f;
+    float canyon_depth = 76.0f;
+    float ore_coverage = 0.005f;     // fracao das colunas com minerio
 };
 
 struct SkyConfig {
@@ -131,11 +94,8 @@ struct CameraConfig {
     float distance_lerp = 0.14f;
     float lift_lerp = 0.15f;
     // Suaviza especificamente a altura vertical do foco da camera (nao a posicao X/Z, nem a
-    // do proprio personagem) - sem isso, cada micro-degrau de terreno subido instantaneamente
-    // por try_step_climb (player_physics.cpp) aparecia como um solavanco na camera; subindo
-    // uma ladeira em varios degraus seguidos (dependendo do angulo, cruza mais fronteiras de
-    // tile por metro andado) isso somava e virava a "tremida" reportada. Valor mais baixo =
-    // mais suave (mais atraso), mais alto = segue o jogador mais de perto.
+    // do proprio personagem): pulo, pouso e barranco escalado nao viram solavanco na camera.
+    // Valor mais baixo = mais suave (mais atraso), mais alto = segue o jogador mais de perto.
     float step_height_lerp = 0.22f;
     // Sensibilidade VERTICAL propria (era o literal 0.5 escondido aqui, metade da horizontal).
     // Junto com o auto-recentrar do adaptativo, isso fazia o olhar vertical parecer morto: o
@@ -244,19 +204,17 @@ struct PhysicsConfig {
     float landing_assist_trigger_height = 4.0f;
     float landing_assist_safe_margin = 1.0f;
 
-    float ground_snap = 0.20f;
+    // Folga entre o pe e o solo em que o jogador ainda esta' no chao.
     float ground_tolerance = 0.06f;
 
+    // Altura do barranco ingreme que se escala andando, contada de onde a subida comecou.
     float step_height = 2.0f;
-    // Quanto o jogador ACOMPANHA o terreno ao descer sem virar queda. Tem que ser > kHeightScale
-    // (0.25): uma unica unidade de heightmap pra baixo e maior que ground_snap (0.20), entao antes
-    // deste campo TODO degrau descendente perdia contato com o chao e virava microqueda - a causa
-    // medida do "microtravamento em terreno irregular". 0.55 cobre 2 unidades com folga.
+    // Quanto o solo pode cair, no meio metro a' frente, sem o jogador perder o chao na descida.
     float step_down_snap = 0.55f;
-    float step_probe_distance = 0.54f;
 
-    float slope_limit_normal_y = 0.70f;
-    float slope_slide_accel = 7.5f;
+    // Cosseno da maior inclinacao em que se anda (0.67 = 48 graus). Acima dela escorrega.
+    float slope_limit_normal_y = 0.67f;
+    float slope_slide_accel = 7.5f;   // aceleracao horizontal de quem escorrega num paredao
     float slope_uphill_speed_mult = 0.82f;
     float slope_downhill_speed_mult = 1.08f;
 
