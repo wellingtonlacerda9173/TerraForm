@@ -22,6 +22,7 @@ struct Fonte {
 Fonte g_fonte;
 Texture2D g_atlas{};
 std::unordered_map<std::string, Vector2> g_icones;
+Shader g_formas{};
 float g_s = 1.0f, g_vw = 1920.0f, g_vh = 1080.0f, g_alfa = 1.0f, g_margem = 0.0f;
 
 constexpr float kGrau = PI / 180.0f;
@@ -85,6 +86,85 @@ void convexo(const std::vector<Vector2>& p, Color cor) {
     for (size_t i = 1; i + 1 < dentro.size(); ++i) triangulo(dentro[0], cor, dentro[i], cor, dentro[i + 1], cor);
     faixa_de_pontos(dentro, cor, fora, nada);
     rlEnd();
+}
+
+// ---- Formas num quadrilatero so' ----
+// Disco, anel, capsula, caixa e linha sao um quad; a borda suave (1 px real) sai do sombreador. O mesmo
+// sombreador desenha texto e icones, entao alternar entre eles nao descarrega o lote. Por vertice:
+// texcoord = posicao relativa ao centro; normal (x, y, -1) e z da posicao = medidas da forma. Geometria
+// comum chega com normal (0, 0, 1) e passa direto.
+const char* const kVertice = R"(#version 330
+in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+in vec3 vertexNormal;
+in vec4 vertexColor;
+uniform mat4 mvp;
+out vec2 uv;
+out vec4 cor;
+out vec3 medidas;
+out float forma;
+void main() {
+    forma = vertexNormal.z < 0.0 ? 1.0 : 0.0;
+    medidas = forma > 0.5 ? vec3(vertexNormal.xy / -vertexNormal.z, vertexPosition.z) : vec3(0.0);
+    uv = vertexTexCoord;
+    cor = vertexColor;
+    gl_Position = mvp * vec4(vertexPosition.xy, 0.0, 1.0);
+}
+)";
+
+// medidas.z >= 0: caixa (meia largura, meia altura, raio do canto). < 0: anel (r0, r1, -arco em radianos).
+const char* const kFragmento = R"(#version 330
+in vec2 uv;
+in vec4 cor;
+in vec3 medidas;
+in float forma;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+out vec4 saida;
+void main() {
+    vec4 amostra = texture(texture0, uv);
+    float px = length(dFdx(uv));
+    if (forma < 0.5) {
+        saida = amostra * colDiffuse * cor;
+        return;
+    }
+    float cobre;
+    if (medidas.z >= 0.0) {
+        vec2 q = abs(uv) - medidas.xy + medidas.z;
+        float d = medidas.z > 0.0 ? length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - medidas.z : max(q.x, q.y);
+        cobre = clamp(0.5 - d / px, 0.0, 1.0);
+    } else {
+        float d = length(uv);
+        cobre = clamp((d - medidas.x) / px + 0.5, 0.0, 1.0) * clamp((medidas.y - d) / px + 0.5, 0.0, 1.0);
+        float angulo = atan(uv.x, -uv.y);
+        if (angulo < 0.0) angulo += 6.2831853;
+        if (-medidas.z < 6.283 && angulo > -medidas.z) cobre = 0.0;
+    }
+    saida = vec4(cor.rgb, cor.a * cobre);
+}
+)";
+
+// Quad de meia largura (ex, ey) no eixo (ux, uy). `gira` = angulo (0 = 12h) que vira o zero do anel.
+void forma(float cx, float cy, float ex, float ey, float ux, float uy, float m0, float m1, float m2, Color cor,
+           float gira = 0.0f) {
+    const float co = std::cos(gira), se = std::sin(gira);
+    rlBegin(RL_QUADS);
+    rlCheckRenderBatchLimit(4);
+    rlColor4ub(cor.r, cor.g, cor.b, cor.a);
+    rlNormal3f(m0 / g_s, m1 / g_s, -1.0f);   // a matriz multiplica a normal pela escala
+    for (const auto& k : {Vector2{-1, -1}, Vector2{-1, 1}, Vector2{1, 1}, Vector2{1, -1}}) {
+        const float x = k.x * ex, y = k.y * ey;
+        rlTexCoord2f(x * co + y * se, y * co - x * se);
+        rlVertex3f(cx + x * ux - y * uy, cy + x * uy + y * ux, m2);
+    }
+    rlNormal3f(0.0f, 0.0f, 1.0f);
+    rlEnd();
+}
+
+void forma_caixa(float cx, float cy, float w, float h, float raio, Color cor, float ux = 1.0f, float uy = 0.0f) {
+    const float px = 1.0f / g_s;
+    forma(cx, cy, w * 0.5f + px, h * 0.5f + px, ux, uy, w * 0.5f, h * 0.5f,
+          std::max(0.0f, std::min({raio, w * 0.5f, h * 0.5f})), cor);
 }
 
 int segmentos(float raio, float graus) {
@@ -222,6 +302,7 @@ void carregar() {
         g_fonte.base[0] = g_fonte.base[1] = GetFontDefault();
     }
     carregar_icones();
+    g_formas = LoadShaderFromMemory(kVertice, kFragmento);
 }
 
 void descarregar() {
@@ -230,8 +311,10 @@ void descarregar() {
         UnloadFont(g_fonte.base[1]);
     }
     if (g_atlas.id) UnloadTexture(g_atlas);
+    if (g_formas.id) UnloadShader(g_formas);
     g_fonte = {};
     g_atlas = {};
+    g_formas = {};
     g_icones.clear();
 }
 
@@ -252,9 +335,12 @@ void comecar(int largura_px, int altura_px, float esc) {
     rlLoadIdentity();
     rlPushMatrix();
     rlScalef(g_s, g_s, 1.0f);
+    BeginShaderMode(g_formas);
+    rlNormal3f(0.0f, 0.0f, 1.0f);   // sobra do 3D nao pode passar por forma
 }
 
 void terminar() {
+    EndShaderMode();
     rlPopMatrix();
     rlDrawRenderBatchActive();
     rlEnableBackfaceCulling();
@@ -288,13 +374,11 @@ void faixa(float y0, float y1, float fade, float a) {
     if (y1 < g_vh) deg_v(x, y1, w, fade, kTinta, a, 0);
 }
 
-void capsula(float x, float y, float w, float h, float a) {
-    convexo(retangulo_redondo(x, y, w, h, h * 0.5f), tinta(kTinta, a));
-}
+void capsula(float x, float y, float w, float h, float a) { caixa(x, y, w, h, h * 0.5f, kTinta, a); }
 
 void caixa(float x, float y, float w, float h, float raio, Color cor, float a, float borda) {
     if (borda <= 0.0f) {
-        convexo(retangulo_redondo(x, y, w, h, raio), tinta(cor, a));
+        forma_caixa(x + w * 0.5f, y + h * 0.5f, w, h, raio, tinta(cor, a));
         return;
     }
     const std::vector<Vector2> meio = retangulo_redondo(x, y, w, h, raio);
@@ -314,39 +398,16 @@ void caixa(float x, float y, float w, float h, float raio, Color cor, float a, f
 void linha(float x0, float y0, float x1, float y1, float e, Color cor, float a) {
     const float dx = x1 - x0, dy = y1 - y0, l = std::sqrt(dx * dx + dy * dy);
     if (l <= 0.0f) return;
-    e = std::max(e, 1.0f / g_s);
-    const float nx = -dy / l * e * 0.5f, ny = dx / l * e * 0.5f;
-    convexo({{x0 + nx, y0 + ny}, {x1 + nx, y1 + ny}, {x1 - nx, y1 - ny}, {x0 - nx, y0 - ny}}, tinta(cor, a));
+    forma_caixa((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, l, std::max(e, 1.0f / g_s), 0.0f, tinta(cor, a), dx / l, dy / l);
 }
 
-void disco(float cx, float cy, float r, Color cor, float a) {
-    const int n = segmentos(r, 360.0f);
-    std::vector<Vector2> p(n);
-    for (int i = 0; i < n; ++i) p[i] = {cx + std::cos(2.0f * PI * i / n) * r, cy + std::sin(2.0f * PI * i / n) * r};
-    convexo(p, tinta(cor, a));
-}
+void disco(float cx, float cy, float r, Color cor, float a) { forma_caixa(cx, cy, 2 * r, 2 * r, r, tinta(cor, a)); }
 
 void anel(float cx, float cy, float r0, float r1, float a0, float a1, Color cor, float a) {
     if (a1 <= a0) return;
-    const float px = 0.5f / g_s;
-    const Color c = tinta(cor, a);
-    Color nada = c;
-    nada.a = 0;
-    const float raios[4] = {r0 - px, r0 + px, std::max(r0 + px, r1 - px), r1 + px};
-    const Color cores[4] = {nada, c, c, nada};
-    const int n = segmentos(r1, a1 - a0);
-    auto ponto = [&](float r, int i) {
-        const float ang = (a0 + (a1 - a0) * i / n - 90.0f) * kGrau;
-        return Vector2{cx + std::cos(ang) * r, cy + std::sin(ang) * r};
-    };
-    rlBegin(RL_TRIANGLES);
-    for (int i = 0; i < n; ++i) {
-        for (int k = 0; k < 3; ++k) {
-            quad(ponto(raios[k], i), cores[k], ponto(raios[k], i + 1), cores[k], ponto(raios[k + 1], i + 1),
-                 cores[k + 1], ponto(raios[k + 1], i), cores[k + 1]);
-        }
-    }
-    rlEnd();
+    const float e = r1 + 1.0f / g_s;
+    forma(cx, cy, e, e, 1.0f, 0.0f, r0, r1, -std::min(360.0f, a1 - a0) * kGrau, tinta(cor, a),
+          a1 - a0 >= 360.0f ? 0.0f : a0 * kGrau);
 }
 
 void anel_suave(float cx, float cy, float r0, float r1, float g0, float g1, Color cor, float a0, float a1) {

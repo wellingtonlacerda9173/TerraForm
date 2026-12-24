@@ -32,8 +32,9 @@ namespace {
 
 constexpr float kAro = 99.0f;
 constexpr int kLadoBase = 128;
-// Colunas recalculadas por quadro enquanto a textura do mundo nao fica pronta (cerca de 1 ms).
-constexpr int kFatia = 3 * kBlocoMapa * kBlocoMapa;
+// Colunas recalculadas por quadro enquanto a textura do mundo nao fica pronta (~0,3 ms). O que o
+// mostrador enxerga sai na hora por mapa_textura_garantir.
+constexpr int kFatia = kBlocoMapa * kBlocoMapa;
 
 bool g_prev_mais = false, g_prev_menos = false;
 SESSION_STATE(g_prev_mais);

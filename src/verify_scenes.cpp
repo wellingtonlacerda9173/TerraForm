@@ -245,6 +245,8 @@ void prepare_jetpack() {
 
 void hold_jetpack() { simulate_key(KEY_SPACE, true); }
 
+void hold_pulse() { simulate_key(KEY_Q, true); }
+
 bool jetpack_burning() { return g_player.jetpack_active; }
 
 void prepare_pistol() {
@@ -450,6 +452,7 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"hud_cena",                   "HUD: cena com barras e legenda",                        prepare_hud_cena, nullptr, nullptr, 30},
         {"hud_chefe",                  "HUD: barra do chefe em combate",                        prepare_hud_chefe, shoot_first_creature, just_fired},
         {"hud_ondas",                  "HUD: ondas em combate",                                 prepare_hud_ondas, shoot_first_creature, just_fired},
+        {"hud_pulso",                  "HUD: pulso aberto (tecla Q)",                           prepare_base_day, hold_pulse, nullptr, 60},
         {"hud_rover",                  "HUD: painel do rover",                                  prepare_hud_rover},
     };
     return scenes;
