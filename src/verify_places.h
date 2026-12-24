@@ -39,6 +39,12 @@ std::vector<Spot> nearest_patch(Block ground, size_t min_tiles);
 // limitam a direcao do olhar.
 Viewpoint find_mountain_view(float heading = 0.0f, float tolerance = 180.0f);
 
+// Da borda de um canion para a parede em frente.
+Viewpoint find_canyon_view();
+
+// De fora da borda para o fundo de uma cratera.
+Viewpoint find_crater_view();
+
 // Afloramento com mais tipos de minerio juntos.
 std::vector<Spot> richest_ore_outcrop();
 

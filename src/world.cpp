@@ -2,7 +2,6 @@
 
 #include "math_core.h"   // clamp01, smoothstep01, kHeightScale
 #include "noise.h"
-#include "terrain_mesh.h"   // kTerrainChunkTiles
 #include "terrain_surface.h"
 #include "worldgen/generator.h"
 #include "config_types.h" // TerrainConfig, MiningConfig (types of the extern globals below)
@@ -13,6 +12,7 @@
 #include "session_state.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -52,7 +52,11 @@ static constexpr float kTempTarget = 22.0f;     // Ideal Earth-like
 // O unico World do jogo (ver comentario em world.h).
 World* g_world = nullptr;
 
-// O mundo em si nasce em src/worldgen/.
+unsigned long long WorldIdentity::next() {
+    static std::atomic<unsigned long long> last{0};
+    return ++last;
+}
+
 // Onde nascem respingo, vapor e brasa de uma coluna: no solo ou, se ela tem água, na superfície.
 static float fx_height(const World& world, int x, int z) {
     const float soil = terrain_surface_y(world, (float)x, (float)z);
@@ -60,15 +64,15 @@ static float fx_height(const World& world, int x, int z) {
     return terrain_water_level(world, (float)x, (float)z, water) ? std::max(soil, water) : soil;
 }
 
+// O mundo em si nasce em src/worldgen/.
 void World::gen() {
     init_permutation(seed);   // o ruido de noise.h ainda decide onde a vegetacao brota (terraform_step)
 
     const int workers = std::max(1, (int)std::thread::hardware_concurrency());
     worldgen::generate(*this, g_terrain_cfg, workers);
 
-    // O gerador grava direto nos vetores; sem isto a malha do mundo anterior continuaria na tela.
-    for (int z = 0; z < h; z += kTerrainChunkTiles)
-        for (int x = 0; x < w; x += kTerrainChunkTiles) terrain_mesh_mark_dirty(x, z);
+    // O gerador grava direto nos vetores: para a malha do solo, é outro mundo.
+    identity = {};
     rebuild_surface_cache();
 }
 

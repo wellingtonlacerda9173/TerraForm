@@ -264,7 +264,7 @@ gfx::Environment lighting_environment(const SkyPalette& sky, float horizon) {
     env.ground_ambient = Vector3Multiply(received, {0.30f, 0.17f, 0.11f});
 
     env.fog_color = fog_color(sky, pos);
-    env.fog_density = 0.0032f;
+    env.fog_density = 0.0014f;      // a serra aparece na bruma a mais de um quilometro
     env.fog_height = terrain_surface_y(*g_world, (float)g_base_x, (float)g_base_y);
     env.fog_falloff = 0.012f;       // voando alto se ve' muito longe (pedido do jogador)
     env.horizon = horizon;

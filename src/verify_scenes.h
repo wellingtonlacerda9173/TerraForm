@@ -27,6 +27,7 @@ struct VerifyScene {
     bool (*ready)() = nullptr;        // so' fotografa quando devolver true
     int warmup_steps = 75;
     bool in_world = true;             // false = tela que existe antes de qualquer mundo
+    int film_frames = 0;              // percurso a filmar depois da foto, para medir o que pisca ou salta
 };
 
 const std::vector<VerifyScene>& verify_scenes();

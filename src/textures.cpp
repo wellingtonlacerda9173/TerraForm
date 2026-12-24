@@ -182,26 +182,6 @@ static uint32_t noise2_u32(int x, int y, uint32_t seed) {
 static uint8_t clamp_u8(int v) { return (uint8_t)std::clamp(v, 0, 255); }
 
 
-Tile tile_variant(Tile base, int tx, int tz) {
-    // Tabela: primeira coluna e' o proprio tile base, para a escolha 0 devolver a arte
-    // original - assim nenhuma regiao do mundo perde o visual que ja tinha.
-    static const Tile kVariants[3][4] = {
-        { Tile::Dirt,  Tile::DirtV1,  Tile::DirtV2,  Tile::DirtV3  },
-        { Tile::Stone, Tile::StoneV1, Tile::StoneV2, Tile::StoneV3 },
-        { Tile::Sand,  Tile::SandV1,  Tile::SandV2,  Tile::SandV3  },
-    };
-    int row = -1;
-    if (base == Tile::Dirt)       row = 0;
-    else if (base == Tile::Stone) row = 1;
-    else if (base == Tile::Sand)  row = 2;
-    if (row < 0) return base;   // agua, lava, modulos, itens: sem variante, sai intacto
-
-    // Semente propria (0x4Du), sem relacao com a semente do mundo: a variante e' decoracao,
-    // nao conteudo - dois mundos diferentes podem sortear igual sem prejuizo, e assim nada
-    // aqui depende de estado global que possa estar velho depois de trocar de mundo.
-    return kVariants[row][noise2_u32(tx, tz, 0x4Du) & 3u];
-}
-
 UvRect atlas_uv(Tile t) {
     int id = (int)t;
     int tx = id % kAtlasTilesPerRow;
@@ -326,19 +306,6 @@ static void tile_generate_all(std::vector<uint8_t>& atlas) {
     tile_noise_2layer(atlas, Tile::Dirt, c8(132, 88, 48), 16, 20, 0x20u);
     tile_noise_2layer(atlas, Tile::Stone, c8(110, 114, 120), 14, 16, 0x21u);
     tile_noise_2layer(atlas, Tile::Sand, c8(188, 111, 72), 18, 14, 0x22u);
-
-    // Variantes do mesmo material, so' trocando a semente do ruido: mesma cor base, mesma
-    // amplitude, arranjo diferente. Nao sao materiais novos - block_tex() continua devolvendo
-    // o tile base, e quem escolhe a variante e' tile_variant() no ponto de desenho.
-    tile_noise_2layer(atlas, Tile::DirtV1,  c8(132, 88, 48), 16, 20, 0xA3u);
-    tile_noise_2layer(atlas, Tile::DirtV2,  c8(132, 88, 48), 16, 20, 0x5Eu);
-    tile_noise_2layer(atlas, Tile::DirtV3,  c8(132, 88, 48), 16, 20, 0xC7u);
-    tile_noise_2layer(atlas, Tile::StoneV1, c8(110, 114, 120), 14, 16, 0xB4u);
-    tile_noise_2layer(atlas, Tile::StoneV2, c8(110, 114, 120), 14, 16, 0x6Fu);
-    tile_noise_2layer(atlas, Tile::StoneV3, c8(110, 114, 120), 14, 16, 0xD8u);
-    tile_noise_2layer(atlas, Tile::SandV1,  c8(188, 111, 72), 18, 14, 0xC5u);
-    tile_noise_2layer(atlas, Tile::SandV2,  c8(188, 111, 72), 18, 14, 0x71u);
-    tile_noise_2layer(atlas, Tile::SandV3,  c8(188, 111, 72), 18, 14, 0xE9u);
 
     // Agua (4 frames)
     for (int f = 0; f < 4; ++f) {
@@ -739,8 +706,7 @@ void init_texture_atlas() {
     std::vector<uint8_t> detailed((size_t)kTextureAtlasSizePx * kTextureAtlasSizePx * 4);
     auto natural = [](int id) {
         return id == (int)Tile::GrassTop || id == (int)Tile::GrassSide ||
-               id == (int)Tile::Dirt || id == (int)Tile::Stone || id == (int)Tile::Sand ||
-               (id >= (int)Tile::DirtV1 && id <= (int)Tile::SandV3);
+               id == (int)Tile::Dirt || id == (int)Tile::Stone || id == (int)Tile::Sand;
     };
     for (int y = 0; y < kTextureAtlasSizePx; ++y) {
         for (int x = 0; x < kTextureAtlasSizePx; ++x) {
