@@ -135,12 +135,12 @@ static void process_input_events() {
 
 // ============= Abertura e fechamento dos sistemas =============
 void load_game_configs() {
-    reload_physics_config(true);
-    reload_terrain_config(true);
-    reload_sky_config(true);
-    reload_camera_config(true);
-    reload_mining_config(true);
-    reload_player_visual_config(true);
+    reload_physics_config();
+    reload_terrain_config();
+    reload_sky_config();
+    reload_camera_config();
+    reload_mining_config();
+    reload_player_visual_config();
 }
 
 // Janela escondida (testes e verificacao) nunca vira tela cheia.

@@ -626,9 +626,8 @@ static void build_physics_test_map(World& world) {
 // so isn't needed for the camera extraction itself. It still reuses the generic
 // reload_config<Cfg> template from config_io.h for the path-search/read/apply-overrides
 // plumbing, same as the other 5.
-bool reload_camera_config(bool create_if_missing) {
-    bool loaded = reload_config<CameraConfig>("camera_config.json", g_camera_cfg, create_if_missing,
-                                               write_default_camera_config, apply_camera_config_overrides,
+bool reload_camera_config(bool) {
+    bool loaded = reload_config<CameraConfig>("camera_config.json", g_camera_cfg, apply_camera_config_overrides,
                                                &g_camera_config_path);
     // A faixa de pitch mora no config e e' copiada pra o objeto vivo da camera aqui - g_camera
     // guarda min_pitch/max_pitch porque o input de mouse (win32_platform.cpp) e a projecao os leem
@@ -1838,12 +1837,12 @@ void update_game(float dt) {
     }
 
     if (f7_pressed) {
-        reload_physics_config(true);
-        reload_terrain_config(true);
-        reload_sky_config(true);
-        reload_camera_config(true);
-        reload_mining_config(true);
-        reload_player_visual_config(true);
+        reload_physics_config();
+        reload_terrain_config();
+        reload_sky_config();
+        reload_camera_config();
+        reload_mining_config();
+        reload_player_visual_config();
         reset_player_physics_runtime(false);
     }
 

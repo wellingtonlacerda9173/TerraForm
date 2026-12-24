@@ -300,8 +300,8 @@ bool select_scenes(const AppOptions& options, std::vector<VerifyScene>& out) {
     return true;
 }
 
-// Uma pasta de dados so' desta verificacao. Os configs gravados por uma execucao anterior saem antes:
-// eles guardam os valores de fabrica daquela versao do jogo e ganhariam dos valores de fabrica atuais.
+// Uma pasta de dados so' desta verificacao. Os JSON que sobraram de uma execucao anterior saem antes,
+// senao a mesma cena dependeria do que foi salvo nela.
 bool use_isolated_data_dir(const std::string& out_dir) {
     const std::string data_dir = out_dir + "_dados_verificacao";
     if (!set_user_data_dir(data_dir)) return false;

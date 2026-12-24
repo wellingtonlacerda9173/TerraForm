@@ -12,8 +12,7 @@
 
 // ============= Config struct definitions =============
 // Extracted verbatim from main.cpp (original lines ~1017-1237).
-// Struct/type DEFINITIONS ONLY. The load/save logic (reload_*_config,
-// write_default_*_config) and the global instances (g_terrain_cfg, etc.) stay in
+// Struct/type DEFINITIONS ONLY. The load/save logic (reload_*_config) and the global instances (g_terrain_cfg, etc.) stay in
 // main.cpp for now — that is a separate later extraction step (config_io / game_state).
 
 // O que da para ajustar no gerador de mundos (src/worldgen/). Vale so' para mundos novos.

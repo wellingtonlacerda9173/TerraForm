@@ -10,14 +10,11 @@
 // ============= Config load/save subsystem =============
 // Extracted from main.cpp (original lines ~3063-3907): six near-identical
 // reload_*_config functions (physics, terrain, sky, camera, mining, player_visual),
-// each shaped as write_default_X_config -> apply_X_config_overrides -> reload_X_config,
+// each shaped as apply_X_config_overrides -> reload_X_config,
 // deduplicated per the refactor plan's Fase 1b / item 1 ("Config loaders").
 //
 // The path-search-and-fallback plumbing that used to be copy-pasted 6x is now the
-// generic find_or_seed_config_path() + reload_config<Cfg>() template below. The
-// write_default_*_config / apply_*_config_overrides functions themselves are
-// genuinely different per struct and are NOT deduplicated (moved verbatim into
-// config_io.cpp instead), per the plan.
+// generic find_config_path() + reload_config<Cfg>() template below.
 
 // ---- Shared JSON-ish parsing helpers (generic, no per-config specifics) ----
 bool file_exists(const std::string& path);
@@ -26,47 +23,40 @@ bool parse_json_bool(const std::string& text, const char* key, bool& out_value);
 
 std::vector<std::string> config_dev_candidates(const char* filename);   // CWD e ate tres niveis acima
 
-// Busca os 4 caminhos candidatos relativos ("<filename>", "..\\<filename>",
-// "..\\..\\<filename>", "..\\..\\..\\<filename>"), retornando o primeiro que existir.
-// Se nenhum existir: escolhe o 1o candidato e, se create_if_missing, escreve o default
-// nele via write_default. Idêntico ao bloco duplicado 6x no main.cpp original.
-std::string find_or_seed_config_path(const char* filename, bool create_if_missing,
-                                      const std::function<void(const std::string&)>& write_default);
+// Sobe quando um padrao muda de sentido: so' vale o JSON da pasta de dados do jogador que declarar este
+// numero em "config_version".
+inline constexpr int kConfigVersion = 1;
 
-// Mecanismo genérico de reload de config. Reproduz exatamente o comportamento das 6
-// versões originais: busca/seed do caminho; se o arquivo abre, aplica overrides e marca
-// loaded=true; se não abre e create_if_missing, escreve o default (loaded permanece
-// false nesse caso — igual ao original, que não tentava reabrir depois de escrever).
-// Definido aqui (não em config_io.cpp) porque precisa ser visível no ponto de
-// instanciação de cada tipo Cfg.
+// Primeiro JSON valido com esse nome (ver a ordem em config_io.cpp); vazio se nao houver.
+std::string find_config_path(const char* filename);
+
+// Parte dos padroes compilados e aplica por cima o arquivo encontrado. Nunca grava.
 template <typename Cfg>
-bool reload_config(const char* filename, Cfg& out_cfg, bool create_if_missing,
-                    const std::function<void(const std::string&)>& write_default,
+bool reload_config(const char* filename, Cfg& out_cfg,
                     const std::function<void(const std::string& text, Cfg&)>& apply_overrides,
                     std::string* out_chosen_path) {
-    std::string chosen_path = find_or_seed_config_path(filename, create_if_missing, write_default);
+    const std::string path = find_config_path(filename);
 
     Cfg cfg = Cfg{};
     bool loaded = false;
-    std::ifstream f(chosen_path);
+    std::ifstream f(path);
     if (f) {
         std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         apply_overrides(text, cfg);
         loaded = true;
-    } else if (create_if_missing) {
-        write_default(chosen_path);
     }
 
     out_cfg = cfg;
-    if (out_chosen_path) *out_chosen_path = chosen_path;
+    if (out_chosen_path) *out_chosen_path = path.empty() ? filename : path;
     return loaded;
 }
 
-bool reload_physics_config(bool create_if_missing);
-bool reload_terrain_config(bool create_if_missing);
-bool reload_sky_config(bool create_if_missing);
-bool reload_mining_config(bool create_if_missing);
-bool reload_player_visual_config(bool create_if_missing);
+// O parametro nao faz mais nada (o jogo deixou de gravar esses arquivos); ficou para as chamadas existentes.
+bool reload_physics_config(bool = false);
+bool reload_terrain_config(bool = false);
+bool reload_sky_config(bool = false);
+bool reload_mining_config(bool = false);
+bool reload_player_visual_config(bool = false);
 
 // GameSettings (sensibilidade/brilho/audio/etc, ver game_state.h) - unico config desta
 // familia que tambem precisa SALVAR (os outros 5 sao arquivos ajustaveis a mao pelo
@@ -91,11 +81,10 @@ void save_game_settings();
 // just hasn't been relocated to config_io.cpp along with it, since that isn't needed for
 // the camera extraction itself; it keeps its definition in main.cpp, reusing
 // reload_config<Cfg> for the generic part and adding the g_camera clamp itself. Because of
-// that, write_default_camera_config / apply_camera_config_overrides (needed by main.cpp's
+// that, apply_camera_config_overrides (needed by main.cpp's
 // reload_camera_config) are declared below with external linkage instead of being
 // file-local (static) to config_io.cpp like their 5 counterparts.
-bool reload_camera_config(bool create_if_missing);
-void write_default_camera_config(const std::string& path);
+bool reload_camera_config(bool = false);
 void apply_camera_config_overrides(const std::string& text, CameraConfig& cfg);
 
 // NOTE: g_physics_cfg/g_terrain_cfg/g_sky_cfg/g_mining_cfg/g_player_visual_cfg and

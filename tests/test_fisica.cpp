@@ -8,6 +8,7 @@
 
 #include "test_framework.h"
 
+#include "config_io.h"
 #include "config_types.h"
 #include "creatures.h"
 #include "interiors.h"
@@ -19,6 +20,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <random>
 
 extern PhysicsConfig g_physics_cfg;
@@ -967,4 +970,29 @@ TEST(fisica, pulo_nao_se_perde_acima_de_120_quadros) {
         for (int i = 0; i < 6; ++i) step(kHoldJump, frame);
         CHECK_GE(g_player.pos_y, kFloor + 0.05f);
     }
+}
+
+// ==================================================================== ajustes em disco
+
+// A bateria mede a fisica de fabrica. Falhou uma vez porque a pasta de dados guardava o physics_config.json
+// de uma versao anterior (slope_limit_normal_y 0.70), e so' a rampa diagonal de 40 graus percebia.
+TEST(fisica, bateria_roda_com_os_ajustes_de_fabrica) {
+    const PhysicsConfig factory{};
+    CHECK_NEAR(g_physics_cfg.slope_limit_normal_y, factory.slope_limit_normal_y, 1e-6f);
+    CHECK_NEAR(g_physics_cfg.step_height, factory.step_height, 1e-6f);
+    CHECK_NEAR(g_physics_cfg.max_speed, factory.max_speed, 1e-6f);
+    CHECK_NEAR(g_physics_cfg.fixed_timestep, factory.fixed_timestep, 1e-6f);
+}
+
+// Versoes antigas semeavam o padrao da epoca; "ground_snap" so' existe no arquivo que elas escreviam.
+TEST(fisica, ajuste_semeado_por_versao_antiga_nao_vale_para_sempre) {
+    const std::string path = test_data_dir() + "physics_config.json";
+    const PhysicsConfig before = g_physics_cfg;
+    std::ofstream(path, std::ios::trunc) << "{ \"ground_snap\": 0.20, \"slope_limit_normal_y\": 0.70 }\n";
+
+    reload_physics_config();
+    CHECK_NEAR(g_physics_cfg.slope_limit_normal_y, PhysicsConfig{}.slope_limit_normal_y, 1e-6f);
+
+    std::remove(path.c_str());
+    g_physics_cfg = before;
 }
