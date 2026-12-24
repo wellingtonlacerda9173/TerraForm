@@ -12,10 +12,12 @@
 #include "objectives.h"
 #include "player_physics.h"
 #include "ui_menu.h"
+#include "player_visual.h"
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
 #include "verify_places.h"
 #include "world.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -278,6 +280,94 @@ void shoot_first_creature() {
 
 bool just_fired() { return laser_cooldown_fraction() > 0.85f; }
 
+void aim_and_shoot() {
+    aim_at_first_creature();
+    simulate_mouse_button(MOUSE_BUTTON_RIGHT, true);
+    simulate_key(KEY_E, true);
+}
+
+// ============= Animacoes do personagem =============
+// O quadro e' congelado num instante escolhido pelo proprio movimento (fase do passo, altura do pulo),
+// nunca por contagem de tempo: assim a foto mostra sempre a mesma pose.
+
+// De lado para a camera, em terreno aberto, com espaco para correr.
+void prepare_side_view(float orbit, float distance) {
+    stage(nearest_open_ground(south_of_base(60), 8), 90.0f, 7.0f, distance);
+    orbit_camera(orbit);
+    set_time_of_day(0.5f);
+}
+
+void prepare_walk() { prepare_side_view(-55.0f, 3.2f); }
+void prepare_run() { prepare_side_view(-90.0f, 3.4f); }
+void prepare_jump() { prepare_side_view(-120.0f, 3.4f); }
+
+// Anda para onde o personagem olha, seja qual for o lado de que a camera o ve'.
+void walk_ahead(bool run) {
+    const float turn = std::remainder(g_camera.yaw + 180.0f - 90.0f, 360.0f);     // da camera ate' o rumo (leste)
+    simulate_key(KEY_W, std::fabs(turn) < 67.5f);
+    simulate_key(KEY_S, std::fabs(turn) > 112.5f);
+    simulate_key(KEY_D, turn > 22.5f && turn < 157.5f);
+    simulate_key(KEY_A, turn < -22.5f && turn > -157.5f);
+    simulate_key(KEY_LEFT_SHIFT, run);
+}
+void keep_walking() { walk_ahead(false); }
+void keep_running() { walk_ahead(true); }
+
+// Um pe' acabou de sair e o outro vai chegar: a passada no ponto mais aberto.
+bool stride_open() { return player_visual_stride() > 0.30f && player_visual_stride() < 0.39f; }
+
+void jump_ahead() {
+    walk_ahead(false);
+    simulate_key(KEY_SPACE, g_player.on_ground);
+}
+bool near_jump_top() { return !g_player.on_ground && g_player.vel_y > 0.0f && g_player.vel_y < 3.0f; }
+
+// O bloco solto mais perto do jogador.
+Spot nearest_loose_block() {
+    const Spot here{world_to_tile(g_player.pos.x), world_to_tile(g_player.pos.y)};
+    Spot nearest = here;
+    int best = 1000;
+    for (int dz = -4; dz <= 4; ++dz) {
+        for (int dx = -4; dx <= 4; ++dx) {
+            const int distance = dx*dx + dz*dz;
+            if (distance >= best || !is_mineable(object_block_at(*g_world, here.x + dx, here.z + dz))) continue;
+            best = distance;
+            nearest = {here.x + dx, here.z + dz};
+        }
+    }
+    return nearest;
+}
+
+void prepare_mining() {
+    stage(find_viewpoint(richest_ore_outcrop(), {2.0f, 5.0f, 1}), 24.0f, 3.2f);
+    // Encostado no bloco: o tile entre ele e o jogador esta' livre, senao o mais perto seria outro.
+    const Spot block = nearest_loose_block();
+    const Spot beside{block.x + std::clamp(world_to_tile(g_player.pos.x) - block.x, -1, 1),
+                      block.z + std::clamp(world_to_tile(g_player.pos.y) - block.z, -1, 1)};
+    stage(beside, heading_between(beside, block), 16.0f, 3.0f);
+    orbit_camera(110.0f);
+    set_time_of_day(0.5f);
+}
+void mine_ahead() {
+    const Spot block = nearest_loose_block();
+    aim_mouse_at({tile_center(block.x), g_world->height_at(block.x, block.z)*kHeightScale + 0.7f, tile_center(block.z)});
+    simulate_key(KEY_E, true);
+}
+bool tool_biting() { return g_player.is_mining && g_player.mine_anim > 0.12f; }
+
+void hold_aim() {
+    aim_at_first_creature();
+    simulate_mouse_button(MOUSE_BUTTON_RIGHT, true);
+}
+
+void prepare_swim() {
+    const std::vector<Spot> lake = nearest_patch(Block::Water, 400);
+    stage(lake[lake.size()/2], 90.0f, 12.0f, 4.2f);
+    orbit_camera(-60.0f);
+    set_time_of_day(0.5f);
+}
+bool swimming() { return g_physics.in_water; }
+
 // ============= Telas =============
 
 void prepare_world_map() {
@@ -349,7 +439,13 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"minerios_perto",             "afloramento com varios minerios, de perto",             prepare_ores},
         {"personagem_frente",          "rosto e visor do traje, a 3 m",                         prepare_player_front},
         {"personagem_costas_jetpack",  "costas do traje, voando com o jetpack aceso",           prepare_jetpack, hold_jetpack, jetpack_burning},
-        {"pistola_mira",               "pistola na mao, mirando uma criatura",                  prepare_pistol, aim_at_first_creature},
+        {"pistola_mira",               "pistola na mao, mirando uma criatura",                  prepare_pistol, hold_aim},
+        {"anim_andar",                 "passada aberta, andando",                               prepare_walk, keep_walking, stride_open},
+        {"anim_correr",                "passada aberta, correndo",                              prepare_run, keep_running, stride_open},
+        {"anim_pular",                 "perto do alto do pulo",                                 prepare_jump, jump_ahead, near_jump_top},
+        {"anim_minerar",               "ferramenta batendo no bloco",                           prepare_mining, mine_ahead, tool_biting},
+        {"anim_mirar",                 "camera sobre o ombro e o recuo do tiro",                prepare_pistol, aim_and_shoot, just_fired},
+        {"anim_nadar",                 "bracada na superficie do lago",                         prepare_swim, keep_walking, swimming},
         {"criaturas",                  "os 4 tipos lado a lado",                                prepare_creatures},
         {"combate",                    "criaturas atacando e o tiro da pistola no ar",          prepare_combat, shoot_first_creature, just_fired},
         {"voo_alto",                   "a base e o lago vistos de 45 m de altura",              prepare_high_flight, hold_jetpack},

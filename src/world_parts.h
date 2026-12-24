@@ -7,7 +7,6 @@
 // Partes do mundo sem modulo proprio, cada uma no arquivo de mesmo nome. Quem chama e' draw_world()
 // (main.cpp), uma vez por passe: a parte desenha so' o que pertence a ele.
 
-void player_draw(gfx::Pass pass);
 void drops_draw(gfx::Pass pass);
 void meteors_draw(gfx::Pass pass);
 void selection_draw(gfx::Pass pass);        // rachadura e barra do bloco sendo minerado

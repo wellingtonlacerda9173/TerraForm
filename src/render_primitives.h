@@ -11,11 +11,8 @@
 // helpers used by HUD, menus, minimap and the 3D world renderer. render_quad() had already
 // lost its "static" in an earlier stage (minimap.cpp needs it); the rest lose it now for the
 // same reason - main.cpp's render_world()/update_game()/HUD code (out of scope for this
-// stage) all call these from another translation unit now.
-//
-// render_player.cpp (a sibling module extracted in the same stage) includes this header
-// too: render_player_topdown() draws itself out of render_circle()/render_ellipse()/
-// render_quad().
+// stage) and render_cube_3d_tex() (stays in main.cpp, not part of this stage's list, but
+// calls render_cube_outline_3d()) all call these from another translation unit now.
 void render_quad(float x, float y, float w, float h, float r, float g, float b, float a = 1.0f);
 void render_quad_tex(float x, float y, float w, float h, Tile tile, float tint_r, float tint_g, float tint_b, float a = 1.0f);
 void render_bar(float x, float y, float w, float h, float pct, float r, float g, float b);

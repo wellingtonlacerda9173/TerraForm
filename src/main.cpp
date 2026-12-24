@@ -17,8 +17,9 @@
 #include "save_load.h"           // save_game/load_game (save_load extraction stage)
 #include "minimap.h"             // fog of war, waypoints, minimap/world map render (minimap extraction stage)
 #include "render_primitives.h"   // render_quad/render_cube_3d/render_wall_3d_tex/etc. (render_primitives extraction stage)
-#include "render_player.h"       // render_player_topdown/render_astronaut (render_player extraction stage)
-#include "lighting.h"            // lighting_environment, g_lighting
+#include "aim_camera.h"
+#include "player_visual.h"
+#include "lighting.h"            // Light2D/g_lighting/compute_lightmap/sample_lightmap/etc. (lighting extraction stage)
 #include "sky.h"                 // SkyPalette/compute_sky_palette/render_alien_sky/update_shooting_stars (sky extraction stage)
 #include "ui_hud.h"              // render_hud (ui_hud extraction stage)
 #include "ui_menu.h"             // render_menus/update_menu_input (ui_menu extraction stage)
@@ -36,7 +37,7 @@
 #include "base_exterior.h"         // base_exterior_draw (o modelo proprio do exterior)
 #include "module_models.h"         // modules_draw (geometria propria de cada modulo)
 #include "meteor_crater.h"
-#include "world_parts.h"           // player_draw, objects_draw e as outras partes do mundo
+#include "world_parts.h"           // objects_draw e as outras partes do mundo
 #include "session_state.h"
 #include "terrain_surface.h"
 
@@ -759,13 +760,7 @@ void add_alert(const std::string& msg, float r, float g, float b, float duration
 // win32_platform extraction stage. It is only ever called from WinMain (also moved there),
 // so it needed no declaration anywhere else.
 
-// render_quad/render_quad_tex/render_bar/render_circle/render_ellipse/render_rounded_rect
-// (2D primitives) and render_player_topdown/render_astronaut (top-down player rendering,
-// interleaved with the primitives right here in the original file) moved out as part of the
-// render_primitives/render_player extraction stage: the first group to render_primitives.h/
-// .cpp (included at the top of this file), the player pair to render_player.h/.cpp (also
-// included at the top - it depends on both Player from player_physics.h and on
-// render_primitives' render_circle/render_ellipse/render_quad).
+// Primitivas 2D: render_primitives.h. Corpo do jogador: player_visual.h.
 // try_spawn_tree/terraform_step/recompute_terraform_score/update_phase/melt_ice_around
 // moved to world.cpp (declarations now in world.h).
 
@@ -1055,7 +1050,7 @@ static void draw_world(gfx::Pass pass) {
     modules_draw(pass);
     base_interior_draw(pass);
     creatures_draw(pass);
-    player_draw(pass);
+    player_visual_draw(pass);
     drops_draw(pass);
     meteors_draw(pass);
     water_fx_draw(pass);
@@ -1203,6 +1198,7 @@ void render_world(int win_w, int win_h) {
     view.focus = {rpos.x, rpy, rpos.y};
     view.near_plane = kNearPlane;
     view.far_plane = kFarPlane;
+    player_visual_update();
     gfx::begin_frame(view, lighting_environment(sky_palette, (float)view_radius), render_options());
     g_debug_far_chunks_drawn = terrain_mesh_update(player_tile_x, player_tile_z, near_radius, view_radius);
     objects_collect(player_tile_x, player_tile_z, obj_radius);
@@ -2001,6 +1997,8 @@ void update_game(float dt) {
         int key = (i < 3) ? ('7' + i) : '0';
         if (key_down(key)) g_selected = module_slots[i];
     }
+
+    aim_camera_update(dt);
 
     // ============= MOVIMENTO 3D (TIMESTEP FIXO) =============
     float cam_yaw_rad = g_camera.yaw * (kPi / 180.0f);
