@@ -57,6 +57,7 @@ TEST(opcoes, erros_sao_recusados) {
     CHECK(!parse({"--seed", "-1"}, options));
     CHECK(!parse({"--size", "1280"}, options));
     CHECK(!parse({"--size", "10x10"}, options));
+    CHECK(!parse({"--scale", "40"}, options));
     CHECK(!parse({"--verify", "all"}, options));                      // falta --out
     CHECK(!parse({"--seed", "1", "--load", "world1.tf3d"}, options));  // o save ja traz o mundo
 }

@@ -44,6 +44,7 @@
 #include "world_parts.h"           // objects_draw e as outras partes do mundo
 #include "session_state.h"
 #include "terrain_surface.h"
+#include "weather.h"
 
 // ===========================
 // TERRAFORMA - o nome e a versao vivem em src/version.h (gerado do project() do CMake).
@@ -844,17 +845,25 @@ static void draw_world(gfx::Pass pass) {
     selection_draw(pass);
     base_beacon_draw(pass);
     waypoint_beam_draw(pass);
+    weather_draw(pass);
     if (pass == gfx::Pass::Transparent && g_debug && DEBUG_DRAW_COLLISIONS) render_physics_debug_3d();
 }
 
-// Resolucao interna por nivel de qualidade grafica (GameSettings::graphics_quality).
+float g_capture_scale = 1.0f;       // resolucao da cena no modo de verificacao
+
+// Por nivel de qualidade grafica (GameSettings::graphics_quality): quantos milissegundos de placa o quadro
+// pode gastar antes de a cena baixar de resolucao, e ate' onde ela sobe.
 static gfx::Options render_options() {
-    constexpr float kScale[] = {0.70f, 0.85f, 1.0f};
+    constexpr float kGpuBudget[] = {13.0f, 14.0f, 20.0f}, kMaxScale[] = {0.80f, 1.0f, 1.0f};
+    const int quality = std::clamp(g_settings.graphics_quality, 0, 2);
     gfx::Options options;
     options.enabled = g_lighting.enabled;
     options.shadows = g_lighting.shadows_enabled;
-    options.scale = kScale[std::clamp(g_settings.graphics_quality, 0, 2)];
-    options.cascades = g_settings.graphics_quality <= 0 ? 1 : gfx::kCascades;
+    options.max_scale = kMaxScale[quality];
+    options.gpu_budget_ms = kGpuBudget[quality];
+    // Modo de verificacao: a mesma cena tem de sair igual em qualquer maquina.
+    if (game_clock_is_fixed()) options.fixed_scale = g_capture_scale;
+    options.cascades = quality == 0 ? 1 : gfx::kCascades;
     options.brightness = g_settings.brightness;
     options.bloom = g_lighting.bloom_intensity;
     options.vignette = g_lighting.vignette_intensity;
@@ -927,7 +936,9 @@ void render_world(int win_w, int win_h) {
     view.near_plane = kNearPlane;
     view.far_plane = kFarPlane;
     player_visual_update();
-    gfx::begin_frame(view, lighting_environment(sky_now(day_phase, clamp01(g_atmosphere / 100.0f)), terrain::kHorizon), render_options());
+    gfx::Environment environment = lighting_environment(sky_now(day_phase, clamp01(g_atmosphere / 100.0f)), terrain::kHorizon);
+    weather_light(environment);
+    gfx::begin_frame(view, environment, render_options());
     // Do planeta congelado ao terraformado: o solo muda aos poucos, e nao de uma vez quando o bloco troca.
     const float thaw = 0.5f * smoothstep01(-40.0f, 15.0f, g_temperature) + 0.5f * clamp01(g_atmosphere / 70.0f);
     terrain::update(*g_world, view.eye, {g_settings.graphics_quality, thaw});
@@ -954,8 +965,8 @@ void render_world(int win_w, int win_h) {
     // amarelo de debug por cima de um plano de areia de instrumentacao esquecida.
     if (g_debug) {
         const terrain::Stats& ground = terrain::stats();
-        DrawText(TextFormat("[DEBUG] FPS:%d  quality:%.2f  solo: %d blocos, %d mil triangulos, %d na fila",
-                             game_fps(), g_render_quality, ground.drawn, ground.triangles / 1000, ground.waiting),
+        DrawText(TextFormat("[DEBUG] FPS:%d  quality:%.2f  cena:%d%%  solo: %d blocos, %d mil triangulos, %d na fila",
+                             game_fps(), g_render_quality, (int)std::lround(100.0f * gfx::scene_scale()), ground.drawn, ground.triangles / 1000, ground.waiting),
                  10, win_h - 26, 18, YELLOW);
     }
 
@@ -1279,6 +1290,7 @@ void update_game(float dt) {
 
     // Update modules (energy/water/oxygen production, terraforming)
     update_modules(*g_world, dt);
+    weather_update(dt);
 
     // Hotbar: teclas 1-6 selecionam os 6 slots VISIVEIS da barra de elementos. A lista de
     // elementos era duplicada aqui e em ui_hud.cpp; agora vem de kElementSlots (ui_hud.h), fonte

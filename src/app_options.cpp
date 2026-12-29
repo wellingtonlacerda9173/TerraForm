@@ -20,6 +20,7 @@ const char* app_options_usage() {
         "  --size <LxA>          tamanho da janela (padrao 1280x720)\n"
         "  --verify <all|a,b>    gera as capturas das cenas e sai (exige --out)\n"
         "  --out <pasta>         onde gravar as capturas e o report.json\n"
+        "  --scale <60..100>     resolucao da cena nas capturas, em % da janela (padrao 100)\n"
         "  --no-hud              capturas de mundo sem a interface por cima\n"
         "  --list                lista as cenas e sai\n"
         "  --help                mostra este resumo e sai\n";
@@ -69,7 +70,7 @@ bool parse_app_options(int argc, const char* const* argv, AppOptions& out, std::
         if (arg == "--help")   { out.help = true; continue; }
 
         const bool takes_value = arg == "--data-dir" || arg == "--seed" || arg == "--load" ||
-                                 arg == "--size" || arg == "--verify" || arg == "--out";
+                                 arg == "--size" || arg == "--scale" || arg == "--verify" || arg == "--out";
         if (!takes_value) {
             out_error = "opcao desconhecida: " + arg;
             return false;
@@ -93,6 +94,13 @@ bool parse_app_options(int argc, const char* const* argv, AppOptions& out, std::
                 return false;
             }
             out.has_seed = true;
+        } else if (arg == "--scale") {
+            unsigned percent = 0;
+            if (!parse_unsigned(value.c_str(), percent) || percent < 60 || percent > 100) {
+                out_error = "escala invalida: " + value + " (use de 60 a 100)";
+                return false;
+            }
+            out.scale_percent = (int)percent;
         } else if (arg == "--size") {
             if (!parse_size(value.c_str(), out.width, out.height)) {
                 out_error = "tamanho invalido: " + value + " (use LxA, de 640x360 a 8192x8192)";

@@ -95,7 +95,9 @@ struct View {
 struct Options {
     bool enabled = true;                    // falso força o caminho simples
     bool shadows = true;
-    float scale = 0.85f;                    // resolução interna
+    float max_scale = 1.0f;                 // resolução interna sobre a da janela, no máximo
+    float gpu_budget_ms = 14.0f;            // acima disto por quadro a resolução interna desce
+    float fixed_scale = 0.0f;               // > 0 = esta, sem medir nada
     int cascades = kCascades;               // 1 = só a cascata próxima faz sombra
     float brightness = 1.0f;                // multiplica a exposição final, no pós
     float bloom = 0.0f, vignette = 0.0f;
@@ -120,6 +122,7 @@ struct Drops {
 };
 void draw_drops(const Drops& drops);
 void end_frame();
+float scene_scale();                        // resolução da cena sobre a da janela, neste quadro
 void shutdown();
 
 // Esfera que aparece no passe atual (câmera ou cascata de sombra).

@@ -24,6 +24,7 @@
 #include "ui/map_screen.h"
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
 #include "verify_places.h"
+#include "weather.h"
 #include "world.h"
 
 #include <algorithm>
@@ -283,6 +284,26 @@ void prepare_sky_flight() {
     g_camera.pitch = 10.0f;
     reset_player_physics_runtime(true);
 }
+
+// ============= Clima =============
+
+// O tempo ate' o instante da foto corre sem o resto do jogo: a parede leva meio minuto para chegar.
+void weather_at(Weather kind, float seconds, float phase, float heading, float atmosphere) {
+    look_at_sky(phase, heading, atmosphere);
+    g_camera.pitch = 4.0f;
+    weather_request(kind, 600.0f);
+    for (float t = 0.0f; t < seconds; t += 0.1f) weather_update(0.1f);
+}
+
+// O vento sopra para +x: a tempestade vem do oeste.
+constexpr float kStormHeading = -90.0f;
+
+void prepare_wind() { weather_at(Weather::Wind, 8.0f, 0.42f, 30.0f, 20.0f); }
+void prepare_storm_coming() { weather_at(Weather::DustStorm, 19.0f, 0.42f, kStormHeading, 40.0f); }
+void prepare_storm_near() { weather_at(Weather::DustStorm, 27.0f, 0.42f, kStormHeading, 40.0f); }
+void prepare_storm_inside() { weather_at(Weather::DustStorm, 40.0f, 0.42f, kStormHeading, 40.0f); }
+void prepare_storm_night() { weather_at(Weather::DustStorm, 40.0f, 1.0f, kStormHeading, 40.0f); }
+void prepare_rain() { weather_at(Weather::Rain, 25.0f, 0.42f, 60.0f, 100.0f); }
 
 // ============= Percursos =============
 // O jogador e' levado em linha reta, a passo constante, para o quadro so' mudar pelo movimento.
@@ -741,6 +762,12 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"ceu_atmosfera_70",           "ceu: atmosfera 70%, primeiras nuvens",                  prepare_sky_atmosphere_70},
         {"ceu_atmosfera_100",          "ceu: atmosfera 100%, cumulos",                          prepare_sky_atmosphere_100},
         {"ceu_voo_alto",               "ceu: a 110 m de altura, montanhas sumindo na bruma",    prepare_sky_flight, hold_jetpack},
+        {"clima_vento",                "clima: areia correndo rente ao chao",                   prepare_wind},
+        {"clima_tempestade_chegando",  "clima: a parede de poeira no horizonte",                prepare_storm_coming},
+        {"clima_tempestade_perto",     "clima: a parede a segundos do jogador",                 prepare_storm_near},
+        {"clima_tempestade_dentro",    "clima: dentro da poeira, uns 25 m de visao",            prepare_storm_inside},
+        {"clima_tempestade_noite",     "clima: dentro da poeira, de noite",                     prepare_storm_night},
+        {"clima_chuva",                "clima: chuva no planeta terraformado, chao molhado",    prepare_rain},
         {"percurso_a_pe",              "200 m em linha reta pelo chao",                         prepare_walk_far, travel_on_foot, nullptr, 75, true, kTravelFrames},
         {"percurso_voando",            "200 m em linha reta a 40 m de altura",                  prepare_fly_far, travel_flying, nullptr, 75, true, kTravelFrames},
         {"mostrador_critico",          "mostrador com oxigenio critico",                        prepare_dial_critical, nullptr, nullptr, 3},

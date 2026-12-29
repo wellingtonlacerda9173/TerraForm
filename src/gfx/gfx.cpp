@@ -2,6 +2,7 @@
 
 #include "gfx/gl.h"
 #include "gfx/internal.h"
+#include "gfx/scale.h"
 #include "raymath.h"
 #include "user_paths.h"
 
@@ -83,6 +84,8 @@ public:
         collect();
         return m_samples.take_median();
     }
+    double last() const { return m_last; }
+    int frames() const { return m_tail; }       // quantos já foram medidos
     void shutdown() {
         if (m_queries[0]) glDeleteQueries(kSlots, m_queries);
         *this = {};
@@ -97,11 +100,13 @@ private:
             if (!ready) return;
             GLuint64 ns = 0;
             glGetQueryObjectui64v(m_queries[m_tail % kSlots], GL_QUERY_RESULT, &ns);
-            m_samples.add((double)ns / 1e6);
+            m_last = (double)ns / 1e6;
+            m_samples.add(m_last);
         }
     }
     unsigned m_queries[kSlots] = {};
     int m_head = 0, m_tail = 0;
+    double m_last = 0.0;
     Samples m_samples;
     bool m_running = false;
 };
@@ -121,6 +126,9 @@ Matrix s_camera_view, s_camera_projection, s_light_view, s_light_projection[kCas
 Vector4 s_planes[6];
 
 GpuTimer s_shadow_timer, s_scene_timer, s_post_timer;
+DynamicScale s_dynamic;
+int s_scaled_frames = 0;
+float s_scale = 1.0f;
 Clock::time_point s_shadow_start;
 Samples s_shadow_cpu;
 
@@ -168,6 +176,17 @@ bool load() {
     create_shadow_map();
     sky::load();
     return true;
+}
+
+// O pós é o último do quadro: quando a medida dele chega, as outras duas já chegaram.
+float choose_scale(const Options& options) {
+    if (options.fixed_scale > 0.0f) return options.fixed_scale;
+    if (s_post_timer.frames() != s_scaled_frames) {
+        s_scaled_frames = s_post_timer.frames();
+        const double cost = (s_shadows ? s_shadow_timer.last() : 0.0) + s_scene_timer.last() + s_post_timer.last();
+        s_dynamic.add((float)cost, options.gpu_budget_ms, options.max_scale);
+    }
+    return s_dynamic.scale(options.max_scale);
 }
 
 // Planos de recorte de uma matriz mundo -> tela (Gribb e Hartmann), com a normal para dentro.
@@ -233,8 +252,9 @@ void begin_frame(const View& view, const Environment& environment, const Options
     const Matrix view_proj = MatrixMultiply(s_camera_view, s_camera_projection);
     set_planes(view_proj);
 
-    const int width = std::max(1, (int)std::lround((float)view.width*options.scale));
-    const int height = std::max(1, (int)std::lround((float)view.height*options.scale));
+    s_scale = choose_scale(options);
+    const int width = std::max(1, (int)std::lround((float)view.width*s_scale));
+    const int height = std::max(1, (int)std::lround((float)view.height*s_scale));
     s_active = s_loaded && options.enabled && view.width > 0 && view.height > 0 && post::resize(width, height);
     s_shadows = false;
     if (!s_active) return;
@@ -341,8 +361,7 @@ void begin_scene() {
     if (s_active) {
         s_scene_timer.begin();
         glBindFramebuffer(GL_FRAMEBUFFER, post::scene_target());
-        glViewport(0, 0, (int)std::lround((float)s_view.width*s_options.scale),
-                   (int)std::lround((float)s_view.height*s_options.scale));
+        glViewport(0, 0, (int)std::lround((float)s_view.width*s_scale), (int)std::lround((float)s_view.height*s_scale));
     } else {
         glViewport(0, 0, s_view.width, s_view.height);
     }
@@ -389,6 +408,8 @@ void end_frame() {
     use_batch_shader(s_lit);        // com s_active falso: volta o shader padrão da raylib, para a interface
     reset_batch_state();
 }
+
+float scene_scale() { return s_scale; }
 
 void shutdown() {
     post::unload();

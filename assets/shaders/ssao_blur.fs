@@ -5,7 +5,9 @@ uniform sampler2D aoMap;
 void main()
 {
     ivec2 at = ivec2(gl_FragCoord.xy), last = textureSize(aoMap, 0) - 1;
-    float z = texelFetch(aoMap, at, 0).g, sum = 0.0, weight = 1e-4;
+    float z = texelFetch(aoMap, at, 0).g;
+    if (z > 80.0) { finalColor = vec2(1.0, z); return; }
+    float sum = 0.0, weight = 1e-4;
     for (int y = -2; y < 2; y++)
         for (int x = -2; x < 2; x++)
         {
