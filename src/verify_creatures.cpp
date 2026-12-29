@@ -69,7 +69,7 @@ struct Sheet {
     float distance;             // da camera
 };
 // Rastejador, Espreitador, Bruto, Alfa, Guardiao.
-constexpr Sheet kSheets[kAllEnemyTypes] = {{0.95f, 3.4f}, {2.6f, 8.5f}, {3.6f, 11.0f}, {5.2f, 16.0f}, {14.0f, 44.0f}};
+constexpr Sheet kSheets[kAllEnemyTypes] = {{0.95f, 4.4f}, {2.4f, 11.0f}, {3.8f, 15.0f}, {5.4f, 22.0f}, {14.0f, 60.0f}};
 
 Creature* only_one(EnemyType type) {
     for (Creature& c : g_creatures)
@@ -105,11 +105,13 @@ std::vector<Creature> film_march(EnemyType type, Spot middle, bool running) {
     Creature& c = begin(type, (float)middle.x - 40.0f, (float)middle.z, 0.0f);
     std::vector<Creature> film;
     // O jogador fica longe na frente: a criatura vem na direcao dele; andando, so' passeia para la'.
-    put_player((float)middle.x + (running ? 45.0f : 400.0f), (float)middle.z);
-    if (running) {
+    // O Guardiao so' persegue quem esta' na arena dele.
+    if (type == EnemyType::Guardian) put_player(c.x + 27.0f, c.z);
+    else put_player((float)middle.x + (running ? 45.0f : 400.0f), (float)middle.z);
+    if (running && type != EnemyType::Guardian) {
         c.hunting = true;
         alert_creature(c);
-    } else {
+    } else if (type != EnemyType::Guardian) {
         c.mind.settled = c.mind.has_goal = true;
         c.mind.goal_x = (float)middle.x + 40.0f;
         c.mind.goal_z = (float)middle.z;
@@ -214,7 +216,8 @@ void prepare_sheet() {
 
     // Em fila entre a camera e o jogador, do primeiro momento (esquerda) ao ultimo.
     const Sheet& sheet = kSheets[(int)type];
-    const float heading = side ? 180.0f : -140.0f, s = std::sin(heading*DEG2RAD), c = std::cos(heading*DEG2RAD);
+    // A camera se poe de lado (ou a tres quartos) para onde a criatura olha.
+    const float heading = 90.0f - film.front().yaw*RAD2DEG + (side ? 90.0f : 130.0f), s = std::sin(heading*DEG2RAD), c = std::cos(heading*DEG2RAD);
     const float behind = 0.45f*sheet.distance + 2.0f;
     look((float)middle.x + behind*s, (float)middle.z + behind*c, heading, side ? 9.0f : 16.0f, sheet.distance + behind);
     for (int i = 0; i < 6; ++i) {
@@ -241,9 +244,10 @@ void add_sheet(std::vector<VerifyScene>& scenes, const char* side, const char* t
 
 constexpr float kFightHeading = 180.0f;     // de costas para a camera, olhando para -z
 
-Spot fight_ground(int radius, float pitch, float distance) {
+Spot fight_ground(int radius, float pitch, float distance, float orbit = 35.0f) {
     const Spot spot = clear_ground(radius);
     look((float)spot.x, (float)spot.z, kFightHeading, pitch, distance);
+    g_camera.yaw -= orbit;                  // de lado, para o jogador nao tapar a criatura
     g_selected = Block::LaserPistol;
     g_inventory[(int)Block::LaserPistol] = 2;
     return spot;
@@ -298,7 +302,7 @@ bool alpha_howling() { return doing(EnemyType::Alpha, Act::Howl, Attack::Stage::
 
 template <int phase>
 void prepare_boss() {
-    fight_ground(12, 5.0f, 6.5f);
+    fight_ground(12, 5.0f, 6.5f, 12.0f);
     const Vec2 place = g_player.pos;
     bool placed = false;
     for (float away = 17.0f; away < 30.0f && !placed; away += 1.0f) placed = boss_spawn(place.x + 1.5f, place.y - away);

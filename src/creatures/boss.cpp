@@ -440,7 +440,7 @@ void boss_update(float dt) {
             hurt_player(kWaveDamage, wave.x, wave.z, enemy_archetype(EnemyType::Guardian).name, 6.0f);
             if (s_boss.waves.size() <= i) return;       // a morte do jogador pode ter encerrado a luta
         }
-        for (int k = 0; k < 2; ++k) {
+        for (int k = 0; k < 4; ++k) {
             const float a = random_between(0.0f, 2.0f*PI), x = wave.x + wave.radius*std::cos(a), z = wave.z + wave.radius*std::sin(a);
             fx_dust({x, ground_height(x, z), z}, 0.45f, 1, 0.8f);
         }
@@ -517,7 +517,7 @@ void boss_draw(gfx::Pass pass) {
     const Creature* c = guardian();
     for (const Wave& wave : s_boss.waves) {
         const float fade = 1.0f - smooth01(0.7f*kWaveReach, kWaveReach, wave.radius);
-        ground_ring(wave.x, wave.z, wave.radius, 1.9f, {0.66f, 0.47f, 0.35f}, 0.75f*fade, 0.75f*fade);
+        ground_ring(wave.x, wave.z, wave.radius, 2.2f, {0.66f, 0.47f, 0.35f}, 0.50f*fade, 0.45f*fade);
     }
     if (!c) return;
     // Onde a pata vai cair: a sombra dela escurece e aperta.
@@ -536,10 +536,15 @@ void boss_draw(gfx::Pass pass) {
         if (s_boss.beaming) {
             const Vec3 to{s_boss.beam_x, ground_height(s_boss.beam_x, s_boss.beam_z) + 0.05f, s_boss.beam_z};
             const float flutter = 1.0f + 0.12f*std::sin(47.0f*c->attack.time);
-            render_beam_3d(v3(core), to, 1.5f*flutter, 1.0f, 0.42f, 0.12f, 0.35f);
-            render_beam_3d(v3(core), to, 0.55f*flutter, 1.0f, 0.80f, 0.50f, 0.95f);
+            // Varias fitas, da larga e fraca a' fina e forte: a borda se dissolve.
+            for (int i = 0; i < 6; ++i) {
+                const float t = (float)i/5.0f;
+                render_beam_3d(v3(core), to, (2.0f - 1.75f*t)*flutter, 1.0f, 0.42f + 0.40f*t, 0.12f + 0.42f*t, 0.10f + 0.45f*t*t);
+            }
             soft_disc(core, 1.5f, {1.0f, 0.75f, 0.40f}, 0.8f);
-            soft_disc(v3(to), 1.7f*flutter, {1.0f, 0.55f, 0.20f}, 0.75f);
+            // Onde bate, o chao arde: o clarao cobre a ponta do feixe.
+            ground_disc({to.x, to.y + 0.03f, to.z}, 2.6f*flutter, {1.0f, 0.50f, 0.18f}, 0.85f);
+            soft_disc({to.x, to.y + 0.45f, to.z}, 1.9f*flutter, {1.0f, 0.62f, 0.28f}, 0.95f);
         }
     }
     gfx::end_glow();

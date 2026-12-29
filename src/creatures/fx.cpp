@@ -152,19 +152,21 @@ void ground_ring(float x, float z, float radius, float width, Vector3 color, flo
             rim[i][k] = {px, ground_height(px, pz) + (k == 1 ? lift : 0.04f), pz};
         }
     }
+    // Vista de dentro e de fora com uma face so': duas coincidentes brigavam entre si e serrilhavam a onda.
+    rlDrawRenderBatchActive();
+    rlDisableBackfaceCulling();
     rlBegin(RL_TRIANGLES);
     auto vertex = [&](Vector3 p, float a) { rlColor4f(color.x, color.y, color.z, a); rlVertex3f(p.x, p.y, p.z); };
     for (int i = 0; i < kSides; ++i)
         for (int k = 0; k < 2; ++k) {
             const float in = k == 0 ? 0.0f : alpha, out = k == 0 ? alpha : 0.0f;
             const Vector3 a = rim[i][k], b = rim[i][k + 1], c = rim[i + 1][k], d = rim[i + 1][k + 1];
-            // As duas faces: a frente da onda e' vista de dentro e de fora.
             vertex(a, in); vertex(c, in); vertex(b, out);
             vertex(b, out); vertex(c, in); vertex(d, out);
-            vertex(a, in); vertex(b, out); vertex(c, in);
-            vertex(b, out); vertex(d, out); vertex(c, in);
         }
     rlEnd();
+    rlDrawRenderBatchActive();
+    rlEnableBackfaceCulling();
 }
 
 void fx_draw(bool glow) {

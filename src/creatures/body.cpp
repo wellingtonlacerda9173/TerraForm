@@ -483,6 +483,10 @@ void Body::place(const BodyInput& input) {
     Joint& root = m_pose.local[m_rig->root];
     root.rotation = QuaternionMultiply(turn_y(m_yaw), QuaternionMultiply(turn_x(-m_slope.value), turn_z(m_bank.value)));
     root.position.y += m_lift.value + input.hop;
+    // Inclinado com a encosta, o tronco continua por cima das patas: sem isto as de tras nao alcancam na descida.
+    const Vector3 up = Vector3RotateByQuaternion({0.0f, 1.0f, 0.0f}, root.rotation);
+    root.position.x -= 0.8f*m_rig->hips*up.x;
+    root.position.z -= 0.8f*m_rig->hips*up.z;
     Joint& pelvis = m_pose.local[m_rig->pelvis];
     pelvis.position = Vector3Add(pelvis.position, m_shift);
     const Quaternion whole = QuaternionMultiply(turn_y(m_twist), QuaternionMultiply(turn_x(m_pitch), turn_z(m_roll)));
@@ -583,7 +587,7 @@ void Body::place_legs(const BodyInput& input) {
         const Vector3 pole = Vector3RotateByQuaternion(leg.pole, root);
         // Perna atingida: cede um instante, sem o pe' sair do lugar.
         const float missing = solve_limb(skeleton, legs, world, leg.limb, ankle[i], pole);
-        if (loads[i] > 0.3f && m_gait.foot(i).planted && weight > 0.99f) m_shortfall[i] = missing;
+        if (loads[i] > 0.0f && m_gait.foot(i).planted && weight > 0.99f) m_shortfall[i] = missing;
         set_rotation(skeleton, legs, world, leg.foot, QuaternionMultiply(sole[i], m_rig->rest[leg.foot].rotation));
         if (leg.toe >= 0) set_rotation(skeleton, legs, world, leg.toe, QuaternionMultiply(toes[i], m_rig->rest[leg.toe].rotation));
     }
@@ -712,6 +716,17 @@ void Body::fall(float dt, const BodyInput& input) {
         const Vector3 pole = Vector3RotateByQuaternion(leg.pole, root.rotation);
         solve_limb(skeleton, m_pose, m_world, leg.limb, {tip_at.x, floor, tip_at.z}, pole);
     }
+    // O Espreitador cai de brucos: as canelas escorregam para o chao, joelho para fora, em vez de espetar no ar.
+    if (m_type == (int)EnemyType::Stalker && limp > 0.0f)
+        for (size_t i = 0; i < m_rig->legs.size(); ++i) {
+            const RigLeg& leg = m_rig->legs[i];
+            const float out = i%2 == 0 ? 1.0f : -1.0f;
+            const Vector3 front = heading(m_yaw), side{out*front.z, 0.0f, -out*front.x};
+            const Vector3 hip = m_world[leg.limb.upper].position, now = m_world[leg.foot].position;
+            const float back = (0.78f + 0.10f*out)*leg.limb.length, x = hip.x - back*front.x + 0.18f*side.x, z = hip.z - back*front.z + 0.18f*side.z;
+            const Vector3 rest{x, ground_at(x, z) + 0.06f, z};
+            solve_limb(skeleton, m_pose, m_world, leg.limb, Vector3Lerp(now, rest, smooth(0.35f, 1.0f, t)), Vector3Add(side, {0.0f, 0.35f, 0.0f}));
+        }
     to_model(skeleton, m_pose, m_world);
     if (t >= 1.0f && m_fall_push == 0.0f) m_settled = true;
 }
