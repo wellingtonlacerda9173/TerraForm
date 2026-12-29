@@ -45,6 +45,28 @@ FetchContent_MakeAvailable(raylib)
 # O fundo do titulo e' JPG, desligado por padrao na raylib.
 target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_JPG=1)
 
+# Jolt Physics (licenca MIT, ver assets/CREDITS.md): corpos rigidos e o rover. So' src/physics/ conhece.
+# Sem AVX: as opcoes dele sao PUBLIC e mudariam o codigo do jogo inteiro, que tem de abrir em maquina antiga.
+foreach(jolt_off IN ITEMS
+    TARGET_UNIT_TESTS TARGET_HELLO_WORLD TARGET_PERFORMANCE_TEST TARGET_SAMPLES TARGET_VIEWER
+    USE_STATIC_MSVC_RUNTIME_LIBRARY ENABLE_ALL_WARNINGS OVERRIDE_CXX_FLAGS INTERPROCEDURAL_OPTIMIZATION
+    GENERATE_DEBUG_SYMBOLS DEBUG_RENDERER_IN_DEBUG_AND_RELEASE PROFILER_IN_DEBUG_AND_RELEASE
+    FLOATING_POINT_EXCEPTIONS_ENABLED ENABLE_OBJECT_STREAM ENABLE_INSTALL JPH_USE_DX12 JPH_USE_VK JPH_USE_CPU_COMPUTE
+    USE_AVX512 USE_AVX2 USE_AVX USE_LZCNT USE_TZCNT USE_F16C USE_FMADD)
+  set(${jolt_off} OFF CACHE BOOL "" FORCE)
+endforeach()
+set(CPP_EXCEPTIONS_ENABLED ON CACHE BOOL "" FORCE)
+set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
+FetchContent_Declare(
+  JoltPhysics
+  # O arquivo da etiqueta, e nao o repositorio: o clone traz todos os ramos e passa de tres minutos.
+  URL https://github.com/jrouwe/JoltPhysics/archive/refs/tags/v5.7.0.tar.gz
+  URL_HASH SHA256=9a0a405f2375dc4bd9f72486c56e1cbc7794c6a62e42fc48fadea45dfc93dacc
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+  SOURCE_SUBDIR Build
+)
+FetchContent_MakeAvailable(JoltPhysics)
+
 # ---- Fontes ----
 # O jogo inteiro mora na biblioteca terraforma_core, usada por dois executaveis: o jogo e os testes.
 # So' o ponto de entrada (app_main.cpp) fica de fora, senao os testes teriam dois main().
@@ -125,5 +147,7 @@ foreach(test_source IN LISTS TERRAFORMA_TEST_SOURCES)
     add_test(NAME ${CMAKE_MATCH_1} COMMAND terraforma_tests "${CMAKE_MATCH_1}/")
   endif()
 endforeach()
+
+target_link_libraries(terraforma_core PRIVATE Jolt)
 
 message(STATUS "Configured ${PROJECT_NAME} ${PROJECT_VERSION} - raylib")
