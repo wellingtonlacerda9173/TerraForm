@@ -52,7 +52,7 @@ const EnemyArchetype kArchetypes[kAllEnemyTypes] = {
 
     // Vida e dano dos golpes do Guardiao estao em boss.cpp, por fase.
     { "O Guardião",
-      /*hp*/ 4200, /*def*/ 4, /*dmg*/ 24, /*range*/ 5.0f, /*atk_cd*/ 2.4f, /*windup*/ 1.10f, /*flinch*/ 0.0f,
+      /*hp*/ 5700, /*def*/ 4, /*dmg*/ 24, /*range*/ 5.0f, /*atk_cd*/ 2.4f, /*windup*/ 1.10f, /*flinch*/ 0.0f,
       /*ranged*/ 0, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
       /*wander*/ 1.6f, /*chase*/ 2.6f, /*detect*/ 90.0f, /*keep*/ 0.0f, /*accel*/ 1.6f, /*turn*/ 0.8f,
       /*scale*/ 8.0f, 1.00f,0.62f,0.25f,/*elite*/ true, HitSoundClass::Armored, 0.30f },

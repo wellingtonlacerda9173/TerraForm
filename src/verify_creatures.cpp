@@ -93,6 +93,7 @@ Creature& begin(EnemyType type, float x, float z, float yaw) {
         run(12.0f, [] { return boss_state().stage == BossStage::Fighting; });
     } else {
         g_creatures.push_back(make_creature(type, x, z));
+        g_creatures.back().group = 1;       // de um grupo: nao some com o jogador longe
     }
     Creature& c = *only_one(type);
     c.yaw = yaw;

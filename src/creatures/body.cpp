@@ -583,7 +583,7 @@ void Body::place_legs(const BodyInput& input) {
         const Vector3 pole = Vector3RotateByQuaternion(leg.pole, root);
         // Perna atingida: cede um instante, sem o pe' sair do lugar.
         const float missing = solve_limb(skeleton, legs, world, leg.limb, ankle[i], pole);
-        if (loads[i] > 0.99f && m_gait.foot(i).planted && weight > 0.99f) m_shortfall[i] = missing;
+        if (loads[i] > 0.3f && m_gait.foot(i).planted && weight > 0.99f) m_shortfall[i] = missing;
         set_rotation(skeleton, legs, world, leg.foot, QuaternionMultiply(sole[i], m_rig->rest[leg.foot].rotation));
         if (leg.toe >= 0) set_rotation(skeleton, legs, world, leg.toe, QuaternionMultiply(toes[i], m_rig->rest[leg.toe].rotation));
     }

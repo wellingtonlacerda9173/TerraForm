@@ -57,6 +57,9 @@ void plain(float degrees = 0.0f) {
     g_player.on_ground = true;
     g_player.hp = 100;
     g_day_time = 0.5f*kDayLength;
+    // A camera atras do jogador, olhando para +x: o que ela ve decide onde o reforco pode surgir.
+    g_camera.position = {(float)kMid - 6.0f, g_player.pos_y + 3.0f, (float)kMid};
+    g_camera.target = {(float)kMid + 20.0f, g_player.pos_y + 1.5f, (float)kMid};
     reset_creature_state();
     creatures_set_wild_spawns(false);
 }
@@ -89,7 +92,7 @@ Vector3 sole_of(const Creature& c, const RigLeg& leg) {
     return Vector3Add(anim::transform(c.body.bones()[bone], local), c.body.origin());
 }
 
-struct Footing { float slip = 0.0f, gap = 0.0f, reach = 0.0f; };
+struct Footing { float slip = 0.0f, gap = 0.0f, reach = 0.0f; int samples = 0; };
 
 // Marcha em regime: quanto cada pe' apoiado sai do lugar em que pousou e quanto se afasta do chao.
 Footing measure_march(EnemyType type, bool running, float degrees, bool curving) {
@@ -99,6 +102,7 @@ Footing measure_march(EnemyType type, bool running, float degrees, bool curving)
         put_player(kMid + 60.0f, kMid);
     } else {
         put_player(kFar, kFar);
+        start.group = 1;                                // de um grupo: nao some por distancia
         start.mind.settled = start.mind.has_goal = true;
         start.mind.goal_x = kMid + 40.0f;
         start.mind.goal_z = kMid;
@@ -119,11 +123,12 @@ Footing measure_march(EnemyType type, bool running, float degrees, bool curving)
         if (c.attack.act != Act::None || c.hop > 0.0f) { planted.clear(); continue; }
         for (int i = 0; i < c.body.gait().spec().feet; ++i) {
             const anim::Foot& foot = c.body.gait().foot(i);
-            if (!foot.planted || foot.load < 0.99f) { planted.erase(i); continue; }
+            if (!foot.planted || foot.load < 0.3f) { planted.erase(i); continue; }
             const Vector3 at = sole_of(c, c.body.rig()->legs[(size_t)i]);
             const auto [first, fresh] = planted.try_emplace(i, at);
             if (frame < 60) continue;
             if (!fresh) worst.slip = std::max(worst.slip, std::hypot(at.x - first->second.x, at.z - first->second.z));
+            ++worst.samples;
             worst.gap = std::max(worst.gap, std::fabs(at.y - terrain_support_y(*g_world, at.x, at.z)));
             worst.reach = std::max(worst.reach, c.body.shortfall(i));
         }
@@ -153,7 +158,8 @@ TEST(bichos, pe_apoiado_nao_desliza_nem_flutua) {
                 if (type == EnemyType::Guardian) continue;          // anda so' na luta; medido no teste dele
                 CASE(name_of(type) << (running ? " correndo" : " andando") << " em " << degrees << " graus");
                 const Footing f = measure_march(type, running, degrees, false);
-                if (std::getenv("BICHOS_DIARIO")) std::printf("      %-12s %s %4.0f  desliza %.3f  chao %.3f  falta %.3f\n", name_of(type), running ? "corre" : "anda ", degrees, f.slip, f.gap, f.reach);
+                if (std::getenv("BICHOS_DIARIO")) std::printf("      %-12s %s %4.0f  desliza %.4f  chao %.4f  falta %.4f  (%d medidas)\n", name_of(type), running ? "corre" : "anda ", degrees, f.slip, f.gap, f.reach, f.samples);
+                CHECK_GE(f.samples, 200);
                 CHECK_LE(f.slip, 0.03f);
                 CHECK_LE(f.gap, 0.06f);
                 CHECK_LE(f.reach, 0.03f);
@@ -164,7 +170,8 @@ TEST(bichos, pe_apoiado_nao_desliza_na_curva) {
     for (int t = 0; t < kEnemyTypeCount; ++t) {
         CASE(name_of((EnemyType)t));
         const Footing f = measure_march((EnemyType)t, true, 0.0f, true);
-        if (std::getenv("BICHOS_DIARIO")) std::printf("      %-12s curva desliza %.3f  chao %.3f  falta %.3f\n", name_of((EnemyType)t), f.slip, f.gap, f.reach);
+        if (std::getenv("BICHOS_DIARIO")) std::printf("      %-12s curva desliza %.4f  chao %.4f  falta %.4f  (%d medidas)\n", name_of((EnemyType)t), f.slip, f.gap, f.reach, f.samples);
+        CHECK_GE(f.samples, 200);
         CHECK_LE(f.slip, 0.03f);
         CHECK_LE(f.gap, 0.06f);
     }
@@ -644,7 +651,7 @@ TEST(bichos, guardiao_percorre_as_tres_fases_e_cai_com_a_mk2_em_2_a_5_minutos) {
             if (!c.body.ready() || status.stage != BossStage::Fighting || c.attack.act != Act::None) { planted.clear(); continue; }
             for (int i = 0; i < 4; ++i) {
                 const anim::Foot& foot = c.body.gait().foot(i);
-                if (!foot.planted || foot.load < 0.99f) { planted.erase(i); continue; }
+                if (!foot.planted || foot.load < 0.3f) { planted.erase(i); continue; }
                 const Vector3 at = sole_of(c, c.body.rig()->legs[(size_t)i]);
                 const auto [first, fresh] = planted.try_emplace(i, at);
                 if (!fresh) worst_slip = std::max(worst_slip, std::hypot(at.x - first->second.x, at.z - first->second.z));
