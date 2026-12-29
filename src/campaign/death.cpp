@@ -27,7 +27,7 @@ std::string death_text(int meters_from_base) {
     switch (g_cause) {
         case DeathCause::Oxygen:   return "O oxigênio acabou" + away;
         case DeathCause::Thirst:   return "A sede venceu" + away;
-        case DeathCause::Creature: return "Um " + g_killer + " te derrubou.";
+        case DeathCause::Creature: return (g_killer.rfind("O ", 0) == 0 ? "" : "Um ") + g_killer + " te derrubou.";
         case DeathCause::Lava:     return "A lava te alcançou.";
         case DeathCause::Fall:     return "A queda foi grande demais.";
         case DeathCause::Base:     return "A base desabou.";

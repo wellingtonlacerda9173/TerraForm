@@ -181,6 +181,9 @@ void camera_shake_update(float dt) {
 }
 
 float camera_shake_amount() { return g_shake.amount; }
+void camera_shake_add(float amount) {
+    if (g_settings.camera_shake) g_shake.amount = std::clamp(std::max(g_shake.amount, amount), 0.0f, 1.0f);
+}
 
 // Aplicar matriz de view (gluLookAt manual)
 void apply_look_at() {

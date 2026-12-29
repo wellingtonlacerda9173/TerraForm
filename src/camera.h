@@ -110,6 +110,7 @@ void check_camera_collision();
 // quadro de jogo; apply_look_at() aplica o deslocamento.
 void camera_shake_update(float dt);
 float camera_shake_amount();   // 0 = parada, 1 = o mais forte
+void camera_shake_add(float amount);    // tranco de fora: pisao, corpo que cai, explosao
 void update_camera_for_frame();
 
 // Definidas em main.cpp (leem g_physics, cuja extracao para player_physics.h/.cpp e uma
