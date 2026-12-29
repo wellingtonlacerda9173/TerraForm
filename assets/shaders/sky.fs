@@ -2,6 +2,7 @@
 #include "frame.glsl"
 #include "color.glsl"
 #include "sky.glsl"
+#include "sky_turn.glsl"
 // O céu inteiro: ar, sol, luas, planeta, estrelas e nuvens. Os astros ficam ATRÁS do ar: a luz deles é somada
 // à do ar e some perto do horizonte, como a de tudo que está longe.
 
@@ -13,9 +14,10 @@ uniform vec4 uMoon[2];          // direção e raio
 uniform vec4 uPlanet;
 uniform vec3 uPlanetAxis;
 uniform vec4 uStars;            // brilho, parte das células com estrela, Via Láctea, brilho da estrela cadente
-uniform vec2 uStarTurn;
 uniform vec3 uMeteorHead, uMeteorTail;
 uniform float uVeil, uOvercast;
+uniform float uSoft;            // 1 = há nuvem ou Via Láctea pronta em softMap (sky_soft.fs)
+uniform sampler2D softMap;
 
 uint hash(uint h)
 {
@@ -54,23 +56,8 @@ vec3 star_layer(vec3 d, float pixel, float cells, float share, float gain, uint 
 
 vec3 stars(vec3 d, float pixel)
 {
-    // O céu gira em torno de um polo inclinado.
-    const vec3 POLE = vec3(0.0, 0.5547, -0.83205);
-    vec3 s = d*uStarTurn.x + cross(POLE, d)*uStarTurn.y + POLE*dot(POLE, d)*(1.0 - uStarTurn.x);
-    vec3 c = star_layer(s, pixel, 74.0, uStars.y, 0.85, 0u) + star_layer(s, pixel, 21.0, uStars.y*1.4, 2.6, 64u);
-
-    // Via Láctea: faixa irregular, com um rasgo escuro no meio.
-    const vec3 GALAXY = vec3(0.6428, 0.6428, 0.4167);
-    float lat = dot(s, GALAXY);
-    if (uStars.z > 0.0 && abs(lat) < 0.5)
-    {
-        vec2 at = vec2(dot(s, normalize(cross(GALAXY, POLE))), dot(s, normalize(cross(GALAXY, cross(GALAXY, POLE)))));
-        float cloud = textureLod(skyMap, at*0.55 + lat*0.9, 1.0).b, dust = textureLod(skyMap, at*1.1 + vec2(0.3, lat*1.7), 1.5).b;
-        float core = 0.45 + 0.55*smoothstep(-0.6, 1.0, at.x);
-        float band = exp(-lat*lat*26.0)*(0.25 + 1.1*cloud) - 0.9*exp(-pow(lat*9.0 + 0.9*(dust - 0.5), 2.0))*smoothstep(0.35, 0.75, dust);
-        c += mix(vec3(0.056, 0.066, 0.104), vec3(0.118, 0.100, 0.086), core*cloud)*(max(band, 0.0)*core*uStars.z);
-    }
-    return c;
+    vec3 s = turned(d);
+    return star_layer(s, pixel, 74.0, uStars.y, 0.85, 0u) + star_layer(s, pixel, 21.0, uStars.y*1.4, 2.6, 64u);
 }
 
 vec3 meteor(vec3 d, float pixel)
@@ -173,47 +160,6 @@ vec4 planet(vec3 d, float pixel)
     return vec4(c, cover);
 }
 
-// ---- Nuvens ----
-
-// Cúmulos: fatias finas de uma camada, mais estreitas para cima, iluminadas pelo lado do sol. Devolve luz e quanto
-// deixa passar.
-vec4 clouds(vec3 d, float pixel, vec3 air_color)
-{
-    const int SLICES = 6;
-    float base = uFogHeight + CLOUD_BASE - uCameraPos.y, seen = smoothstep(0.015, 0.10, d.y);
-    if (uSkyClouds <= 0.0 || seen <= 0.0 || base < 40.0) return vec4(0.0, 0.0, 0.0, 1.0);
-    float reach = base/d.y, lod = max(log2(reach*pixel/d.y*512.0/2700.0)*0.75, 0.0);
-    float depth = CLOUD_DEPTH*min(1.0, d.y*2.0);        // rente ao horizonte as fatias se separariam
-    float shift = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    // Céu aberto sai logo: o detalhe não soma mais que 0,15.
-    vec2 middle = uCameraPos.xz + d.xz*((base + 0.4*depth)/d.y) + uCloudDrift;
-    float whole = textureLod(skyMap, middle/2700.0, lod).r - (1.0 - uSkyClouds);     // a mancha grande serve a todas
-    if (whole < -0.16) return vec4(0.0, 0.0, 0.0, 1.0);
-    // Quanta nuvem há do lado do sol: uma leitura serve a todas as fatias.
-    float toward = cloud_shape(middle + uSunDir.xz*150.0, lod + 1.0);
-    vec3 above = uSkyZenith*0.9 + uSkyHorizon*0.55, below = uSkyHorizon*0.50 + uGroundAmbient*0.5;
-    float ahead = max(dot(d, uSunDir), 0.0);
-    vec3 beam = uSunColor*(0.40 + 0.55*pow(ahead, 10.0));
-    vec3 sum = vec3(0.0);
-    float clear = 1.0;
-    for (int i = 0; i < SLICES && clear > 0.03; i++)
-    {
-        float t = (float(i) + shift)/float(SLICES);
-        vec2 at = uCameraPos.xz + d.xz*((base + t*depth)/d.y) + uCloudDrift;
-        float body = whole + 0.30*(textureLod(skyMap, at/730.0, lod + 1.9).g - 0.5) - 0.42*t*t;
-        if (body <= 0.0) continue;
-        float shade = max(toward - 0.42*(t + 0.25)*(t + 0.25), 0.0);
-        float a = smoothstep(0.0, 0.30, body)*0.68;
-        vec3 lit = beam*exp(-5.0*shade - 0.8*(1.0 - t)) + mix(below, above, t);
-        sum += lit*(clear*a);
-        clear *= 1.0 - a;
-    }
-    // Longe, a nuvem também some no ar.
-    float air = exp(-reach*0.00016)*seen;
-    sum = mix(air_color*(1.0 - clear), sum, air);
-    return vec4(sum*seen, 1.0 - (1.0 - clear)*seen);
-}
-
 void main()
 {
     vec3 d = normalize(ray);
@@ -246,8 +192,11 @@ void main()
         float thin = textureLod(skyMap, at*vec2(0.085, 0.21), 1.0).b*0.65 + textureLod(skyMap, at*vec2(0.21, 0.47) + 0.3, 1.5).b*0.35;
         c *= 1.0 + 0.34*uVeil*(thin - 0.5)*smoothstep(0.0, 0.25, d.y);
     }
-    vec4 cover = clouds(d, pixel, air);
-    c = c*cover.a + cover.rgb;
+    if (uSoft > 0.0)
+    {
+        vec4 cover = textureLod(softMap, gl_FragCoord.xy/uResolution, 0.0);
+        c = c*cover.a + cover.rgb;
+    }
     vec4 dust = storm_wall(d, 1e5);
     finalColor = vec4(mix(c, dust.rgb, dust.a), 1.0);
 }

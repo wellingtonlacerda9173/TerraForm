@@ -12,8 +12,10 @@
 namespace gfx::sky {
 namespace {
 
-Shader s_shader{}, s_drops{};
-unsigned s_empty_vao = 0, s_map = 0;
+Shader s_shader{}, s_drops{}, s_soft{};
+unsigned s_empty_vao = 0, s_map = 0, s_soft_map = 0, s_soft_fbo = 0;
+int s_soft_width = 0, s_soft_height = 0;
+int s_soft_rays = -1, s_soft_turn = -1, s_soft_galaxy = -1, s_soft_on = -1;
 int s_rays = -1, s_sun_disc = -1, s_moon = -1, s_planet = -1, s_planet_axis = -1, s_stars = -1, s_star_turn = -1;
 int s_meteor_head = -1, s_meteor_tail = -1, s_veil = -1, s_overcast = -1;
 int s_box = -1, s_velocity = -1, s_shape = -1, s_color = -1;
@@ -147,6 +149,50 @@ unsigned make_map() {
 void set(int location, Vector3 v) { glUniform3f(location, v.x, v.y, v.z); }
 void set(int location, Vector3 v, float w) { glUniform4f(location, v.x, v.y, v.z, w); }
 
+// Alvo de meia resolução das nuvens. Refeito quando o tamanho da cena muda.
+bool resize_soft(int width, int height) {
+    if (s_soft_fbo && width == s_soft_width && height == s_soft_height) return true;
+    if (!s_soft_fbo) {
+        glGenTextures(1, &s_soft_map);
+        glGenFramebuffers(1, &s_soft_fbo);
+    }
+    s_soft_width = width;
+    s_soft_height = height;
+    glBindTexture(GL_TEXTURE_2D, s_soft_map);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindFramebuffer(GL_FRAMEBUFFER, s_soft_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_soft_map, 0);
+    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+}
+
+// Nuvens e Via Láctea em meia resolução. Falso: não há nenhuma das duas, ou a placa recusou o alvo.
+bool draw_soft(const Sky& sky, const float* rays) {
+    const float galaxy = sky.stars*sky.milky_way*(1.0f - sky.overcast);
+    if (!s_soft.id || (sky.clouds <= 0.0f && galaxy <= 0.0f)) return false;
+    GLint scene = 0, view[4];
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &scene);
+    glGetIntegerv(GL_VIEWPORT, view);
+    const bool ready = resize_soft((view[2] + 1)/2, (view[3] + 1)/2);
+    if (ready) {
+        glBindFramebuffer(GL_FRAMEBUFFER, s_soft_fbo);
+        glViewport(0, 0, s_soft_width, s_soft_height);
+        glDisable(GL_DEPTH_TEST);
+        glUseProgram(s_soft.id);
+        glUniformMatrix3fv(s_soft_rays, 1, GL_FALSE, rays);
+        glUniform2f(s_soft_turn, sky.star_turn.x, sky.star_turn.y);
+        glUniform1f(s_soft_galaxy, galaxy);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, (unsigned)scene);
+    glViewport(view[0], view[1], view[2], view[3]);
+    glBindTexture(GL_TEXTURE_2D, s_soft_map);
+    return ready;
+}
+
 }  // namespace
 
 void load() {
@@ -176,12 +222,22 @@ void load() {
     s_meteor_tail = find("uMeteorTail");
     s_veil = find("uVeil");
     s_overcast = find("uOvercast");
+    s_soft_on = find("uSoft");
+    s_soft = load_shader("sky.vs", "sky_soft.fs");
+    if (!s_soft.id) return;
+    s_soft_rays = glGetUniformLocation(s_soft.id, "uRays");
+    s_soft_turn = glGetUniformLocation(s_soft.id, "uStarTurn");
+    s_soft_galaxy = glGetUniformLocation(s_soft.id, "uGalaxy");
 }
 
 void unload() {
     if (s_shader.id) UnloadShader(s_shader);
     if (s_drops.id) UnloadShader(s_drops);
-    s_shader = s_drops = {};
+    if (s_soft.id) UnloadShader(s_soft);
+    s_shader = s_drops = s_soft = {};
+    if (s_soft_fbo) glDeleteFramebuffers(1, &s_soft_fbo);
+    if (s_soft_map) glDeleteTextures(1, &s_soft_map);
+    s_soft_fbo = s_soft_map = 0;
     if (s_map) glDeleteTextures(1, &s_map);
     if (s_empty_vao) glDeleteVertexArrays(1, &s_empty_vao);
     s_map = s_empty_vao = 0;
@@ -195,8 +251,13 @@ void bind_map() {
 
 void draw(const Sky& sky, const Matrix& view, Vector4 lens) {
     if (!s_shader.id) return;
-    glUseProgram(s_shader.id);
     const float rays[9] = {view.m0*lens.x, view.m4*lens.x, view.m8*lens.x, view.m1*lens.y, view.m5*lens.y, view.m9*lens.y, -view.m2, -view.m6, -view.m10};
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(s_empty_vao);
+    glDisable(GL_BLEND);
+    const bool soft = draw_soft(sky, rays);
+    glUseProgram(s_shader.id);
+    glUniform1f(s_soft_on, soft ? 1.0f : 0.0f);
     glUniformMatrix3fv(s_rays, 1, GL_FALSE, rays);
     set(s_sun_disc, sky.sun_disc, sky.sun_radius);
     const float moons[8] = {sky.moon_dir[0].x, sky.moon_dir[0].y, sky.moon_dir[0].z, sky.moon_radius[0],
@@ -214,10 +275,9 @@ void draw(const Sky& sky, const Matrix& view, Vector4 lens) {
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_FALSE);
-    glDisable(GL_BLEND);
-    glBindVertexArray(s_empty_vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
     glEnable(GL_BLEND);
     glDepthMask(GL_TRUE);
     glUseProgram(0);

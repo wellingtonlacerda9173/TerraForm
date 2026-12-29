@@ -48,7 +48,7 @@ unsigned compile(GLenum type, const char* name) {
 // Unidade fixa de cada textura do motor. As baixas são dos materiais da raylib (DrawMesh usa 0 a 11).
 struct SamplerUnit { const char* name; int unit; };
 constexpr SamplerUnit kSamplers[] = {
-    {"sceneMap", 0}, {"sourceMap", 0}, {"imageMap", 0}, {"depthMap", 1}, {"aoMap", 2}, {"bloomMap", 3},
+    {"sceneMap", 0}, {"sourceMap", 0}, {"imageMap", 0}, {"softMap", 0}, {"depthMap", 1}, {"aoMap", 2}, {"bloomMap", 3},
     {"shadowMap", kShadowUnit}, {"skyMap", kSkyUnit},
 };
 
