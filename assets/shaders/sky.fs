@@ -15,7 +15,7 @@ uniform vec3 uPlanetAxis;
 uniform vec4 uStars;            // brilho, parte das células com estrela, Via Láctea, brilho da estrela cadente
 uniform vec2 uStarTurn;
 uniform vec3 uMeteorHead, uMeteorTail;
-uniform float uVeil;
+uniform float uVeil, uOvercast;
 
 uvec3 hash(uvec3 v)
 {
@@ -48,7 +48,7 @@ vec3 star_layer(vec3 d, float pixel, float cells, float share, float gain, uint 
     // Nunca menor que um pixel: com o céu girando, a estrela piscaria ao passar entre dois.
     float size = max(0.62*pixel, 0.00050), far = length(d - normalize(star))/size;
     if (far > 3.0) return vec3(0.0);
-    float light = 0.05 + 1.6*pow(r.y, 7.0);
+    float light = 0.10 + 2.6*pow(r.y, 6.0);
     float twinkle = 1.0 - 0.30*(1.0 - 0.6*d.y)*(0.5 + 0.5*sin(uTime*(2.0 + 5.0*q.z) + 40.0*r.z));
     vec3 tint = mix(vec3(1.0, 0.72, 0.48), vec3(0.62, 0.78, 1.0), smoothstep(0.1, 0.9, r.z));
     return tint*(gain*light*twinkle*exp(-far*far)*(0.00050*0.00050)/(size*size)*2.2);
@@ -70,7 +70,7 @@ vec3 stars(vec3 d, float pixel)
         float cloud = textureLod(skyMap, at*0.55 + lat*0.9, 1.0).b, dust = textureLod(skyMap, at*1.1 + vec2(0.3, lat*1.7), 1.5).b;
         float core = 0.45 + 0.55*smoothstep(-0.6, 1.0, at.x);
         float band = exp(-lat*lat*26.0)*(0.25 + 1.1*cloud) - 0.9*exp(-pow(lat*9.0 + 0.9*(dust - 0.5), 2.0))*smoothstep(0.35, 0.75, dust);
-        c += mix(vec3(0.030, 0.036, 0.058), vec3(0.062, 0.052, 0.044), core*cloud)*(max(band, 0.0)*core*uStars.z);
+        c += mix(vec3(0.056, 0.066, 0.104), vec3(0.118, 0.100, 0.086), core*cloud)*(max(band, 0.0)*core*uStars.z);
     }
     return c;
 }
@@ -167,7 +167,7 @@ vec4 planet(vec3 d, float pixel)
     {
         float grain = ring_density(at)*0.62;
         float along = dot(q, sun);
-        float dark = along < 0.0 ? 1.0 - smoothstep(0.94, 1.04, length(q - sun*along)) : 0.0;
+        float dark = along < 0.0 ? 1.0 - smoothstep(0.86, 1.12, length(q - sun*along)) : 0.0;
         vec3 ice = vec3(0.70, 0.66, 0.58)*(0.75*(1.0 - 0.93*dark)*smoothstep(0.0, 0.12, abs(dot(axis, sun)) + 0.05));
         c = mix(c, ice, grain);
         cover = max(cover, grain);
@@ -177,7 +177,7 @@ vec4 planet(vec3 d, float pixel)
 
 // ---- Nuvens ----
 
-// Cúmulos: fatias de uma camada, mais estreitas para cima, iluminadas pelo lado do sol. Devolve luz e quanto
+// Cúmulos: fatias finas de uma camada, mais estreitas para cima, iluminadas pelo lado do sol. Devolve luz e quanto
 // deixa passar.
 vec4 clouds(vec3 d, float pixel)
 {
@@ -185,7 +185,8 @@ vec4 clouds(vec3 d, float pixel)
     float base = uFogHeight + CLOUD_BASE - uCameraPos.y, seen = smoothstep(0.015, 0.10, d.y);
     if (uSkyClouds <= 0.0 || seen <= 0.0 || base < 40.0) return vec4(0.0, 0.0, 0.0, 1.0);
     float reach = base/d.y, lod = max(log2(reach*pixel/d.y*512.0/2700.0)*0.75, 0.0);
-    float depth = CLOUD_DEPTH*min(1.0, d.y*3.2);        // rente ao horizonte as fatias se separariam
+    float depth = CLOUD_DEPTH*min(1.0, d.y*2.0);        // rente ao horizonte as fatias se separariam
+    float shift = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     vec2 slant = uSunDir.xz*150.0;
     vec3 above = uSkyZenith*0.9 + uSkyHorizon*0.55, below = uSkyHorizon*0.50 + uGroundAmbient*0.5;
     float ahead = max(dot(d, uSunDir), 0.0);
@@ -194,12 +195,12 @@ vec4 clouds(vec3 d, float pixel)
     float clear = 1.0;
     for (int i = 0; i < SLICES && clear > 0.03; i++)
     {
-        float t = (float(i) + 0.5)/float(SLICES);
+        float t = (float(i) + shift)/float(SLICES);
         vec2 at = uCameraPos.xz + d.xz*((base + t*depth)/d.y) + uCloudDrift;
         float body = cloud_shape(at, lod) - 0.42*t*t;
         if (body <= 0.0) continue;
         float shade = max(cloud_shape(at + slant, lod + 1.0) - 0.42*(t + 0.25)*(t + 0.25), 0.0);
-        float a = smoothstep(0.0, 0.16, body)*0.62;
+        float a = smoothstep(0.0, 0.22, body)*0.62;
         vec3 lit = beam*exp(-5.0*shade - 0.8*(1.0 - t)) + mix(below, above, t);
         sum += lit*(clear*a);
         clear *= 1.0 - a;
@@ -216,7 +217,7 @@ void main()
     float pixel = 2.0*uLens.y/uResolution.y;
     vec3 air = sky_color(d);
     // O que chega de fora do ar: quase nada rente ao horizonte.
-    float clear = smoothstep(-0.004, 0.012, d.y)*exp(-0.34*uSkyHaze*exp(-max(d.y, 0.0)*7.0));
+    float clear = smoothstep(-0.004, 0.012, d.y)*exp(-0.34*uSkyHaze*exp(-max(d.y, 0.0)*7.0))*(1.0 - uOvercast);
 
     vec3 space = vec3(0.0);
     if (clear > 0.0)

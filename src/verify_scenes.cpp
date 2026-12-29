@@ -265,10 +265,10 @@ void look_at_sky(float phase, float heading, float atmosphere = 0.0f) {
     g_atmosphere = atmosphere;
 }
 
-void prepare_sky_morning() { look_at_sky(0.285f, 100.0f); }
+void prepare_sky_morning() { look_at_sky(0.285f, 118.0f); }
 void prepare_sky_noon() { look_at_sky(0.5f, 40.0f); }
-void prepare_sky_sunset() { look_at_sky(0.738f, kSunsetHeading); }
-void prepare_sky_sunset_earth() { look_at_sky(0.735f, kSunsetHeading, 100.0f); }
+void prepare_sky_sunset() { look_at_sky(0.738f, kSunsetHeading + 16.0f); }
+void prepare_sky_sunset_earth() { look_at_sky(0.735f, kSunsetHeading + 16.0f, 100.0f); }
 void prepare_sky_moons() { look_at_sky(1.0f, heading_of(0.5f * (sky_moon_state().az1 + sky_moon_state().az2))); }
 void prepare_sky_stars() { look_at_sky(1.02f, kNorth); }
 void prepare_sky_planet() { look_at_sky(0.80f, heading_of(0.60f)); }
@@ -299,7 +299,7 @@ void weather_at(Weather kind, float seconds, float phase, float heading, float a
 constexpr float kStormHeading = -90.0f;
 
 void prepare_wind() { weather_at(Weather::Wind, 8.0f, 0.42f, 30.0f, 20.0f); }
-void prepare_storm_coming() { weather_at(Weather::DustStorm, 19.0f, 0.42f, kStormHeading, 40.0f); }
+void prepare_storm_coming() { weather_at(Weather::DustStorm, 6.0f, 0.42f, kStormHeading, 40.0f); }
 void prepare_storm_near() { weather_at(Weather::DustStorm, 27.0f, 0.42f, kStormHeading, 40.0f); }
 void prepare_storm_inside() { weather_at(Weather::DustStorm, 40.0f, 0.42f, kStormHeading, 40.0f); }
 void prepare_storm_night() { weather_at(Weather::DustStorm, 40.0f, 1.0f, kStormHeading, 40.0f); }

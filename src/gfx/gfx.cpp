@@ -180,7 +180,12 @@ bool load() {
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
     create_shadow_map();
     sky::load();
+    // O shader padrão não tem normal e a raylib liga esse canal só no lote dela; a interface desenha as
+    // formas redondas por ele.
+    int* locations = rlGetShaderLocsDefault();
+    locations[SHADER_LOC_VERTEX_NORMAL] = RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL;
     s_batch = rlLoadRenderBatch(kBatchBuffers, kBatchQuads);
+    locations[SHADER_LOC_VERTEX_NORMAL] = -1;
     rlSetRenderBatchActive(&s_batch);
     return true;
 }

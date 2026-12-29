@@ -33,6 +33,6 @@ void main()
     vec3 offset = at + side*(0.5*width*q.x) + along*(0.5*uShape.y*q.y);
     across = q;
     vec3 rim = abs(at)/(0.5*uBox);
-    strength = uShape.x/width*smoothstep(0.6, 1.6, dist)*(1.0 - smoothstep(0.75, 1.0, max(rim.x, max(rim.y, rim.z))));
+    strength = uShape.x/width*smoothstep(1.4, 4.0, dist)*(1.0 - smoothstep(0.75, 1.0, max(rim.x, max(rim.y, rim.z))));
     gl_Position = mvp*vec4(uCameraPos + offset, 1.0);
 }

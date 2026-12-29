@@ -3,7 +3,7 @@
 
 uniform sampler2D skyMap;       // manchas que emendam: R cúmulo, G detalhe, B fios de poeira, A crateras
 
-const float CLOUD_BASE = 640.0, CLOUD_DEPTH = 300.0;    // metros acima da planície
+const float CLOUD_BASE = 640.0, CLOUD_DEPTH = 150.0;    // metros acima da planície
 
 // Cor do ar na direção `d`, sem astros nem nuvens.
 vec3 sky_color(vec3 d)
@@ -39,14 +39,15 @@ vec4 storm_wall(vec3 d, float len)
     vec3 at = d*max(enter, 22.0);
     vec2 face = vec2(dot(at.xz, vec2(-uStormDir.y, uStormDir.x)), at.y);
     float slow = uTime*0.004, far = smoothstep(20.0, 160.0, enter);
-    float lump = textureLod(skyMap, face/760.0 + vec2(slow*0.6, -slow*2.0), 1.0).g*0.65
-               + textureLod(skyMap, face/230.0 + vec2(slow*2.0, -slow*5.0), 1.0).g*0.35;
+    float lump = textureLod(skyMap, face/2300.0 + vec2(slow*0.2, -slow*0.7), 0.0).b*0.45
+               + textureLod(skyMap, face/900.0 + vec2(slow*0.6, -slow*2.0), 1.0).g*0.35
+               + textureLod(skyMap, face/310.0 + vec2(slow*2.0, -slow*5.0), 1.0).g*0.20;
     float top = uStormTop*(0.62 + 0.62*mix(0.5, lump, far)) + uFogHeight - uCameraPos.y;
     if (d.y*enter > top) return vec4(0.0);
     if (d.y > 0.0) leave = min(leave, top/d.y);
     float hide = 1.0 - exp(-uStormDensity*(leave - enter));
     float edge = far > 0.0 ? smoothstep(0.0, 0.16*uStormTop*far + 1.0, top - d.y*enter) : 1.0;
-    float light = mix(1.0 + 0.25*d.y + 0.30*(lump - 0.5), 0.42 + 0.95*lump*lump + 0.30*clamp(at.y/uStormTop, 0.0, 1.0), far);
+    float light = mix(1.0 + 0.25*d.y + 0.30*(lump - 0.5), 0.50 + 0.55*lump + 0.35*clamp(at.y/uStormTop, 0.0, 1.0), far);
     return vec4(uStormColor*light, hide*edge);
 }
 

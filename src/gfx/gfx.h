@@ -46,6 +46,7 @@ struct Sky {
 
     float veil = 0.0f;                      // véu alto de poeira, 0..1
     float clouds = 0.0f;                    // parte do céu com cúmulos
+    float overcast = 0.0f;                  // 1 = céu fechado: nenhum astro aparece
     Vector2 cloud_drift{};                  // metros
 
     float stars = 0.0f, star_share = 0.0f, milky_way = 0.0f;

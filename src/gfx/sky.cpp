@@ -15,7 +15,7 @@ namespace {
 Shader s_shader{}, s_drops{};
 unsigned s_empty_vao = 0, s_map = 0;
 int s_rays = -1, s_sun_disc = -1, s_moon = -1, s_planet = -1, s_planet_axis = -1, s_stars = -1, s_star_turn = -1;
-int s_meteor_head = -1, s_meteor_tail = -1, s_veil = -1;
+int s_meteor_head = -1, s_meteor_tail = -1, s_veil = -1, s_overcast = -1;
 int s_box = -1, s_velocity = -1, s_shape = -1, s_color = -1;
 
 // ============= Manchas do céu =============
@@ -175,6 +175,7 @@ void load() {
     s_meteor_head = find("uMeteorHead");
     s_meteor_tail = find("uMeteorTail");
     s_veil = find("uVeil");
+    s_overcast = find("uOvercast");
 }
 
 void unload() {
@@ -208,6 +209,7 @@ void draw(const Sky& sky, const Matrix& view, Vector4 lens) {
     set(s_meteor_head, sky.meteor_head);
     set(s_meteor_tail, sky.meteor_tail);
     glUniform1f(s_veil, sky.veil);
+    glUniform1f(s_overcast, sky.overcast);
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);

@@ -42,10 +42,6 @@ void play_cue(Cue) {}
 
 float along(Vec2 p, Vec2 heading) { return p.x*heading.x + p.y*heading.y; }
 
-float approach(float value, float target, float step) {
-    return value < target ? std::min(target, value + step) : std::max(target, value - step);
-}
-
 void update_wild(float dt) {
     State& s = s_state;
     if (!s.wild || s.now.kind != Weather::Calm) return;
@@ -69,37 +65,41 @@ float wrap(float v, float size) { return v - std::floor(v/size)*size; }
 
 // Fios de areia correndo rente ao chao: fitas finas que acompanham o relevo e serpenteiam.
 void draw_sand_snakes(float level) {
-    constexpr int kCount = 110, kPieces = 6;
+    constexpr int kCount = 150, kPieces = 6;
     constexpr float kBox = 44.0f;
     const Vec2 eye = get_player_render_pos(), go = s_state.now.heading, side{-go.y, go.x};
     rlSetTexture(rlGetTextureIdDefault());
     rlBegin(RL_QUADS);
     rlNormal3f(0.0f, 1.0f, 0.0f);
     for (int i = 0; i < kCount; ++i) {
-        const float speed = 7.0f + 5.0f*hash(i, 1), length = 3.5f + 4.0f*hash(i, 2), width = 0.05f + 0.10f*hash(i, 3);
+        const float speed = 7.0f + 5.0f*hash(i, 1), length = 3.5f + 4.0f*hash(i, 2), width = 0.05f + 0.13f*hash(i, 3)*hash(i, 8);
         const float forward = wrap(hash(i, 4)*kBox + speed*g_day_time - along(eye, go), kBox) - 0.5f*kBox;
         const float across = wrap(hash(i, 5)*kBox - along(eye, side), kBox) - 0.5f*kBox;
         const float rim = std::max(std::fabs(forward), std::fabs(across))/(0.5f*kBox);
         const float gust = 0.5f + 0.5f*std::sin(g_day_time*0.9f + 0.18f*across + 6.0f*hash(i, 6));
         const float alpha = level*0.42f*gust*(1.0f - smoothstep01(0.7f, 1.0f, rim));
         if (alpha < 0.02f) continue;
-        Vec3 left[kPieces + 1], right[kPieces + 1];
+        Vec3 left[kPieces + 1], middle[kPieces + 1], right[kPieces + 1];
         for (int k = 0; k <= kPieces; ++k) {
             const float t = (float)k/(float)kPieces, f = forward + (t - 0.5f)*length;
             const float sway = across + 0.28f*std::sin(0.8f*(along(eye, go) + f) + 7.0f*hash(i, 7) - g_day_time*1.5f);
             const Vec2 p{eye.x + go.x*f + side.x*sway, eye.y + go.y*f + side.y*sway};
             const float y = terrain_surface_y(*g_world, p.x, p.y) + 0.05f, half = width*(1.0f - 0.6f*t);
             left[k] = {p.x - side.x*half, y, p.y - side.y*half};
-            right[k] = {p.x + side.x*half, y + 0.03f, p.y + side.y*half};
+            middle[k] = {p.x, y + 0.03f, p.y};
+            right[k] = {p.x + side.x*half, y, p.y + side.y*half};
         }
         for (int k = 0; k < kPieces; ++k) {
             const float a0 = alpha*std::sin(kPi*(float)k/(float)kPieces), a1 = alpha*std::sin(kPi*(float)(k + 1)/(float)kPieces);
-            rlColor4f(0.80f, 0.56f, 0.38f, a0);
-            rlVertex3f(left[k].x, left[k].y, left[k].z);
-            rlVertex3f(right[k].x, right[k].y, right[k].z);
-            rlColor4f(0.80f, 0.56f, 0.38f, a1);
-            rlVertex3f(right[k + 1].x, right[k + 1].y, right[k + 1].z);
-            rlVertex3f(left[k + 1].x, left[k + 1].y, left[k + 1].z);
+            for (const Vec3* edge : {left, right}) {    // forte no meio, some nas bordas
+                rlColor4f(0.80f, 0.56f, 0.38f, 0.0f);
+                rlVertex3f(edge[k + 1].x, edge[k + 1].y, edge[k + 1].z);
+                rlVertex3f(edge[k].x, edge[k].y, edge[k].z);
+                rlColor4f(0.80f, 0.56f, 0.38f, a0);
+                rlVertex3f(middle[k].x, middle[k].y, middle[k].z);
+                rlColor4f(0.80f, 0.56f, 0.38f, a1);
+                rlVertex3f(middle[k + 1].x, middle[k + 1].y, middle[k + 1].z);
+            }
         }
     }
     rlEnd();
@@ -108,7 +108,7 @@ void draw_sand_snakes(float level) {
 
 // Respingos: um anel que abre e some, num lugar novo a cada volta.
 void draw_splashes(float level) {
-    constexpr int kCount = 160;
+    constexpr int kCount = 260;
     constexpr float kLife = 0.32f, kReach = 11.0f;
     const Vec2 eye = get_player_render_pos();
     rlSetTexture(rlGetTextureIdDefault());
@@ -117,7 +117,7 @@ void draw_splashes(float level) {
     for (int i = 0; i < kCount; ++i) {
         const float clock = g_day_time/kLife + hash(i, 1);
         const int turn = (int)std::floor(clock);
-        const float t = clock - (float)turn, size = 0.03f + 0.10f*t, a = level*0.55f*(1.0f - t);
+        const float t = clock - (float)turn, size = 0.015f + 0.055f*t, a = level*0.40f*(1.0f - t);
         const float x = std::floor(eye.x) + (hash(i, 2*turn) - 0.5f)*2.0f*kReach, z = std::floor(eye.y) + (hash(i, 2*turn + 1) - 0.5f)*2.0f*kReach;
         float y = 0.0f;
         if (!terrain_water_level(*g_world, x, z, y)) y = terrain_surface_y(*g_world, x, z);
@@ -206,7 +206,7 @@ void weather_light(gfx::Environment& env) {
         for (Vector3* bright : {&sky.glow, &sky.halo, &sky.sun_disc}) *bright = Vector3Scale(*bright, 1.0f - r);
         sky.clouds = lerp(sky.clouds, 0.0f, smoothstep01(0.0f, 0.6f, r));   // ceu fechado: sem cumulo destacado
         sky.veil = lerp(sky.veil, 1.6f, r);
-        sky.stars *= 1.0f - r;
+        sky.overcast = r;
         sky.haze_tint = Vector3Lerp(sky.haze_tint, {1.0f, 1.0f, 1.0f}, r);
         env.sun_color = Vector3Scale(env.sun_color, 1.0f - 0.90f*r);
         env.sky_ambient = Vector3Lerp(env.sky_ambient, Vector3Scale({0.92f, 1.0f, 1.10f}, lerp(0.20f, 0.62f, day)), r);
@@ -216,7 +216,7 @@ void weather_light(gfx::Environment& env) {
 
     if (s.dust <= 0.0f) return;
     // De dia a poeira espalha luz laranja por todo lado; de noite sobra um marrom escuro.
-    const Vector3 lit = gfx::from_display({0.80f, 0.47f, 0.22f}), dark = gfx::from_display({0.13f, 0.085f, 0.065f});
+    const Vector3 lit = gfx::from_display({0.80f, 0.53f, 0.31f}), dark = gfx::from_display({0.19f, 0.130f, 0.100f});
     env.storm.color = Vector3Lerp(dark, lit, day);
     env.storm.density = kDustDensity*s.dust*s.dust;
     env.storm.heading = {now.heading.x, now.heading.y};
@@ -224,8 +224,8 @@ void weather_light(gfx::Environment& env) {
     env.storm.top = kWallTop;
     const float in = now.storm;
     env.sun_color = Vector3Scale(env.sun_color, 1.0f - 0.97f*in);
-    env.sky_ambient = Vector3Lerp(env.sky_ambient, Vector3Scale({1.20f, 0.80f, 0.48f}, lerp(0.16f, 0.62f, day)), in);
-    env.ground_ambient = Vector3Lerp(env.ground_ambient, Vector3Scale({1.10f, 0.62f, 0.34f}, lerp(0.07f, 0.34f, day)), in);
+    env.sky_ambient = Vector3Lerp(env.sky_ambient, Vector3Scale({1.18f, 0.82f, 0.52f}, lerp(0.30f, 0.62f, day)), in);
+    env.ground_ambient = Vector3Lerp(env.ground_ambient, Vector3Scale({1.10f, 0.66f, 0.38f}, lerp(0.12f, 0.34f, day)), in);
 }
 
 void weather_draw(gfx::Pass pass) {

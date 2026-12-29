@@ -28,16 +28,16 @@ struct Air {
 // Marte: a poeira espalha a luz para a frente. De dia, areia clara; no por do sol, azul em volta do sol e
 // o resto quente e escuro.
 constexpr Air kDusty[] = {
-    {-0.42f, {0.022f, 0.026f, 0.052f}, {0.062f, 0.064f, 0.100f}, {0.00f, 0.00f, 0.00f}, {0.00f, 0.00f, 0.00f}, 0.00f, 0.00f},
+    {-0.42f, {0.030f, 0.036f, 0.070f}, {0.086f, 0.090f, 0.138f}, {0.00f, 0.00f, 0.00f}, {0.00f, 0.00f, 0.00f}, 0.00f, 0.00f},
     {-0.16f, {0.055f, 0.055f, 0.085f}, {0.150f, 0.118f, 0.125f}, {0.45f, 0.55f, 0.75f}, {0.50f, 0.66f, 0.92f}, 0.08f, 0.14f},
     { 0.02f, {0.190f, 0.145f, 0.130f}, {0.470f, 0.310f, 0.225f}, {0.72f, 0.62f, 0.60f}, {0.52f, 0.74f, 1.00f}, 0.16f, 1.10f},
-    { 0.24f, {0.420f, 0.325f, 0.265f}, {0.740f, 0.560f, 0.410f}, {0.95f, 0.78f, 0.62f}, {0.82f, 0.88f, 0.94f}, 0.22f, 0.90f},
-    { 0.62f, {0.610f, 0.490f, 0.375f}, {0.880f, 0.765f, 0.610f}, {1.00f, 0.86f, 0.68f}, {1.00f, 0.93f, 0.80f}, 0.16f, 0.75f},
+    { 0.24f, {0.470f, 0.365f, 0.295f}, {0.780f, 0.600f, 0.450f}, {0.95f, 0.78f, 0.62f}, {0.82f, 0.88f, 0.94f}, 0.22f, 0.90f},
+    { 0.62f, {0.690f, 0.565f, 0.440f}, {0.910f, 0.800f, 0.650f}, {1.00f, 0.86f, 0.68f}, {1.00f, 0.93f, 0.80f}, 0.16f, 0.75f},
 };
 
 // Terraformado: azul da Terra, por do sol laranja.
 constexpr Air kClear[] = {
-    {-0.42f, {0.014f, 0.024f, 0.058f}, {0.046f, 0.072f, 0.135f}, {0.00f, 0.00f, 0.00f}, {0.00f, 0.00f, 0.00f}, 0.00f, 0.00f},
+    {-0.42f, {0.020f, 0.034f, 0.078f}, {0.064f, 0.098f, 0.176f}, {0.00f, 0.00f, 0.00f}, {0.00f, 0.00f, 0.00f}, 0.00f, 0.00f},
     {-0.16f, {0.042f, 0.072f, 0.170f}, {0.215f, 0.185f, 0.290f}, {1.00f, 0.45f, 0.20f}, {1.00f, 0.50f, 0.25f}, 0.22f, 0.10f},
     { 0.02f, {0.125f, 0.205f, 0.400f}, {0.540f, 0.420f, 0.440f}, {1.00f, 0.50f, 0.18f}, {1.00f, 0.64f, 0.30f}, 0.75f, 0.95f},
     { 0.24f, {0.180f, 0.350f, 0.640f}, {0.720f, 0.735f, 0.750f}, {1.00f, 0.76f, 0.48f}, {1.00f, 0.88f, 0.68f}, 0.35f, 0.70f},
@@ -143,7 +143,10 @@ Vec3 sky_moonlight_direction() {
 gfx::Sky sky_now(float day_phase, float atmosphere) {
     const float height = sky_sun_height(day_phase), night = compute_night_alpha(day_phase);
     const float clear = smoothstep01(0.08f, 0.92f, atmosphere);
-    const LinearAir air = mix(air_at(kDusty, height), air_at(kClear, height), clear);
+    LinearAir air = mix(air_at(kDusty, height), air_at(kClear, height), clear);
+    // Areia com azul dá malva; no meio do caminho o ar é um branco leitoso.
+    const float pale = 4.0f*clear*(1.0f - clear);
+    for (Vector3* c : {&air.zenith, &air.horizon}) c->y *= 1.0f + 0.11f*pale;
 
     gfx::Sky sky;
     const Vec3 sun = sky_sun_direction(day_phase);
