@@ -133,8 +133,9 @@ Clock::time_point s_shadow_start;
 Samples s_shadow_cpu;
 
 // O lote da raylib tem um buffer só: cada envio escreve por cima do que a placa ainda está lendo, e o driver
-// espera ela acabar. Com vários em rodízio ninguém espera.
-constexpr int kBatchBuffers = 24, kBatchQuads = 4096;
+// espera ela acabar. Com vários em rodízio ninguém espera. São muitos porque a raylib passa ao próximo até
+// em descarga vazia, umas 27 por quadro: o rodízio tem de cobrir os quadros que a placa ainda não terminou.
+constexpr int kBatchBuffers = 160, kBatchQuads = 1024;
 rlRenderBatch s_batch{};
 
 // Lote só para gravar sombras: descarregar um lote apaga o que ele tinha, então cada gravação tem de

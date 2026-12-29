@@ -48,7 +48,9 @@ vec4 storm_wall(vec3 d, float len)
     float hide = 1.0 - exp(-uStormDensity*(leave - enter));
     float edge = far > 0.0 ? smoothstep(0.0, 0.16*uStormTop*far + 1.0, top - d.y*enter) : 1.0;
     float light = mix(1.0 + 0.25*d.y + 0.30*(lump - 0.5), 0.50 + 0.55*lump + 0.35*clamp(at.y/uStormTop, 0.0, 1.0), far);
-    return vec4(uStormColor*light, hide*edge);
+    // De longe, o ar no caminho clareia a parede, como faz com as montanhas.
+    vec3 color = mix(uStormColor*light, sky_color(d), 0.60*(1.0 - exp(-enter/650.0)));
+    return vec4(color, hide*edge);
 }
 
 // Sombra de nuvem, larga e suave: a mesma nuvem que se vê, projetada pela luz.
