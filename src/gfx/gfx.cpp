@@ -132,6 +132,11 @@ float s_scale = 1.0f;
 Clock::time_point s_shadow_start;
 Samples s_shadow_cpu;
 
+// O lote da raylib tem um buffer só: cada envio escreve por cima do que a placa ainda está lendo, e o driver
+// espera ela acabar. Com vários em rodízio ninguém espera.
+constexpr int kBatchBuffers = 24, kBatchQuads = 4096;
+rlRenderBatch s_batch{};
+
 // Lote só para gravar sombras: descarregar um lote apaga o que ele tinha, então cada gravação tem de
 // caber inteira.
 constexpr int kRecordQuads = 65536;
@@ -175,6 +180,8 @@ bool load() {
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
     create_shadow_map();
     sky::load();
+    s_batch = rlLoadRenderBatch(kBatchBuffers, kBatchQuads);
+    rlSetRenderBatchActive(&s_batch);
     return true;
 }
 
@@ -425,7 +432,11 @@ void shutdown() {
     }
     for (GpuTimer* timer : {&s_shadow_timer, &s_scene_timer, &s_post_timer}) timer->shutdown();
     if (s_record.vertexBuffer) rlUnloadRenderBatch(s_record);
-    s_record = {};
+    if (s_batch.vertexBuffer) {
+        rlSetRenderBatchActive(nullptr);
+        rlUnloadRenderBatch(s_batch);
+    }
+    s_record = s_batch = {};
     s_frame_buffer = s_shadow_map = 0;
     s_attempted = s_loaded = s_active = false;
 }
@@ -469,7 +480,7 @@ void ShadowCache::record(const std::function<void()>& emit) {
         vertex += call.vertexCount + call.vertexAlignment;
     }
     glEnable(GL_RASTERIZER_DISCARD);        // trocar de lote descarrega o antigo, e este não é para desenhar
-    rlSetRenderBatchActive(nullptr);
+    rlSetRenderBatchActive(s_batch.vertexBuffer ? &s_batch : nullptr);
     glDisable(GL_RASTERIZER_DISCARD);
 
     m_vertices = (int)triangles.size();
