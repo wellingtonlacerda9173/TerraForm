@@ -48,6 +48,7 @@ inline float distance_to(const Creature& c, float x, float z) { return std::hypo
 float facing(const Creature& c, float x, float z);
 float random_between(float low, float high);
 float ground_height(float x, float z);      // onde a pata pousa
+float foothold_height(float x, float z);    // o mesmo, lembrado por alguns quadros: para o corpo animado
 
 // ---- nav.cpp ----
 bool in_base_zone(float x, float z);        // base, anexos e interiores: nenhuma criatura entra
@@ -63,6 +64,7 @@ bool advance(Creature& c, float want_x, float want_z, float dt, bool own_inertia
 void turn_to(Creature& c, float yaw, float rate, float dt);
 void settle_height(Creature& c, float dt);
 void nav_begin_frame();                     // renova o orcamento de rotas do quadro
+void nav_reset();
 
 // ---- brain.cpp ----
 void make_noise(float x, float z, float radius);

@@ -9,6 +9,7 @@
 #include "world.h"
 
 #include <array>
+#include <cstring>
 #include <queue>
 
 extern int g_base_x, g_base_y;
@@ -50,6 +51,12 @@ struct BaseZone {
 } s_base;
 
 int s_route_budget = 0;
+
+// A pata apoiada pergunta pelos mesmos pontos a cada quadro, e filtrar o relevo custa caro. A resposta vale
+// por poucos quadros: se o chao mudar debaixo dela, a pata percebe logo.
+struct Foothold { float x, z, y; int until; };
+std::array<Foothold, 1024> s_footholds{};
+int s_foothold_time = 0;
 
 // Quantos pontos do contorno do corpo caem onde nao se passa.
 int blocked_edges(EnemyType type, float x, float z) {
@@ -155,6 +162,16 @@ void find_route(Creature& c, float x, float z) {
 
 float ground_height(float x, float z) { return g_world ? terrain_support_y(*g_world, x, z) : 0.0f; }
 
+float foothold_height(float x, float z) {
+    uint32_t a, b;
+    std::memcpy(&a, &x, sizeof a);
+    std::memcpy(&b, &z, sizeof b);
+    const uint32_t mixed = (a*2654435761u) ^ (b*2246822519u);
+    Foothold& known = s_footholds[(mixed ^ mixed >> 15) & 1023u];
+    if (known.x != x || known.z != z || known.until <= s_foothold_time) known = {x, z, ground_height(x, z), s_foothold_time + 8};
+    return known.y;
+}
+
 bool in_base_zone(float x, float z) {
     if (s_base.contains(world_to_tile(x), world_to_tile(z))) return true;
     int cx = 0, cz = 0;
@@ -220,7 +237,15 @@ bool sight_clear(Vector3 from, Vector3 to) {
     return true;
 }
 
-void nav_begin_frame() { s_route_budget = 1; }
+void nav_begin_frame() {
+    s_route_budget = 1;
+    ++s_foothold_time;
+}
+
+void nav_reset() {
+    s_footholds.fill({});
+    s_foothold_time = 0;
+}
 
 bool advance(Creature& c, float want_x, float want_z, float dt, bool own_inertia) {
     if (own_inertia) {

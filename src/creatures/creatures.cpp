@@ -113,4 +113,5 @@ void reset_creature_state() {
     brain_reset();
     boss_clear();
     fx_reset();
+    nav_reset();
 }

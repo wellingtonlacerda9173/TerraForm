@@ -69,7 +69,7 @@ struct Sheet {
     float distance;             // da camera
 };
 // Rastejador, Espreitador, Bruto, Alfa, Guardiao.
-constexpr Sheet kSheets[kAllEnemyTypes] = {{0.95f, 4.4f}, {2.4f, 11.0f}, {3.8f, 15.0f}, {5.4f, 22.0f}, {14.0f, 60.0f}};
+constexpr Sheet kSheets[kAllEnemyTypes] = {{1.15f, 6.0f}, {2.4f, 11.0f}, {3.8f, 15.0f}, {5.4f, 22.0f}, {14.0f, 60.0f}};
 
 Creature* only_one(EnemyType type) {
     for (Creature& c : g_creatures)
@@ -219,7 +219,7 @@ void prepare_sheet() {
     // A camera se poe de lado (ou a tres quartos) para onde a criatura olha.
     const float heading = 90.0f - film.front().yaw*RAD2DEG + (side ? 90.0f : 130.0f), s = std::sin(heading*DEG2RAD), c = std::cos(heading*DEG2RAD);
     const float behind = 0.45f*sheet.distance + 2.0f;
-    look((float)middle.x + behind*s, (float)middle.z + behind*c, heading, side ? 9.0f : 16.0f, sheet.distance + behind);
+    look((float)middle.x + behind*s, (float)middle.z + behind*c, heading, (side ? 9.0f : 16.0f) + (type == EnemyType::Crawler ? 7.0f : 0.0f), sheet.distance + behind);
     for (int i = 0; i < 6; ++i) {
         Creature& one = film[(size_t)i];
         const float across = ((float)i - 2.5f)*sheet.spacing, x = (float)middle.x - across*c, z = (float)middle.z + across*s;
@@ -321,7 +321,7 @@ bool boss_lunging() { return doing(EnemyType::Guardian, Act::Rush, Attack::Stage
 void prepare_dead() {
     fight_ground(9, 14.0f, 5.0f);
     const struct { EnemyType type; float forward, right; } kDead[] = {
-        {EnemyType::Crawler, 3.5f, -1.8f}, {EnemyType::Stalker, 5.0f, 2.2f}, {EnemyType::Brute, 7.5f, -2.6f}, {EnemyType::Alpha, 9.5f, 3.4f}};
+        {EnemyType::Crawler, 3.5f, -3.0f}, {EnemyType::Stalker, 3.5f, -1.0f}, {EnemyType::Brute, 7.5f, -2.6f}, {EnemyType::Alpha, 9.5f, 3.4f}};
     for (const auto& one : kDead) bring(one.type, one.forward, one.right);
     run(0.1f, [] { return false; });
     while (!g_creatures.empty()) wound(0, 99999, {}, {0.3f, 0.0f, -0.9f}, 2.6f, Part::Body, -1);

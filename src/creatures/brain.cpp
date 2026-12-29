@@ -432,7 +432,7 @@ void feed_body(Creature& c, float dt) {
     input.position = {c.x, c.y, c.z};
     input.yaw = 90.0f - c.yaw*RAD2DEG;
     input.hop = c.hop;
-    input.ground = ground_height;
+    input.ground = foothold_height;
     const bool fighting = c.state == Creature::State::Chasing;
     input.alert = fighting ? 1.0f : (mind.mood == Mood::Roam ? 0.0f : 0.5f);
     input.looking = fighting || mind.mood != Mood::Roam || mind.sees;

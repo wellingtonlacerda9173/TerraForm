@@ -161,6 +161,14 @@ void Body::walk(float dt, const BodyInput& input) {
     }
     bool planted[kMaxFeet];
     for (int i = 0; i < m_gait.spec().feet; ++i) planted[i] = m_gait.foot(i).planted;
+    if (m_gait.spec().feet == 6) {
+        // Inclinado, o corpo ocupa menos chao: sem encurtar a passada, a perna curta nao alcanca e a pata patina.
+        const float flat = std::cos(m_slope.value*DEG2RAD);
+        GaitSpec spec = m_gait.spec();
+        for (int i = 0; i < spec.feet; ++i) spec.home[i].z = m_rig->legs[(size_t)i].contact.z*flat;
+        spec.stance = build.stance*flat;
+        m_gait.setup(spec);
+    }
     m_gait.update(dt, input.position, input.yaw, input.ground);
     for (int i = 0; i < m_gait.spec().feet; ++i)
         if (!planted[i] && m_gait.foot(i).planted) m_landed |= 1 << i;
@@ -485,8 +493,10 @@ void Body::place(const BodyInput& input) {
     root.position.y += m_lift.value + input.hop;
     // Inclinado com a encosta, o tronco continua por cima das patas: sem isto as de tras nao alcancam na descida.
     const Vector3 up = Vector3RotateByQuaternion({0.0f, 1.0f, 0.0f}, root.rotation);
-    root.position.x -= 0.8f*m_rig->hips*up.x;
-    root.position.z -= 0.8f*m_rig->hips*up.z;
+    // O Rastejador, baixo e de patas abertas, fecha as patas em vez disso (ver walk).
+    const float over = feet == 6 ? 0.0f : 0.8f*m_rig->hips;
+    root.position.x -= over*up.x;
+    root.position.z -= over*up.z;
     Joint& pelvis = m_pose.local[m_rig->pelvis];
     pelvis.position = Vector3Add(pelvis.position, m_shift);
     const Quaternion whole = QuaternionMultiply(turn_y(m_twist), QuaternionMultiply(turn_x(m_pitch), turn_z(m_roll)));
@@ -528,7 +538,8 @@ void Body::place_legs(const BodyInput& input) {
         const RigLeg& leg = m_rig->legs[(size_t)i];
         const Foot& foot = m_gait.foot(i);
         Vector3 at = Vector3Subtract(foot.position, m_origin);
-        float load = foot.load, lifted = 0.0f;
+        // O quadril ja' desce no fim do passo: se esperasse a pata pousar, ela pairava uns quadros na descida.
+        float load = foot.planted ? 1.0f : std::max(foot.load, smooth(0.5f, 1.0f, foot.swing)), lifted = 0.0f;
         // Pata que o golpe tira do chao: a do pisao, a garra do Alfa, as da frente do Rastejador.
         if (enemy_type_lifts && i < 2) {
             Vector3 up{};
@@ -608,7 +619,7 @@ void Body::fall(float dt, const BodyInput& input) {
     struct Style { float time, roll, pitch, curl_upper, curl_lower, sag; };
     static const Style kStyle[kAllEnemyTypes] = {
         {0.55f, 168.0f, 0.0f, 52.0f, 46.0f, 0.0f},      // de costas, patas encolhidas
-        {0.95f, 22.0f, 82.0f, -26.0f, -34.0f, 10.0f},   // cai para a frente, por cima dos joelhos
+        {0.95f, 86.0f, 24.0f, -26.0f, 34.0f, 10.0f},    // tomba de lado, meio de brucos: a cabeca comprida deita no chao
         {1.25f, 78.0f, 0.0f, -10.0f, -20.0f, 5.0f},     // vira de lado, pesado
         {1.15f, 84.0f, 0.0f, -14.0f, -26.0f, 9.0f},
         {3.20f, 24.0f, 5.0f, 26.0f, -30.0f, 7.0f},      // as pernas abrem e o corpo desaba
@@ -716,17 +727,6 @@ void Body::fall(float dt, const BodyInput& input) {
         const Vector3 pole = Vector3RotateByQuaternion(leg.pole, root.rotation);
         solve_limb(skeleton, m_pose, m_world, leg.limb, {tip_at.x, floor, tip_at.z}, pole);
     }
-    // O Espreitador cai de brucos: as canelas escorregam para o chao, joelho para fora, em vez de espetar no ar.
-    if (m_type == (int)EnemyType::Stalker && limp > 0.0f)
-        for (size_t i = 0; i < m_rig->legs.size(); ++i) {
-            const RigLeg& leg = m_rig->legs[i];
-            const float out = i%2 == 0 ? 1.0f : -1.0f;
-            const Vector3 front = heading(m_yaw), side{out*front.z, 0.0f, -out*front.x};
-            const Vector3 hip = m_world[leg.limb.upper].position, now = m_world[leg.foot].position;
-            const float back = (0.78f + 0.10f*out)*leg.limb.length, x = hip.x - back*front.x + 0.18f*side.x, z = hip.z - back*front.z + 0.18f*side.z;
-            const Vector3 rest{x, ground_at(x, z) + 0.06f, z};
-            solve_limb(skeleton, m_pose, m_world, leg.limb, Vector3Lerp(now, rest, smooth(0.35f, 1.0f, t)), Vector3Add(side, {0.0f, 0.35f, 0.0f}));
-        }
     to_model(skeleton, m_pose, m_world);
     if (t >= 1.0f && m_fall_push == 0.0f) m_settled = true;
 }
