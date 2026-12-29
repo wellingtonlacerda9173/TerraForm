@@ -11,8 +11,9 @@
 //     gfx::begin_frame(...);
 //     for (int c = 0; c < gfx::kCascades; ++c)
 //         if (gfx::begin_shadow(c)) { ...cada <nome>_draw(gfx::Pass::Shadow)... }
-//     gfx::begin_scene();                        // céu, com cores de tela
+//     gfx::begin_scene();
 //     gfx::begin_pass(gfx::Pass::Opaque);        ...
+//     gfx::draw_sky();                           // só onde nada opaco tapou
 //     gfx::begin_pass(gfx::Pass::Transparent);   ...
 //     gfx::end_frame();                          // pós; daqui em diante é interface, na janela
 //
@@ -31,15 +32,53 @@ struct PointLight {
     Vector3 color;      // linear, na mesma escala do sol
 };
 
+// O céu do quadro. Cores lineares, na escala da cena; direções no mundo; tamanhos em radianos. A névoa usa
+// a mesma cor de ar (sky.glsl), então o que some na distância some na cor do céu atrás.
+struct Sky {
+    Vector3 sun_dir{0.0f, 1.0f, 0.0f};      // o sol de verdade, mesmo abaixo do horizonte
+    Vector3 sun_disc{};
+    float sun_radius = 0.01f;
+
+    Vector3 zenith{}, horizon{}, glow{}, halo{};
+    float haze = 3.0f;                      // quanto a cor do horizonte sobe
+    float halo_width = 40.0f;               // maior = halo mais estreito
+    Vector3 haze_tint{1.0f, 1.0f, 1.0f};    // tom da névoa a meia distância
+
+    float veil = 0.0f;                      // véu alto de poeira, 0..1
+    float clouds = 0.0f;                    // parte do céu com cúmulos
+    Vector2 cloud_drift{};                  // metros
+
+    float stars = 0.0f, star_share = 0.0f, milky_way = 0.0f;
+    Vector2 star_turn{1.0f, 0.0f};          // cosseno e seno do giro do céu
+    Vector3 meteor_head{}, meteor_tail{};   // estrela cadente
+    float meteor_light = 0.0f;
+
+    Vector3 moon_dir[2]{};
+    float moon_radius[2]{};
+    Vector3 planet_dir{}, planet_axis{0.0f, 1.0f, 0.0f};
+    float planet_radius = 0.0f;
+};
+
+// Parede de poeira: um plano que anda no rumo do vento; o que está para trás dele e abaixo do topo é poeira.
+struct Storm {
+    Vector3 color{};
+    float density = 0.0f;                   // por metro; 0 = não há
+    Vector2 heading{1.0f, 0.0f};
+    float gap = 0.0f;                       // metros do olho até o plano; negativo = o olho está dentro
+    float top = 0.0f;                       // altura a partir de fog_height
+};
+
 // O que o jogo decide a cada quadro. Cores lineares, antes da exposição; direções no mundo.
 struct Environment {
     Vector3 sun_dir{0.0f, 1.0f, 0.0f};      // aponta PARA o sol; de noite, para a lua
     Vector3 sun_color{};                    // zero onde o céu não chega
     Vector3 sky_ambient{}, ground_ambient{};
-    Vector3 fog_color{};
+    Sky sky;
     float fog_density = 0.0f;               // por metro, na altura fog_height
     float fog_height = 0.0f;
     float fog_falloff = 0.0f;
+    Storm storm;
+    float wet = 0.0f;                       // chão molhado, 0..1
     float horizon = 1000.0f;                // onde o relevo carregado acaba
     float exposure = 1.0f;
     float time = 0.0f;
@@ -67,6 +106,19 @@ void begin_frame(const View& view, const Environment& environment, const Options
 bool begin_shadow(int cascade);             // falso: esta cascata não é desenhada neste quadro
 void begin_scene();
 void begin_pass(Pass pass);
+void draw_sky();
+
+// Gotas ou grãos caindo em volta do olho, no Pass::Transparent. A placa calcula cada um pelo relógio do
+// quadro: não há estado nem vértice a enviar.
+struct Drops {
+    int count = 0;
+    Vector3 box{};                          // região em volta do olho, em metros
+    Vector3 velocity{};
+    float width = 0.0f, length = 0.0f;
+    Vector3 color{};                        // linear
+    float alpha = 0.0f;
+};
+void draw_drops(const Drops& drops);
 void end_frame();
 void shutdown();
 

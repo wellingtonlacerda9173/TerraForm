@@ -49,7 +49,7 @@ unsigned compile(GLenum type, const char* name) {
 struct SamplerUnit { const char* name; int unit; };
 constexpr SamplerUnit kSamplers[] = {
     {"sceneMap", 0}, {"sourceMap", 0}, {"imageMap", 0}, {"depthMap", 1}, {"aoMap", 2}, {"bloomMap", 3},
-    {"shadowMap", kShadowUnit},
+    {"shadowMap", kShadowUnit}, {"skyMap", kSkyUnit},
 };
 
 }  // namespace

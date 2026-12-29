@@ -1,7 +1,6 @@
 #pragma once
 
 #include "gfx/gfx.h"
-#include "sky.h"        // SkyPalette
 
 #include <vector>
 
@@ -36,5 +35,5 @@ extern LightingSettings g_lighting;
 extern bool g_debug_lights;
 
 // Preenche g_lights e devolve a luz do quadro. `horizon`: alcance do terreno desenhado, em metros.
-gfx::Environment lighting_environment(const SkyPalette& sky, float horizon);
+gfx::Environment lighting_environment(const gfx::Sky& sky, float horizon);
 

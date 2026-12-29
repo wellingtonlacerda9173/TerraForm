@@ -14,6 +14,7 @@
 #include "campaign/campaign.h"
 #include "interiors.h"
 #include "session_state.h"
+#include "sky.h"
 #include "raymath.h"
 
 #include <algorithm>
@@ -196,34 +197,15 @@ std::vector<gfx::PointLight> pick_lights(Vec2 pos, float pos_y, float strength) 
 
 Vector3 mix(Vector3 a, Vector3 b, float t) { return Vector3Lerp(a, b, t); }
 
-// So' o matiz de uma cor de tela, com luminancia 1 e puxado para o branco.
-Vector3 hue(Vector3 display, float whiten) {
-    const Vector3 c = gfx::to_linear(display);
+// So' o matiz de uma cor, com luminancia 1 e puxado para o branco.
+Vector3 hue(Vector3 c, float whiten) {
     const float luminance = 0.2126f*c.x + 0.7152f*c.y + 0.0722f*c.z;
     return mix(Vector3Scale(c, 1.0f/std::max(luminance, 1e-4f)), {1.0f, 1.0f, 1.0f}, whiten);
 }
 
-// Neblina com a cor do horizonte, ajustada ao bioma em que o jogador esta.
-Vector3 fog_color(const SkyPalette& sky, Vec2 pos) {
-    Vector3 tint{1.0f, 1.0f, 1.0f};
-    const int tx = world_to_tile(pos.x), tz = world_to_tile(pos.y);
-    switch (g_world->in_bounds(tx, tz) ? surface_block_at(*g_world, tx, tz) : Block::Dirt) {
-        case Block::Ice:
-        case Block::Snow:  tint = {0.95f, 1.02f, 1.12f}; break;
-        case Block::Sand:  tint = {1.08f, 1.00f, 0.86f}; break;
-        case Block::Stone:
-        case Block::Coal:
-        case Block::Iron:  tint = {0.94f, 0.96f, 1.00f}; break;
-        case Block::Water: tint = {0.82f, 0.95f, 1.08f}; break;
-        default: break;
-    }
-    const Vector3 horizon{sky.hz_r, sky.hz_g, sky.hz_b}, zenith{sky.zn_r, sky.zn_g, sky.zn_b};
-    return gfx::from_display(Vector3Multiply(mix(horizon, zenith, 0.12f), tint));
-}
-
 }  // namespace
 
-gfx::Environment lighting_environment(const SkyPalette& sky, float horizon) {
+gfx::Environment lighting_environment(const gfx::Sky& sky, float horizon) {
     const Vec2 pos = get_player_render_pos();
     const float pos_y = get_player_render_y();
     const int room = interior_at(pos.x, pos.y);
@@ -231,6 +213,7 @@ gfx::Environment lighting_environment(const SkyPalette& sky, float horizon) {
 
     gfx::Environment env;
     env.time = g_day_time;
+    env.sky = sky;
 
     if (room >= 0) {
         // Ambiente fechado: nem sol nem neblina. O ambiente fraco e' a luz das luminarias devolvida
@@ -245,7 +228,7 @@ gfx::Environment lighting_environment(const SkyPalette& sky, float horizon) {
     }
 
     const float phase = std::fmod(g_day_time, kDayLength)/kDayLength;
-    const float height = std::sin(phase*2.0f*kPi - kPi*0.5f);      // -1 meia-noite, 1 meio-dia
+    const float height = sky_sun_height(phase);
     // Sol e lua se revezam na mesma sombra: os dois chegam a zero no instante da troca.
     const float sun = smoothstep01(-0.04f, 0.30f, height), moon = smoothstep01(0.04f, 0.25f, -height);
     const float day = smoothstep01(-0.10f, 0.45f, height);
@@ -260,14 +243,12 @@ gfx::Environment lighting_environment(const SkyPalette& sky, float horizon) {
         env.sun_color = Vector3Scale({0.50f, 0.66f, 1.0f}, 1.4f*sky_moonlight()*moon);
     }
 
-    const Vector3 horizon_color{sky.hz_r, sky.hz_g, sky.hz_b}, zenith{sky.zn_r, sky.zn_g, sky.zn_b};
-    env.sky_ambient = Vector3Scale(hue(mix(horizon_color, zenith, 0.5f), 0.45f), lerp(0.20f, 0.70f, day));
+    env.sky_ambient = Vector3Scale(hue(mix(sky.horizon, sky.zenith, 0.5f), 0.55f), lerp(0.20f, 0.70f, day));
     // O chao de poeira devolve a luz que recebe, ja' avermelhada.
     const float down = std::max(env.sun_dir.y, 0.0f);
     const Vector3 received = Vector3Add(Vector3Scale(env.sun_color, down), env.sky_ambient);
     env.ground_ambient = Vector3Multiply(received, {0.30f, 0.17f, 0.11f});
 
-    env.fog_color = fog_color(sky, pos);
     env.fog_density = 0.0014f;      // a serra aparece na bruma a mais de um quilometro
     env.fog_height = terrain_surface_y(*g_world, (float)g_base_x, (float)g_base_y);
     env.fog_falloff = 0.012f;       // voando alto se ve' muito longe (pedido do jogador)

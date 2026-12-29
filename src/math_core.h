@@ -35,7 +35,7 @@ static constexpr float kPi = 3.1415926535f;
 float clamp01(float v);
 float smoothstep01(float edge0, float edge1, float x);
 
-// Dia/noite coerente com a trajetoria do sol (mesma fase usada em render_alien_sky).
+// Dia/noite coerente com a trajetoria do sol (sky_sun_height, sky.h).
 // Retorna 0..1 (0 = noite, 1 = pico do dia).
 float compute_daylight(float day_phase);
 

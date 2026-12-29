@@ -16,7 +16,7 @@ out vec4 finalColor;
 // O que a viseira espelha: chão, faixa clara do horizonte e céu.
 vec3 mirror_world(vec3 d)
 {
-    vec3 sky = mix(max(uFogColor, uSkyAmbient*0.6), uSkyAmbient*0.8, pow(clamp(d.y, 0.0, 1.0), 0.6));
+    vec3 sky = max(sky_color(d), uSkyAmbient*0.6);
     vec3 land = uGroundAmbient*mix(1.0, 0.55, clamp(-d.y*2.0, 0.0, 1.0));
     float ridge = 0.03 + 0.030*sin(atan(d.x, d.z)*5.0) + 0.018*sin(atan(d.x, d.z)*13.0 + 1.7);
     return mix(land, sky, smoothstep(ridge - 0.015, ridge + 0.015, d.y));

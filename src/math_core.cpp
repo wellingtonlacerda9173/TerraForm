@@ -43,7 +43,7 @@ float smoothstep01(float edge0, float edge1, float x) {
     return t * t * (3.0f - 2.0f * t);
 }
 
-// Dia/noite coerente com a trajetoria do sol (mesma fase usada em render_alien_sky).
+// Dia/noite coerente com a trajetoria do sol (sky_sun_height, sky.h).
 // Retorna 0..1 (0 = noite, 1 = pico do dia).
 float compute_daylight(float day_phase) {
     float sun_height = std::sin(day_phase * 2.0f * kPi - kPi * 0.5f);

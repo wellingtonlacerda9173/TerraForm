@@ -1,58 +1,32 @@
 #pragma once
 
+#include "gfx/gfx.h"     // gfx::Sky
 #include "math_core.h"   // Vec3
 
-// ============= Ceu Alienigena (esferas reais + parallax) =============
-// Extracted verbatim from main.cpp (original lines ~1329-1755): the SkyPalette struct, the
-// day/night sky palette computation, and the full sky renderer (gradient dome, stars,
-// nebula, clouds, sun/moons as lit spheres, shooting stars) - render_alien_sky() ties all
-// of it together and is the one entry point main.cpp's render_world() calls.
-//
-// SkyPalette needs a complete definition here (not just a forward declaration): main.cpp's
-// render_world() (out of scope for this stage, untouched) declares its own
-// "SkyPalette sky_palette = compute_sky_palette(...)" local and reads its hz_*/zn_* fields
-// directly to pick the GL clear color - same "owner keeps the definition" rule used for
-// Module/ModuleStatus in modules_building.h.
-struct SkyPalette {
-    float hz_r = 0.0f, hz_g = 0.0f, hz_b = 0.0f;
-    float zn_r = 0.0f, zn_g = 0.0f, zn_b = 0.0f;
-};
+// ============= Ceu =============
+// Aqui se decide a cor do ar e onde esta' cada astro. Quem desenha e' a placa (assets/shaders/sky.fs), e a
+// nevoa usa a mesma cor (sky.glsl): o que some na distancia some na cor exata do ceu atras.
 
-// compute_sky_palette()/render_alien_sky() are called directly by main.cpp's render_world()
-// (out of scope for this stage, untouched), so both stay non-static and are declared here.
-// update_shooting_stars() was already non-static before this stage (modules_building.cpp's
-// update_modules() calls it from another translation unit); it is declared here now that
-// this header is its proper home, but modules_building.cpp keeps working unchanged either
-// way since it already carries its own matching forward declaration.
-//
-// hash01() and the rest of the layer renderers (render_sky_gradient_dome,
-// render_billboard_disc, render_lit_sphere, render_star_layer, render_nebula_layer,
-// render_cloud_layer, render_shooting_stars) are NOT declared here: grep confirms every call
-// site is inside render_alien_sky() itself (or one of these helpers calling another), all in
-// this same cluster, so they stay static in sky.cpp - same pattern as get_minimap_color() in
-// minimap.cpp.
-SkyPalette compute_sky_palette(float day_phase, float atmos_factor);
+// O ceu desta hora. `atmosphere`: 0 = poeira de Marte, 1 = planeta terraformado.
+gfx::Sky sky_now(float day_phase, float atmosphere);
+
+// Altura do sol no ciclo do dia: -1 meia-noite, 0 horizonte, 1 meio-dia.
+float sky_sun_height(float day_phase);
+
 void update_shooting_stars(float dt, float day_phase);
-void render_alien_sky(float cam_x, float cam_y, float cam_z, float day_phase, float atmos_factor);
 
 // ============= LUZ DA LUA (fonte unica de verdade) =============
-// As duas luas eram, ate aqui, APENAS geometria de ceu: render_alien_sky as posicionava e desenhava,
-// e o pipeline de iluminacao (lighting.cpp) nao sabia que existiam. O ambiente noturno era o valor
-// fixo LightingSettings::ambient_min, porque compute_daylight() = max(0, sin(...)) e' exatamente
-// ZERO durante metade do ciclo - dai a noite renderizar praticamente preta mesmo com a Lua no ceu.
-//
-// sky_moon_state() devolve a orbita das duas luas AGORA. render_alien_sky() usa esta mesma funcao
-// pra POSICIONAR as luas e lighting.cpp usa pra ILUMINAR: se cada lado calculasse a orbita por
-// conta, a luz poderia vir de uma lua que nao esta no ceu. Uma funcao, dois consumidores.
+// sky_moon_state() devolve a orbita das duas luas AGORA. sky_now() a usa para POSICIONAR as luas e
+// lighting.cpp para ILUMINAR: se cada lado calculasse a orbita por conta, a luz poderia vir de uma lua que
+// nao esta' no ceu.
 struct MoonState {
     float az1, el1;   // azimute e elevacao (radianos) da lua maior
     float az2, el2;   // idem da lua menor
 };
 MoonState sky_moon_state();
 
-// Contribuicao de luz combinada das duas luas, 0..1, ponderada por elevacao e porte. NAO inclui o
-// fator de noite: quem multiplica por "esta escuro" e' lighting_environment(), que tambem conhece
-// o sol. Assim esta funcao responde so' "quanta luz de lua ha disponivel".
+// Contribuicao de luz combinada das duas luas, 0..1, ponderada por elevacao e porte. NAO inclui o fator de
+// noite: quem multiplica por "esta' escuro" e' lighting_environment(), que tambem conhece o sol.
 float sky_moonlight();
 
 // Direcao em que o sol e a lua que mais ilumina estao desenhados: e' de la' que vem a sombra.

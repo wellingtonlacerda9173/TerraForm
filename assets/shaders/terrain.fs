@@ -128,7 +128,7 @@ void main()
 {
     vec3 world = uCameraPos + fragOffset;
     float dist = length(fragOffset);
-    if (fog_amount(world) > 0.996) { finalColor = vec4(uFogColor, 1.0); return; }
+    if (fog_amount(world) > 0.996) { finalColor = vec4(through_air(vec3(0.0), world), 1.0); return; }
 
     vec2 p = fragMap, size = vec2(textureSize(surfaceMap, 0));
     vec4 grain = texture(noiseMap, p/23.0), broad = texture(noiseMap, p/190.0 + 0.21);
@@ -289,6 +289,15 @@ void main()
         s.normal = normalize(vec3((r.r*2.0 - 1.0)*(1.0 - dust), 1.0, (1.0 - r.g*2.0)*(1.0 - dust)));
         s.ao = 1.0;
         s.emissive = vec3(0.0);
+    }
+
+    // Chuva: a água enche os poros, escurece o solo e o deixa liso. Pedra e gelo mudam pouco.
+    if (uWet > 0.0)
+    {
+        float soaked = uWet*(1.0 - frozen)*smoothstep(0.30, 0.85, s.normal.y);
+        s.albedo *= mix(1.0, 0.52, soaked);
+        s.roughness = mix(s.roughness, 0.24 + 0.30*m.height, soaked);
+        s.normal = normalize(mix(s.normal, n, 0.55*soaked));
     }
 
     vec3 c = shade(s, world);

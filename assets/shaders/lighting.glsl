@@ -2,6 +2,7 @@
 // sombra, ambiente, luzes pontuais e névoa. Nenhum módulo repete isso na CPU.
 #include "frame.glsl"
 #include "color.glsl"
+#include "sky.glsl"
 
 struct Surface { vec3 albedo; float roughness; float metallic; vec3 normal; float ao; vec3 emissive; };
 
@@ -101,11 +102,28 @@ float fog_amount(vec3 world_pos)
     return max(fog, smoothstep(0.70, 0.97, length(ray.xz)/uHorizon));
 }
 
+// O ar entre o olho e o ponto: a meia distância a névoa puxa para o azul-poeira; no fim é o próprio céu.
+vec3 through_air(vec3 c, vec3 world_pos)
+{
+    float fog = fog_amount(world_pos), len = length(world_pos - uCameraPos);
+    vec3 d = (world_pos - uCameraPos)/max(len, 1e-3);
+    if (fog > 0.001) c = mix(c, sky_color(d)*mix(uHazeTint, vec3(1.0), fog), fog);
+    vec4 dust = storm_wall(d, len);
+    return mix(c, dust.rgb, dust.a);
+}
+
+// Parcela 0..1 que o ar deixa passar, para o que só soma brilho.
+float air_clear(vec3 world_pos)
+{
+    float len = length(world_pos - uCameraPos);
+    return (1.0 - fog_amount(world_pos))*(1.0 - storm_wall((world_pos - uCameraPos)/max(len, 1e-3), len).a);
+}
+
 vec3 shade(Surface s, vec3 world_pos)
 {
     vec3 v = normalize(uCameraPos - world_pos);
     vec3 c = s.emissive + ambient_light(s, v) + point_lights(s, v, world_pos);
     if (uSunColor.r + uSunColor.g + uSunColor.b > 0.0 && dot(s.normal, uSunDir) > 0.0)
-        c += direct_light(s, v, uSunDir, uSunColor*PI)*sun_shadow(world_pos, s.normal);
-    return mix(c, uFogColor, fog_amount(world_pos));
+        c += direct_light(s, v, uSunDir, uSunColor*PI)*sun_shadow(world_pos, s.normal)*cloud_shadow(world_pos);
+    return through_air(c, world_pos);
 }

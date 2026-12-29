@@ -22,7 +22,7 @@
 #include "aim_camera.h"
 #include "player_visual.h"
 #include "lighting.h"            // Light2D/g_lighting/lighting_environment (lighting extraction stage)
-#include "sky.h"                 // SkyPalette/compute_sky_palette/render_alien_sky/update_shooting_stars (sky extraction stage)
+#include "sky.h"
 #include "ui_hud.h"              // render_hud (ui_hud extraction stage)
 #include "ui/hud.h"
 #include "ui_menu.h"             // render_menus/update_menu_input (ui_menu extraction stage)
@@ -724,15 +724,6 @@ static constexpr float kBaseIntegrityDecayRate = 0.5f;  // Per minute without wo
 // extraction stage) - render_cube_3d_tex below stays here for now (not part of that stage's
 // list) and keeps calling render_cube_outline_3d via render_primitives.h's declaration.
 
-// SkyPalette struct, compute_sky_palette()/render_sky_gradient_dome()/render_billboard_disc()/
-// render_lit_sphere()/render_star_layer()/render_nebula_layer()/render_cloud_layer()/
-// update_shooting_stars()/render_shooting_stars()/render_alien_sky() (and the hash01()
-// helper) moved to sky.h/.cpp (verbatim) - the sky extraction stage. sky.h (included at the
-// top of this file) supplies the three declarations still needed from outside that file:
-// SkyPalette/compute_sky_palette() (render_world() below builds its own SkyPalette for the
-// GL clear color) and render_alien_sky() (render_world()'s single call site, right after).
-// update_shooting_stars() is declared there too - modules_building.cpp's update_modules()
-// keeps calling it exactly as before. Everything else stays static inside sky.cpp.
 // render_plane_3d() moved to render_primitives.h/.cpp (lost "static" there) - creatures.cpp
 // needs it now for the laser-scorch ground decal (mesma tecnica ja usada aqui pra
 // chao/agua/poeira de pouso - render_cube_3d lia como "blocos flutuando", nao decal de chao,
@@ -927,8 +918,6 @@ void render_world(int win_w, int win_h) {
     g_frame_terrain_horizon = terrain::kHorizon;
 
     float day_phase = std::fmod(g_day_time, kDayLength) / kDayLength;
-    float atmos_factor = clamp01(g_atmosphere / 100.0f);
-    SkyPalette sky_palette = compute_sky_palette(day_phase, atmos_factor);
 
     gfx::View view;
     view.width = win_w;
@@ -938,7 +927,7 @@ void render_world(int win_w, int win_h) {
     view.near_plane = kNearPlane;
     view.far_plane = kFarPlane;
     player_visual_update();
-    gfx::begin_frame(view, lighting_environment(sky_palette, terrain::kHorizon), render_options());
+    gfx::begin_frame(view, lighting_environment(sky_now(day_phase, clamp01(g_atmosphere / 100.0f)), terrain::kHorizon), render_options());
     // Do planeta congelado ao terraformado: o solo muda aos poucos, e nao de uma vez quando o bloco troca.
     const float thaw = 0.5f * smoothstep01(-40.0f, 15.0f, g_temperature) + 0.5f * clamp01(g_atmosphere / 70.0f);
     terrain::update(*g_world, view.eye, {g_settings.graphics_quality, thaw});
@@ -947,13 +936,9 @@ void render_world(int win_w, int win_h) {
     for (int cascade = 0; cascade < gfx::kCascades; ++cascade)
         if (gfx::begin_shadow(cascade)) draw_world(gfx::Pass::Shadow);
     gfx::begin_scene();
-
-    // === RENDERIZAR ELEMENTOS DO CEU (sol, luas, estrelas, anel) ===
-    render_alien_sky(g_camera.position.x, g_camera.position.y, g_camera.position.z, day_phase, atmos_factor);
-
     gfx::begin_pass(gfx::Pass::Opaque);
-
     draw_world(gfx::Pass::Opaque);
+    gfx::draw_sky();
     gfx::begin_pass(gfx::Pass::Transparent);
     draw_world(gfx::Pass::Transparent);
 
