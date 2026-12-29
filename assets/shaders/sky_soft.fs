@@ -14,7 +14,7 @@ uniform float uGalaxy;          // brilho da Via Láctea
 // deixa passar.
 vec4 clouds(vec3 d, float pixel, vec3 air_color)
 {
-    const int SLICES = 14;
+    const int SLICES = 10;
     float base = uFogHeight + CLOUD_BASE - uCameraPos.y, seen = smoothstep(0.015, 0.10, d.y);
     if (uSkyClouds <= 0.0 || seen <= 0.0 || base < 40.0) return vec4(0.0, 0.0, 0.0, 1.0);
     float reach = base/d.y, lod = max(log2(reach*pixel/d.y*512.0/2700.0)*0.75, 0.0);
@@ -38,7 +38,7 @@ vec4 clouds(vec3 d, float pixel, vec3 air_color)
         float body = whole + 0.30*(textureLod(skyMap, at/730.0, lod + 1.9).g - 0.5) - 0.42*t*t;
         if (body <= 0.0) continue;
         float shade = max(toward - 0.42*(t + 0.25)*(t + 0.25), 0.0);
-        float a = smoothstep(0.0, 0.30, body)*0.386;
+        float a = smoothstep(0.0, 0.30, body)*0.495;
         vec3 lit = beam*exp(-5.0*shade - 0.8*(1.0 - t)) + mix(below, above, t);
         sum += lit*(clear*a);
         clear *= 1.0 - a;
