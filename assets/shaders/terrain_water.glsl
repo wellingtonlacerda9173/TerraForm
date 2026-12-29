@@ -18,6 +18,8 @@ vec4 water_surface(vec3 world, vec2 p, float depth, float dist)
     float mirror = 0.02 + 0.98*pow(1.0 - nv, 5.0);
     vec3 r = reflect(-v, n);
     vec3 sky = sky_color(vec3(r.x, max(r.y, 0.0), r.z));
+    // Céu de areia espelhado inteiro faria o lago parecer areia: a água puxa o reflexo para o azul.
+    sky = mix(sky, dot(sky, vec3(0.30, 0.59, 0.11))*vec3(0.42, 0.62, 0.78), 0.70);
 
     float sun = max(uSunDir.y, 0.0), lit = sun > 0.0 ? sun_shadow(world, vec3(0.0, 1.0, 0.0))*cloud_shadow(world) : 0.0;
     vec3 light = uSkyAmbient + uSunColor*sun*lit;

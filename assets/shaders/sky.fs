@@ -17,13 +17,10 @@ uniform vec2 uStarTurn;
 uniform vec3 uMeteorHead, uMeteorTail;
 uniform float uVeil, uOvercast;
 
-uvec3 hash(uvec3 v)
+uint hash(uint h)
 {
-    v = v*1664525u + 1013904223u;
-    v.x += v.y*v.z; v.y += v.z*v.x; v.z += v.x*v.y;
-    v ^= v >> 16u;
-    v.x += v.y*v.z; v.y += v.z*v.x; v.z += v.x*v.y;
-    return v;
+    h = (h ^ h >> 15u)*2654435769u;
+    return h ^ h >> 13u;
 }
 
 // ---- Estrelas ----
@@ -36,9 +33,10 @@ vec3 star_layer(vec3 d, float pixel, float cells, float share, float gain, uint 
     float major = d[axis];
     vec2 at = (vec2(d[(axis + 1)%3], d[(axis + 2)%3])/abs(major)*0.5 + 0.5)*cells;
     vec2 cell = floor(at);
-    uvec3 h = hash(uvec3(uint(cell.x), uint(cell.y), uint(axis*2 + int(major > 0.0)) + seed));
-    vec3 r = vec3(h & 0xFFFFu)/65535.0, q = vec3(h >> 16u)/65535.0;
-    if (r.x > share) return vec3(0.0);
+    uint h = hash(uint(cell.x) + 128u*uint(cell.y) + 16384u*(uint(axis*2 + int(major > 0.0)) + seed) + 1u);
+    if (float(h & 0xFFFFu)/65535.0 > share) return vec3(0.0);       // a maioria das células para aqui
+    uint h1 = hash(h), h2 = hash(h1 + 1u);
+    vec3 r = vec3(0.0, h1 & 0xFFFFu, h2 & 0xFFFFu)/65535.0, q = vec3(h1 >> 16u, h2 >> 16u, h >> 16u)/65535.0;
 
     vec2 place = ((cell + 0.15 + 0.7*q.xy)/cells*2.0 - 1.0);
     vec3 star;
@@ -179,15 +177,20 @@ vec4 planet(vec3 d, float pixel)
 
 // Cúmulos: fatias finas de uma camada, mais estreitas para cima, iluminadas pelo lado do sol. Devolve luz e quanto
 // deixa passar.
-vec4 clouds(vec3 d, float pixel)
+vec4 clouds(vec3 d, float pixel, vec3 air_color)
 {
-    const int SLICES = 7;
+    const int SLICES = 6;
     float base = uFogHeight + CLOUD_BASE - uCameraPos.y, seen = smoothstep(0.015, 0.10, d.y);
     if (uSkyClouds <= 0.0 || seen <= 0.0 || base < 40.0) return vec4(0.0, 0.0, 0.0, 1.0);
     float reach = base/d.y, lod = max(log2(reach*pixel/d.y*512.0/2700.0)*0.75, 0.0);
     float depth = CLOUD_DEPTH*min(1.0, d.y*2.0);        // rente ao horizonte as fatias se separariam
     float shift = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    vec2 slant = uSunDir.xz*150.0;
+    // Céu aberto sai logo: o detalhe não soma mais que 0,15.
+    vec2 middle = uCameraPos.xz + d.xz*((base + 0.4*depth)/d.y) + uCloudDrift;
+    float whole = textureLod(skyMap, middle/2700.0, lod).r - (1.0 - uSkyClouds);     // a mancha grande serve a todas
+    if (whole < -0.16) return vec4(0.0, 0.0, 0.0, 1.0);
+    // Quanta nuvem há do lado do sol: uma leitura serve a todas as fatias.
+    float toward = cloud_shape(middle + uSunDir.xz*150.0, lod + 1.0);
     vec3 above = uSkyZenith*0.9 + uSkyHorizon*0.55, below = uSkyHorizon*0.50 + uGroundAmbient*0.5;
     float ahead = max(dot(d, uSunDir), 0.0);
     vec3 beam = uSunColor*(0.40 + 0.55*pow(ahead, 10.0));
@@ -197,17 +200,17 @@ vec4 clouds(vec3 d, float pixel)
     {
         float t = (float(i) + shift)/float(SLICES);
         vec2 at = uCameraPos.xz + d.xz*((base + t*depth)/d.y) + uCloudDrift;
-        float body = cloud_shape(at, lod) - 0.42*t*t;
+        float body = whole + 0.30*(textureLod(skyMap, at/730.0, lod + 1.9).g - 0.5) - 0.42*t*t;
         if (body <= 0.0) continue;
-        float shade = max(cloud_shape(at + slant, lod + 1.0) - 0.42*(t + 0.25)*(t + 0.25), 0.0);
-        float a = smoothstep(0.0, 0.22, body)*0.62;
+        float shade = max(toward - 0.42*(t + 0.25)*(t + 0.25), 0.0);
+        float a = smoothstep(0.0, 0.30, body)*0.68;
         vec3 lit = beam*exp(-5.0*shade - 0.8*(1.0 - t)) + mix(below, above, t);
         sum += lit*(clear*a);
         clear *= 1.0 - a;
     }
     // Longe, a nuvem também some no ar.
     float air = exp(-reach*0.00016)*seen;
-    sum = mix(sky_color(d)*(1.0 - clear), sum, air);
+    sum = mix(air_color*(1.0 - clear), sum, air);
     return vec4(sum*seen, 1.0 - (1.0 - clear)*seen);
 }
 
@@ -243,7 +246,7 @@ void main()
         float thin = textureLod(skyMap, at*vec2(0.085, 0.21), 1.0).b*0.65 + textureLod(skyMap, at*vec2(0.21, 0.47) + 0.3, 1.5).b*0.35;
         c *= 1.0 + 0.34*uVeil*(thin - 0.5)*smoothstep(0.0, 0.25, d.y);
     }
-    vec4 cover = clouds(d, pixel);
+    vec4 cover = clouds(d, pixel, air);
     c = c*cover.a + cover.rgb;
     vec4 dust = storm_wall(d, 1e5);
     finalColor = vec4(mix(c, dust.rgb, dust.a), 1.0);
