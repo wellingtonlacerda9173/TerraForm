@@ -289,6 +289,35 @@ TEST(bichos, penhasco_segura_e_a_volta_existe) {
     }
 }
 
+// Fechada num poco, sem passagem: para e tenta outra coisa, em vez de tremer contra o paredao.
+TEST(bichos, sem_passagem_nao_treme_no_paredao) {
+    for (int t = 0; t < kEnemyTypeCount; ++t) {
+        CASE(name_of((EnemyType)t));
+        plain();
+        for (int z = kMid - 12; z <= kMid + 12; ++z)
+            for (int x = kMid - 12; x <= kMid + 12; ++x)
+                if (std::max(std::abs(x - kMid), std::abs(z - kMid)) > 8) g_world->set_height(x, z, kFloor + 40);
+        put_player(kMid + 11.0f, kMid);
+        add((EnemyType)t, kMid - 4.0f, kMid);
+        int rubbing = 0, longest = 0;
+        Vector2 anchor{kMid - 4.0f, kMid};
+        for (int i = 0; i < 60*30; ++i) {
+            g_player.hp = 100;
+            tick();
+            REQUIRE(!g_creatures.empty());
+            const Creature& c = g_creatures.front();
+            // Empurrando a mais de 0,4 m/s sem sair do lugar.
+            const bool pushing = std::hypot(c.vel_x, c.vel_z) > 0.4f && std::hypot(c.x - anchor.x, c.z - anchor.y) < 0.35f;
+            if (std::hypot(c.x - anchor.x, c.z - anchor.y) >= 0.35f) anchor = {c.x, c.z};
+            rubbing = pushing ? rubbing + 1 : 0;
+            longest = std::max(longest, rubbing);
+            CHECK_LE(c.y, 0.25f*kFloor + 2.0f);
+        }
+        if (std::getenv("BICHOS_DIARIO")) std::printf("      %-12s empurrou o paredao por ate' %.1f s\n", name_of((EnemyType)t), (float)longest/60.0f);
+        CHECK_LE(longest, 60*3);
+    }
+}
+
 TEST(bichos, ninguem_surge_a_vista_nem_dentro_da_base) {
     plain();
     g_base_x = kMid - 30;

@@ -300,6 +300,11 @@ bool steer_to(Creature& c, float x, float z, float speed, float dt) {
         advance(c, 0.0f, 0.0f, dt);
         return false;
     }
+    if (mind.pause > 0.0f) {
+        mind.pause -= dt;
+        advance(c, 0.0f, 0.0f, dt);
+        return true;
+    }
     if (mind.line_wait <= 0.0f || std::hypot(x - mind.line_x, z - mind.line_z) > 2.0f) {
         mind.line_wait = 0.30f;
         mind.line_x = x;
@@ -364,7 +369,24 @@ bool steer_to(Creature& c, float x, float z, float speed, float dt) {
     const float before_x = c.x, before_z = c.z;
     advance(c, speed*std::cos(way), speed*std::sin(way), dt);
     const bool moving = std::hypot(c.x - before_x, c.z - before_z) > 0.15f*speed*dt;
-    mind.stuck = moving ? std::max(0.0f, mind.stuck - dt) : mind.stuck + dt;
+    if (!moving) mind.stuck += dt;
+    // Tremer contra um paredao nao e' andar: conta o que avancou perto do que queria ter andado.
+    if (mind.tried <= 0.0f) {
+        mind.from_x = before_x;
+        mind.from_z = before_z;
+        mind.tried_time = 0.0f;
+    }
+    mind.tried += speed*dt;
+    mind.tried_time += dt;
+    if (mind.tried > 0.30f) {
+        const bool advanced = distance_to(c, mind.from_x, mind.from_z) > 0.35f*mind.tried;
+        mind.stuck = advanced ? std::max(0.0f, mind.stuck - mind.tried_time) : mind.stuck + mind.tried_time;
+        mind.tried = 0.0f;
+    }
+    if (!mind.line_open && mind.stuck > 1.6f) {
+        mind.stuck = 0.0f;
+        mind.pause = 1.2f;
+    }
     return true;
 }
 

@@ -122,6 +122,8 @@ struct Mind {
     int16_t route_x[kSteps] = {}, route_z[kSteps] = {};
     int route_count = 0, route_at = 0;
     float route_wait = 0.0f, stuck = 0.0f, line_wait = 0.0f, line_x = 0.0f, line_z = 0.0f;
+    float tried = 0.0f, tried_time = 0.0f, from_x = 0.0f, from_z = 0.0f;    // quanto quis andar, e de onde
+    float pause = 0.0f;                     // sem passagem: espera um pouco antes de tentar de novo
     bool line_open = true;
     float hazard = 0.0f;                    // segundos em lava ou agua funda
 };
