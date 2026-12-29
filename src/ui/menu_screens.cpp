@@ -6,7 +6,6 @@
 #include "game_clock.h"
 #include "game_state.h"
 #include "math_core.h"
-#include "objectives.h"
 #include "player_physics.h"
 #include "user_paths.h"
 #include "version.h"
@@ -75,7 +74,7 @@ void tela_titulo() {
     std::string descricao;
     if (recente >= 0 && g_menu.foco_titulo == 0) {
         const Mundo& m = g_menu.mundos[recente];
-        descricao = "Mundo " + std::to_string(recente + 1) + "  ·  " + dado_missao(m.objetivo) + "  ·  Sol " +
+        descricao = "Mundo " + std::to_string(recente + 1) + "  ·  " + dado_missao(m) + "  ·  Sol " +
                     std::to_string(m.sol);
     }
     lista_de_itens(alt(520), itens, g_menu.foco_titulo, alt(72), descricao);
@@ -101,7 +100,7 @@ void linha_de_mundo(int i, float y, bool foco) {
         txt(std::to_string(m.terraformacao) + "%", cx, y + 6, {kTxRotulo, kOsso, 0.5f});
         txt("Mundo " + std::to_string(i + 1), cx + 62, y - 2, {kTxItem, nome});
         const bool armado = g_menu.confirmar == i;
-        txt(armado ? aviso_de_perda("Enter de novo para carregar.") : dado_missao(m.objetivo), cx + 62, y + 28,
+        txt(armado ? aviso_de_perda("Enter de novo para carregar.") : dado_missao(m), cx + 62, y + 28,
             {kTxApoio, armado ? kAmbar : kOsso2});
         if (!armado) {
             txt("Sol " + std::to_string(m.sol), cx + 500, y + 7, {kTxApoio, kOsso2});
@@ -147,10 +146,9 @@ void tela_pausa() {
     deg_h(0, 0, 1100, vh(), kTinta, 0.90f, 0);
     deg_h(vw() - 900, 0, 900, vh(), kTinta, 0, 0.84f);
 
-    const int objetivo = objectives_current_index();
     txt("Pausa", 96, alt(130), {kTxTela});
-    txt(dado_etapa(objetivo), 96, alt(170), {kTxApoio, kOsso2});
-    txt(dado_missao(objetivo), 96, alt(200), {kTxApoio, kOsso2});
+    txt(dado_etapa_atual(), 96, alt(170), {kTxApoio, kOsso2});
+    txt(dado_missao_atual(), 96, alt(200), {kTxApoio, kOsso2});
     lista_de_itens(alt(300), itens_da_tela(Tela::Pausa), g_menu.foco_pausa, alt(66),
                    g_menu.confirmar == (int)Acao::MenuPrincipal ? aviso_de_perda("Enter de novo para sair.") : "");
 

@@ -2,6 +2,7 @@
 
 #include "raylib_platform.h"
 #include "ui/hud.h"
+#include "campaign/campaign.h"
 #include "math_core.h"
 #include "game_state.h"
 #include "world.h"
@@ -97,7 +98,7 @@ void reset_transient_session_state() {
 
 // Tudo o que vem depois de g_world apontar para um mundo recem-gerado.
 static void enter_fresh_world() {
-    // Ordem load-bearing: spawn_player_new_game() chama reset_objectives()/reset_creature_state()/
+    // Ordem load-bearing: spawn_player_new_game() chama colony::reset()/reset_creature_state()/
     // reset_poi_discovery() ANTES de generate_base(), e generate_base() marca coisas como
     // construidas. Ver a nota em player_physics.cpp. Por isso o reset transitorio vem DEPOIS -
     // invertido, ele apagaria o que generate_base() acabou de montar (os slots do anel inclusive).
@@ -115,6 +116,7 @@ static void enter_fresh_world() {
     g_cam_pos = g_player.pos;
     g_day_time = kDayLength * 0.25f;   // comeca de manha
 
+    campaign::start_free_game();
     g_state = GameState::Playing;
     show_tip("W A S D", "Andar. Espaço pula.", g_onboarding.shown_first_move);
 }
@@ -128,11 +130,12 @@ void start_new_world(unsigned seed) {
     g_world = new World(kWorldWidth, kWorldHeight, seed);
     draw_loading_screen(0.95f);
     enter_fresh_world();
+    campaign::start_new_game();
 }
 
 void start_world_from_copy(const World& source) {
-    // Aloca antes de liberar: terrain_mesh.cpp e interiors.cpp percebem a troca de mundo pelo
-    // PONTEIRO, e liberar primeiro deixaria o novo nascer no mesmo endereco do antigo.
+    // Aloca antes de liberar: interiors.cpp percebe a troca de mundo pelo PONTEIRO, e liberar primeiro
+    // deixaria o novo nascer no mesmo endereco do antigo.
     World* fresh = new World(source);
     delete g_world;
     g_world = fresh;

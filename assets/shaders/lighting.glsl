@@ -48,7 +48,10 @@ vec3 direct_light(Surface s, vec3 v, vec3 l, vec3 radiance)
     float nl = dot(s.normal, l);
     if (nl <= 0.0) return vec3(0.0);
     vec3 h = normalize(v + l);
-    float nv = max(dot(s.normal, v), 1e-3), nh = max(dot(s.normal, h), 0.0), vh = max(dot(v, h), 0.0);
+    float nv = max(dot(s.normal, v), 1e-3), nh = max(dot(s.normal, h), 0.0);
+    // Luz na linha do olho (clarão da pistola): arredondado acima de 1, `pow` daria um valor inválido que o
+    // brilho espalha pela tela como um quadrado preto.
+    float vh = clamp(dot(v, h), 0.0, 1.0);
     float a = max(s.roughness*s.roughness, 0.003), a2 = a*a;
     float t = nh*nh*(a2 - 1.0) + 1.0;
     float d = a2/(PI*t*t);

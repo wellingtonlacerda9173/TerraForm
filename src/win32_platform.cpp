@@ -21,7 +21,6 @@
 #include "gfx/gfx.h"
 #include "camera.h"
 #include "creatures.h"
-#include "prop_meshes.h"
 #include "version.h"
 
 #include "textures.h"
@@ -29,7 +28,7 @@
 #include "audio.h"
 #include "ui_hud.h"             // g_hud_pointer_over_elements / hud_elements_scroll_by (roda na barra)
 #include "lighting.h"
-#include "terrain_mesh.h"
+#include "terrain/terrain.h"
 
 #include <cstdio>
 
@@ -172,7 +171,6 @@ void load_game_systems(bool with_audio) {
     draw_loading_screen(0.30f);
     player_visual_load();
     creatures_load();
-    prop_meshes_init();   // depende do atlas: as UV dos props sao remapeadas para ele aqui
     init_font();
     if (with_audio) init_game_audio();
     draw_loading_screen(0.65f);
@@ -193,9 +191,8 @@ void unload_game_systems() {
     delete g_world;
     g_world = nullptr;
 
-    terrain_mesh_shutdown();
-    prop_meshes_shutdown();
     creatures_unload();       // antes: player_visual_unload() fecha tambem os shaders dos modelos
+    terrain::shutdown();
     player_visual_unload();
     ui::descarregar_fundo();
     ui::mapa_textura_descarregar();

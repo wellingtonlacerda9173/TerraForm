@@ -185,7 +185,7 @@ void update_creatures(float dt);
 void creatures_draw(gfx::Pass pass);
 void creatures_collect_lights(std::vector<Light2D>& lights);
 
-// Chamar logo apos respawn_player_at_base(): alguns segundos em que as criaturas ignoram o jogador.
+// Chamar logo apos o jogador voltar da morte: alguns segundos em que as criaturas ignoram o jogador.
 void notify_player_respawned();
 
 // Novo jogo: zera abates E tudo que esta' vivo. Chamar ANTES de generate_base().
@@ -219,6 +219,8 @@ void creature_stats_load(int kills);
 int creatures_spawn_group(EnemyType type, int count, float x, float z, float radius, bool alert);
 int creatures_new_group();                                      // para juntar varios tipos num grupo so'
 int creatures_add_to_group(int group, EnemyType type, int count, float x, float z, float radius, bool alert);
+// Serve para uma criatura aparecer aqui? `unseen`: e o jogador nao a veria surgir.
+bool creatures_can_appear(EnemyType type, float x, float z, bool unseen);
 int creatures_alive(int group);                                 // criaturas e ninhos do grupo
 void creatures_remove_group(int group);                         // some sem contar como abate
 void creatures_set_wild_spawns(bool enabled);                   // a fauna nasce sozinha? (ligado por padrao)

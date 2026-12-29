@@ -18,10 +18,10 @@
 #include "ui/dial.h"
 #include "ui/map_screen.h"
 #include "minimap.h"             // fog of war, waypoints, minimap/world map render (minimap extraction stage)
-#include "render_primitives.h"   // render_quad/render_cube_3d/render_wall_3d_tex/etc. (render_primitives extraction stage)
+#include "render_primitives.h"   // render_quad/render_cube_3d/etc. (render_primitives extraction stage)
 #include "aim_camera.h"
 #include "player_visual.h"
-#include "lighting.h"            // Light2D/g_lighting/compute_lightmap/sample_lightmap/etc. (lighting extraction stage)
+#include "lighting.h"            // Light2D/g_lighting/lighting_environment (lighting extraction stage)
 #include "sky.h"                 // SkyPalette/compute_sky_palette/render_alien_sky/update_shooting_stars (sky extraction stage)
 #include "ui_hud.h"              // render_hud (ui_hud extraction stage)
 #include "ui/hud.h"
@@ -30,11 +30,12 @@
 #include "ui_build_menu.h"        // render_build_menu/update_build_menu_input (menu de construcao)
 #include "input.h"                // key_down/key_pressed (input extraction stage)
 #include "game_clock.h"           // game_frame_time/game_fps (relogio unico do jogo)
-#include "objectives.h"           // objectives_victory_celebration_remaining (player objectives feature)
+#include "campaign/campaign.h"
+#include "campaign/campaign_props.h"
+#include "campaign/death.h"
 #include "creatures.h"            // update_creatures/creatures_draw/try_craft_laser_pistol
 #include "audio.h"                // play_meteor_impact_sound
-#include "terrain_mesh.h"      // terrain_mesh_update/draw - cache de terreno distante
-#include "prop_meshes.h"       // prop_meshes_draw - pedras decorativas de malha gerada
+#include "terrain/terrain.h"
 #include "base_interior.h"        // base_interior_draw (mobilia/plantas/teto das salas)
 #include "interiors.h"             // interiors_update/interior_at (exterior selado + interiores)
 #include "base_exterior.h"         // base_exterior_draw (o modelo proprio do exterior)
@@ -332,23 +333,8 @@ static bool g_prev_u = false; // Aprimorar a Pistola de Laser (ver try_upgrade_w
 float g_place_cd = 0.0f;
 static float g_drown_accum = 0.0f;
 
-// --- DIAGNOSTICO TEMPORARIO (remover depois de identificar a causa do voo infinito +
-// piscar do chao reportado de novo) --- ver uso em render_world()/perto do render_hud().
-static int g_debug_view_radius = 0;
-static int g_debug_wall_radius = 0;
-static int g_debug_wall_draws = 0;
-static int g_debug_far_chunks_drawn = 0;
-
-// Escala adaptativa de raio de visao (0.40..1.0): o diagnostico acima confirmou a causa raiz
-// real do "voo infinito"/travamento reportado varias vezes nesta sessao - nao e' um bug de
-// fisica nem um valor especifico de terreno errado, e' que o loop de terreno (por tile, sem
-// culling de verdade) fica caro demais quando o relevo e' muito acidentado (o jogador pediu
-// terreno mais dramatico/montanhoso varias vezes - cada versao mais bonita tambem desenha
-// mais paredes). Em vez de ficar cortando view_radius/ajustando ruido de terreno as cegas
-// toda vez que isso volta a acontecer (ja fizemos isso 2x), esta escala reage ao FPS real em
-// tempo real: se o frame rate cai, o raio de visao encolhe sozinho ate' sustentar de novo (e
-// volta a crescer quando sobra FPS) - protege contra QUALQUER futura mudanca de terreno que
-// fique pesada demais, nao so' a de agora.
+// Escala adaptativa do alcance dos objetos (0.40..1.0): se o FPS cai, o raio encolhe ate' sustentar de novo,
+// e volta a crescer quando sobra.
 static float g_render_quality = 1.0f;
 static float g_render_quality_timer = 0.0f;
 
@@ -752,86 +738,6 @@ static constexpr float kBaseIntegrityDecayRate = 0.5f;  // Per minute without wo
 // chao/agua/poeira de pouso - render_cube_3d lia como "blocos flutuando", nao decal de chao,
 // ver memoria da sessao "rendering_vfx_lessons").
 
-// ============= SUPERFICIE DE AGUA =============
-//
-// Antes a agua era UM quad por tile, com os 4 vertices no mesmo y:
-//     water_y = base_y - 0.18 + 0.05*sin(t*2 + world_x*0.5 + world_z*0.3)
-// Ou seja, o tile inteiro subia e descia junto. Como tiles vizinhos tem world_x/world_z
-// diferentes, cada um estava numa fase diferente da onda e a superficie de um lago virava uma
-// escadinha de degraus de 1x1 - defeito visivel, nao so' falta de detalhe.
-//
-// Agora a onda e' avaliada POR VERTICE, na coordenada de mundo do vertice. Os vertices da
-// borda de um tile coincidem exatamente com os do vizinho, entao avaliam a mesma altura e a
-// superficie fica continua. O degrau some pela raiz, sem nenhum caso especial de costura.
-static float water_wave(float wx, float wz, float t) {
-    // Tres ondas de direcoes e periodos diferentes. Uma so' le como corrugado regular; tres
-    // fora de fase dao uma superficie que nao se repete visivelmente. Os comprimentos de onda
-    // sao longos (10 a 17 tiles) de proposito: com 3 subdivisoes por tile, uma onda curta
-    // ficaria subamostrada e voltaria a parecer serrilhado.
-    return 0.075f * std::sin(t * 1.70f + wx * 0.38f + wz * 0.24f)
-         + 0.042f * std::sin(t * 1.15f - wx * 0.26f + wz * 0.62f)
-         + 0.018f * std::sin(t * 2.60f + wx * 0.91f - wz * 0.44f);
-}
-
-// Retalho kWaterPatch x kWaterPatch por tile. 3 da 9 quads no lugar de 1 - o suficiente para a
-// onda ler como superficie curva, e pouco o bastante para a agua nao dominar o orcamento.
-static constexpr int kWaterPatch = 3;
-
-static void render_water_patch(float cx, float base_y, float cz, Tile tile,
-                               float tint_r, float tint_g, float tint_b, float a,
-                               float amp, float t) {
-    const UvRect uv = atlas_uv(tile);
-    const float x0 = cx - 0.5f, z0 = cz - 0.5f;
-    const float step = 1.0f / (float)kWaterPatch;
-    const float flat = base_y - 0.18f;
-
-    float hs[kWaterPatch + 1][kWaterPatch + 1];
-    float sh[kWaterPatch + 1][kWaterPatch + 1];
-    for (int j = 0; j <= kWaterPatch; ++j) {
-        for (int i = 0; i <= kWaterPatch; ++i) {
-            const float wx = x0 + (float)i * step;
-            const float wz = z0 + (float)j * step;
-            hs[j][i] = flat + amp * water_wave(wx, wz, t);
-            // Sombreado a partir da INCLINACAO da onda (diferenca finita com o vizinho a
-            // frente). Sem isto o retalho subdividido continuaria lendo como uma folha lisa,
-            // porque a cor seria a mesma em toda a superficie - e' o gradiente que da volume.
-            const float dx = water_wave(wx + 0.12f, wz, t) - water_wave(wx - 0.12f, wz, t);
-            const float dz = water_wave(wx, wz + 0.12f, t) - water_wave(wx, wz - 0.12f, t);
-            // Ganho alto de proposito: a diferenca finita de uma onda de amplitude 0.07 e
-            // periodo longo e' da ordem de 0.01, entao um ganho baixo dava +-5% de variacao e
-            // a superficie continuava lendo como folha lisa.
-            sh[j][i] = std::clamp(1.0f + (dx * 1.30f - dz * 0.95f) * amp * 45.0f, 0.70f, 1.36f);
-        }
-    }
-
-    rlNormal3f(0.0f, 1.0f, 0.0f);   // o relevo da onda ja' esta em `sh`; normal por faceta piscaria
-    rlBegin(RL_QUADS);
-    for (int j = 0; j < kWaterPatch; ++j) {
-        for (int i = 0; i < kWaterPatch; ++i) {
-            const float xa = x0 + (float)i * step,       xb = x0 + (float)(i + 1) * step;
-            const float za = z0 + (float)j * step,       zb = z0 + (float)(j + 1) * step;
-            const float ua = uv.u0 + (uv.u1 - uv.u0) * ((float)i * step);
-            const float ub = uv.u0 + (uv.u1 - uv.u0) * ((float)(i + 1) * step);
-            const float va = uv.v0 + (uv.v1 - uv.v0) * ((float)j * step);
-            const float vb = uv.v0 + (uv.v1 - uv.v0) * ((float)(j + 1) * step);
-            const float c00 = sh[j][i], c10 = sh[j][i + 1], c11 = sh[j + 1][i + 1], c01 = sh[j + 1][i];
-            rlColor4f(tint_r * c00, tint_g * c00, tint_b * c00, a); rlTexCoord2f(ua, va); rlVertex3f(xa, hs[j][i], za);
-            rlColor4f(tint_r * c10, tint_g * c10, tint_b * c10, a); rlTexCoord2f(ub, va); rlVertex3f(xb, hs[j][i + 1], za);
-            rlColor4f(tint_r * c11, tint_g * c11, tint_b * c11, a); rlTexCoord2f(ub, vb); rlVertex3f(xb, hs[j + 1][i + 1], zb);
-            rlColor4f(tint_r * c01, tint_g * c01, tint_b * c01, a); rlTexCoord2f(ua, vb); rlVertex3f(xa, hs[j + 1][i], zb);
-        }
-    }
-    rlEnd();
-    rlNormal3f(0.0f, 0.0f, 0.0f);
-}
-
-// render_wall_3d_tex_{xpos,xneg,zpos,zneg}/render_sphere_3d moved to render_primitives.h/
-// .cpp (render_primitives extraction stage). The 4 near-identical wall functions were
-// collapsed there into a single render_wall_3d_tex(WallFace face, ...) parameterized by
-// face - the 4 call sites in render_world() below were updated to the new form (this is
-// the one deliberate non-verbatim call-site change in this stage, per the refactor plan's
-// Fase 1b wall dedup).
-
 static void render_physics_debug_3d() {
     if (!g_debug) return;
 
@@ -930,80 +836,14 @@ static void render_physics_debug_3d() {
     rlSetLineWidth(1.0f);
 }
 
-// Lava desenhada pelo laco do terreno neste quadro.
-struct LavaTile { int x, y; };
-static std::vector<LavaTile> s_lava_tiles;
-
-// Halo, brasas e fumaca da lava (pedido do jogador: "nao tem fumaca saindo, a lava nao parece
-// incandescente, no escuro deveria ser luminosa"). Tudo sai do hash da coordenada: sem particula nova
-// e sem tremer de um quadro para o outro.
-static void lava_fx_draw(gfx::Pass pass) {
-    if (pass != gfx::Pass::Transparent || s_lava_tiles.empty()) return;
-    auto tile_hash = [](LavaTile t) {
-        const float h = std::sin((float)t.x * 12.9898f + (float)t.y * 78.233f) * 43758.5453f;
-        return h - std::floor(h);
-    };
-    auto top_of = [](LavaTile t) { return terrain_surface_y(*g_world, (float)t.x, (float)t.y) + 0.01f; };
-
-    gfx::begin_glow();
-    for (const LavaTile t : s_lava_tiles) {
-        const float x = (float)t.x, z = (float)t.y, top_y = top_of(t), lh = tile_hash(t);
-        const float pulse = 0.70f + 0.30f * std::sin(g_day_time * 2.1f + lh * 6.28f);
-        render_glow_disc_3d({x, top_y + 0.04f, z}, 0.95f, 1.0f, 0.45f, 0.10f, 0.34f * pulse, 10);
-        // Brasas subindo devagar, em ~1/6 dos tiles (senao vira um enxame).
-        if (lh > 0.83f) {
-            const float ember_t = std::fmod(g_day_time * 0.55f + lh * 3.1f, 1.0f);
-            const float sway = std::sin(g_day_time * 1.6f + lh * 9.0f) * 0.16f;
-            render_cube_3d(x + sway, top_y + 0.15f + ember_t * 1.9f, z + sway * 0.6f,
-                           0.10f, 1.0f, 0.62f, 0.16f, (1.0f - ember_t) * 0.85f, false);
-        }
-    }
-    gfx::end_glow();
-
-    // === FUMACA: so' na CRATERA e na PONTA do rio de lava ===
-    // Pedido do jogador: "a fumaca deve ficar apenas no pico do vulcao e nao no rio de lava, mas pode
-    // ficar no fim do rio de lava". A decisao e' GEOMETRICA (volcano_centers e' local da geracao):
-    // conta vizinhos de lava e classifica o tile.
-    //  - Cratera: quase todo o bloco 7x7 em volta e' lava (ela e' um disco de raio 9).
-    //  - Meio do rio: faixa estreita que CONTINUA (2+ vizinhos imediatos). Nao fuma.
-    //  - Ponta do rio: so' tem lava de um lado (<= 1 vizinho imediato). Fuma (lava esfriando).
-    for (const LavaTile t : s_lava_tiles) {
-        const float lh = tile_hash(t);
-        int lava_ring = 0, lava_adj = 0;
-        for (int oz = -3; oz <= 3; ++oz) {
-            for (int ox = -3; ox <= 3; ++ox) {
-                if ((ox == 0 && oz == 0) || !g_world->in_bounds(t.x + ox, t.y + oz)) continue;
-                if (g_world->get_ground(t.x + ox, t.y + oz) != Block::Lava) continue;
-                lava_ring++;
-                if (std::abs(ox) <= 1 && std::abs(oz) <= 1) lava_adj++;
-            }
-        }
-        const bool crater_like = lava_ring >= 40;   // 7x7 tem 48 vizinhos
-        const bool flow_tip = lava_adj <= 1;
-        // Na cratera, so' ~1/5 dos tiles emitem (senao seriam centenas de colunas no mesmo lugar).
-        if (!(crater_like && lh < 0.20f) && !flow_tip) continue;
-        // A pluma da cratera e' alta e grossa, para ver de longe; a da ponta do rio, um fiozinho.
-        const float plume = crater_like ? 1.0f : 0.45f;
-        const int puffs = crater_like ? 5 : 3;
-        for (int sp = 0; sp < puffs; ++sp) {
-            const float st = std::fmod(g_day_time * 0.28f + lh * 5.0f + (float)sp * (1.0f / (float)puffs), 1.0f);
-            const float sway = std::sin(g_day_time * 0.7f + lh * 12.0f + st * 3.0f) * (0.5f + st * 1.4f);
-            const float size = (0.34f + st * 0.85f) * (0.7f + 0.8f * plume);
-            const float sg = 0.30f + st * 0.16f;    // esfria de escuro pra cinza claro
-            render_cube_3d((float)t.x + sway, top_of(t) + 0.5f + st * (5.0f + 7.0f * plume), (float)t.y + sway * 0.5f,
-                           size, sg, sg * 0.94f, sg * 0.92f, (1.0f - st) * 0.30f, false);
-        }
-    }
-}
-
-// O mundo inteiro, menos o chao de perto e o ceu. Serve para os tres passes: cada parte desenha so' o
+// O mundo inteiro, menos o ceu. Serve para os tres passes: cada parte desenha so' o
 // que pertence ao passe pedido.
 static void draw_world(gfx::Pass pass) {
-    terrain_mesh_draw(pass);
-    prop_meshes_draw(pass);
+    terrain::draw(pass);
     objects_draw(pass);
     base_exterior_draw(pass);
     modules_draw(pass);
+    campaign_props_draw(pass);
     base_interior_draw(pass);
     creatures_draw(pass);
     player_visual_draw(pass);
@@ -1056,37 +896,16 @@ void render_world(int win_w, int win_h) {
     rlLoadIdentity();
     apply_look_at();
 
-    // Calcular area visivel baseada na posicao do jogador (culling) - movido pra ANTES do
-    // ceu/cupula (ver logo abaixo) porque a cupula da base precisa do mesmo view_radius pra
-    // saber quando parar de se desenhar: ela era desenhada incondicionalmente (sem nenhum
-    // corte de distancia), entao a partir de uma certa distancia o terreno ao redor sumia
-    // (fora do view_radius) mas a cupula continuava aparecendo, lendo como "base flutuando
-    // no nada" (feedback do jogador).
     Vec2 rpos = get_player_render_pos();
     float rpy = get_player_render_y();
     int player_tile_x = world_to_tile(rpos.x);
     int player_tile_z = world_to_tile(rpos.y);  // Y do 2D = Z no 3D
-    // Teto de 200 fazia o horizonte parecer bem proximo assim que a camera se afastava (o
-    // mapa agora e 1536x768 - bem maior que quando esse teto foi escolhido), dando a sensacao
-    // de "parede" no fim do terreno renderizado em vez de um planeta grande pra explorar.
-    //
-    // Bonus de altitude (pedido do jogador: "quero ver muito longe quando voo, o planeta
-    // parece gigante"): sem isso, view_radius so dependia do zoom da camera (g_camera.
-    // distance) - voar bem alto de jetpack nao revelava mais terreno nenhum, so a mesma
-    // "parede" de sempre, so vista de cima. Acima de ~8 unidades do chao (o suficiente pra
-    // nao disparar em pulos normais) o raio cresce com a altitude, saturando por volta de
-    // ~68 unidades (voo alto de verdade) - o teto geral tambem sobe (340 -> 520) so pra
-    // essa faixa, o andar normal no chao continua limitado por zoom de camera como antes.
+
+    // Alcance dos objetos (o solo vai ate' terrain::kHorizon). Cresce com a altitude: pedido do jogador,
+    // "quero ver muito longe quando voo".
     float altitude_above_ground = std::max(0.0f, rpy - g_player.ground_height);
     float altitude_bonus = clamp01((altitude_above_ground - 8.0f) / 60.0f) * 260.0f;
-    // Teto de 520 (voo bem alto) causava uma queda severa de FPS - o jogador ficava "preso"
-    // subindo de jetpack porque o jogo travava, nao porque a fisica tivesse algum problema
-    // (confirmado: combustivel/velocidade continuavam corretos num teste com debug ao vivo).
-    // O loop de terreno e' por tile (nao ha frustum culling de verdade) - a area cresce com
-    // o QUADRADO do raio, entao 520 (~850mil tiles em volta do jogador) e' caro demais pra
-    // esse jeito de desenhar. Reduzido pra 380 (~450mil tiles no pior caso) - ainda bem mais
-    // longe que o teto original de 340 de antes desta sessao, so' que sustentavel.
-    int view_radius = (int)std::clamp(g_camera.distance * 3.8f + 55.0f + altitude_bonus, 110.0f, 380.0f);
+    float view_radius = std::clamp(g_camera.distance * 3.8f + 55.0f + altitude_bonus, 110.0f, 380.0f);
 
     // Escala adaptativa (ver g_render_quality acima): checa o FPS real a cada 0.5s (nao todo
     // frame - GetFPS() ja e' uma media do raylib, checar com mais frequencia so reagiria a
@@ -1104,46 +923,8 @@ void render_world(int win_w, int win_h) {
             g_render_quality = std::min(1.0f, g_render_quality + 0.05f);
         }
     }
-    view_radius = std::max(90, (int)((float)view_radius * g_render_quality));
-
-    // Paredes/objetos (4 desenhos extras por tile pras paredes, +1 pro objeto) sao a parte
-    // mais cara do loop - cortar o raio deles pra 80% do raio do terreno (em vez de igual,
-    // como ficou depois do pedido "sem pop" nesta sessao) da uma folga real de performance
-    // sem reintroduzir aquele pop visivel: em vez de um corte binario duro, os ultimos 20%
-    // do raio agora desvanecem (fade de alpha) ate sumir, ver wall_fade_alpha()/dist2 mais
-    // abaixo - "some suavemente" em vez de "aparece do nada" ao se aproximar.
-    int wall_radius = (int)((float)view_radius * 0.80f);
-    int obj_radius = wall_radius;
-
-    // --- DIAGNOSTICO TEMPORARIO (remover depois) ---
-    // Jogador reportou voo infinito + piscar do chao de novo, mesmo depois do ajuste de
-    // smooth_passes/detail_weight - precisa medir de verdade em vez de ajustar as cegas de
-    // novo: quantas paredes estao sendo desenhadas por frame (cada diferenca de altura entre
-    // tiles vizinhos, por menor que seja, desenha uma) e o FPS real na hora do bug.
-    g_debug_view_radius = view_radius;
-    // Horizonte de terreno deste frame (ver g_frame_terrain_horizon em render_primitives.h): o laco
-    // de perto corta em view_radius e terrain_mesh_update recebe view_radius como far_radius,
-    // entao ESTE e' o alcance total do terreno. Quem desenha estrutura fixa fora do laco (a base)
-    // corta pelo mesmo numero - senao aparece onde nao ha mundo para esconder.
-    g_frame_terrain_horizon = (float)view_radius;
-    g_debug_wall_radius = wall_radius;
-    g_debug_wall_draws = 0;
-    int wall_radius2 = wall_radius * wall_radius;
-
-    // Terreno CACHEADO (ver terrain_mesh.h) cobre tudo ALEM disso, como Mesh reconstruida so
-    // quando muda em vez de redesenhada em modo imediato todo frame - e' o que elimina o
-    // custo medido (34 mil quads de parede/frame) que causava o travamento reportado. Dentro
-    // de near_radius continua tudo em modo imediato exatamente como sempre foi (fidelidade
-    // total - agua animada, brilho de sol, blend com o cursor de mineracao) - 60 tiles ainda
-    // e' bem maior que qualquer alcance de interacao (mineracao ~4, pistola ~35). Reduzido de
-    // 90 pra 60 depois de medir ao vivo que so' a regiao "perto" ja desenhava 22 mil paredes
-    // em modo imediato num trecho de terreno bem acidentado - 60 corta esse pior caso bastante
-    // sem encostar no alcance de nenhuma interacao.
-    int near_radius = std::min(view_radius, 60);
-    // Zona de fade (ultimos 25% do wall_radius) - alem de wall_radius nao desenha nada
-    // (economia real); dentro da zona, o alpha cai linearmente ate 0 na borda.
-    float wall_fade_start = (float)wall_radius * 0.75f;
-    float wall_fade_start2 = wall_fade_start * wall_fade_start;
+    const int obj_radius = (int)(std::max(90.0f, view_radius * g_render_quality) * 0.80f);
+    g_frame_terrain_horizon = terrain::kHorizon;
 
     float day_phase = std::fmod(g_day_time, kDayLength) / kDayLength;
     float atmos_factor = clamp01(g_atmosphere / 100.0f);
@@ -1157,8 +938,10 @@ void render_world(int win_w, int win_h) {
     view.near_plane = kNearPlane;
     view.far_plane = kFarPlane;
     player_visual_update();
-    gfx::begin_frame(view, lighting_environment(sky_palette, (float)view_radius), render_options());
-    g_debug_far_chunks_drawn = terrain_mesh_update(player_tile_x, player_tile_z, near_radius, view_radius);
+    gfx::begin_frame(view, lighting_environment(sky_palette, terrain::kHorizon), render_options());
+    // Do planeta congelado ao terraformado: o solo muda aos poucos, e nao de uma vez quando o bloco troca.
+    const float thaw = 0.5f * smoothstep01(-40.0f, 15.0f, g_temperature) + 0.5f * clamp01(g_atmosphere / 70.0f);
+    terrain::update(*g_world, view.eye, {g_settings.graphics_quality, thaw});
     objects_collect(player_tile_x, player_tile_z, obj_radius);
     modules_collect();
     for (int cascade = 0; cascade < gfx::kCascades; ++cascade)
@@ -1166,363 +949,12 @@ void render_world(int win_w, int win_h) {
     gfx::begin_scene();
 
     // === RENDERIZAR ELEMENTOS DO CEU (sol, luas, estrelas, anel) ===
-    render_alien_sky(g_camera.position.x, g_camera.position.y, g_camera.position.z, g_player.ground_height, day_phase, atmos_factor);
+    render_alien_sky(g_camera.position.x, g_camera.position.y, g_camera.position.z, day_phase, atmos_factor);
 
     gfx::begin_pass(gfx::Pass::Opaque);
 
-    // === RENDERIZACAO 3D DO MUNDO ===
-    
-    // Este laco so' desenha o chao de perto; o distante e' terrain_mesh_draw.
-    int scan_radius = g_tex_atlas ? std::min(view_radius, near_radius + kTerrainChunkTiles) : view_radius;
-    int start_x = std::max(0, player_tile_x - scan_radius);
-    int end_x = std::min(g_world->w - 1, player_tile_x + scan_radius);
-    int start_z = std::max(0, player_tile_z - scan_radius);
-    int end_z = std::min(g_world->h - 1, player_tile_z + scan_radius);
-    
-    // Texturas
-    bool use_textures = (g_tex_atlas != 0);
-    if (use_textures) {
-        rlSetTexture(g_tex_atlas);
-    } else {
-        rlSetTexture(rlGetTextureIdDefault());   // NAO rlSetTexture(0): pra id 0 o rlgl nao troca nada
-    }
-    int water_frame = ((int)std::floor(g_day_time * 4.0f)) & 3;
-
-    s_lava_tiles.clear();
-    // Renderizar terreno com altura (montanhas/vales/desfiladeiros) + objetos sobre o solo
-    {
-        constexpr float side_shade = 1.0f;   // quem sombreia a face agora e' o shader
-        constexpr float dark_shade = 1.0f;
-        constexpr float kTopEps = 0.01f;
-        // Diferencas de altura de 1 unidade de heightmap (0.25 mundo) entre tiles vizinhos sao
-        // ruido de terreno normal (mais comum em relevo dramatico/com ridge forte, tipo
-        // montanha/neve) - SEMPRE precisam de uma parede pra fechar a lacuna entre os topos
-        // dos 2 tiles vizinhos (uma tentativa anterior so' PULAVA a parede pra diferencas
-        // pequenas - isso sim deixava uma fresta de verdade visivel, lendo como "grade/
-        // buraquinhos no chao", bug reportado). O que causava o "piscando" original nao era a
-        // parede existir, e' ela vir com TEXTURA esticada numa faixa fina de poucos pixels na
-        // tela - isso alias/treme (minificacao sem mipmap) conforme a camera se move. Por
-        // isso: parede SEMPRE (fecha a lacuna), mas so' com textura esticada quando a
-        // diferenca e' grande o bastante pra realmente parecer um penhasco de verdade -
-        // diferencas pequenas usam render_wall_3d_tex(..., flat=true) (1 amostra de cor solida,
-        // sem gradiente pra tremer).
-        constexpr float kFlatWallThreshold = 1.2f;
-
-        for (int tz = start_z; tz <= end_z; ++tz) {
-            for (int tx = start_x; tx <= end_x; ++tx) {
-                int ddx = tx - player_tile_x;
-                int ddz = tz - player_tile_z;
-                int dist2 = ddx * ddx + ddz * ddz;
-                if (dist2 > scan_radius * scan_radius) continue; // culling circular
-
-                float base_y = (float)g_world->height_at(tx, tz) * kHeightScale;
-
-                Block surface = surface_block_at(*g_world, tx, tz);
-
-                float world_x = (float)tx;
-                float world_z = (float)tz;
-
-                // === SOLO (top) === (so em modo imediato pra tiles cujo CHUNK terrain_mesh
-                // considera "perto" - usa a MESMA funcao que terrain_mesh_update() usa
-                // pra escolher os chunks "longe" cobertos pela malha cacheada, garantindo que
-                // nenhum tile seja desenhado nos 2 caminhos ao mesmo tempo. Um corte por
-                // dist2 <= near_radius2 aqui, diferente do criterio por-centro-de-chunk do
-                // outro lado, causava sobreposicao perto da fronteira - 2 geometrias na
-                // mesma posicao/altura brigando no z-buffer (bug real: "o chao voltou a
-                // piscar").
-                if (!terrain_mesh_tile_is_far(tx, tz, player_tile_x, player_tile_z, near_radius)) {
-                    BlockTex gtex = block_tex(surface);
-                    if (gtex.is_water) {
-                        gtex.top = (Tile)((int)Tile::Water0 + water_frame);
-                        gtex.side = gtex.top;
-                        gtex.bottom = gtex.top;
-                    }
-                    // Lava tem seu proprio ciclo de animacao (nao entra mais no ramo is_water
-                    // da agua) - mais lento que a agua, lava escorre devagar.
-                    bool is_lava = (surface == Block::Lava);
-                    if (is_lava) {
-                        int lava_frame = ((int)std::floor(g_day_time * 2.2f)) & 3;
-                        gtex.top = (Tile)((int)Tile::Lava0 + lava_frame);
-                        gtex.side = gtex.top;
-                        gtex.bottom = gtex.top;
-                    }
-
-                    // Variante por instancia - DEPOIS dos ramos de agua/lava de proposito:
-                    // aqueles dois fazem aritmetica de indice sobre Water0..3/Lava0..3 e a
-                    // variante nao pode entrar no meio disso. tile_variant() devolve o tile
-                    // intacto para quem nao tem variante, entao os dois casos passam limpos.
-                    gtex.top = tile_variant(gtex.top, tx, tz);
-
-                    float tint_r = 1.0f, tint_g = 1.0f, tint_b = 1.0f, a = 1.0f;
-                    if (gtex.uses_tint || gtex.transparent) {
-                        float cr, cg, cb, ca;
-                        block_color(surface, tz, g_world->h, cr, cg, cb, ca);
-                        if (gtex.uses_tint) { tint_r = cr; tint_g = cg; tint_b = cb; }
-                        if (gtex.transparent) a = ca;
-                    }
-                    a *= camera_occluder_alpha_for_tile(tx, tz);
-
-                    // Edge blending entre terrenos adjacentes (transicao visual suave).
-                    float neigh_r = 0.0f, neigh_g = 0.0f, neigh_b = 0.0f;
-                    int neigh_count = 0;
-                    int diff_count = 0;
-                    const int nx[4] = {1, -1, 0, 0};
-                    const int nz[4] = {0, 0, 1, -1};
-                    for (int ni = 0; ni < 4; ++ni) {
-                        int sx = tx + nx[ni];
-                        int sz = tz + nz[ni];
-                        if (!g_world->in_bounds(sx, sz)) continue;
-                        Block sb = surface_block_at(*g_world, sx, sz);
-                        BlockTex sbtex = block_tex(sb);
-                        float sr = 1.0f, sg = 1.0f, sbb = 1.0f;
-                        if (sbtex.uses_tint || sbtex.transparent) {
-                            float cr, cg, cb, ca;
-                            block_color(sb, sz, g_world->h, cr, cg, cb, ca);
-                            if (sbtex.uses_tint) { sr = cr; sg = cg; sbb = cb; }
-                        }
-                        neigh_r += sr;
-                        neigh_g += sg;
-                        neigh_b += sbb;
-                        neigh_count++;
-                        if (sb != surface) diff_count++;
-                    }
-                    if (neigh_count > 0 && diff_count > 0) {
-                        float inv = 1.0f / (float)neigh_count;
-                        neigh_r *= inv;
-                        neigh_g *= inv;
-                        neigh_b *= inv;
-                        float edge_blend = ((float)diff_count / 4.0f) * 0.34f;
-                        tint_r = lerp(tint_r, neigh_r, edge_blend);
-                        tint_g = lerp(tint_g, neigh_g, edge_blend);
-                        tint_b = lerp(tint_b, neigh_b, edge_blend);
-                    }
-
-                    float h_here = base_y;
-                    float h_e = (tx < g_world->w - 1) ? (float)g_world->height_at(tx + 1, tz) * kHeightScale : h_here;
-                    float h_w = (tx > 0) ? (float)g_world->height_at(tx - 1, tz) * kHeightScale : h_here;
-                    float h_s = (tz < g_world->h - 1) ? (float)g_world->height_at(tx, tz + 1) * kHeightScale : h_here;
-                    float h_n = (tz > 0) ? (float)g_world->height_at(tx, tz - 1) * kHeightScale : h_here;
-
-                    // Shading leve por inclinacao/altura para destacar montanhas/vales.
-                    float dhx = h_e - h_w;
-                    float dhz = h_s - h_n;
-                    float slope = std::sqrt(dhx * dhx + dhz * dhz);
-                    float slope_shade = 1.0f - std::clamp(slope * 0.22f, 0.0f, 0.28f);
-                    float alt_shade = 0.90f + 0.10f * clamp01(base_y / 18.0f);
-                    float shade = slope_shade * alt_shade;
-                    tint_r *= shade;
-                    tint_g *= shade;
-                    tint_b *= shade;
-                    terrain_regional_tint(surface, tx, tz, tint_r, tint_g, tint_b);
-                    
-                    // Lava e' EMISSIVA: emite a propria luz, entao nao escurece com
-                    // inclinacao/altitude nem com a noite (o jogador reclamou que "no escuro
-                    // ela deveria ser luminosa, pois e' lava" - antes ela recebia o mesmo
-                    // escurecimento de qualquer chao e a noite virava um vermelho apagado).
-                    // Refaz o tint do zero, sem shade, e ainda sobe o brilho.
-                    if (is_lava) {
-                        float cr, cg, cb, ca;
-                        block_color(surface, tz, g_world->h, cr, cg, cb, ca);
-                        // Pulso lento de brilho: da a sensacao de massa derretida se movendo.
-                        float pulse = 0.88f + 0.12f * std::sin(g_day_time * 1.7f + world_x * 0.35f + world_z * 0.27f);
-                        tint_r = std::min(1.0f, cr * 1.35f * pulse);
-                        tint_g = std::min(1.0f, cg * 1.25f * pulse);
-                        tint_b = std::min(1.0f, cb * 1.20f * pulse);
-                    }
-
-                    // === ILUMINACAO 2D (RTX FAKE) ===
-                    if (g_lighting.enabled && !is_lava) {
-                        float light_r, light_g, light_b;
-                        sample_lightmap((float)tx, (float)tz, light_r, light_g, light_b);
-
-                        // Escurecimento por profundidade
-                        float depth_factor = compute_depth_factor(base_y, rpy);
-                        light_r *= depth_factor;
-                        light_g *= depth_factor;
-                        light_b *= depth_factor;
-
-                        // Aplicar iluminacao
-                        tint_r *= light_r;
-                        tint_g *= light_g;
-                        tint_b *= light_b;
-
-                        // Color grading
-                        apply_color_grading(tint_r, tint_g, tint_b);
-                    }
-
-                    if (surface == Block::Water) {
-                        // O "sun glint" (flash aditivo branco em tiles aleatorios da agua) foi
-                        // REMOVIDO a pedido do jogador. Ele piscava como manchas claras espalhadas
-                        // pela superficie em vez de ler como reflexo do sol, e num lago grande a tela
-                        // ficava salpicada de retangulos creme.
-
-                        // Amplitude da onda cai a ZERO antes do fim do retalho subdividido, e o
-                        // retalho so' existe enquanto ela e' > 0. Assim, a partir de ~40 tiles a
-                        // agua e' um quad chato em base_y - 0.18, que e' EXATAMENTE o que a malha
-                        // assada desenha (terrain_mesh.cpp) - a junção perto/longe nao tem costura
-                        // nem degrau, sem precisar de nenhum caso especial de fronteira.
-                        // Raio curto (a onda morre em 26 tiles) porque o custo escala com a
-                        // AREA de agua visivel: medido num lago grande, 40 tiles custavam
-                        // +3,0 ms/frame (10,3 -> 13,3) sobre o quad chato. A 26 tiles isso cai
-                        // para cerca de 40% disso, e a onda a 30+ tiles ja e' sub-pixel.
-                        const float wave_amp = 1.0f - smoothstep01(16.0f, 26.0f, std::sqrt((float)dist2));
-                        if (use_textures && wave_amp > 0.001f) {
-                            render_water_patch(world_x, base_y, world_z, gtex.top,
-                                               tint_r, tint_g, tint_b, a, wave_amp, g_day_time);
-                        } else {
-                            const float water_y = base_y - 0.18f;
-                            if (use_textures) render_plane_3d_tex(world_x, water_y, world_z, 1.0f, gtex.top, tint_r, tint_g, tint_b, a);
-                            else render_plane_3d(world_x, water_y, world_z, 1.0f, tint_r, tint_g, tint_b, 0.75f);
-                        }
-                    } else {
-                        float top_y = base_y + kTopEps;
-                        if (use_textures) render_plane_3d_tex(world_x, top_y, world_z, 1.0f, gtex.top, tint_r, tint_g, tint_b, a, is_lava ? kLavaGlow : 0.0f);
-                        else render_plane_3d(world_x, top_y, world_z, 1.0f, tint_r, tint_g, tint_b, a);
-
-                        if (is_lava) s_lava_tiles.push_back({tx, tz});
-                    }
-
-                    // === PAREDES DE TILE DE LAVA = ROCHA, nao lava ===
-                    // A parede de desnivel usava a textura e o tint do PROPRIO solo. Num tile de lava
-                    // numa encosta isso desenhava um PAREDAO DE LAVA brilhante de varias unidades de
-                    // altura, sem nada o sustentando - foi isso que o jogador viu como "represa no ar
-                    // do nada". Fisicamente a lava e' uma CAMADA fina escorrendo; o penhasco embaixo
-                    // dela e' rocha. Entao: topo continua lava emissiva, laterais viram basalto.
-                    Tile wall_tile = gtex.side;
-                    float wtint_r = tint_r, wtint_g = tint_g, wtint_b = tint_b;
-                    if (is_lava) {
-                        wall_tile = block_tex(Block::Basalt).side;
-                        float br, bg, bb, ba;
-                        block_color(Block::Basalt, tz, g_world->h, br, bg, bb, ba);
-                        wtint_r = br * shade; wtint_g = bg * shade; wtint_b = bb * shade;
-                        // Rocha nao e' emissiva: leva a iluminacao normal, ao contrario do topo.
-                        if (g_lighting.enabled) {
-                            float lr2, lg2, lb2;
-                            sample_lightmap((float)tx, (float)tz, lr2, lg2, lb2);
-                            float df2 = compute_depth_factor(base_y, rpy);
-                            wtint_r *= lr2 * df2; wtint_g *= lg2 * df2; wtint_b *= lb2 * df2;
-                            apply_color_grading(wtint_r, wtint_g, wtint_b);
-                        }
-                        // Brasa fraca na borda de cima da parede: a lava escorrendo pela beirada.
-                        wtint_r = std::min(1.0f, wtint_r + 0.10f);
-                        wtint_g = std::min(1.0f, wtint_g + 0.03f);
-                    }
-
-
-                    // === PAREDE DE AGUA/GELO = MARGEM DE TERRA, nao agua ===
-                    // Mesma classe do penhasco de lava logo acima: a parede de desnivel usava a
-                    // textura do PROPRIO solo, entao uma coluna de agua mais alta que a vizinha
-                    // desenhava literalmente uma "parede de agua" de varias unidades de altura
-                    // (sintoma reportado). Fisicamente a borda de um lago e' um barranco de terra
-                    // submersa - a agua e' a superficie, nao o paredao.
-                    //
-                    // Isto e' rede de seguranca visual: com o gelo virando fonte de inundacao
-                    // (water_flood_from) o buraco enche e o desnivel desaparece, mas ENQUANTO enche
-                    // - e em qualquer caso onde a agua fique represada acima do vizinho - a parede
-                    // agora le como barranco.
-                    if (surface == Block::Water || surface == Block::Ice) {
-                        wall_tile = block_tex(Block::Dirt).side;
-                        float br, bg, bb, ba;
-                        block_color(Block::Dirt, tz, g_world->h, br, bg, bb, ba);
-                        wtint_r = br * shade; wtint_g = bg * shade; wtint_b = bb * shade;
-                        if (g_lighting.enabled) {
-                            float lr2, lg2, lb2;
-                            sample_lightmap((float)tx, (float)tz, lr2, lg2, lb2);
-                            float df2 = compute_depth_factor(base_y, rpy);
-                            wtint_r *= lr2 * df2; wtint_g *= lg2 * df2; wtint_b *= lb2 * df2;
-                            apply_color_grading(wtint_r, wtint_g, wtint_b);
-                        }
-                        // Escurece um pouco: barranco molhado/submerso e' mais escuro que terra seca.
-                        wtint_r *= 0.72f; wtint_g *= 0.76f; wtint_b *= 0.82f;
-                    }
-                    // === LATERAIS (paredes) para diferenca de altura ===
-                    bool do_walls = (dist2 <= wall_radius2);
-                    if (!do_walls) {
-                        float max_drop = std::max(std::max(h_here - h_e, h_here - h_w), std::max(h_here - h_s, h_here - h_n));
-                        if (max_drop > 1.40f) do_walls = true; // manter grandes penhascos visiveis ao longe
-                    }
-                    // Desvanece (nao corta de repente) nos ultimos 25% do wall_radius - ver
-                    // comentario em wall_fade_start acima. Penhascos grandes (max_drop>1.40,
-                    // mantidos vivos alem do raio normal) ficam sempre 100% opacos, de proposito
-                    // - sao poucos e ja eram uma excecao deliberada antes desta mudanca.
-                    float wall_a = a;
-                    if (do_walls && dist2 > wall_fade_start2 && dist2 <= wall_radius2) {
-                        float fade_span = std::max(1.0f, (float)(wall_radius2 - (int)wall_fade_start2));
-                        wall_a *= clamp01(1.0f - (float)(dist2 - (int)wall_fade_start2) / fade_span);
-                    }
-
-                    if (do_walls) {
-                        bool wall_e = h_e < h_here;
-                        bool wall_w = h_w < h_here;
-                        bool wall_s = h_s < h_here;
-                        bool wall_n = h_n < h_here;
-                        // DIAGNOSTICO TEMPORARIO - ver declaracao/limpeza no topo do arquivo.
-                        g_debug_wall_draws += wall_e + wall_w + wall_s + wall_n;
-                        if (use_textures) {
-                            auto wall = [&](WallFace face, int dx, int dz, float low, float face_shade) {
-                                const bool step = h_here - low <= kFlatWallThreshold;
-                                if (is_lava && h_here - low <= kLavaFallMax && surface_block_at(*g_world, tx + dx, tz + dz) == Block::Lava)
-                                    render_wall_3d_tex(face, world_x, world_z, low, h_here, gtex.side, tint_r, tint_g, tint_b, wall_a, 0.85f, true, kLavaFallGlow);
-                                else
-                                    render_wall_3d_tex(face, world_x, world_z, low, h_here, wall_tile, wtint_r, wtint_g, wtint_b, wall_a, face_shade, step);
-                            };
-                            if (wall_e) wall(WallFace::XPos, 1, 0, h_e, side_shade);
-                            if (wall_w) wall(WallFace::XNeg, -1, 0, h_w, dark_shade);
-                            if (wall_s) wall(WallFace::ZPos, 0, 1, h_s, side_shade);
-                            if (wall_n) wall(WallFace::ZNeg, 0, -1, h_n, dark_shade);
-                        } else {
-                            // Fallback sem texturas: quads coloridos
-                            auto wall_col = [&](float s) {
-                                float wr = wtint_r * s, wg = wtint_g * s, wb = wtint_b * s;
-                                rlColor4f(wr, wg, wb, wall_a);
-                            };
-                            constexpr float half = 0.5f;
-                            if (wall_e) {
-                                rlBegin(RL_QUADS);
-                                wall_col(side_shade);
-                                rlVertex3f(world_x + half, h_e, world_z - half);
-                                rlVertex3f(world_x + half, h_e, world_z + half);
-                                rlVertex3f(world_x + half, h_here, world_z + half);
-                                rlVertex3f(world_x + half, h_here, world_z - half);
-                                rlEnd();
-                            }
-                            if (wall_w) {
-                                rlBegin(RL_QUADS);
-                                wall_col(dark_shade);
-                                rlVertex3f(world_x - half, h_w, world_z + half);
-                                rlVertex3f(world_x - half, h_w, world_z - half);
-                                rlVertex3f(world_x - half, h_here, world_z - half);
-                                rlVertex3f(world_x - half, h_here, world_z + half);
-                                rlEnd();
-                            }
-                            if (wall_s) {
-                                rlBegin(RL_QUADS);
-                                wall_col(side_shade);
-                                rlVertex3f(world_x - half, h_s, world_z + half);
-                                rlVertex3f(world_x + half, h_s, world_z + half);
-                                rlVertex3f(world_x + half, h_here, world_z + half);
-                                rlVertex3f(world_x - half, h_here, world_z + half);
-                                rlEnd();
-                            }
-                            if (wall_n) {
-                                rlBegin(RL_QUADS);
-                                wall_col(dark_shade);
-                                rlVertex3f(world_x + half, h_n, world_z - half);
-                                rlVertex3f(world_x - half, h_n, world_z - half);
-                                rlVertex3f(world_x - half, h_here, world_z - half);
-                                rlVertex3f(world_x + half, h_here, world_z - half);
-                                rlEnd();
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     draw_world(gfx::Pass::Opaque);
     gfx::begin_pass(gfx::Pass::Transparent);
-    lava_fx_draw(gfx::Pass::Transparent);
     draw_world(gfx::Pass::Transparent);
 
     gfx::end_frame();
@@ -1536,8 +968,9 @@ void render_world(int win_w, int win_h) {
     // inclusive no menu principal, e o jogador reportou a tela de abertura como bug: um texto
     // amarelo de debug por cima de um plano de areia de instrumentacao esquecida.
     if (g_debug) {
-        DrawText(TextFormat("[DEBUG] FPS:%d  view_r:%d  wall_r:%d  near_walls:%d  quality:%.2f  far_chunks:%d",
-                             game_fps(), g_debug_view_radius, g_debug_wall_radius, g_debug_wall_draws, g_render_quality, g_debug_far_chunks_drawn),
+        const terrain::Stats& ground = terrain::stats();
+        DrawText(TextFormat("[DEBUG] FPS:%d  quality:%.2f  solo: %d blocos, %d mil triangulos, %d na fila",
+                             game_fps(), g_render_quality, ground.drawn, ground.triangles / 1000, ground.waiting),
                  10, win_h - 26, 18, YELLOW);
     }
 
@@ -1623,7 +1056,7 @@ static void update_meteors(float dt) {
                 int cz2 = world_to_tile(g_player.pos.y + std::sin(ang) * dist);
                 if (!g_world->in_bounds(cx2, cz2)) continue;
                 float bdx = (float)(cx2 - g_base_x), bdz = (float)(cz2 - g_base_y);
-                if (bdx * bdx + bdz * bdz < kMeteorBaseKeepOut2) continue;
+                if (bdx * bdx + bdz * bdz < kMeteorBaseKeepOut2 || campaign::reserved_ground(cx2, cz2)) continue;
                 tx = cx2; tz = cz2;
                 break;
             }
@@ -1831,8 +1264,14 @@ void update_game(float dt) {
     // update_menu_input() above.
     if (update_build_menu_input()) return;
 
+    if (campaign::update(dt)) return;
+
     // Return to base with H
     if (h_pressed) {
+        if (const char* refusal = campaign::recall_refusal()) {
+            ui::avisar(refusal, ui::TipoAviso::Aviso);
+            return;
+        }
         spawn_player_at_base();
         ui::avisar("Você voltou à base.");
         return;
@@ -2010,7 +1449,7 @@ void update_game(float dt) {
                 lava_warn_timer = 1.0f;
             }
             if (g_player.hp <= 0) {
-                respawn_player_at_base("Queimado pela lava");
+                player_died(DeathCause::Lava);
                 lava_burn_accum = 0.0f;
             }
         } else {
@@ -2046,7 +1485,7 @@ void update_game(float dt) {
         if (suffocation_timer > kDamageDelay) {
             g_player.hp = std::max(0, g_player.hp - 10);
             if (g_player.hp <= 0) {
-                respawn_player_at_base("Sufocamento");
+                player_died(DeathCause::Oxygen);
                 return;
             }
         }
@@ -2055,7 +1494,7 @@ void update_game(float dt) {
         if (dehydration_timer > kDamageDelay) {
             g_player.hp = std::max(0, g_player.hp - 8);
             if (g_player.hp <= 0) {
-                respawn_player_at_base("Desidratacao");
+                player_died(DeathCause::Thirst);
                 return;
             }
         }

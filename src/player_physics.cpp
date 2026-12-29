@@ -9,7 +9,8 @@
 #include "blocks.h"       // Block, is_solid, is_ground_like, TerraPhase, kBlockTypeCount
 #include "modules_building.h"   // ConstructionJob, g_construction_queue, generate_base
 #include "inventory_crafting.h" // g_inventory, g_selected
-#include "objectives.h"         // reset_objectives (new game)
+#include "campaign/colony.h"
+#include "campaign/death.h"
 #include "creatures.h"          // notify_player_respawned, reset_creature_state (novo jogo)
 #include "minimap.h"            // reset_poi_discovery (novo jogo)
 #include "interiors.h"          // interior_ceiling_at (o unico teto do jogo)
@@ -161,11 +162,11 @@ void respawn_player_at_base(const char* death_reason) {
 }
 
 void spawn_player_new_game(World& world) {
-    // Precisa vir antes de generate_base(): reset_objectives() zera g_ever_built, e
-    // generate_base() ja marca o painel solar inicial como construido (notify_module_built)
+    // Precisa vir antes de generate_base(): colony::reset() esquece o que ja' foi construido, e
+    // generate_base() ja marca o painel solar inicial como construido (campaign::on_module_built)
     // - se a ordem fosse invertida, esse reset apagaria a marcacao que acabou de ser feita.
-    reset_objectives();
-    // Mesma razao de ordem que reset_objectives: as missoes de combate/exploracao leem estes
+    colony::reset();
+    // Mesma razao de ordem que colony::reset(): as missoes de combate/exploracao leem estes
     // contadores, e generate_base() logo abaixo ja marca coisas como construidas.
     reset_creature_state();
     reset_poi_discovery();
@@ -832,7 +833,7 @@ static bool fall_and_land(Player& p, const World& world, const PhysicsConfig& cf
                                      0.0f, cfg.fall_damage_max);
         p.hp = std::max(0, p.hp - (int)std::lround(dmg));
         if (p.hp <= 0) {
-            respawn_player_at_base("Queda");
+            player_died(DeathCause::Fall);
             return false;
         }
     }

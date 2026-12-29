@@ -3,6 +3,7 @@
 // Interno ao save: o que foi lido de um arquivo, antes de tocar na partida. So' save_load.cpp troca o
 // estado do jogo, e so' depois de o arquivo inteiro ter sido lido e validado.
 
+#include "campaign/campaign.h"
 #include "config_types.h"   // CameraConfig, MiniMapRuntime, MapWaypoint
 #include "game_state.h"     // UnlockProgress
 #include "math_core.h"      // Vec2
@@ -13,6 +14,7 @@
 #include <array>
 #include <iosfwd>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -66,6 +68,7 @@ struct SaveData {
     std::vector<uint8_t> explored;   // vazio = revelar so' o redor da base
     std::vector<MapWaypoint> waypoints;
     int objective = 0;
+    std::optional<campaign::Progress> campaign;   // save anterior a' campanha nao tem
     std::array<bool, kBlockTypeCount> ever_built{};
     int creature_kills = 0;
     bool poi_found = false;

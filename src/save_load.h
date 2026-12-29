@@ -12,6 +12,11 @@
 // A gravacao e' atomica: escreve em .tmp, guarda o anterior em .bak e so' entao troca. Se o arquivo
 // principal faltar ou estiver estragado, load_game() abre o .bak e avisa em `from_backup`.
 bool save_game(const char* path);
+
+// Ponto de controle: copia a partida agora (alguns ms) e grava o arquivo noutra linha de execucao, sem
+// segurar o quadro. false = nao da' para salvar agora. Quem le' ou lista saves espera o fim sozinho.
+bool save_game_in_background(const char* path);
+void wait_for_background_save();
 bool load_game(const char* path, bool* from_backup = nullptr);
 
 // Etapas da gravacao, para os testes simularem uma queda no meio de cada uma.

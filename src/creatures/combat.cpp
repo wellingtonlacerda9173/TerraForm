@@ -1,6 +1,8 @@
 #include "creatures/internal.h"
 
 #include "audio.h"
+#include "campaign/campaign.h"
+#include "campaign/death.h"
 #include "input.h"
 #include "game_state.h"
 #include "inventory_crafting.h"
@@ -290,7 +292,7 @@ bool player_in_reach(const Creature& c, float reach, float cone) {
 // O unico lugar em que uma criatura tira vida do jogador.
 void hurt_player(int damage, float from_x, float from_z, const char* who, float push) {
     if (player_hidden() || g_player.hp <= 0) return;
-    const int dealt = std::max(1, (int)std::lround((float)damage*difficulty_scale()));
+    const int dealt = campaign::scaled_damage(damage);
     const float dx = from_x - g_player.pos.x, dz = from_z - g_player.pos.y, d = std::max(std::hypot(dx, dz), 0.01f);
     g_player.hp -= dealt;
     g_player_hit_dir_x = dx/d;
@@ -302,7 +304,7 @@ void hurt_player(int damage, float from_x, float from_z, const char* who, float 
     play_creature_attack_hit_sound(1.0f);
     if (g_player.hp <= 0) {
         g_player.hp = 0;
-        respawn_player_at_base(who);        // o nome ja' diz o que matou
+        player_died(DeathCause::Creature, who);      // o nome ja' diz o que matou
     }
 }
 
@@ -495,7 +497,7 @@ float creatures_ray_distance(const Vec3& ray_o, const Vec3& ray_d, float reach) 
 
 void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
     // Clicar no icone da arma na HUD nao dispara (bug relatado pelo jogador).
-    const bool trigger = (mouse_button_down(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button) || key_down(KEY_E);
+    const bool trigger = (mouse_button_down(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button) || (key_down(KEY_E) && !campaign::interact_in_reach());
     if (!trigger || s_cooldown > 0.0f) return;
     const WeaponTier& w = tier();
     s_cooldown = w.cooldown;

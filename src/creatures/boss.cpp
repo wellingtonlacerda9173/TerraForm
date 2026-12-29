@@ -1,6 +1,7 @@
 #include "creatures/internal.h"
 
 #include "audio.h"
+#include "campaign/campaign.h"
 #include "game_state.h"
 #include "gfx/model.h"
 #include "lighting.h"
@@ -200,7 +201,7 @@ void run_beam(Creature& c, float dt) {
     s_boss.beaming = attack.stage == Attack::Stage::Hit;
     if (!s_boss.beaming) return;
     const float dx = g_player.pos.x - s_boss.beam_x, dz = g_player.pos.y - s_boss.beam_z, d = std::hypot(dx, dz);
-    const float pace = kBeamSpeed*(0.9f + 0.1f*difficulty_scale())*dt;
+    const float pace = kBeamSpeed*(0.9f + 0.1f*campaign::difficulty().damage)*dt;
     if (d > 0.05f) {
         s_boss.beam_x += dx/d*std::min(pace, d);
         s_boss.beam_z += dz/d*std::min(pace, d);

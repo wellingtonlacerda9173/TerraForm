@@ -30,7 +30,6 @@ struct Habits {
     float weak_bonus;       // multiplicador do ponto fraco, que tambem ignora a defesa
 };
 const Habits& habits_of(EnemyType type);
-float difficulty_scale();                   // 0,7 / 1 / 1,35, de g_settings.difficulty
 
 // ---- geometria comum ----
 inline Vector3 v3(const Vec3& v) { return {v.x, v.y, v.z}; }
@@ -97,6 +96,9 @@ struct Corpse {
 };
 extern std::vector<Corpse> g_corpses;
 void corpses_update(float dt);
+
+// ---- draw.cpp ----
+extern std::vector<Creature> g_statues;     // desenhadas como estao: as folhas de quadros da verificacao
 
 // ---- projectiles.cpp ----
 void launch(const Creature& c, Vector3 from, Vector3 target);

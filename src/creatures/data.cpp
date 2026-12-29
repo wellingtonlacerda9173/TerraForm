@@ -1,10 +1,8 @@
 #include "creatures/internal.h"
 
-#include "game_state.h"
+#include "game_state.h"        // rng_next_f01
 
 // Tabelas das criaturas. Acrescentar um tipo e' acrescentar uma linha em cada uma.
-
-extern GameSettings g_settings;
 
 namespace {
 
@@ -78,11 +76,6 @@ const EnemyArchetype& enemy_archetype(EnemyType t) { return kArchetypes[std::cla
 namespace creatures {
 
 const Habits& habits_of(EnemyType type) { return kHabits[(int)type]; }
-
-float difficulty_scale() {
-    static const float kScale[] = {0.70f, 1.00f, 1.35f};
-    return kScale[std::clamp(g_settings.difficulty, 0, 2)];
-}
 
 float facing(const Creature& c, float x, float z) {
     const float dx = x - c.x, dz = z - c.z, d = std::hypot(dx, dz);

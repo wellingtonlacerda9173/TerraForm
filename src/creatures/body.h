@@ -53,6 +53,7 @@ public:
     const Rig* rig() const { return m_rig; }
     const anim::Joint* bones() const { return m_world; }        // em volta de origin(), ja' com o giro
     Vector3 origin() const { return m_origin; }
+    void carry(Vector3 by) { m_origin.x += by.x; m_origin.y += by.y; m_origin.z += by.z; }     // a pose inteira, para outro lugar
     anim::Joint at(const anim::Socket* socket) const;           // no mundo
     const anim::Gait& gait() const { return m_gait; }
     int landed() const { return m_landed; }                     // bit por pe' que pousou neste quadro

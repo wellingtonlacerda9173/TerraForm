@@ -3,7 +3,7 @@
 #include "camera.h"
 #include "creatures.h"          // weapon_level, laser_cooldown_fraction
 #include "gfx/gfx.h"
-#include "objectives.h"         // objectives_legacy_complete
+#include "campaign/colony.h"
 #include "player_physics.h"
 #include "raymath.h"
 #include "render_primitives.h"
@@ -110,6 +110,10 @@ public:
         m_mesh.vertexCount = (int)m_points.size();
         m_mesh.triangleCount = m_mesh.vertexCount/3;
         m_mesh.vertices = (float*)MemAlloc((unsigned)(m_points.size()*sizeof(Vector3)));
+        // Zeradas, e não ausentes: a raylib cria a memória da coordenada de textura mesmo sem ela, e o lixo que
+        // estiver lá vira brilho infinito em lit.fs. Normal zero pede ao shader a do plano da face.
+        m_mesh.texcoords = (float*)MemAlloc((unsigned)(m_points.size()*sizeof(Vector2)));
+        m_mesh.normals = (float*)MemAlloc((unsigned)(m_points.size()*sizeof(Vector3)));
         m_mesh.colors = (unsigned char*)MemAlloc((unsigned)(m_colors.size()*sizeof(Color)));
         std::memcpy(m_mesh.vertices, m_points.data(), m_points.size()*sizeof(Vector3));
         std::memcpy(m_mesh.colors, m_colors.data(), m_colors.size()*sizeof(Color));
@@ -252,7 +256,7 @@ void unload_gear() {
 // Nível da arma (1..3, ver weapon_level em creatures.h): as peças mudam com ele, a ponta do cano não.
 void draw_pistol(gfx::Pass pass, const anim::Joint& hand) {
     const int level = weapon_level();
-    const bool mk2 = level >= 2, mk3 = level >= 3, legacy = objectives_legacy_complete();
+    const bool mk2 = level >= 2, mk3 = level >= 3, legacy = colony::legacy_done();
     if (s_pistol.begin(2*level + (legacy ? 1 : 0))) {
         build_pistol(mk2, mk3, legacy);
         s_pistol.end();
@@ -278,7 +282,7 @@ void draw_pistol(gfx::Pass pass, const anim::Joint& hand) {
 
 void draw_pistol_glow(const anim::Joint& hand) {
     const int level = weapon_level();
-    const bool legacy = objectives_legacy_complete();
+    const bool legacy = colony::legacy_done();
     const Vector3 color = legacy ? Vector3{0.95f, 0.82f, 0.40f} : Vector3{level >= 3 ? 0.70f : 0.40f, 0.92f, 1.0f};
     const float radius[] = {0.075f, 0.098f, 0.125f}, alpha[] = {0.45f, 0.53f, 0.62f};
     const int i = std::clamp(level, 1, 3) - 1;

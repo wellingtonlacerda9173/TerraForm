@@ -99,23 +99,6 @@ enum class Tile : int {
     ItemCoal,
     ItemCrystal,
     ItemPistol,
-
-    // ---- Variantes por instancia de tile ----
-    // O chao repetia: os dois caminhos de desenho pediam sempre atlas_uv(mesmo Tile), entao
-    // CADA tile de terra do mundo mostrava os mesmos 16x16 pixels, e a grade de 1 em 1 tile
-    // ficava obvia a media distancia. A unica variacao que existia era de COR (mistura de
-    // borda, inclinacao, lightmap) - nunca de UV.
-    //
-    // Estas sao a mesma rocha/terra/areia com outra semente de ruido: material identico,
-    // arranjo diferente. tile_variant() escolhe uma por hash da coordenada do tile, entao a
-    // escolha e' estavel (nao tremula entre frames) e igual nos dois caminhos de desenho
-    // (senao a fronteira entre a malha assada e o laco proximo piscaria).
-    //
-    // Acrescentadas NO FIM de proposito: ha aritmetica de indice sobre Water0..3, Crack1..8 e
-    // Lava0..3 (ver acima), que quebraria se qualquer coisa fosse inserida no meio.
-    DirtV1, DirtV2, DirtV3,
-    StoneV1, StoneV2, StoneV3,
-    SandV1, SandV2, SandV3,
 };
 
 struct UvRect {
@@ -132,18 +115,11 @@ constexpr int kTextureAtlasSizePx = kAtlasSizePx * 4;
 // same bottom-origin convention the original OpenGL fixed-function code used (see
 // tile_set_px() below): v1 corresponds to the top of the tile's artwork, v0 to the bottom.
 // This convention is unchanged by the raylib migration and stays the single source of truth
-// for atlas coordinates - both the manual rlgl 3D texturing paths (render_wall_3d_tex,
-// render_cube_3d_tex, render_plane_3d_tex, all using rlTexCoord2f with these same normalized
+// for atlas coordinates - both the manual rlgl 3D texturing paths (render_cube_3d_tex, render_plane_3d_tex, all using rlTexCoord2f with these same normalized
 // values exactly as before) and the 2D render_quad_tex path (which converts this rect to a
 // pixel-space raylib Rectangle with a negative height to reproduce the same v1->v0 sampling
 // direction - see render_quad_tex in render_primitives.cpp) read directly from here.
 UvRect atlas_uv(Tile t);
-
-// Escolhe a variante de arte de um tile de terreno pela posicao no mundo. Devolve `base`
-// inalterado para todo tile que nao tem variante (agua, lava, modulos, itens...), entao e'
-// seguro chamar em qualquer ponto onde um tile de terreno vira UV. Determinista: mesma
-// coordenada, mesma variante, sempre - os dois caminhos de desenho TEM de concordar.
-Tile tile_variant(Tile base, int tx, int tz);
 
 void init_texture_atlas();
 

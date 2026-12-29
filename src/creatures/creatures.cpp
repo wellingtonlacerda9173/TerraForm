@@ -45,7 +45,8 @@ bool vanished(Creature& c, float dt) {
     const int tx = world_to_tile(c.x), tz = world_to_tile(c.z);
     if (!g_world->in_bounds(tx, tz)) return true;
     if (c.type == EnemyType::Guardian) return false;
-    if (c.group == 0 && !c.mission && distance_to(c, g_player.pos.x, g_player.pos.y) > kDespawnDist) return true;
+    // Longe demais, some: a fauna renasce sozinha e a etapa da campanha repoe a que faltar.
+    if (c.group == 0 && distance_to(c, g_player.pos.x, g_player.pos.y) > kDespawnDist) return true;
     // O chao mudou debaixo dela (degelo, lava que escorreu): tenta sair; se nao der, some.
     c.mind.hazard = tile_open(c.type, tx, tz) ? 0.0f : c.mind.hazard + dt;
     return c.mind.hazard > 4.0f;

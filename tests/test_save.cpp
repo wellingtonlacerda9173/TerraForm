@@ -12,7 +12,7 @@
 #include "inventory_crafting.h"
 #include "minimap.h"
 #include "modules_building.h"
-#include "objectives.h"
+#include "campaign/colony.h"
 #include "player_physics.h"
 #include "save_format.h"
 #include "save_load.h"
@@ -167,9 +167,9 @@ std::map<std::string, std::string> saved_state() {
         add(name + " nome", mark.label);
     }
 
-    add("objetivo atual", objectives_current_index());
+    add("objetivo atual", colony::current());
     for (int i = 0; i < kBlockTypeCount; ++i) {
-        add("ja construiu " + std::to_string(i), objectives_ever_built_snapshot()[i]);
+        add("ja construiu " + std::to_string(i), colony::built_snapshot()[i]);
     }
     add("abates", creature_kills());
     add("destroco encontrado", poi_ever_found());
@@ -239,7 +239,7 @@ void play_a_little_of_everything() {
 
     bool ever_built[kBlockTypeCount] = {};
     ever_built[(int)Block::SolarPanel] = ever_built[(int)Block::Greenhouse] = true;
-    objectives_load_state(3, ever_built, kBlockTypeCount);
+    colony::restore(3, ever_built, kBlockTypeCount);
     creature_stats_load(9);
     poi_discovery_load(true);
 

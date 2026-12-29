@@ -44,12 +44,12 @@ int g_geo_debug_mode = 0;   // ver comentario em minimap.h - so' desenvolvimento
 // ============= DESCOBERTA DE DESTROCO (missao de exploracao) =============
 // Latch persistente: true depois que o jogador chegou perto de um sitio de destroco (POI) de verdade.
 //
-// Por que aqui e nao em objectives.cpp: os POIs NAO existem como lista depois de World::gen() - o
+// Por que aqui e nao em campaign/colony.cpp: os POIs NAO existem como lista depois de World::gen() - o
 // vetor poi_centers e local do bloco de geracao e morre com ele, e nao ha flag de "visitado" em
 // lugar nenhum. Sobram apenas os TILES. Este arquivo ja roda 1x por frame (update_map_tick) e ja
 // tem g_world, g_player, is_base_structure, base_annex_contains e interior_at - exatamente o
 // predicado triplo que scan_for_points_of_interest() usa pra distinguir POI da propria base. Colocar
-// a deteccao em objectives.cpp exigiria replicar todos esses externs.
+// a deteccao em colony.cpp exigiria replicar todos esses externs.
 static bool g_poi_found = false;
 SESSION_STATE(g_scan_cooldown);
 SESSION_STATE(g_geo_debug_mode);

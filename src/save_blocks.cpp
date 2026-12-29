@@ -7,7 +7,8 @@
 #include "inventory_crafting.h"
 #include "minimap.h"
 #include "modules_building.h"
-#include "objectives.h"
+#include "campaign/campaign.h"
+#include "campaign/colony.h"
 #include "player_physics.h"
 
 #include <algorithm>
@@ -260,9 +261,9 @@ void write_waypoint_block(SaveWriter& out) {
 }
 
 void write_objectives(SaveWriter& out) {
-    out.put((uint32_t)objectives_current_index());
+    out.put((uint32_t)colony::current());
     out.put((uint32_t)kBlockTypeCount);
-    for (int i = 0; i < kBlockTypeCount; ++i) out.put((uint8_t)objectives_ever_built_snapshot()[i]);
+    for (int i = 0; i < kBlockTypeCount; ++i) out.put((uint8_t)colony::built_snapshot()[i]);
 }
 void read_objectives(SaveReader& in, SaveData& data) {
     in.get(data.objective);
@@ -360,6 +361,7 @@ constexpr SaveBlock kBlocks[] = {
     {"NEVO", write_fog, read_fog},
     {"MARC", write_waypoint_block, read_waypoints},
     {"OBJE", write_objectives, read_objectives},
+    {"CAMP", campaign::write, [](SaveReader& in, SaveData& data) { data.campaign = campaign::read(in); }},
     {"MISS", write_missions, read_missions},
     {"APRI", write_upgrades, read_upgrades},
     {"DANO", write_damage, read_damage},
@@ -399,7 +401,8 @@ bool read_block_summary(std::istream& file, SaveSummary& summary) {
         if (std::memcmp(head, "SOMA", 4) == 0) return true;
         const bool environment = std::memcmp(head, "AMBI", 4) == 0;
         const bool objectives = std::memcmp(head, "OBJE", 4) == 0;
-        if ((!environment && !objectives) || size > 4096) {
+        const bool story = std::memcmp(head, "CAMP", 4) == 0;
+        if ((!environment && !objectives && !story) || size > 4096) {
             file.seekg(size, std::ios::cur);
             continue;
         }
@@ -408,6 +411,9 @@ bool read_block_summary(std::istream& file, SaveSummary& summary) {
         SaveReader body(raw.data(), raw.size());
         if (objectives) {
             body.get(summary.objective);
+        } else if (story) {
+            const std::optional<campaign::Progress> progress = campaign::read(body);
+            if (progress && progress->mode == campaign::Mode::Story) summary.mission = progress->mission;
         } else {
             SaveData data;
             read_environment(body, data);

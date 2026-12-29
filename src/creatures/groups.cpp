@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "camera.h"
+#include "campaign/campaign.h"
 #include "game_state.h"
 #include "interiors.h"
 #include "player_physics.h"
@@ -119,12 +120,14 @@ void wild_spawns_update(float dt) {
     s_spawn_wait = random_between(kSpawnMinInterval, kSpawnMaxInterval);
     const float night = compute_night_alpha(std::fmod(g_day_time, kDayLength)/kDayLength);
     // Dentro de uma sala do distrito o surgimento cairia no proprio laboratorio ou dormitorio.
-    if (s_wild && boss_state().stage == BossStage::None && (int)g_creatures.size() < kMaxCreatures && night > kNightSpawnGate &&
+    const BossStage boss = boss_state().stage;
+    if (s_wild && campaign::wild_creatures() && (boss == BossStage::None || boss == BossStage::Dead) && (int)g_creatures.size() < kMaxCreatures && night > kNightSpawnGate &&
         interior_at(g_player.pos.x, g_player.pos.y) < 0)
         spawn_wild();
 }
 
 void report_kill(const Creature& c) {
+    campaign::on_creature_killed(c);
     if (s_listener) s_listener({c.type, c.group, c.mission, false, c.x, c.y, c.z});
 }
 
@@ -197,6 +200,10 @@ void groups_reset() { g_creature_nests.clear(); }
 }  // namespace creatures
 
 using namespace creatures;
+
+bool creatures_can_appear(EnemyType type, float x, float z, bool unseen) {
+    return place_free(type, x, z) && (!unseen || !player_could_see(x, z, 0.6f*enemy_archetype(type).scale));
+}
 
 int creatures_new_group() { return s_next_group++; }
 

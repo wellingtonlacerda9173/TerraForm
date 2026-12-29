@@ -5,12 +5,17 @@
 #include "lighting.h"
 #include "raymath.h"
 #include "render_primitives.h"
+#include "session_state.h"
 
 #include <string>
 
 // Desenho das criaturas. Todo o movimento ja' vem pronto do Body; aqui so' se escolhe o nivel de detalhe e
 // a aparencia de cada uma.
 namespace creatures {
+
+std::vector<Creature> g_statues;
+SESSION_STATE(g_statues);
+
 namespace {
 
 gfx::Model s_models[kAllEnemyTypes];
@@ -101,6 +106,7 @@ void creatures_draw(gfx::Pass pass) {
     if (pass != gfx::Pass::Transparent) {
         for (const Creature& c : g_creatures) draw_body(pass, c, 0.0f, 0.0f);
         for (const Corpse& corpse : g_corpses) draw_body(pass, corpse.creature, corpse.sink, std::max(corpse.time, 0.001f));
+        for (const Creature& c : g_statues) draw_body(pass, c, 0.0f, c.hp > 0 ? 0.0f : 1.0f);
         boss_draw(pass);
         rlSetTexture(rlGetTextureIdDefault());
         draw_nests(pass);
