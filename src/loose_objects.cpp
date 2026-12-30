@@ -71,7 +71,7 @@ float near_site(campaign::Site site, float x, float z) {
 }
 
 // Verdadeiro = criou um corpo.
-bool populate(const World& world, int cx, int cz, int slot) {
+bool populate(const World& world, const std::vector<campaign::Obstacle>& solids, int cx, int cz, int slot) {
     const Place place{cx, cz, slot};
     if (s_state.used.count(place)) return false;
     s_state.used.insert(place);
@@ -96,6 +96,9 @@ bool populate(const World& world, int cx, int cz, int slot) {
     if (std::fabs(x - (float)g_base_x) < kDoorway && z > (float)g_base_y && base < 46.0f) return false;
     if (rover::state().placed && std::hypot(rover::state().pose.position.x - x, rover::state().pose.position.z - z) < 3.0f) return false;
     if (interior_at(x, z) >= 0 || !free_ground(world, x, z)) return false;
+    const float reach = 1.2f*size;              // o destroco e' mais comprido que `size`
+    for (const campaign::Obstacle& o : solids)
+        if (std::hypot(o.x - x, o.z - z) < o.radius + reach) return false;
     const physics::Body body = spawn(kind, {x, terrain_surface_y(world, x, z), z}, size, 2.0f*kPi*unit(h, 3));
     if (body == physics::kNone) return false;
     Object& made = s_state.objects.back();
@@ -199,10 +202,11 @@ void update(World& world, float) {
     }
     if (!s_state.scanning) return;
     int left = kMostBirths;
+    const std::vector<campaign::Obstacle> solids = campaign::obstacles();
     for (int z = cz - reach; z <= cz + reach; ++z)
         for (int x = cx - reach; x <= cx + reach; ++x)
             for (int slot = 0; slot < kSlots; ++slot)
-                if (populate(world, x, z, slot) && --left == 0) return;     // o resto, nos proximos quadros
+                if (populate(world, solids, x, z, slot) && --left == 0) return;     // o resto, nos proximos quadros
     s_state.scanning = false;
 }
 

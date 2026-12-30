@@ -2,7 +2,10 @@
 
 #include "robo_campanha.h"
 
+#include "loose_objects.h"
 #include "minimap.h"
+#include "motorista_rover.h"
+#include "physics/simulation.h"
 #include "vehicle/rover.h"
 
 extern float g_atmosphere, g_temperature, g_co2_level;
@@ -50,8 +53,8 @@ void play_act_two(unsigned seed, int level, int choice) {
         CHECK(has(kHelenaHome));
         CHECK_EQ(has(kLabData), choice == 0);
         CHECK(colony::ever_built(Block::Habitat));
-        // 6 do premio, mais 4 de quem voltou pelos dados; a caixa pode ter dado pecas para o Habitat.
-        CHECK_GE(g_inventory[(size_t)Block::Components], std::min(components, 6) + (choice == 0 ? 4 : 0));
+        // 6 do premio, mais 4 de quem voltou pelos dados; o Habitat nao gasta componentes.
+        CHECK_EQ(g_inventory[(size_t)Block::Components], components + (choice == 0 ? 10 : 6));
     }
     std::printf("      semente %u nivel %d escolha %d: Voz %.0f s, Vesper %.0f s, Respirar %.0f s, Areia %.0f s; mortes %d, menor O2 %.0f\n", seed, level,
                 choice + 1, ends[0], ends[1] - ends[0], ends[2] - ends[1], ends[3] - ends[2], robot.deaths, robot.lowest_oxygen);
@@ -379,4 +382,205 @@ TEST(ato2, atropelar_o_guardiao_respeita_as_placas) {
     const auto after = std::find_if(g_creatures.begin(), g_creatures.end(), [](const Creature& c) { return c.type == EnemyType::Guardian; });
     REQUIRE(after != g_creatures.end());
     CHECK_LE(life - after->hp, 2);
+}
+
+// ============================================================================ ao volante
+
+TEST(ato2, ao_volante_o_E_nao_instala_carga) {
+    begin_act_two(42, 1);
+    jump_to(kBreathe, 0);
+    const SitePos at = site(Site::Fissure1);
+    const float length = distance_to(at), dx = (g_player.pos.x - at.x) / length, dz = (g_player.pos.y - at.z) / length;
+    stand(at, (int)std::lround(6.0f * dx), (int)std::lround(6.0f * dz));
+    rover::place_at(at.x + 1.6f * dx, at.z + 1.6f * dz, std::atan2(dz, -dx) * (180.0f / kPi));
+    REQUIRE(rover::enter());
+    Robot robot;
+    simulate_key(KEY_E, true);
+    for (int i = 0; i < 60 * 4; ++i) robot.frame();
+    simulate_key(KEY_E, false);
+    CHECK(rover::driving());
+    CHECK(!site_used(Site::Fissure1));
+    REQUIRE(prompt() != nullptr);
+    CHECK_EQ(std::string(prompt()->action), "Sair do rover");
+    CHECK_EQ(prompt()->progress, 0.0f);
+    robot.press(KEY_V);
+    CHECK(!rover::driving());
+    REQUIRE(distance_to(at) < 8.0f);
+    for (int i = 0; i < 60 * 40 && !site_used(Site::Fissure1); ++i) robot.use(Site::Fissure1);
+    robot.release();
+    CHECK(site_used(Site::Fissure1));
+}
+
+// O corpo de quem dirige e' a lataria: os objetos nao o arrancam do banco.
+TEST(ato2, objeto_colado_nao_tira_o_jogador_do_volante) {
+    begin_act_two(42, 1);
+    const SitePos panel = site(Site::Panel);
+    rover::place_at(panel.x + 0.15f, panel.z, 0.0f);
+    REQUIRE(rover::enter());
+    Robot robot;
+    for (int i = 0; i < 60; ++i) robot.frame();
+    CHECK(rover::driving());
+}
+
+// A missao 6 com o rover: ida ao Posto Vesper, e a volta com Helena no banco do lado.
+TEST(ato2, vesper_de_rover_ida_e_volta) {
+    begin_act_two(42, 1);
+    jump_to(kVesper, 0);
+    Robot robot;
+    robot.choice = 1;
+    robot.frame();
+    rover::bring_home();
+    const auto board = [&] {
+        for (int i = 0; i < 60 * 120 && !rover::in_reach(); ++i) {
+            const Vec3 at = rover::state().pose.position;
+            robot.walk({(int16_t)std::lround(at.x), (int16_t)std::lround(at.z)});
+        }
+        robot.release();
+        REQUIRE(rover::in_reach());
+        robot.press(KEY_V);
+        REQUIRE(rover::driving());
+    };
+    const auto drive = [&](Site where, float near) {
+        const int step = progress().step;
+        const Vec3 at = rover::state().pose.position;
+        const std::vector<Vec2> path = motorista::plan({at.x, at.z}, {(float)site(where).x, (float)site(where).z}, near);
+        REQUIRE(path.size() > 20);
+        const motorista::Trip trip = motorista::follow(path, 420.0f, [&] {
+            robot.frame();
+            return progress().step == step && rover::driving();
+        });
+        std::printf("      ate' %s: %.0f m em %.0f s, casco %.0f, bateria %.0f\n", site_name(where), trip.length, trip.seconds, trip.hull, rover::state().battery);
+        CHECK(rover::driving());
+        CHECK_EQ(progress().step, step + 1);
+        CHECK_GE(trip.hull, 30.0f);
+        for (int i = 0; i < 60 * 10 && std::fabs(rover::speed()) > 1.0f; ++i) {
+            simulate_key(KEY_SPACE, true);
+            robot.frame();
+        }
+        robot.release();
+    };
+    board();
+    drive(Site::Vesper, 16.0f);
+    robot.press(KEY_V);
+    CHECK(!rover::driving());
+    robot.play_until(kVesper, step_of(kVesper, StepKind::Drive, 1), 900.0f);
+    CHECK(has(kHelenaMet));
+    board();
+    std::printf("      Helena a %.1f m do rover na partida\n", std::hypot(helena_position().x - g_player.pos.x, helena_position().z - g_player.pos.y));
+    drive(Site::Panel, 8.0f);
+    CHECK(helena_aboard());                    // de longe, ela embarca com o rover ja' andando
+    CHECK(has(kHelenaHome));
+    robot.press(KEY_V);
+    for (int i = 0; i < 5; ++i) robot.frame();
+    CHECK(!helena_aboard());
+    rover::bring_home();                       // o caminho do robo nao contorna rover largado na frente da caixa
+    robot.play_until(kVesper + 1, 0, 600.0f);
+    CHECK_EQ(progress().mission, kBreathe);
+}
+
+// ============================================================================ recarregar no meio
+
+TEST(ato2, recarregar_com_um_obelisco_aceso) {
+    begin_act_two(42, 1);
+    jump_to(kSand, 1);
+    const Site first = next_obelisk();
+    stand(site(first), 1, 3);
+    Robot robot;
+    for (int i = 0; i < 60 * 30 && !site_used(first); ++i) robot.use(first);
+    robot.release();
+    REQUIRE(site_used(first));
+    const Site second = next_obelisk();
+    reopen("obelisco");
+    CHECK_EQ(progress().mission, kSand);
+    CHECK_EQ(progress().step, 1);
+    CHECK_EQ(progress().count, 1);
+    CHECK(site_used(first));
+    CHECK(next_obelisk() == second);
+    CHECK(!has(kRuinsOpen));
+    robot.play_until(kSand, 2, 200.0f);
+    CHECK(has(kRuinsOpen));
+}
+
+TEST(ato2, recarregar_com_uma_carga_instalada) {
+    begin_act_two(42, 1);
+    jump_to(kBreathe, 0);
+    const SitePos at = site(Site::Fissure1);
+    stand(at, 1, 2);
+    Robot robot;
+    for (int i = 0; i < 60 * 30 && !site_used(Site::Fissure1); ++i) robot.use(Site::Fissure1);
+    robot.release();
+    REQUIRE(site_used(Site::Fissure1));
+    reopen("carga");
+    CHECK_EQ(progress().mission, kBreathe);
+    CHECK_EQ(progress().step, 0);
+    CHECK_EQ(progress().count, 1);
+    CHECK(site_used(Site::Fissure1) && !site_used(Site::Fissure2) && !site_used(Site::Fissure3));
+    const std::vector<Obstacle> solids = obstacles();
+    CHECK(std::any_of(solids.begin(), solids.end(), [&](const Obstacle& o) { return std::hypot(o.x - at.x, o.z - at.z) < 0.1f; }));
+    robot.play_until(kBreathe, 1, 900.0f);     // faltam duas, e so' duas
+    CHECK_EQ(progress().step, 1);
+}
+
+TEST(ato2, recarregar_entre_os_estouros_da_detonacao) {
+    begin_act_two(42, 1);
+    jump_to(kBreathe, step_of(kBreathe, StepKind::Interact, 1));
+    stand(site(Site::Panel), 0, 2);
+    Robot robot;
+    for (int i = 0; i < 60 * 6 && !has(kChargesBlown); ++i) robot.use(Site::Panel);
+    REQUIRE(has(kChargesBlown));
+    robot.release();
+    while (progress().burst < 2.4f) robot.frame();     // o primeiro estouro ja' foi (1,2 s); o segundo, em 3,6
+    reopen("estouros");
+    CHECK_NEAR(progress().burst, 2.4f, 0.1f);
+    CHECK(has(kChargesBlown));
+    CHECK_EQ(progress().mission, kBreathe);
+    // Um alvo em cada fenda conta os estouros que faltam. Perto do jogador, senao o jogo o recolhe.
+    int hit[3] = {};
+    for (int i = 0; i < 3; ++i) {
+        const SitePos at = site((Site)((int)Site::Fissure1 + i));
+        stand(at, 40, 0);
+        Creature c = make_creature(EnemyType::Brute, (float)at.x + 3.0f, (float)at.z);
+        c.mission = true;
+        c.stun = 60.0f;
+        c.hp = c.max_hp = 1000;
+        g_creatures.clear();
+        g_creatures.push_back(c);
+        const float until = i == 0 ? 3.0f : 3.6f + 2.4f * (float)(i - 1) + 0.2f;
+        while (progress().burst < until) robot.frame();
+        REQUIRE(!g_creatures.empty());
+        hit[i] = 1000 - g_creatures.front().hp;
+    }
+    CHECK_EQ(hit[0], 0);                       // o que ja' estourou nao estoura de novo
+    CHECK(hit[1] > 0);
+    CHECK(hit[2] > 0);
+    for (int i = 0; i < 60 * 70; ++i) robot.frame();
+    CHECK_GE(g_atmosphere, 45.0f);
+}
+
+// ============================================================================ pedras soltas
+
+TEST(ato2, pedra_solta_nao_nasce_dentro_de_objeto) {
+    begin_act_two(42, 1);
+    const auto scatter = [] {
+        loose::clear_around(g_player.pos.x, g_player.pos.y, 1e6f);
+        loose::reset();
+        for (int i = 0; i < 400; ++i) loose::update(*g_world, kDt);
+        std::vector<Vec2> out;
+        for (const loose::Object& o : loose::objects()) {
+            const Vec3 at = physics::pose(o.body).position;
+            out.push_back({at.x, at.z});
+        }
+        return out;
+    };
+    stand(site(Site::FrozenLake), 0, 0);
+    std::vector<Vec2> stones = scatter();
+    REQUIRE(stones.size() >= 3);
+    // Um obelisco onde ja' se sabe que nasce pedra.
+    for (int i = 0; i < 3; ++i)
+        g_progress.sites[(size_t)Site::Obelisk1 + (size_t)i] = {(int16_t)std::lround(stones[(size_t)i].x), (int16_t)std::lround(stones[(size_t)i].y)};
+    const std::vector<Obstacle> solids = obstacles();
+    stones = scatter();
+    CHECK(!stones.empty());
+    for (const Vec2& p : stones)
+        for (const Obstacle& o : solids) CHECK_GE(std::hypot(o.x - p.x, o.z - p.y), o.radius);
 }

@@ -55,20 +55,22 @@ float ground_height(float x, float z) {
     return g_world && g_world->in_bounds(world_to_tile(x), world_to_tile(z)) ? terrain_support_y(*g_world, x, z) : 0.0f;
 }
 
-bool free_spot(float x, float z) {
+using Obstacles = std::vector<Obstacle>;
+
+bool free_spot(const Obstacles& solids, float x, float z) {
     if (!walkable(*g_world, world_to_tile(x), world_to_tile(z))) return false;
-    for (const Obstacle& o : obstacles())
+    for (const Obstacle& o : solids)
         if (std::hypot(o.x - x, o.z - z) < o.radius + 0.5f) return false;
     return true;
 }
 
-bool free_line(Vec2 from, Vec2 to) {
+bool free_line(const Obstacles& solids, Vec2 from, Vec2 to) {
     const float length = std::hypot(to.x - from.x, to.y - from.y);
     const int parts = std::max(1, (int)(length / 0.5f));
     float last = ground_height(from.x, from.y);
     for (int i = 1; i <= parts; ++i) {
         const float t = (float)i / (float)parts, x = Lerp(from.x, to.x, t), z = Lerp(from.y, to.y, t), y = ground_height(x, z);
-        if (!free_spot(x, z) || std::fabs(y - last) > 0.7f) return false;
+        if (!free_spot(solids, x, z) || std::fabs(y - last) > 0.7f) return false;
         last = y;
     }
     return true;
@@ -85,9 +87,10 @@ void stand_at(float x, float z, float yaw) {
 // Ao lado do jogador, primeiro atras dele: fora do enquadramento da camera quase sempre.
 void stand_near_player(float away) {
     const float back = g_player.rotation * (kPi / 180.0f) + kPi;
+    const Obstacles solids = obstacles();
     for (const float turn : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f, 1.9f, -1.9f, kPi}) {
         const float x = g_player.pos.x + std::sin(back + turn) * away, z = g_player.pos.y + std::cos(back + turn) * away;
-        if (free_spot(x, z)) return stand_at(x, z, g_player.rotation);
+        if (free_spot(solids, x, z)) return stand_at(x, z, g_player.rotation);
     }
     stand_at(g_player.pos.x, g_player.pos.y, g_player.rotation);
 }
@@ -157,9 +160,10 @@ float hash01(int n) {
 
 void live_at_base(float dt) {
     const Vec2 center = home(), here{s_her.at.x, s_her.at.z};
+    const Obstacles solids = obstacles();
     if (std::hypot(here.x - center.x, here.y - center.y) > 12.0f) {
         // Ainda chegando: anda com o jogador ate' ver o caminho livre.
-        if (free_line(here, center)) {
+        if (free_line(solids, here, center)) {
             s_her.trail.clear();
             s_her.airborne = false;
             return walk_to({center.x, 0.0f, center.y}, 3.4f, dt);
@@ -179,12 +183,12 @@ void live_at_base(float dt) {
             const int n = s_her.walks * 7 + i;
             const float a = 2.0f * kPi * hash01(n), d = 2.0f + 7.0f * hash01(n + 100);
             const Vec2 to{center.x + std::cos(a) * d, center.y + std::sin(a) * d * 0.6f};
-            if (!free_line(here, to)) continue;
+            if (!free_line(solids, here, to)) continue;
             s_her.goal = to;
             break;
         }
     }
-    if (std::hypot(s_her.goal.x - here.x, s_her.goal.y - here.y) < 0.15f || !free_spot(s_her.goal.x, s_her.goal.y)) {
+    if (std::hypot(s_her.goal.x - here.x, s_her.goal.y - here.y) < 0.15f || !free_spot(solids, s_her.goal.x, s_her.goal.y)) {
         s_her.idle = 5.0f + 9.0f * hash01(s_her.walks + 31);
         return;
     }
@@ -224,7 +228,7 @@ void helena_update(float dt) {
         s_her.aboard = false;               // desce do outro lado
         const float side = rover::heading() * (kPi / 180.0f);
         const float x = rover::state().pose.position.x - std::cos(side) * 2.3f, z = rover::state().pose.position.z + std::sin(side) * 2.3f;
-        if (free_spot(x, z)) stand_at(x, z, rover::heading());
+        if (free_spot(obstacles(), x, z)) stand_at(x, z, rover::heading());
         else stand_near_player(2.4f);
         return;
     }
