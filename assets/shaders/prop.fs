@@ -40,22 +40,61 @@ float room(vec3 p, vec3 n, vec3 ray, float px)
     return mix(0.62, wall, still_visible(0.5, px*4.0));
 }
 
+// O mesmo material visto de longe: relevo, lascas e grão fino já são menores que o pixel, e só custariam.
+// Fica o que ainda se vê, mancha larga e poeira, com as contas de character_surface.
+const float farPixel = 0.006;   // m
+Surface distant_surface(int mat, vec3 base, float ao, float wear, vec3 n, vec3 bind, float px)
+{
+    Surface s;
+    s.albedo = base;
+    s.normal = n;
+    s.ao = ao;
+    s.metallic = mat == MAT_METAL || mat == MAT_GLASS ? 1.0 : 0.0;
+    s.roughness = 0.6;
+    s.emissive = vec3(0.0);
+    float mottle = px < 0.025 ? value_noise(bind*9.0)*0.6 + 0.2 : 0.5;
+    if (mat == MAT_FABRIC) { s.albedo *= 0.90 + 0.16*mottle; s.roughness = 0.88; s.ao *= 0.92; }
+    else if (mat == MAT_HARD) { s.albedo *= 0.96 + 0.06*mottle; s.roughness = 0.36 + 0.14*mottle; }
+    else if (mat == MAT_METAL) s.roughness = 0.30 + 0.20*mottle;
+    else if (mat == MAT_GLASS) s.roughness = 0.06 + 0.05*mottle*wear;
+    else if (mat == MAT_RUBBER) s.roughness = 0.72;
+    else if (mat == MAT_EMISSIVE) { s.roughness = 0.3; s.emissive = base; s.albedo *= 0.25; }
+    if (mat == MAT_EMISSIVE || wear < 0.01) return s;
+
+    float grain = mottle*0.75 + (px < 0.012 ? value_noise(bind*37.0)*0.30 : 0.15) + 0.10;
+    float film = clamp(wear*(0.55 + 0.9*grain) + 0.10*wear*max(n.y, 0.0), 0.0, 1.0);
+    if (mat == MAT_GLASS) film *= 0.15;
+    float cover = smoothstep(0.30, 1.0, film)*0.85;
+    s.albedo *= mix(vec3(1.0), dustColor/max(dustColor.r, 1e-3)*0.95 + 0.05, smoothstep(0.0, 0.7, film)*0.75);
+    s.albedo = mix(s.albedo, dustColor*(0.8 + 0.4*grain), cover);
+    s.roughness = mix(s.roughness, 0.95, max(cover, film*0.6));
+    s.metallic *= 1.0 - cover;
+    return s;
+}
+
 void main()
 {
     vec3 n = normalize(gl_FrontFacing ? fragNormal : -fragNormal);
     vec3 world = uCameraPos + fragOffset, v = -normalize(fragOffset), bindNormal = normalize(fragBindNormal);
     bool glass = fragMaterial == MAT_GLASS || fragMaterial == MAT_WINDOW || fragMaterial == MAT_PANE;
 
-    float splash = value_noise(fragBind*5.0)*0.5;
-    float dust = fragLook.x*(1.0 - smoothstep(0.1, 1.4, fragBind.y + splash - 0.2));
+    float dust = 0.0;
+    if (fragLook.x > 0.0 && fragBind.y < 1.6)
+        dust = fragLook.x*(1.0 - smoothstep(0.1, 1.4, fragBind.y + value_noise(fragBind*5.0)*0.5 - 0.2));
     vec3 base = to_linear(fragColor.rgb);
     if (fragMaterial == MAT_WINDOW) base = vec3(0.045, 0.052, 0.060);
-    Surface s = character_surface(glass ? MAT_GLASS : fragMaterial, base, fragColor.a, min(fragWear + dust, 1.0),
-                                  fragOffset, n, fragBind, bindNormal);
+    int material = glass ? MAT_GLASS : fragMaterial;
+    float px = max(length(dFdx(fragBind)), length(dFdy(fragBind))), wear = min(fragWear + dust, 1.0);
+    Surface s = px > farPixel ? distant_surface(material, base, fragColor.a, wear, n, fragBind, px)
+                              : character_surface(material, base, fragColor.a, wear, fragOffset, n, fragBind, bindNormal);
 
-    float grain = value_noise(fragBind*27.0)*0.6 + value_noise(fragBind*140.0)*0.4;
-    float rime = fragLook.y*smoothstep(0.55, 1.0, grain*0.7 + 0.5*max(s.normal.y, 0.0) + 0.35*fragLook.y);
-    float soot = fragLook.z*smoothstep(0.30, 0.70, value_noise(fragBind*3.5)*0.7 + grain*0.3);
+    float rime = 0.0, soot = 0.0;
+    if (fragLook.y + fragLook.z > 0.0)
+    {
+        float grain = value_noise(fragBind*27.0)*0.6 + value_noise(fragBind*140.0)*0.4;
+        rime = fragLook.y*smoothstep(0.55, 1.0, grain*0.7 + 0.5*max(s.normal.y, 0.0) + 0.35*fragLook.y);
+        soot = fragLook.z*smoothstep(0.30, 0.70, value_noise(fragBind*3.5)*0.7 + grain*0.3);
+    }
     if (fragMaterial == MAT_EMISSIVE) rime = soot = 0.0;
     s.albedo = mix(s.albedo*(1.0 - 0.85*soot), vec3(0.72, 0.80, 0.88), rime);
     s.roughness = mix(s.roughness, 0.8, max(rime, soot));
