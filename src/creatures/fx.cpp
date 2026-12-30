@@ -152,9 +152,8 @@ void ground_ring(float x, float z, float radius, float width, Vector3 color, flo
             rim[i][k] = {px, ground_height(px, pz) + (k == 1 ? lift : 0.04f), pz};
         }
     }
-    // Vista de dentro e de fora com uma face so': duas coincidentes brigavam entre si e serrilhavam a onda.
-    rlDrawRenderBatchActive();
-    rlDisableBackfaceCulling();
+    // Vista de dentro e de fora com uma face so' (duas coincidentes serrilhavam a onda): a cena inteira ja' e'
+    // desenhada sem descarte de faces, e ligar o descarte aqui sumiria com metade do que vem depois.
     rlBegin(RL_TRIANGLES);
     auto vertex = [&](Vector3 p, float a) { rlColor4f(color.x, color.y, color.z, a); rlVertex3f(p.x, p.y, p.z); };
     for (int i = 0; i < kSides; ++i)
@@ -165,8 +164,6 @@ void ground_ring(float x, float z, float radius, float width, Vector3 color, flo
             vertex(b, out); vertex(c, in); vertex(d, out);
         }
     rlEnd();
-    rlDrawRenderBatchActive();
-    rlEnableBackfaceCulling();
 }
 
 void fx_draw(bool glow) {

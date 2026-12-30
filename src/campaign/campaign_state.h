@@ -19,6 +19,7 @@ struct Run {
     float option_hold = 0.0f;
     float pause = 0.0f;           // ate' a onda (ou a reposicao) nascer
     bool spawned = false;         // a onda atual ja' entrou em cena
+    int misses = 0;               // tentativas seguidas de por uma criatura que nao acharam lugar
     float object_life = 1.0f;     // etapa de proteger
     float lit = 100.0f;           // segundos desde que a base acendeu
     float since_save = 0.0f;

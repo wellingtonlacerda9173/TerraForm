@@ -4,10 +4,12 @@
 #include "player_physics.h"
 #include "raymath.h"
 #include "render_primitives.h"
+#include "session_state.h"
 #include "terrain_surface.h"
 #include "world.h"
 
 std::vector<CreatureProjectile> g_creature_projectiles;
+SESSION_STATE(g_creature_projectiles);
 
 // Dardo do Espreitador e carga do Bruto: a mesma conta, com e sem gravidade.
 namespace creatures {

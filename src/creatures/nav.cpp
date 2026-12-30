@@ -51,12 +51,15 @@ struct BaseZone {
 } s_base;
 
 int s_route_budget = 0;
+SESSION_STATE(s_route_budget);
 
 // A pata apoiada pergunta pelos mesmos pontos a cada quadro, e filtrar o relevo custa caro. A resposta vale
 // por poucos quadros: se o chao mudar debaixo dela, a pata percebe logo.
 struct Foothold { float x, z, y; int until; };
 std::array<Foothold, 1024> s_footholds{};
 int s_foothold_time = 0;
+SESSION_STATE(s_footholds);
+SESSION_STATE(s_foothold_time);
 
 // Quantos pontos do contorno do corpo caem onde nao se passa.
 int blocked_edges(EnemyType type, float x, float z) {
@@ -202,9 +205,11 @@ bool can_step(EnemyType type, int from_x, int from_z, int to_x, int to_z) {
     return rise <= habits.climb*reach && rise >= -habits.fall*reach;
 }
 
-bool place_free(EnemyType type, float x, float z) {
-    return tile_open(type, world_to_tile(x), world_to_tile(z)) && blocked_edges(type, x, z) == 0;
+int crowding(EnemyType type, float x, float z) {
+    return tile_open(type, world_to_tile(x), world_to_tile(z)) ? blocked_edges(type, x, z) : -1;
 }
+
+bool place_free(EnemyType type, float x, float z) { return crowding(type, x, z) == 0; }
 
 bool path_clear(EnemyType type, float x0, float z0, float x1, float z1) {
     const float dx = x1 - x0, dz = z1 - z0, length = std::hypot(dx, dz);
@@ -391,3 +396,57 @@ bool steer_to(Creature& c, float x, float z, float speed, float dt) {
 }
 
 }  // namespace creatures
+
+using namespace creatures;
+
+// A mesma regra de passo de find_route(), do destino para fora: cada coluna alcancada puxa as vizinhas de
+// onde se pode pisar nela.
+CreatureReach::CreatureReach(EnemyType type, float x, float z)
+    : m_left(world_to_tile(x) - kHalf), m_top(world_to_tile(z) - kHalf), m_reached((size_t)kSize*kSize, 0) {
+    const Habits& habits = habits_of(type);
+    const int margin = (int)std::ceil(habits.radius - 0.5f);
+    std::vector<uint8_t> free((size_t)kSize*kSize, 0), open((size_t)kSize*kSize, 0);
+    for (int i = 0; i < kSize*kSize; ++i) free[(size_t)i] = tile_open(type, m_left + i%kSize, m_top + i/kSize) ? 1 : 0;
+    auto is_free = [&](int cx, int cz) { return cx >= 0 && cz >= 0 && cx < kSize && cz < kSize && free[(size_t)(cz*kSize + cx)]; };
+    int start = -1, nearest = INT32_MAX;
+    for (int cz = 0; cz < kSize; ++cz)
+        for (int cx = 0; cx < kSize; ++cx) {
+            bool ok = is_free(cx, cz);
+            for (int d = 1; ok && d <= margin; ++d) ok = is_free(cx + d, cz) && is_free(cx - d, cz) && is_free(cx, cz + d) && is_free(cx, cz - d);
+            open[(size_t)(cz*kSize + cx)] = ok ? 1 : 0;
+            const int away = (cx - kHalf)*(cx - kHalf) + (cz - kHalf)*(cz - kHalf);
+            if (!ok || away >= nearest) continue;       // o jogador pode estar em cima de pedra, ou na base
+            nearest = away;
+            start = cz*kSize + cx;
+        }
+    if (start < 0) return;
+    std::vector<int> frontier{start};
+    m_reached[(size_t)start] = 1;
+    while (!frontier.empty()) {
+        const int cell = frontier.back();
+        frontier.pop_back();
+        ++m_count;
+        const int cx = cell%kSize, cz = cell/kSize, floor = g_world->height_at(m_left + cx, m_top + cz);
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int nx = cx + dx, nz = cz + dz;
+                if (nx < 0 || nz < 0 || nx >= kSize || nz >= kSize) continue;
+                const size_t next = (size_t)(nz*kSize + nx);
+                if (m_reached[next] || !open[next]) continue;
+                const bool diagonal = dx != 0 && dz != 0;
+                if (diagonal && (!open[(size_t)(cz*kSize + nx)] || !open[(size_t)(nz*kSize + cx)])) continue;
+                const float step = diagonal ? 1.4142f : 1.0f, rise = (float)(floor - g_world->height_at(m_left + nx, m_top + nz))*kHeightScale;
+                if (rise > habits.climb*step || rise < -habits.fall*step) continue;
+                m_reached[next] = 1;
+                frontier.push_back((int)next);
+            }
+    }
+}
+
+bool CreatureReach::from(float x, float z) const {
+    // O jogador num pico em que ninguem sobe: nenhum lugar e' melhor que outro.
+    constexpr int kTooSmall = 60;
+    const int cx = world_to_tile(x) - m_left, cz = world_to_tile(z) - m_top;
+    if (m_count < kTooSmall || cx < 0 || cz < 0 || cx >= kSize || cz >= kSize) return true;
+    return m_reached[(size_t)(cz*kSize + cx)] != 0;
+}

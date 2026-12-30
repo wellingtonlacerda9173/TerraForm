@@ -15,8 +15,11 @@
 #include "ui_hud.h"
 #include "world.h"
 
+#include <array>
+
 float g_laser_hit_timer = 0.0f;
 std::vector<DamageNumber> g_damage_numbers;
+SESSION_STATE(g_damage_numbers);
 float g_player_hit_timer = 0.0f;
 int g_player_hit_amount = 0;
 float g_player_hit_dir_x = 0.0f, g_player_hit_dir_z = 0.0f;
@@ -31,6 +34,7 @@ extern GameSettings g_settings;
 namespace creatures {
 
 std::vector<Corpse> g_corpses;
+SESSION_STATE(g_corpses);
 
 namespace {
 
@@ -61,7 +65,9 @@ const WeaponTier kWeaponTiers[kWeaponMaxLevel] = {
 const WeaponTier& tier() { return kWeaponTiers[weapon_level() - 1]; }
 
 int s_kills = 0;
-int s_kills_by_type[kAllEnemyTypes] = {};
+std::array<int, kAllEnemyTypes> s_kills_by_type{};
+SESSION_STATE(s_kills);
+SESSION_STATE(s_kills_by_type);
 float s_cooldown = 0.0f, s_trace_time = 0.0f, s_muzzle_time = 0.0f, s_heat = 0.0f, s_heat_puff = 0.0f;
 Vec3 s_trace_a{}, s_trace_b{};
 SESSION_STATE(s_cooldown);
@@ -170,7 +176,7 @@ void die(size_t index, Vector3 way) {
     c.hop = 0.0f;
     c.body.hurt(way, 1.0f, -1);
     ++s_kills;
-    ++s_kills_by_type[(int)c.type];
+    ++s_kills_by_type[(size_t)c.type];
     sound_at(play_creature_death_sound, a.sound_pitch, c.x, c.z);
     // A campanha ainda ve a lista com ela dentro; so' depois sai.
     report_kill(c);
@@ -461,7 +467,7 @@ void corpses_update(float dt) {
 
 void combat_reset() {
     s_kills = 0;
-    std::fill(s_kills_by_type, s_kills_by_type + kAllEnemyTypes, 0);
+    s_kills_by_type.fill(0);
     g_damage_numbers.clear();
     g_creature_projectiles.clear();
     g_corpses.clear();
@@ -578,7 +584,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
     if (c.type == EnemyType::Guardian) {
         dealt = boss_damage(c, hit.part, hit.bone, (float)w.damage, weak);
         guarded = !weak;
-        hit.part = weak ? Part::Core : hit.part;
+        if (!weak && hit.part == Part::Core) hit.part = Part::Body;     // nucleo fechado nao e' ponto fraco
     } else if (weak) {
         dealt = habits.weak_bonus*(float)w.damage;
     } else if (hit.part == Part::Head) {
@@ -626,7 +632,7 @@ bool weapon_level_up() {
 }
 
 int creature_kills() { return s_kills; }
-int creature_kills_of(EnemyType t) { return s_kills_by_type[std::clamp((int)t, 0, kAllEnemyTypes - 1)]; }
+int creature_kills_of(EnemyType t) { return s_kills_by_type[(size_t)std::clamp((int)t, 0, kAllEnemyTypes - 1)]; }
 
 void creature_stats_load(int kills) {
     reset_creature_state();                 // nada disso vai para o save: o mundo carregado comeca limpo

@@ -14,6 +14,7 @@
 
 
 std::vector<CreatureNest> g_creature_nests;
+SESSION_STATE(g_creature_nests);
 
 // De onde as criaturas saem: a fauna solta, os grupos que a campanha pede e os ninhos.
 namespace creatures {
@@ -33,6 +34,7 @@ SESSION_STATE(s_spawn_wait);
 SESSION_STATE(s_wild);
 SESSION_STATE(s_next_group);
 CreatureKilledListener s_listener = nullptr;
+SESSION_STATE(s_listener);
 
 // A FAUNA ACOMPANHA A TERRAFORMACAO (pedido do jogador), e toda fase tem variedade desde o inicio: o que
 // muda e' a proporcao. O Bruto em Congelado e' um encontro de FUGIR, nao de matar; o Alfa so' entra a
@@ -93,6 +95,11 @@ bool player_could_see(float x, float z, float height) {
     // 62 graus para cada lado: a borda da tela em 16:9, com folga.
     if (f > 0.01f && d > 4.0f && (dx*fx + dz*fz)/(d*f) < 0.47f) return false;
     return sight_clear(eye, to);
+}
+
+bool player_sees(const Creature& c) {
+    const float scale = enemy_archetype(c.type).scale;
+    return player_could_see(c.x, c.z, 0.3f*scale) || player_could_see(c.x, c.z, 0.9f*scale);
 }
 
 bool find_spawn_place(EnemyType type, float x, float z, float near_radius, float far_radius, bool hidden, float& out_x, float& out_z) {
@@ -249,6 +256,11 @@ void creatures_remove_group(int group) {
                            g_creature_nests.end());
 }
 
+void creatures_dismiss_mission() {
+    for (Creature& c : g_creatures)
+        if (c.mission && c.type != EnemyType::Guardian) send_away(c);
+}
+
 void creatures_set_wild_spawns(bool enabled) { s_wild = enabled; }
 void creatures_on_killed(CreatureKilledListener listener) { s_listener = listener; }
 
@@ -265,11 +277,14 @@ void creatures_explosion(float x, float y, float z, float radius, int damage) {
     fx_shake(0.9f, at);
     make_noise(x, z, 60.0f);
     for (size_t i = g_creatures.size(); i-- > 0;) {
-        const Creature& c = g_creatures[i];
+        Creature& c = g_creatures[i];
         const float d = std::max(0.0f, distance_to(c, x, z) - habits_of(c.type).radius);
         if (d > radius || c.gone) continue;
         const Vector3 way = Vector3Normalize({c.x - x, 0.3f, c.z - z});
-        wound(i, std::max(1, (int)std::lround((float)damage*(1.0f - 0.6f*d/radius))), {c.x, c.y + 0.4f*enemy_archetype(c.type).scale, c.z}, way, 7.0f, Part::Body, -1);
+        float dealt = (float)damage*(1.0f - 0.6f*d/radius);
+        bool weak = false;
+        if (c.type == EnemyType::Guardian) dealt = boss_damage(c, Part::Body, -1, dealt, weak);
+        wound(i, std::max(1, (int)std::lround(dealt)), {c.x, c.y + 0.4f*enemy_archetype(c.type).scale, c.z}, way, 7.0f, Part::Body, -1);
     }
     for (size_t i = 0; i < g_creature_nests.size(); ++i)
         if (std::hypot(g_creature_nests[i].x - x, g_creature_nests[i].z - z) < radius + kNestRadius)

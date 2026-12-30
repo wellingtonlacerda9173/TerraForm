@@ -27,6 +27,7 @@ namespace {
 
 constexpr float kReach = 3.2f;              // alcance da mao
 constexpr float kReleaseSeconds = 0.2f;     // soltar E zera o anel
+constexpr int kSpawnTries = 3;              // depois disso a criatura nasce num anel largo em volta
 constexpr float kChoiceSeconds = 0.8f, kSkipSeconds = 1.2f;
 
 float distance_to(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
@@ -99,11 +100,11 @@ int alive(EnemyType type) {
                               [&](const Creature& c) { return c.mission && c.type == type; });
 }
 
-bool good_ground(float x, float z, bool outside_base) {
+bool good_ground(float x, float z, bool any_height) {
     const int tx = world_to_tile(x), tz = world_to_tile(z);
     if (!g_world->in_bounds(tx, tz) || !walkable(*g_world, tx, tz) || g_world->get_ground(tx, tz) == Block::Ice) return false;
-    if (outside_base && std::hypot(x - g_base_x, z - g_base_y) < 42.0f) return false;
-    return std::fabs(terrain_surface_y(*g_world, x, z) - g_player.pos_y) < 14.0f;
+    if (std::hypot(x - g_base_x, z - g_base_y) < 42.0f) return false;
+    return any_height || std::fabs(terrain_surface_y(*g_world, x, z) - g_player.pos_y) < 14.0f;
 }
 
 // Direcao de onde vem a criatura `index`: a primeira do jogo fica entre o jogador e a base; a emboscada
@@ -114,24 +115,29 @@ float approach_angle(const Step& step, int index) {
     return step.site != Site::None ? to_base : to_base + kPi + ((float)(index % 3) - 1.0f) * 0.55f;
 }
 
-void spawn(const Step& step, EnemyType type, int index) {
+// Falso = nao achou lugar. Com o jogador no meio da base ou voando alto o leque de sempre nunca serve: depois
+// de algumas falhas vale qualquer lado e altura, fora da base e ainda dentro do que a criatura vem buscar.
+bool spawn(const Step& step, EnemyType type, int index, const CreatureReach& reach) {
+    const bool wide = g_run.misses >= kSpawnTries;
     const bool first_contact = step.kind == StepKind::Kill && step.site != Site::None;
     const float angle = approach_angle(step, index);
     const float near = step.kind == StepKind::Defend ? 27.0f : first_contact ? 26.0f : 20.0f;
-    for (int attempt = 0; attempt < 60; ++attempt) {
+    for (int attempt = 0; attempt < (wide ? 160 : 60); ++attempt) {
         const float spread = 0.15f + 0.05f * (float)attempt;      // abre o leque ate' achar chao firme
-        const float a = angle + (rng_next_f01() * 2.0f - 1.0f) * spread;
-        const float d = near + rng_next_f01() * 8.0f;
+        const float a = angle + (rng_next_f01() * 2.0f - 1.0f) * (wide ? kPi : spread);
+        const float d = wide ? 20.0f + rng_next_f01() * (40.0f + 0.4f * (float)attempt) : near + rng_next_f01() * 8.0f;
         const float x = g_player.pos.x + std::cos(a) * d, z = g_player.pos.y + std::sin(a) * d;
-        if (!good_ground(x, z, true) || !creatures_can_appear(type, x, z, attempt < 40)) continue;
+        if (!good_ground(x, z, wide) || !creatures_can_appear(type, x, z, attempt < (wide ? 110 : 40))) continue;
+        if (!reach.from(x, z) && !(wide && attempt >= 130)) continue;      // sem passagem ela ficaria presa
         Creature c = make_creature(type, x, z);
         c.yaw = std::atan2(g_player.pos.y - z, g_player.pos.x - x);
         c.mission = true;
         c.hunting = !first_contact;
         if (step.kind == StepKind::Boss) c.hp = c.max_hp = c.max_hp * 5 / 2;
         g_creatures.push_back(c);
-        return;
+        return true;
     }
+    return false;
 }
 
 bool reinforced_posts() { return choice_of(3) == 0; }
@@ -167,8 +173,13 @@ bool update_waves(const Step& step, float dt) {
     int index = 0;
     for (const Squad& squad : *wave_of(step, g_progress.wave)) {
         int missing = scaled(squad.count) - g_progress.killed[(size_t)squad.type] - alive(squad.type);
+        if (missing <= 0) {
+            index += alive(squad.type);
+            continue;
+        }
+        const CreatureReach reach(squad.type, g_player.pos.x, g_player.pos.y);
         for (; missing > 0; --missing) {
-            spawn(step, squad.type, index++);
+            g_run.misses = spawn(step, squad.type, index++, reach) ? 0 : g_run.misses + 1;
             if (g_run.spawned) {        // repoe quem sumiu longe ou no gelo, uma por vez
                 g_run.pause = 2.5f;
                 return false;
@@ -184,16 +195,31 @@ bool update_waves(const Step& step, float dt) {
 bool is_guardian(const Step& step) { return step.kind == StepKind::Boss && step.site == Site::Seeder; }
 
 // true = ele caiu.
-bool update_guardian(const Step& step) {
+bool update_guardian(const Step& step, float dt) {
     const BossStage stage = boss_state().stage;
     if (stage != BossStage::None) return stage == BossStage::Dead;
     // Sobe da areia diante da Sementeira, no primeiro lugar em que cabe.
     const SitePos door = site(step.site);
-    for (float out = 0.0f; out <= 40.0f; out += 4.0f)
-        for (int i = 0; i < 12; ++i) {
-            const float a = (float)i * kPi / 6.0f, x = door.x + out * std::cos(a), z = door.z + out * std::sin(a);
-            if (std::hypot(x - g_player.pos.x, z - g_player.pos.y) > 14.0f && boss_spawn(x, z)) return false;
+    // Se nao couber em nenhum, o menos apertado: a etapa nunca fica sem chefe.
+    g_run.pause -= dt;
+    if (g_run.pause > 0.0f) return false;
+    g_run.pause = 2.0f;                       // a busca e' pesada: nao se repete a cada quadro
+    int least = 1000;
+    float best_x = 0.0f, best_z = 0.0f;
+    for (float out = 0.0f; out <= 88.0f; out += 4.0f) {
+        const int ways = out <= 40.0f ? 12 : 24;
+        for (int i = 0; i < ways; ++i) {
+            const float a = (float)i * 2.0f * kPi / (float)ways, x = door.x + out * std::cos(a), z = door.z + out * std::sin(a);
+            if (std::hypot(x - g_player.pos.x, z - g_player.pos.y) <= 14.0f) continue;
+            const int crowded = boss_crowding(x, z);
+            if (crowded == 0 && boss_spawn(x, z)) return false;
+            if (crowded < 0 || crowded >= least) continue;
+            least = crowded;
+            best_x = x;
+            best_z = z;
         }
+    }
+    if (least < 1000) boss_spawn(best_x, best_z, true);
     return false;
 }
 
@@ -312,6 +338,7 @@ void step_entered(const Step& step) {
     g_run.hold_site = Site::None;
     g_run.option = -1;
     g_run.spawned = false;
+    g_run.misses = 0;
     g_run.object_life = 1.0f;
     g_run.prompt.reset();
     g_run.pause = step.kind == StepKind::Defend ? 5.0f : step.kind == StepKind::Kill && step.site == Site::None ? 0.8f : 0.0f;
@@ -334,7 +361,8 @@ void step_entered(const Step& step) {
 }
 
 void step_left(const Step& step) {
-    (void)step;
+    // Quem sobrou nao persegue o jogador pela etapa seguinte, nem segura o ponto de controle.
+    if (is_fight(step.kind)) creatures_dismiss_mission();
     clear_panels();
     g_run.prompt.reset();
 }
@@ -404,7 +432,7 @@ bool update_step(const Step& step, float dt) {
         case StepKind::Kill:
         case StepKind::Defend:
         case StepKind::Boss: {
-            if (is_guardian(step)) return update_guardian(step);     // ele mesmo cuida da barra
+            if (is_guardian(step)) return update_guardian(step, dt);     // ele mesmo cuida da barra
             const bool won = update_waves(step, dt);
             show_fight(step);
             return won;

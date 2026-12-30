@@ -17,6 +17,8 @@
 #include "terrain/cpu_clock.h"
 #include "terrain_surface.h"
 #include "ui/hud.h"
+#include "ui/hud_interno.h"
+#include "weather.h"
 #include "win32_platform.h"
 #include "world.h"
 #include "world_slots.h"
@@ -389,6 +391,33 @@ TEST(bichos, percebem_por_visao_e_som_e_perdem_o_rastro) {
     CHECK(!g_creatures[0].mind.sees);
 }
 
+TEST(bichos, na_tempestade_enxergam_menos) {
+    using Mood = Mind::Mood;
+    for (const bool storm : {false, true}) {
+        CASE((storm ? "na tempestade" : "em dia limpo"));
+        plain();
+        if (storm) {
+            weather_request(Weather::DustStorm, 600.0f);
+            for (int i = 0; i < 45*30; ++i) weather_update(1.0f/30.0f);
+            REQUIRE(weather_now().storm > 0.99f);
+        }
+        Creature& watcher = add(EnemyType::Alpha, kMid + 16.0f, kMid, false);
+        watcher.yaw = PI;
+        watcher.wander_timer = 100.0f;
+        bool saw = false;
+        for (int i = 0; i < 60*3; ++i) {
+            tick();
+            saw = saw || g_creatures[0].mind.sees;
+        }
+        CHECK_EQ(saw, !storm);
+        CHECK_EQ(g_creatures[0].mind.mood == Mood::Hunt, !storm);
+        // De perto, ve com qualquer tempo.
+        put_player(g_creatures[0].x + 6.0f*std::cos(g_creatures[0].yaw), g_creatures[0].z + 6.0f*std::sin(g_creatures[0].yaw));
+        for (int i = 0; i < 60*2; ++i) { g_player.hp = 100; tick(); }
+        CHECK(g_creatures[0].mind.mood == Mood::Hunt);
+    }
+}
+
 // ============================================================================ luta
 
 // O aviso (som e pose) comeca, e o dano so' chega depois do tempo da tabela.
@@ -529,7 +558,98 @@ TEST(bichos, rastejador_ferido_recua_e_o_enxame_reveza) {
     CHECK(fled);
 }
 
+// Dois corpos encavalados se afastam no mesmo tempo, seja qual for a taxa de quadros.
+TEST(bichos, afastamento_nao_depende_da_taxa_de_quadros) {
+    float apart[2];
+    for (int k = 0; k < 2; ++k) {
+        plain();
+        put_player(kFar, kFar);
+        for (const float x : {0.0f, 0.3f}) {
+            Creature& c = add(EnemyType::Brute, kMid + x, kMid, false);
+            c.group = 1;
+            c.wander_timer = 100.0f;
+        }
+        const int fps = k == 0 ? 30 : 120;
+        for (int i = 0; i < fps/10; ++i) update_creatures(1.0f/(float)fps);
+        apart[k] = std::hypot(g_creatures[1].x - g_creatures[0].x, g_creatures[1].z - g_creatures[0].z);
+    }
+    CHECK_GE(apart[0], 0.6f);
+    CHECK_NEAR(apart[0], apart[1], 0.03f);
+}
+
 // ============================================================================ campanha
+
+namespace {
+
+// Um poco sem saida em volta de (kMid, kMid), com uma criatura da missao dentro e o jogador fora, longe.
+void trap_one(EnemyType type) {
+    plain();
+    for (int z = kMid - 12; z <= kMid + 12; ++z)
+        for (int x = kMid - 12; x <= kMid + 12; ++x)
+            if (std::max(std::abs(x - kMid), std::abs(z - kMid)) > 8) g_world->set_height(x, z, kFloor + 40);
+    put_player(kMid + 34.0f, kMid);
+    g_camera.position = {(float)kMid + 40.0f, g_player.pos_y + 3.0f, (float)kMid};
+    g_camera.target = {(float)kMid + 34.0f, g_player.pos_y + 1.5f, (float)kMid};
+    add(type, kMid, kMid).mission = true;
+}
+
+}  // namespace
+
+TEST(bichos, da_missao_e_sem_passagem_sai_sem_contar_como_abate) {
+    for (int t = 0; t < kEnemyTypeCount; ++t) {
+        CASE(name_of((EnemyType)t));
+        trap_one((EnemyType)t);
+        const uint32_t id = g_creatures[0].id;
+        const int kills = creature_kills();
+        auto there = [&] { return std::any_of(g_creatures.begin(), g_creatures.end(), [&](const Creature& c) { return c.id == id; }); };
+        float seconds = 0.0f;
+        while (there() && seconds < 60.0f) {
+            g_player.hp = 100;
+            tick();
+            seconds += kDt;
+        }
+        CHECK_GE(seconds, 19.0f);
+        CHECK_LE(seconds, 45.0f);
+        CHECK_EQ(creature_kills(), kills);
+    }
+    // Com o jogador olhando para dentro do poco ela nao some; quando ele vira, sim.
+    trap_one(EnemyType::Brute);
+    g_camera.position = {(float)kMid - 30.0f, g_player.pos_y + 120.0f, (float)kMid};
+    g_camera.target = {(float)kMid, g_player.pos_y, (float)kMid};
+    for (int i = 0; i < 60*40; ++i) {
+        g_player.hp = 100;
+        tick();
+        REQUIRE(!g_creatures.empty());
+    }
+    g_camera.position = {(float)kMid + 40.0f, g_player.pos_y + 3.0f, (float)kMid};
+    g_camera.target = {(float)kMid + 60.0f, g_player.pos_y + 1.5f, (float)kMid};
+    for (int i = 0; i < 60*3; ++i) tick();
+    CHECK(g_creatures.empty());
+}
+
+// O Bruto leva mais de 20 s entre dois muros de passagens opostas: esta' avancando, nao se tira.
+TEST(bichos, da_missao_dando_a_volta_longa_continua) {
+    plain();
+    for (int z = 0; z < kSize; ++z)
+        for (int x = 0; x < 3; ++x) {
+            if (z < kMid + 9 || z > kMid + 15) g_world->set_height(kMid - 1 + x, z, kFloor + 24);
+            if (z > kMid - 9 || z < kMid - 15) g_world->set_height(kMid + 9 + x, z, kFloor + 24);
+        }
+    put_player(kMid + 18.0f, kMid + 6.0f);
+    add(EnemyType::Brute, kMid - 8.0f, kMid - 4.0f).mission = true;
+    const uint32_t id = g_creatures[0].id;
+    bool crossed = false;
+    int frames = 0;
+    for (; frames < 60*90 && !crossed; ++frames) {
+        g_player.hp = 100;
+        tick();
+        REQUIRE(!g_creatures.empty());
+        CHECK_EQ(g_creatures[0].id, id);
+        crossed = g_creatures[0].x > kMid + 12.0f;
+    }
+    CHECK(crossed);
+    CHECK_GE(frames, 60*20);
+}
 
 namespace {
 std::vector<CreatureKilled> s_killed;
@@ -703,6 +823,90 @@ TEST(bichos, guardiao_percorre_as_tres_fases_e_cai_com_a_mk2_em_2_a_5_minutos) {
     CHECK_GE(attacks[(int)Act::Stomp], 3);
     CHECK_GE(attacks[(int)Act::Beam], 1);
     CHECK_GE(attacks[(int)Act::Rush], 1);
+}
+
+namespace {
+Creature* the_guardian() {
+    for (Creature& c : g_creatures) if (c.type == EnemyType::Guardian) return &c;
+    return nullptr;
+}
+
+void run_fight_until(BossStage stage) {
+    for (int i = 0; i < 60*20 && boss_state().stage != stage; ++i) {
+        g_player.hp = 100;
+        tick();
+    }
+    REQUIRE(boss_state().stage == stage);
+}
+}  // namespace
+
+TEST(bichos, guardiao_de_longe_quase_nao_se_fere_e_o_jogador_e_avisado) {
+    plain();
+    g_inventory[(int)Block::LaserPistol] = 3;
+    put_player(kMid - 16.0f, kMid);
+    REQUIRE(boss_spawn(kMid, kMid));
+    if (!the_guardian()->body.rig()->ready) SKIP("sem os modelos das criaturas");
+    run_fight_until(BossStage::Fighting);
+    auto shoot = [](int shots) {
+        const int before = the_guardian()->hp;
+        for (int i = 0; i < shots; ++i) {
+            cool_down();
+            const Creature& c = *the_guardian();
+            const Vector3 to = c.body.at(c.body.rig()->hit).position;
+            fire_at({to.x - 14.0f, to.y + 1.0f, to.z}, to);
+        }
+        return before - the_guardian()->hp;
+    };
+    const int close = shoot(8);
+    CHECK_GE(close, 8*10);
+    ui::hud_reiniciar();
+    put_player(kMid - 46.0f, kMid);
+    const int far = shoot(8);
+    CHECK_LE(far, 8);
+    REQUIRE(ui::g_hud.avisos.atual() != nullptr);
+    CHECK(ui::g_hud.avisos.atual()->texto.find("Longe demais") != std::string::npos);
+}
+
+TEST(bichos, explosao_no_guardiao_passa_pelas_regras_dele) {
+    plain();
+    put_player(kMid - 16.0f, kMid);
+    REQUIRE(boss_spawn(kMid, kMid));
+    for (int i = 0; i < 10; ++i) tick();
+    const int whole = the_guardian()->hp;
+    creatures_explosion(kMid, the_guardian()->y, kMid, 6.0f, 500);
+    CHECK_EQ(the_guardian()->hp, whole - 1);            // ainda subindo da areia: intocavel
+    run_fight_until(BossStage::Fighting);
+    const int before = the_guardian()->hp;
+    creatures_explosion(the_guardian()->x, the_guardian()->y, the_guardian()->z, 6.0f, 500);
+    CHECK_EQ(before - the_guardian()->hp, 500 - enemy_archetype(EnemyType::Guardian).defense);
+}
+
+TEST(bichos, sem_o_guardiao_os_rastejadores_fogem_de_vez) {
+    plain();
+    put_player(kMid - 16.0f, kMid);
+    REQUIRE(boss_spawn(kMid, kMid));
+    run_fight_until(BossStage::Fighting);
+    the_guardian()->hp = the_guardian()->max_hp/2;
+    auto crawlers = [] { return std::count_if(g_creatures.begin(), g_creatures.end(), [](const Creature& c) { return c.type == EnemyType::Crawler; }); };
+    for (int i = 0; i < 60*20 && crawlers() == 0; ++i) {
+        g_player.hp = 100;
+        tick();
+    }
+    REQUIRE(crawlers() > 0);
+    for (size_t i = 0; i < g_creatures.size(); ++i)
+        if (g_creatures[i].type == EnemyType::Guardian) { wound(i, 99999, {}, {1.0f, 0.0f, 0.0f}, 0.0f, Part::Core, -1); break; }
+    REQUIRE(!the_guardian());
+    int fighting = 0;
+    for (int i = 0; i < 60*15; ++i) {
+        g_player.hp = 100;
+        tick();
+        for (const Creature& c : g_creatures) fighting += c.state == Creature::State::Chasing || c.attack.act != Act::None;
+        if (i > 60*8) for (const Creature& c : g_creatures) CHECK_GE(distance_to(c, g_player.pos.x, g_player.pos.y), 15.0f);
+    }
+    CHECK_EQ(fighting, 0);
+    put_player(kFar, kFar);
+    tick();
+    CHECK(g_creatures.empty());
 }
 
 // Salvar no meio da luta: ao carregar, a etapa recomeca inteira, sem barra nem criatura perdida.

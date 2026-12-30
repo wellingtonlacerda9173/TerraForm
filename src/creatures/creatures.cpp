@@ -14,10 +14,13 @@ namespace creatures {
 namespace {
 
 uint32_t s_next_id = 1;
+SESSION_STATE(g_creatures);
 SESSION_STATE(s_next_id);
 
 // Dois corpos no mesmo lugar se afastam, o leve mais que o pesado; e ninguem fica dentro do jogador.
-void keep_apart() {
+void keep_apart(float dt) {
+    // A 60 quadros por segundo, 0,3 e 0,4 da sobreposicao por quadro.
+    const float ease = 1.0f - std::exp(-21.4f*dt), ease_player = 1.0f - std::exp(-30.65f*dt);
     auto nudge = [](Creature& c, float dx, float dz) {
         if (c.hop > 0.0f || !place_free(c.type, c.x + dx, c.z + dz)) return;
         c.x += dx;
@@ -31,11 +34,11 @@ void keep_apart() {
             const float rb = habits_of(b.type).radius, dx = b.x - a.x, dz = b.z - a.z, d = std::hypot(dx, dz), overlap = 0.9f*(ra + rb) - d;
             if (overlap <= 0.0f) continue;
             const float ux = d > 0.01f ? dx/d : 1.0f, uz = d > 0.01f ? dz/d : 0.0f, share = rb*rb/(ra*ra + rb*rb);
-            nudge(a, -0.3f*overlap*share*ux, -0.3f*overlap*share*uz);
-            nudge(b, 0.3f*overlap*(1.0f - share)*ux, 0.3f*overlap*(1.0f - share)*uz);
+            nudge(a, -ease*overlap*share*ux, -ease*overlap*share*uz);
+            nudge(b, ease*overlap*(1.0f - share)*ux, ease*overlap*(1.0f - share)*uz);
         }
         const float dx = a.x - g_player.pos.x, dz = a.z - g_player.pos.y, d = std::hypot(dx, dz), overlap = 0.8f*ra + 0.35f - d;
-        if (overlap > 0.0f && d > 0.01f && std::fabs(g_player.pos_y - a.y) < 1.5f) nudge(a, 0.4f*overlap*dx/d, 0.4f*overlap*dz/d);
+        if (overlap > 0.0f && d > 0.01f && std::fabs(g_player.pos_y - a.y) < 1.5f) nudge(a, ease_player*overlap*dx/d, ease_player*overlap*dz/d);
     }
 }
 
@@ -47,6 +50,12 @@ bool vanished(Creature& c, float dt) {
     if (c.type == EnemyType::Guardian) return false;
     // Longe demais, some: a fauna renasce sozinha e a etapa da campanha repoe a que faltar.
     if (c.group == 0 && distance_to(c, g_player.pos.x, g_player.pos.y) > kDespawnDist) return true;
+    if (c.mind.leaving) {
+        const float away = distance_to(c, g_player.pos.x, g_player.pos.y);
+        if (away > kDespawnDist || ((away > 40.0f || c.mind.mood_time > 30.0f) && !player_sees(c))) return true;
+    }
+    // Sem passagem ate' o jogador ela seguraria a etapa para sempre; a onda repoe outra.
+    if (c.mission && watch_trapped(c, dt)) return true;
     // O chao mudou debaixo dela (degelo, lava que escorreu): tenta sair; se nao der, some.
     c.mind.hazard = tile_open(c.type, tx, tz) ? 0.0f : c.mind.hazard + dt;
     return c.mind.hazard > 4.0f;
@@ -75,7 +84,7 @@ void update_creatures(float dt) {
     combat_update(dt);
     fx_update(dt);
     if (!g_world || dt <= 0.0f) return;
-    g_creatures.reserve(64);                    // quem chama reforco no meio do laco nao move a lista
+    g_creatures.reserve(64);
     nav_begin_frame();
     wild_spawns_update(dt);
     brain_begin_frame(dt);
@@ -84,7 +93,7 @@ void update_creatures(float dt) {
             g_creatures.erase(g_creatures.begin() + (long)i);
             continue;
         }
-        Creature& c = g_creatures[i];
+        Creature& c = g_creatures[i];           // think() pode chamar reforco e mover a lista: nao usar depois dele
         c.flinch = std::max(0.0f, c.flinch - dt);
         c.hp_bar_timer = std::max(0.0f, c.hp_bar_timer - dt);
         c.melee_wait = std::max(0.0f, c.melee_wait - dt);
@@ -94,7 +103,7 @@ void update_creatures(float dt) {
         else think(c, dt);
         ++i;
     }
-    keep_apart();
+    keep_apart(dt);
     for (Creature& c : g_creatures) {
         settle_height(c, dt);
         feed_body(c, dt);
