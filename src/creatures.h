@@ -126,6 +126,7 @@ struct Mind {
     float pause = 0.0f;                     // sem passagem: espera um pouco antes de tentar de novo
     bool line_open = true;
     float hazard = 0.0f;                    // segundos em lava ou agua funda
+    float angry = 0.0f;                     // segundos em que o jogador vale mais que o objeto da missao
     bool leaving = false;                   // vai embora de vez: nao luta mais e some longe da vista
     float trapped = 0.0f, trap_x = 0.0f, trap_z = 0.0f;     // segundos cacando sem ver o jogador, e desde onde
 };
@@ -142,6 +143,7 @@ struct Attack {
     float from_x = 0.0f, from_z = 0.0f;
     bool landed = false;                    // ja' acertou nesta vez
     int side = 0;
+    bool at_object = false;                 // no objeto da missao, nao no jogador
 };
 
 }  // namespace creatures
@@ -248,6 +250,12 @@ private:
     int m_left, m_top, m_count = 0;
     std::vector<uint8_t> m_reached;
 };
+
+// Objeto que a campanha manda atacar: Rastejadores e Brutos da missao vao nele em vez do jogador, a menos que
+// ele chegue perto ou atire neles. `hit` recebe o dano de cada golpe.
+struct CreatureTarget { float x = 0.0f, z = 0.0f, radius = 0.0f; void (*hit)(int damage) = nullptr; };
+void creatures_set_target(const CreatureTarget& target);
+void creatures_clear_target();
 
 struct CreatureKilled { EnemyType type; int group; bool mission; bool nest; float x, y, z; };
 using CreatureKilledListener = void (*)(const CreatureKilled&);

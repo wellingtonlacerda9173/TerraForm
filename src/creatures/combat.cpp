@@ -86,6 +86,15 @@ Vector3 player_chest() { return {g_player.pos.x, g_player.pos_y + 0.95f, g_playe
 
 void strike(Creature& c, bool entered) {
     const EnemyArchetype& a = enemy_archetype(c.type);
+    if (c.attack.at_object) {
+        if (!entered || !mission_target().hit) return;
+        c.attack.landed = true;
+        const Vector3 at{c.x + 0.7f*(c.attack.aim_x - c.x), c.y + 0.5f*a.scale, c.z + 0.7f*(c.attack.aim_z - c.z)};
+        fx_sparks(at, {-c.attack.dir_x, 0.5f, -c.attack.dir_z}, 7, 3.0f, {1.0f, 0.78f, 0.45f});
+        sound_at(play_creature_hit_armored_sound, 1.2f*a.sound_pitch, c.x, c.z);
+        mission_target().hit(a.contact_damage);
+        return;
+    }
     const Habits& habits = habits_of(c.type);
     if (!entered || !player_in_reach(c, habits.reach, habits.cone)) return;
     c.attack.landed = true;
@@ -250,7 +259,8 @@ bool advance_attack(Creature& c, float dt) {
         const EnemyArchetype& a = enemy_archetype(c.type);
         const float lock = attack.act == Act::Strike ? 0.0f : (attack.act == Act::Rush ? 0.62f : 1.0f);
         if (attack.time < lock*attack.wind) {
-            const float dx = g_player.pos.x - c.x, dz = g_player.pos.y - c.z, d = std::max(std::hypot(dx, dz), 0.05f);
+            const float to_x = attack.at_object ? mission_target().x : g_player.pos.x, to_z = attack.at_object ? mission_target().z : g_player.pos.y;
+            const float dx = to_x - c.x, dz = to_z - c.z, d = std::max(std::hypot(dx, dz), 0.05f);
             attack.dir_x = dx/d;
             attack.dir_z = dz/d;
             const float reach = c.type == EnemyType::Crawler ? std::min(d, 4.2f) : d;
@@ -387,6 +397,7 @@ bool wound(size_t index, int damage, Vector3 at, Vector3 way, float push, Part p
     c.hp -= damage;
     c.perda = damage;
     c.flinch = kFlinchSeconds;
+    c.mind.angry = 4.0f;
     c.flinch_weak = weak;
     if (c.type != EnemyType::Guardian) c.hp_bar_timer = kHpBarSeconds;     // ele usa a barra de chefe
     if (g_damage_numbers.size() >= kMaxDamageNumbers) g_damage_numbers.erase(g_damage_numbers.begin());
