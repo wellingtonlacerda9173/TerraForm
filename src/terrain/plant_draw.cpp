@@ -22,7 +22,7 @@ struct Quality { float carpet, reach, detail; };
 constexpr Quality kQuality[] = {{0.40f, 0.65f, 0.70f}, {0.75f, 1.0f, 1.0f}, {1.0f, 1.25f, 1.25f}};
 
 // Folga da lista guardada: quanto a câmera pode andar (m) e girar (rad) antes de escolher tudo de novo.
-constexpr float kSlackMove = 1.0f, kSlackTurn = 0.07f;
+constexpr float kSlackMove = 0.7f, kSlackTurn = 0.05f;
 
 constexpr float kSproutSeconds = 14.0f;         // o arbusto que surge em jogo cresce à vista
 
@@ -226,7 +226,7 @@ void PlantDraw::collect_carpet(const Block& block, int index, const Scene& scene
         const float half = 0.5f*(float)kCellTiles;
         const float dx = std::max(std::fabs(cx - scene.eye.x) - half, 0.0f), dz = std::max(std::fabs(cz - scene.eye.z) - half, 0.0f);
         const float dy = std::max({height.x - scene.eye.y, scene.eye.y - height.y, 0.0f});
-        const float nearest = std::max(std::sqrt(dx*dx + dy*dy + dz*dz) - kSlackMove, 0.0f), reach = reach_of(kind, scene);
+        const float away = std::sqrt(dx*dx + dy*dy + dz*dz), nearest = std::max(away - kSlackMove, 0.0f), reach = reach_of(kind, scene);
         if (nearest >= reach) continue;
         const float rise = 0.5f*(height.y - height.x) + kind.height;
         if (!visible({cx, 0.5f*(height.x + height.y) + 0.5f*kind.height, cz}, std::sqrt(2.0f*half*half + rise*rise) + kind.radius, nearest + 2.0f*half)) continue;
@@ -234,7 +234,7 @@ void PlantDraw::collect_carpet(const Block& block, int index, const Scene& scene
         uint32_t count = run.count;
         while (count > 0 && reach_at(reach, spots[count - 1].rank) <= nearest) --count;
         count = std::min(count, (uint32_t)std::ceil((float)run.count*quality.carpet));
-        const int lod = nearest < kind.near_lod*quality.detail ? 0 : nearest < kind.far_lod*quality.detail ? 1 : 2;
+        const int lod = away < kind.near_lod*quality.detail ? 0 : away < kind.far_lod*quality.detail ? 1 : 2;
         m_buckets[plant][lod].insert(m_buckets[plant][lod].end(), spots, spots + count);
     }
 }

@@ -231,30 +231,31 @@ void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& r
     result.measured_frames = steady.frames;
 }
 
-// Quanto a vegetacao custa: com e sem ela, intercalado, na mesma cena. De cada lado vale a rodada mais rapida:
-// outro programa usando a placa so' atrasa, nunca adianta.
+// Quanto a vegetacao custa: com e sem ela, intercalado, na mesma cena. Outro programa usando a placa atrasa o
+// quadro, nunca adianta: na GPU vale o quadro mais rapido de cada lado. Na CPU vale a rodada mais rapida, pela media
+// dos quadros dela, porque a escolha das plantas so' e' refeita em alguns.
 void measure_plants(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
-    constexpr int kPairs = 12, kSettle = 4, kFrames = 8;
+    constexpr int kPairs = 14, kSettle = 4, kFrames = 8;
     result.plants.triangles = terrain::stats().plant_triangles;
     if (!result.plants.triangles) return;
     const auto no_deadline = Clock::now() + std::chrono::minutes(5);
     std::vector<double> gpu[2], cpu[2];
     for (int pair = 0; pair < kPairs; ++pair) {
-        double side_gpu[2], side_cpu[2];
         for (const int shown : {pair % 2, 1 - pair % 2}) {
             terrain::show_plants(shown == 1);
             time_frames(scene, options, kSettle, no_deadline);
             gfx::take_timings();
-            side_cpu[shown] = time_frames(scene, options, kFrames, no_deadline).cpu.mean;
-            const gfx::Timings timings = gfx::take_timings();
-            side_gpu[shown] = timings.scene_gpu + timings.shadow_gpu;
-        }
-        for (const int shown : {0, 1}) {
-            gpu[shown].push_back(side_gpu[shown]);
-            cpu[shown].push_back(side_cpu[shown]);
+            double sum = 0.0;
+            for (int frame = 0; frame < kFrames; ++frame) {
+                sum += time_frames(scene, options, 1, no_deadline).cpu.mean;
+                const gfx::Timings timings = gfx::take_timings();
+                if (timings.scene_gpu > 0.0 && timings.shadow_gpu > 0.0) gpu[shown].push_back(timings.scene_gpu + timings.shadow_gpu);
+            }
+            cpu[shown].push_back(sum/kFrames);
         }
     }
     terrain::show_plants(true);
+    if (gpu[0].empty() || gpu[1].empty()) return;
     result.plants.gpu_without = summarize(gpu[0]).min;
     result.plants.gpu_with = summarize(gpu[1]).min;
     result.plants.cpu_without = summarize(cpu[0]).min;
