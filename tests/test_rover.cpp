@@ -1,5 +1,6 @@
 // O rover: parado, na rampa, com o motorista automatico da base ate' a Aurora, no save e no custo por quadro.
 
+#include "motorista_rover.h"
 #include "test_framework.h"
 
 #include "campaign/campaign.h"
@@ -31,7 +32,6 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
-#include <queue>
 #include <vector>
 
 extern int g_base_x, g_base_y;
@@ -96,127 +96,6 @@ bool announced(const std::string& part) {
 
 float up_y() { return physics::rotate(rover::state().pose.rotation, {0.0f, 1.0f, 0.0f}).y; }
 
-// ---- motorista automatico ----
-
-// Caminho por colunas em que o rover inteiro passa, do lugar dele ate' perto do alvo.
-std::vector<Vec2> plan(Vec2 from, Vec2 to) {
-    const World& w = *g_world;
-    constexpr int kMargin = 260;
-    const int x0 = std::max(4, (int)std::min(from.x, to.x) - kMargin), x1 = std::min(w.w - 5, (int)std::max(from.x, to.x) + kMargin);
-    const int z0 = std::max(4, (int)std::min(from.y, to.y) - kMargin), z1 = std::min(w.h - 5, (int)std::max(from.y, to.y) + kMargin);
-    const int nx = x1 - x0 + 1, nz = z1 - z0 + 1;
-    std::vector<float> height((size_t)nx * nz);
-    std::vector<uint8_t> blocked((size_t)nx * nz, 0);
-    for (int z = 0; z < nz; ++z)
-        for (int x = 0; x < nx; ++x) {
-            height[(size_t)z * nx + x] = terrain_grid_y(w, 2 * (x0 + x), 2 * (z0 + z));
-            float level = 0.0f;
-            const int tx = x0 + x, tz = z0 + z;
-            if (get_block_height(object_block_at(w, tx, tz)) + (float)w.stack_height_at(tx, tz) > 0.0f || w.get_ground(tx, tz) == Block::Lava ||
-                terrain_water_level(w, (float)tx, (float)tz, level)) blocked[(size_t)z * nx + x] = 1;
-        }
-    // Custo de estar em cada coluna: longe de obstaculo e no plano sai barato.
-    std::vector<float> cost((size_t)nx * nz, -1.0f);
-    constexpr int kReach = 3;
-    for (int z = kReach; z < nz - kReach; ++z)
-        for (int x = kReach; x < nx - kReach; ++x) {
-            float worst = 0.0f;
-            bool shut = false;
-            for (int dz = -kReach; dz <= kReach && !shut; ++dz)
-                for (int dx = -kReach; dx <= kReach && !shut; ++dx) {
-                    const size_t i = (size_t)(z + dz) * nx + (x + dx);
-                    const float away = std::hypot((float)dx, (float)dz);
-                    if (blocked[i] && away < 2.6f) shut = true;
-                    if (away > 0.5f && away < 2.6f) worst = std::max(worst, std::fabs(height[i] - height[(size_t)z * nx + x]) / away);
-                }
-            if (!shut && worst < 0.55f) cost[(size_t)z * nx + x] = 1.0f + 14.0f * worst * worst;
-        }
-    const auto index = [&](Vec2 p) { return (size_t)((int)std::lround(p.y) - z0) * nx + ((int)std::lround(p.x) - x0); };
-    std::vector<float> best((size_t)nx * nz, 1e30f);
-    std::vector<int> parent((size_t)nx * nz, -1);
-    std::priority_queue<std::pair<float, int>, std::vector<std::pair<float, int>>, std::greater<>> open;
-    const size_t start = index(from);
-    best[start] = 0.0f;
-    open.push({0.0f, (int)start});
-    int goal = -1;
-    while (!open.empty()) {
-        const auto [so_far, at] = open.top();
-        open.pop();
-        if (so_far > best[(size_t)at]) continue;
-        const int x = at % nx, z = at / nx;
-        if (std::hypot((float)(x + x0) - to.x, (float)(z + z0) - to.y) < 16.0f) {
-            goal = at;
-            break;
-        }
-        for (int dz = -1; dz <= 1; ++dz)
-            for (int dx = -1; dx <= 1; ++dx) {
-                if ((!dx && !dz) || x + dx < 0 || z + dz < 0 || x + dx >= nx || z + dz >= nz) continue;
-                const size_t next = (size_t)(z + dz) * nx + (x + dx);
-                if (cost[next] < 0.0f) continue;
-                const float total = so_far + cost[next] * std::hypot((float)dx, (float)dz);
-                if (total >= best[next]) continue;
-                best[next] = total;
-                parent[next] = at;
-                open.push({total, (int)next});
-            }
-    }
-    std::vector<Vec2> path;
-    for (int at = goal; at >= 0; at = parent[(size_t)at]) path.push_back({(float)(at % nx + x0), (float)(at / nx + z0)});
-    std::reverse(path.begin(), path.end());
-    return path;
-}
-
-struct Trip { float seconds = 0.0f, top_speed = 0.0f, lowest_up = 1.0f, deepest = 0.0f, length = 0.0f, hull = 100.0f; int backed_up = 0; bool arrived = false; };
-
-// W, A, S e D como um jogador: mira uns metros a frente no caminho e alivia na curva.
-Trip follow(const std::vector<Vec2>& path, float limit) {
-    Trip trip;
-    for (size_t i = 1; i < path.size(); ++i) trip.length += vec2_length(vec2_sub(path[i], path[i - 1]));
-    size_t at = 0;
-    float stuck = 0.0f, backing = 0.0f;
-    while (trip.seconds < limit) {
-        const Vec3 p = rover::state().pose.position;
-        const Vec2 here{p.x, p.z};
-        for (size_t i = at; i < std::min(path.size(), at + 25); ++i)
-            if (vec2_length(vec2_sub(path[i], here)) < vec2_length(vec2_sub(path[at], here))) at = i;
-        if (at + 3 >= path.size()) {
-            trip.arrived = true;
-            break;
-        }
-        const float speed = rover::speed();
-        const auto bend_to = [&](float ahead) {
-            size_t i = at;
-            for (float run = 0.0f; i + 1 < path.size() && run < ahead; ++i) run += vec2_length(vec2_sub(path[i + 1], path[i]));
-            const Vec2 way = vec2_sub(path[i], here);
-            return std::remainder(std::atan2(way.x, way.y) * 180.0f / kPi - rover::heading(), 360.0f);     // > 0: esquerda
-        };
-        const float bend = bend_to(4.0f + 0.5f * std::fabs(speed)), later = bend_to(16.0f);
-        const float want = std::fabs(bend) > 50.0f ? 2.0f : std::max(std::fabs(bend), std::fabs(later)) > 22.0f ? 4.5f : 9.0f;
-        backing = std::max(0.0f, backing - kDt);
-        const bool back = backing > 0.0f;
-        simulate_key(KEY_W, !back && speed < want);
-        simulate_key(KEY_S, back || speed > want + 1.5f);
-        simulate_key(KEY_A, back ? bend < -4.0f : bend > 4.0f);
-        simulate_key(KEY_D, back ? bend > 4.0f : bend < -4.0f);
-        g_player.hp = 100;
-        frame();
-        trip.seconds += kDt;
-        trip.top_speed = std::max(trip.top_speed, speed);
-        trip.lowest_up = std::min(trip.lowest_up, up_y());
-        const Vec3 now = rover::state().pose.position;
-        trip.deepest = std::max(trip.deepest, terrain_surface_y(*g_world, now.x, now.z) - (now.y - 0.30f));    // 0.30: barriga
-        stuck = !back && std::fabs(speed) < 0.3f ? stuck + kDt : 0.0f;
-        if (stuck > 2.0f) {
-            stuck = 0.0f;
-            backing = 1.8f;
-            ++trip.backed_up;
-        }
-    }
-    release();
-    trip.hull = rover::state().hull;
-    return trip;
-}
-
 void drive_to_aurora(unsigned seed) {
     {
         const World planet(kWorldWidth, kWorldHeight, seed);
@@ -234,9 +113,9 @@ void drive_to_aurora(unsigned seed) {
     const campaign::SitePos aurora = campaign::site(campaign::Site::Aurora);
     REQUIRE(aurora.valid());
     const Vec3 at = rover::state().pose.position;
-    const std::vector<Vec2> path = plan({at.x, at.z}, {(float)aurora.x, (float)aurora.z});
+    const std::vector<Vec2> path = motorista::plan({at.x, at.z}, {(float)aurora.x, (float)aurora.z});
     REQUIRE(path.size() > 20);
-    const Trip trip = follow(path, 420.0f);
+    const motorista::Trip trip = motorista::follow(path, 420.0f, [] { frame(); return true; });
     std::printf("      semente %u: %.0f m em %.0f s, maxima %.0f km/h, prumo minimo %.2f, res %d, casco %.0f, bateria %.1f\n", seed, trip.length,
                 trip.seconds, 3.6f * trip.top_speed, trip.lowest_up, trip.backed_up, trip.hull, rover::state().battery);
     CHECK(trip.arrived);
@@ -878,6 +757,226 @@ TEST(rover, obra_que_termina_em_cima_dele_o_poe_de_lado) {
     CHECK_GE(up_y(), 0.95f);
     CHECK_LE(fastest, 1.5f);
     CHECK_NEAR(rover::state().hull, hull, 0.01f);
+}
+
+// ---- objetos da campanha ----
+
+namespace {
+
+using campaign::Site;
+
+// Planicie com a historia nesta missao e um lugar so', onde o teste quiser.
+void start_story_at(int mission, Site where, int x, int z) {
+    start_plain();
+    campaign::start_new_game();
+    campaign::jump_to(mission, 0);
+    campaign::g_progress.sites[(size_t)where] = {(int16_t)x, (int16_t)z};
+}
+
+// Da lataria ao objeto mais perto; negativo = dentro dele.
+float gap_to_objects() {
+    float gap = 1e9f;
+    for (const campaign::Obstacle& o : campaign::obstacles()) gap = std::min(gap, off_hull({o.x, o.z}) - o.radius);
+    return gap;
+}
+
+}  // namespace
+
+TEST(rover, R_solta_quem_esta_encostado_num_objeto_da_campanha) {
+    for (const Site where : {Site::Cargo, Site::Vesper, Site::Ruins, Site::Fissure1}) {
+        start_story_at(6, where, 420, 200);
+        const std::vector<campaign::Obstacle> all = campaign::obstacles();
+        for (const campaign::Obstacle& o : all) {
+            if (std::hypot(o.x - 420.0f, o.z - 200.0f) > 16.0f) continue;
+            for (const float side : {-1.0f, 1.0f}) {
+                CASE(campaign::site_name(where) << " objeto em " << o.x << "," << o.z << " lado " << side);
+                rover::place_at(o.x + side * (o.radius + rover::kHalfWidth + 0.04f), o.z, 0.0f);
+                if (gap_to_objects() < 0.0f) continue;          // deste lado ha' outro objeto
+                REQUIRE(rover::enter());
+                frames(0.2f);
+                const Vec3 before = rover::state().pose.position;
+                press(KEY_R);
+                frames(1.0f);
+                CHECK(rover::driving());
+                CHECK_GE(gap_to_objects(), 0.25f);
+                const Vec3 after = rover::state().pose.position;
+                CHECK_LE(std::hypot(after.x - before.x, after.z - before.z), 12.0f);
+                for (int i = 0; i < 180; ++i) frame();          // o R tem espera
+                rover::leave();
+            }
+        }
+    }
+}
+
+// O R nao serve para passar para o outro lado do objeto.
+TEST(rover, R_nao_atravessa_objeto_da_campanha) {
+    start_story_at(4, Site::Cargo, 420, 200);
+    // So' cabe do outro lado: pedras em volta, menos a leste da capsula.
+    for (int z = 170; z <= 230; ++z)
+        for (int x = 386; x <= 420; ++x)
+            if (x % 2 == 0 && z % 2 == 0 && std::hypot((float)(x - 417), (float)(z - 200)) > 3.2f) g_world->stack_push(x, z, Block::Stone);
+    board(417.6f, 200.0f, 0.0f);
+    frames(0.5f);
+    for (const int z : {197, 198, 202, 203}) g_world->stack_push(417, z, Block::Stone);
+    press(KEY_R);
+    frames(0.5f);
+    const Vec3 at = rover::state().pose.position;
+    // Por norte e sul da capsula o caminho e' livre; reto por dentro dela, nao.
+    const float t = std::clamp((420.0f - 417.6f) / std::max(at.x - 417.6f, 0.01f), 0.0f, 1.0f);
+    if (at.x > 420.0f) CHECK_GE(std::fabs(at.z - 200.0f) * t, 1.0f);
+}
+
+TEST(rover, obra_nova_nao_o_empurra_para_dentro_de_objeto) {
+    start_story_at(4, Site::Cargo, 40, 40);
+    REQUIRE(!g_build_slots.empty());
+    const BuildSlotInfo slot = g_build_slots.front();
+    const auto finish_work = [&] {
+        g_world->set(slot.x, slot.y, Block::Air);
+        rebuild_modules_from_world();
+        rover::place_at((float)slot.x, (float)slot.y, 0.0f);
+        frames(1.0f);
+        g_base_energy = 100.0f;
+        g_construction_queue.push_back({Block::Habitat, 0, 0.02f, 10.0f, true});
+        // Olha assim que ele muda de lugar: depois a fisica ja' o teria expulsado de dentro do objeto.
+        for (int i = 0; i < 60 && off_hull({(float)slot.x, (float)slot.y}) <= 0.0f; ++i) frame();
+        REQUIRE(object_block_at(*g_world, slot.x, slot.y) == Block::Habitat);
+        CHECK_GE(off_hull({(float)slot.x, (float)slot.y}), 0.3f);
+        return rover::state().pose.position;
+    };
+    const Vec3 usual = finish_work();
+    campaign::g_progress.sites[(size_t)Site::Cargo] = {(int16_t)std::lround(usual.x), (int16_t)std::lround(usual.z)};
+    finish_work();
+    CHECK_GE(gap_to_objects(), 0.2f);
+}
+
+TEST(rover, objeto_que_surge_em_cima_dele_o_poe_de_lado) {
+    for (const bool at_wheel : {false, true}) {
+        CASE((at_wheel ? "ao volante" : "estacionado"));
+        start_story_at(5, Site::Cargo, 40, 40);
+        const auto near_panel = [] {
+            std::vector<campaign::Obstacle> out;
+            const campaign::SitePos panel = campaign::site(Site::Panel);
+            for (const campaign::Obstacle& o : campaign::obstacles())
+                if (std::hypot(o.x - (float)panel.x, o.z - (float)panel.z) < 3.0f) out.push_back(o);
+            return out;
+        };
+        const std::vector<campaign::Obstacle> before = near_panel();
+        campaign::g_progress.mission = 6;
+        const std::vector<campaign::Obstacle> after = near_panel();
+        campaign::g_progress.mission = 5;
+        REQUIRE(after.size() == before.size() + 1);
+        const campaign::Obstacle detonator = after.back();
+        const campaign::SitePos panel = campaign::site(Site::Panel);
+        // Do lado de la' do detonador, sem encostar no painel.
+        const float away = std::hypot(detonator.x - (float)panel.x, detonator.z - (float)panel.z);
+        const Vec2 out{(detonator.x - (float)panel.x) / away, (detonator.z - (float)panel.z) / away};
+        rover::place_at(detonator.x + 0.4f * out.x, detonator.z + 0.4f * out.y, 0.0f);
+        if (at_wheel) REQUIRE(rover::enter());
+        else stand_player_at(*g_world, detonator.x + 20.0f, detonator.z + 20.0f);
+        frames(2.0f);
+        REQUIRE(gap_to_objects() > 0.0f);
+        const float hull = rover::state().hull;
+        const Vec3 rest = rover::state().pose.position;
+        campaign::jump_to(6, 0);
+        float fastest = 0.0f;
+        for (int i = 0; i < 120; ++i) {
+            const Vec3 last = rover::state().pose.position;
+            frame();
+            if (i > 10) fastest = std::max(fastest, vec3_length(vec3_sub(rover::state().pose.position, last)) / kDt);
+        }
+        const Vec3 now = rover::state().pose.position;
+        CHECK_GE(gap_to_objects(), 0.2f);
+        CHECK_LE(std::hypot(now.x - rest.x, now.z - rest.z), 12.0f);
+        CHECK_GE(up_y(), 0.95f);
+        CHECK_LE(fastest, 1.5f);
+        CHECK_NEAR(rover::state().hull, hull, 0.01f);
+        CHECK_EQ(rover::driving(), at_wheel);
+        if (!at_wheel) CHECK_GE(off_hull(g_player.pos), 0.5f);
+        // Objeto que surge longe nao mexe com quem esta' parado.
+        campaign::g_progress.sites[(size_t)Site::Cargo] = {420, 60};
+        frames(1.0f);
+        CHECK_LE(vec3_length(vec3_sub(rover::state().pose.position, now)), 0.1f);
+    }
+}
+
+// Jogo gravado quando ali ainda nao havia objeto nem chao aplainado.
+TEST(rover, save_antigo_com_o_rover_onde_hoje_ha_objeto) {
+    for (const int bump : {-20, 0, 24}) {
+        CASE("chao " << bump << " passos acima do lugar");
+        start_story_at(4, Site::Vesper, 420, 200);
+        campaign::g_progress.flags &= ~(uint32_t)campaign::kGroundReady;
+        campaign::Obstacle post{};
+        campaign::g_progress.flags |= campaign::kGroundReady;
+        for (const campaign::Obstacle& o : campaign::obstacles())
+            if (std::hypot(o.x - 420.0f, o.z - 200.0f) < 10.0f && o.radius > post.radius) post = o;
+        campaign::g_progress.flags &= ~(uint32_t)campaign::kGroundReady;
+        REQUIRE(post.radius > 2.0f);
+        for (int z = -8; z <= 8; ++z)
+            for (int x = -8; x <= 8; ++x)
+                if (const int tx = (int)post.x + x, tz = (int)post.z + z; std::hypot((float)(tx - 420), (float)(tz - 200)) > 1.5f)
+                    g_world->set_height(tx, tz, (int16_t)(kPlainUnits + bump));
+        rover::place_at(post.x, post.z, 0.0f);
+        stand_player_at(*g_world, post.x + 4.0f, post.z);
+        frames(1.0f);
+        const float hull = rover::state().hull;
+        const std::string path = test_data_dir() + "rover_antigo.tf3d";
+        REQUIRE(save_game(path.c_str()));
+        REQUIRE(load_game(path.c_str()));
+        REQUIRE(campaign::has(campaign::kGroundReady));
+        // O jogador fica no chao de agora, nem enterrado nem no ar.
+        CHECK_NEAR(g_player.pos_y, terrain_rest_y(*g_world, g_player.pos.x, g_player.pos.y), 0.02f);
+        CHECK(g_player.on_ground);
+        frames(2.0f);
+        const Vec3 at = rover::state().pose.position;
+        CHECK_GE(gap_to_objects(), 0.2f);
+        CHECK_NEAR(at.y - rover::kModelDrop, terrain_surface_y(*g_world, at.x, at.z), 0.4f);
+        CHECK_GE(up_y(), 0.9f);
+        CHECK_NEAR(rover::state().hull, hull, 0.01f);
+        CHECK_GE(off_hull(g_player.pos), 0.3f);
+    }
+}
+
+// Com o Guardiao de pe' e lutando, o rover o fere de verdade, para nele e nao vira.
+TEST(rover, atropelar_o_guardiao_em_luta) {
+    start_plain();
+    stand_player_at(*g_world, 420.0f, 220.0f);
+    REQUIRE(boss_spawn(420.0f, 200.0f));
+    for (int i = 0; i < 60 * 12 && boss_state().stage != BossStage::Fighting; ++i) {
+        g_player.hp = 100;
+        frame();
+    }
+    REQUIRE(boss_state().stage == BossStage::Fighting);
+    const auto boss = [] { return std::find_if(g_creatures.begin(), g_creatures.end(), [](const Creature& c) { return c.type == EnemyType::Guardian; }); };
+    REQUIRE(boss() != g_creatures.end());
+    const float from_x = boss()->x, from_z = boss()->z + 16.0f;
+    board(from_x, from_z, 180.0f);
+    const int life = boss()->hp;
+    const float hull = rover::state().hull;
+    float fastest = 0.0f, lowest_up = 1.0f;
+    simulate_key(KEY_W, true);
+    for (int i = 0; i < 60 * 6 && boss()->hp == life; ++i) {
+        g_player.hp = 100;
+        const float want = std::atan2(boss()->x - rover::state().pose.position.x, boss()->z - rover::state().pose.position.z) * 180.0f / kPi;
+        const float bend = std::remainder(want - rover::heading(), 360.0f);
+        simulate_key(KEY_A, bend > 4.0f);
+        simulate_key(KEY_D, bend < -4.0f);
+        fastest = std::max(fastest, rover::speed());
+        frame();
+    }
+    release();
+    const int dealt = life - boss()->hp;
+    std::printf("      a %.0f km/h: tirou %d de %d, casco %.0f\n", 3.6f * fastest, dealt, life, rover::state().hull);
+    CHECK(dealt > 2);
+    CHECK_LE(dealt, life / 4);                  // atropelar ajuda, mas nao resolve a luta
+    CHECK(rover::state().hull < hull);
+    for (int i = 0; i < 60 * 2; ++i) {
+        g_player.hp = 100;
+        frame();
+        lowest_up = std::min(lowest_up, up_y());
+    }
+    CHECK(rover::driving());
+    CHECK_GE(lowest_up, 0.6f);
+    CHECK(boss_state().stage == BossStage::Fighting);
 }
 
 // ---- H, morte e troca de mundo ----
