@@ -25,5 +25,3 @@ void draw_headlamp_glow(const anim::Joint& lamp, float intensity);
 // pouso.
 void draw_flame(const anim::Joint& nozzle, float phase, bool braking);
 void draw_flame_glow(const anim::Joint& nozzle, float phase, bool braking);
-
-void unload_gear();                     // o que subiu para a placa
