@@ -199,6 +199,9 @@ void notify_player_respawned();
 // Novo jogo: zera abates E tudo que esta' vivo. Chamar ANTES de generate_base().
 void reset_creature_state();
 
+// Alguma criatura em combate com o jogador a menos de `radius` metros dele.
+bool creatures_hunting_player(float radius);
+
 // ============= PISTOLA DE LASER =============
 // Disparo com o botao segurado ou E, chamado de update_mining_and_placement() com o raio da mira.
 void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt);

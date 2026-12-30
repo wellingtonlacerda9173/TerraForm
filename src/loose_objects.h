@@ -16,6 +16,7 @@ namespace loose {
 enum class Kind : uint8_t { Rock, Crate, Debris };
 
 constexpr int kMost = 64;
+constexpr int kMostBirths = 2;                          // por quadro: o resto espera os proximos
 
 void update(World& world, float dt);                    // depois da fisica do quadro
 void reset();

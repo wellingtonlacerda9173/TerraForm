@@ -185,10 +185,11 @@ void quadro_de_controles() {
         {"W A S D", "Andar"}, {"Shift", "Correr"}, {"Espaço", "Pular; segure para o jato"}, {"Ctrl", "Descer"},
         {"#mouse_roda", "Botão do meio gira a câmera; roda aproxima"}, {"#mouse_esq", "Minerar ou atirar"},
         {"#mouse_dir", "Colocar o elemento em mãos"}, {"1 a 6", "Escolher elemento"},
-        {"P", "Ferramenta ou pistola"}, {"E", "Interagir e minerar"}, {"V", "Entrar e sair"}, {"Q", "Olhar o pulso"},
+        {"P", "Ferramenta ou pistola"}, {"E", "Interagir e minerar"}, {"V", "Entrar e sair, também do rover"}, {"Q", "Olhar o pulso"},
         {"T", "Scanner"}, {"B", "Construção"}, {"M", "Mapa"}, {"H", "Voltar à base"},
-        {"F", "Reparar o traje"}, {"G", "Refinar"}, {"N", "Fabricar componentes"}, {"F5  F9", "Salvar e carregar"},
-        {"R", "Aprimorar módulo"}, {"U", "Aprimorar a pistola"}, {"+  -", "Zoom do mapa local"}};
+        {"F", "Reparar o traje; no rover, o casco"}, {"G", "Refinar"}, {"N", "Fabricar componentes"}, {"F5  F9", "Salvar e carregar"},
+        {"R", "Aprimorar módulo; no rover, desvirar"}, {"U", "Aprimorar a pistola"}, {"+  -", "Zoom do mapa local"},
+        {"L", "Farol do rover"}};
     const bool estreita = vw() < 1850.0f;
     const int linhas = estreita ? 12 : 8;
     const float coluna = estreita ? 600.0f : 620.0f, passo = estreita ? alt(52.0f) : alt(60.0f);

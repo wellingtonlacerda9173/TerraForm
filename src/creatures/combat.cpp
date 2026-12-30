@@ -300,7 +300,7 @@ bool player_in_reach(const Creature& c, float reach, float cone) {
 // O unico lugar em que uma criatura tira vida do jogador.
 void hurt_player(int damage, float from_x, float from_z, const char* who, float push) {
     if (player_hidden() || g_player.hp <= 0) return;
-    if (rover::driving()) {                 // a gaiola leva o golpe
+    if (rover::driving() && rover::state().hull > 0.0f) {       // enquanto houver casco, ele leva o golpe
         rover::damage(0.8f*(float)damage);
         play_creature_attack_hit_sound(0.7f);
         return;

@@ -55,8 +55,11 @@ struct Rover {
     int settle_steps = 0;
     float ram_wait = 0.0f, stuck = 0.0f, stuck_wait = 0.0f, unstick_wait = 0.0f;
     bool warned_battery = false, warned_hull = false, warned_water = false;
+    bool flat = false;                          // bateria acabou, e ainda nao voltou o bastante
+    int modules_seen = -1;
     uint32_t obstacles = 0;
     uint32_t obstacles_world = 0;
+    std::vector<physics::Pillar> pillars;
     bool parking_known = false;
     Vec2 parking{};
     float parking_heading = 0.0f;
@@ -77,19 +80,47 @@ float distance_to_hull(Vec2 from) {
     return std::hypot(std::max(0.0f, side - kHalfWidth), std::max(0.0f, front - kHalfLength));
 }
 
-// Pela porta do motorista; se nao houver lugar, por qualquer lado.
+float water_depth(const World& world, float x, float z) {
+    float level = 0.0f;
+    return terrain_water_level(world, x, z, level) ? level - terrain_surface_y(world, x, z) : 0.0f;
+}
+
+// Em linha reta, do meio do rover ate' o ponto: parede, modulo ou rocha no caminho, ou solo que passa de `highest`.
+bool way_barred(const World& world, Vec2 from, Vec2 to, float highest) {
+    constexpr float kInside = 1.2f, kStride = 0.4f, kWall = 0.6f;       // o que esta' debaixo dele nao barra
+    const Vec2 way = vec2_sub(to, from);
+    const float length = vec2_length(way);
+    for (float run = kInside; run < length + kStride; run += kStride) {
+        const Vec2 p = vec2_add(from, vec2_scale(way, std::min(run/std::max(length, 0.01f), 1.0f)));
+        const int tx = world_to_tile(p.x), tz = world_to_tile(p.y);
+        if (!world.in_bounds(tx, tz) || get_block_height(object_block_at(world, tx, tz)) + (float)world.stack_height_at(tx, tz) > kWall) return true;
+        if (terrain_surface_y(world, p.x, p.y) > highest) return true;
+    }
+    return false;
+}
+
+// Pela porta do motorista; se nao houver lugar, por qualquer lado, e por fim mais longe.
 void step_out() {
     const Vec3 at = s_rover.saved.pose.position;
     const float facing = heading(), yaw = facing*kPi/180.0f, s = std::sin(yaw), c = std::cos(yaw), floor = at.y - kModelDrop;
-    const Vec2 sides[] = {{1.75f, 0.0f}, {-1.75f, 0.0f}, {1.75f, -1.3f}, {-1.75f, -1.3f}, {0.0f, -2.5f}, {0.0f, 2.5f}, {2.8f, 0.0f}, {-2.8f, 0.0f}};
+    std::vector<Vec2> sides = {{1.75f, 0.0f}, {-1.75f, 0.0f}, {1.75f, -1.3f}, {-1.75f, -1.3f}, {0.0f, -2.5f}, {0.0f, 2.5f}, {2.8f, 0.0f}, {-2.8f, 0.0f}};
+    for (const float radius : {3.6f, 5.0f, 7.0f})
+        for (int i = 0; i < 12; ++i) sides.push_back({radius*std::cos(kPi*(float)i/6.0f), radius*std::sin(kPi*(float)i/6.0f)});
+    const Vec3 up = physics::rotate(s_rover.saved.pose.rotation, {0.0f, 1.0f, 0.0f});
     float best = 1e9f;
     Vec2 out{at.x + 1.75f*c, at.z - 1.75f*s};
-    for (size_t i = 0; i < std::size(sides); ++i) {
-        const float x = at.x + sides[i].x*c + sides[i].y*s, z = at.z - sides[i].x*s + sides[i].y*c;
+    for (size_t i = 0; i < sides.size(); ++i) {
+        const float dx = sides[i].x*c + sides[i].y*s, dz = -sides[i].x*s + sides[i].y*c, x = at.x + dx, z = at.z + dz;
         const int tx = world_to_tile(x), tz = world_to_tile(z);
         if (tx < 1 || tz < 1 || tx >= g_world->w - 1 || tz >= g_world->h - 1) continue;
-        const float step = std::fabs(terrain_rest_y(*g_world, x, z) - floor);
-        const float cost = 0.1f*(float)i + (step > 1.0f ? 10.0f*step : 0.0f) + (g_world->get_ground(tx, tz) == Block::Lava ? 1000.0f : 0.0f);
+        // Desnivel em relacao ao plano das rodas: na ladeira o chao de fora sobe ou desce com ele.
+        const float plane = floor - (up.y > 0.7f ? (up.x*dx + up.z*dz)/up.y : 0.0f);
+        const float step = std::fabs(terrain_support_y(*g_world, x, z) - plane);
+        constexpr float kStep = 0.6f, kWade = 0.35f;
+        bool blocked = way_barred(*g_world, {at.x, at.z}, {x, z}, 1e9f);
+        for (const physics::Pillar& pillar : s_rover.pillars) blocked = blocked || std::hypot(pillar.foot.x - x, pillar.foot.z - z) < pillar.radius + 0.4f;
+        const float cost = 0.1f*(float)i + (step > kStep ? 10.0f + 10.0f*step : 0.0f) + (water_depth(*g_world, x, z) > kWade ? 60.0f : 0.0f) +
+                           (blocked ? 300.0f : 0.0f) + (g_world->get_ground(tx, tz) == Block::Lava ? 1000.0f : 0.0f);
         if (cost >= best) continue;
         best = cost;
         out = {x, z};
@@ -101,11 +132,6 @@ void step_out() {
 }
 
 // ============= Lugar =============
-
-float water_depth(const World& world, float x, float z) {
-    float level = 0.0f;
-    return terrain_water_level(world, x, z, level) ? level - terrain_surface_y(world, x, z) : 0.0f;
-}
 
 // O rover inteiro cabe aqui, em chao seco e firme? Devolve a pose assentada na inclinacao do lugar.
 bool fits(const World& world, float x, float z, float degrees, float roughest, physics::Pose& out) {
@@ -290,6 +316,7 @@ void place_campaign_obstacles(const World& world) {
         pillars.push_back({{x, terrain_surface_y(world, x, z), z}, solid.radius, 2.6f});
     }
     physics::set_pillars(pillars);
+    s_rover.pillars = std::move(pillars);
 }
 
 // ============= Direcao =============
@@ -361,8 +388,8 @@ void before_step(World& world) {
     physics::drive(r.body, input);
 
     // Sem bateria anda no gerador de emergencia; sem casco, com o motor avariado.
-    const bool flat = r.saved.battery <= 0.0f, broken = r.saved.hull <= 0.0f;
-    physics::set_motor(r.body, kTorque*(broken ? 0.55f : 1.0f), kMaxRpm*(flat ? 0.18f : broken ? 0.32f : 1.0f));
+    const bool broken = r.saved.hull <= 0.0f;
+    physics::set_motor(r.body, kTorque*(broken ? 0.55f : 1.0f), kMaxRpm*(r.flat ? 0.18f : broken ? 0.32f : 1.0f));
     for (size_t i = 0; i < r.wheels.size(); ++i) {
         if (!r.wheels[i].touching) continue;
         const Vec3 on = r.wheels[i].contact;
@@ -371,10 +398,11 @@ void before_step(World& world) {
     }
 }
 
-// Quem esta' na frente da lataria em movimento se machuca, e o rover perde embalo.
+// Quem esta' na frente da lataria em movimento se machuca, e o rover perde embalo. Sem casco, falta forca.
 void ram_creatures(float dt) {
     Rover& r = s_rover;
     r.ram_wait = std::max(0.0f, r.ram_wait - dt);
+    if (r.saved.hull <= 0.0f) return;
     const Vec3 velocity = physics::velocity(r.body);
     const float fast = std::hypot(velocity.x, velocity.z);
     constexpr float kHurts = 2.5f;
@@ -386,8 +414,20 @@ void ram_creatures(float dt) {
     r.ram_wait = 0.35f;
     const float lost = std::min(0.6f, weight/(weight + kMass));
     physics::impulse(r.body, vec3_scale({velocity.x, 0.0f, velocity.z}, -lost*kMass), at);
+    // Este tranco ja' e' cobrado aqui: nao conta de novo como batida em before_step().
+    r.last_velocity = vec3_add(r.last_velocity, vec3_sub(physics::velocity(r.body), velocity));
     damage(std::min(12.0f, 14.0f*lost));
 }
+
+// Parado ao sol, a carga sobe um fio e some no primeiro metro: so' volta a valer com alguma folga.
+bool watch_flat() {
+    constexpr float kEmpty = 0.05f, kBack = 1.0f;       // %
+    s_rover.flat = s_rover.saved.battery < (s_rover.flat ? kBack : kEmpty);
+    return s_rover.flat;
+}
+
+void warn_no_air() { ui::avisar("Rover sem bateria nem ar: o traje gasta oxigênio.", ui::TipoAviso::Critico); }
+void warn_no_hull() { ui::avisar("Rover sem casco: os golpes atingem você. Aperte F.", ui::TipoAviso::Critico); }
 
 void use_battery(float dt) {
     Saved& s = s_rover.saved;
@@ -403,6 +443,7 @@ void use_battery(float dt) {
         g_base_energy -= kBaseCharge*dt*kEnergyPerPercent;
     }
     s.battery = std::clamp(s.battery, 0.0f, 100.0f);
+    if (const bool was_flat = s_rover.flat; watch_flat() && !was_flat && s_rover.driving) warn_no_air();
     constexpr float kLow = 20.0f;
     if (s.battery > kLow + 5.0f) s_rover.warned_battery = false;
     if (!s_rover.driving || s.battery >= before || s_rover.warned_battery || s.battery > kLow) return;
@@ -421,9 +462,12 @@ void unstick(const World& world) {
     }
     const float degrees = heading();
     physics::Pose pose;
-    const auto anywhere = [](float, float) { return true; };
+    // Sai do buraco e da agua, mas nao atravessa parede nem ganha altura.
+    constexpr float kClimb = 2.0f;
+    const float highest = terrain_surface_y(world, at.x, at.z) + water_depth(world, at.x, at.z) + kClimb;
+    const auto open = [&](float x, float z) { return !way_barred(world, {at.x, at.z}, {x, z}, highest); };
     for (const float roughest : {0.30f, 0.60f}) {
-        if (!nearest_fit(world, {at.x, at.z}, 0.0f, 40.0f, degrees, roughest, pose, anywhere)) continue;
+        if (!nearest_fit(world, {at.x, at.z}, 0.0f, 40.0f, degrees, roughest, pose, open)) continue;
         put(pose);
         s_rover.unstick_wait = 2.0f;
         s_rover.stuck_wait = 0.0f;
@@ -447,6 +491,26 @@ void repair() {
     s.hull = std::min(100.0f, s.hull + 25.0f);
     if (s.hull > 35.0f) s_rover.warned_hull = false;
     ui::avisar("Casco reparado (+25%).");
+}
+
+// Obra que terminou em cima dele: sai para o lado.
+void clear_new_module(const World& world) {
+    Rover& r = s_rover;
+    const int seen = r.modules_seen;
+    r.modules_seen = (int)g_modules.size();
+    if (seen < 0 || r.modules_seen <= seen) return;
+    constexpr float kHalfTile = 0.5f;
+    for (size_t i = (size_t)seen; i < g_modules.size(); ++i) {
+        if (distance_to_hull({(float)g_modules[i].x, (float)g_modules[i].y}) > kHalfTile) continue;
+        const Vec3 at = r.saved.pose.position;
+        physics::Pose pose;
+        const auto anywhere = [](float, float) { return true; };
+        for (const float roughest : {0.30f, 0.60f}) {
+            if (!nearest_fit(world, {at.x, at.z}, 1.0f, 20.0f, heading(), roughest, pose, anywhere)) continue;
+            put(pose);
+            return;
+        }
+    }
 }
 
 void watch_for_trouble(float dt) {
@@ -511,7 +575,8 @@ Saved read(SaveReader& in) {
     s.lights = in.read<uint8_t>() != 0;
     const Quat& q = s.pose.rotation;
     // Numero sem sentido: o rover volta novo para a vaga, em vez de sumir com a partida.
-    if (!in.ok() || !std::isfinite(sum) || q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w < 0.5f) return {};
+    constexpr float kNormSlack = 1e-3f;
+    if (!in.ok() || !std::isfinite(sum) || !(std::fabs(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w - 1.0f) < kNormSlack)) return {};
     s.battery = std::clamp(s.battery, 0.0f, 100.0f);
     s.hull = std::clamp(s.hull, 0.0f, 100.0f);
     return s;
@@ -525,12 +590,19 @@ void reset() {
 
 void restore(const Saved& saved) {
     s_rover = Rover{};
+    if (!saved.placed || !g_world) return;
+    // Lugar impossivel: volta novo para a vaga, como o resto do que read() recusa.
+    const Vec3 at = saved.pose.position;
+    constexpr float kEdge = 2.0f, kFarFromGround = 60.0f;
+    if (!(at.x > kEdge && at.z > kEdge && at.x < (float)g_world->w - kEdge && at.z < (float)g_world->h - kEdge)) return;
+    if (!(std::fabs(at.y - terrain_support_y(*g_world, at.x, at.z)) < kFarFromGround)) return;
     s_rover.saved = saved;
 }
 
 constexpr int kFirstMissionWithRover = 3;       // indice: a missao 3 (Caixa-preta) ja' foi cumprida
 bool available() { return !campaign::story() || campaign::progress().mission >= kFirstMissionWithRover || s_rover.saved.placed; }
 bool driving() { return s_rover.driving; }
+bool has_air() { return s_rover.driving && !s_rover.flat; }
 const Saved& state() { return s_rover.saved; }
 float speed() { return vec3_dot(physics::velocity(s_rover.body), forward()); }
 Vec3 forward() { return v_forward(s_rover.saved.pose.rotation); }
@@ -568,7 +640,13 @@ void place_at(float x, float z, float heading_degrees) {
 void damage(float amount) {
     Saved& s = s_rover.saved;
     if (amount <= 0.0f || !s.placed) return;
+    const bool had_hull = s.hull > 0.0f;
     s.hull = std::max(0.0f, s.hull - amount*campaign::difficulty().damage);
+    if (had_hull && s.hull <= 0.0f && s_rover.driving) {
+        s_rover.warned_hull = true;
+        warn_no_hull();
+        return;
+    }
     constexpr float kWorrying = 30.0f;
     if (s.hull > kWorrying || s_rover.warned_hull || !s_rover.driving) return;
     s_rover.warned_hull = true;
@@ -613,9 +691,9 @@ bool enter() {
     r.warned_battery = r.warned_hull = false;
     physics::wake(r.body);
     campaign::on_vehicle(true);
-    static bool shown = false;
-    SESSION_STATE(shown);
-    show_tip("W A S D", "Dirigir. Espaço freia, L acende o farol, V sai", shown);
+    show_tip("W A S D", "Dirigir. Espaço freia, L acende o farol, V sai", g_onboarding.shown_rover);
+    if (watch_flat()) warn_no_air();
+    if (r.saved.hull <= 0.0f) warn_no_hull();
     const float up = physics::rotate(r.saved.pose.rotation, {0.0f, 1.0f, 0.0f}).y;
     if (up < 0.45f) unstick(*g_world);
     carry_player();
@@ -647,8 +725,13 @@ void bring_home() {
 
 bool update(World& world, float dt, bool use_pressed) {
     Rover& r = s_rover;
+    physics::prepare(world);
+    place_campaign_obstacles(world);            // antes: quem acorda fora da lataria nao pode cair dentro de um
     const bool exists = ensure_body(world);
-    if (exists) find_parking(world);
+    if (exists) {
+        find_parking(world);
+        clear_new_module(world);
+    }
     // Morte, H ou uma cena levaram o jogador: ele nao esta' mais aqui dentro.
     if (r.driving && std::hypot(g_player.pos.x - r.player.x, g_player.pos.y - r.player.y) > 0.5f) leave();
 
@@ -674,7 +757,6 @@ bool update(World& world, float dt, bool use_pressed) {
         if (fix) repair();
     }
 
-    place_campaign_obstacles(world);
     physics::set_player_present(!r.driving);
     if (r.driving) physics::wake(r.body);
     physics::update(world, dt, before_step);

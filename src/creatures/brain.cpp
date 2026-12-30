@@ -533,3 +533,10 @@ void brain_reset() {
 }  // namespace creatures
 
 void notify_player_respawned() { creatures::s_grace = creatures::kRespawnGrace; }
+
+bool creatures_hunting_player(float radius) {
+    if (creatures::player_hidden()) return false;
+    return std::any_of(g_creatures.begin(), g_creatures.end(), [&](const Creature& c) {
+        return !c.gone && c.state == Creature::State::Chasing && creatures::player_distance(c) < radius;
+    });
+}
