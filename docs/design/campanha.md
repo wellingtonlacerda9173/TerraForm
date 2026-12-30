@@ -36,7 +36,7 @@ de dados do código.
 | 6 | II | **Posto Vésper** | Rompe o cerco ao abrigo, traz Helena no rover, constrói o habitat | Helena passa a viver na base |
 | 7 | II | **Respirar fundo** | Instala cargas em 3 fendas vulcânicas, se afasta e detona; liga a fábrica de CO2 | Atmosfera engrossa, céu muda de cor, começam tempestades de poeira |
 | 8 | II | **Sob a areia** | Acha as ruínas dentro da tempestade usando o scanner, ativa 3 obeliscos na ordem dos símbolos, enfrenta um Alfa | Consegue a **Semente**; entende a Sementeira |
-| 9 | III | **O grande degelo** | Finca 3 sondas térmicas no lago congelado e protege cada uma | Gelo vira água líquida, primeiros rios |
+| 9 | III | **O grande degelo** | Finca a sonda térmica no lago congelado e a protege até o gelo ceder | Gelo vira água líquida, primeiros rios |
 | 10 | III | **O ninho** | Destrói 4 ninhos numa cratera com explosivos e a pistola | Menos criaturas na região |
 | 11 | III | **Coração de fogo** | Sobe o vulcão com o jato, retira o núcleo da cratera com o traje superaquecendo, foge da erupção | Núcleo para os faróis |
 | 12 | IV | **Três faróis** | Leva e ativa 3 terraformadores em pontos distantes; cada um atrai um ataque | Vegetação começa, nuvens |
@@ -45,8 +45,8 @@ de dados do código.
 
 ### Estado
 
-Jogáveis: Atos I e II (missões 1 a 8). Da 9 em diante a tabela existe com `ready = false` e o motivo em `needs`; quem
-termina a 8 segue em jogo livre e retoma sozinho quando a próxima ficar pronta.
+Jogáveis: Atos I, II e III (missões 1 a 11). Da 12 em diante a tabela existe com `ready = false` e o motivo em `needs`; quem
+termina a 11 segue em jogo livre e retoma sozinho quando a próxima ficar pronta.
 
 O que o Ato II fixou:
 
@@ -60,6 +60,22 @@ O que o Ato II fixou:
 - **Obeliscos**: a ordem muda por mundo e está na parede atrás do altar. Errar apaga só a sequência; na segunda vez LIA
   diz onde olhar.
 - **Scanner (T)**: na etapa das ruínas ele responde sempre, sem espera, e o marcador fica 25 s.
+
+O que o Ato III fixou:
+
+- **Escapar** é um tipo de etapa (`StepKind::Escape`): termina quando o perigo passa ou quando o jogador se afasta. O ponto
+  de controle espera ele ficar a salvo (`act_three_calm`), então nenhum save guarda uma morte certa.
+- **Sonda**: Rastejadores e Brutos da missão atacam o objeto (`creatures_set_target`) e só viram para o jogador que chega
+  perto ou atira neles. Sonda quebrada reinicia a contagem, nunca a missão. Longe dela a contagem anda para trás.
+- **Degelo**: o gelo vira água coluna por coluna, da sonda para as margens, em cerca de 60 s. Lago e rio são terreno, então
+  vão no save com o mundo; `Progress` guarda só o tempo do degelo e o traçado do rio.
+- **Rio**: traçado no mundo de verdade, do lago até um ponto mais baixo, longe da base, de obras e dos lugares da história.
+  A margem fica sempre pelo menos 0,5 m acima da água. Lugar nenhum da campanha fica ilhado.
+- **Ninhos**: são quatro, voltam vivos ao carregar enquanto não caírem (`Progress::nests`) e, destruídos, reduzem a fauna
+  solta a menos da metade para sempre; num raio de 200 m não nasce mais nada.
+- **Calor**: enche em cerca de 55 s na borda da cratera e esvazia em 16 s longe dela; só fere quando está cheio. O rover corta
+  o calor pela metade e o traje térmico, para um quarto; o traje também segura dois terços da queimadura de lava.
+- **Erupção**: 100 s. As pedras marcam o chão 2,6 s antes de cair. A lava sobe dentro do poço, sem alcançar a borda.
 
 ## Atividades secundárias
 

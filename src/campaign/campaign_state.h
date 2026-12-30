@@ -32,6 +32,11 @@ struct Run {
     bool release_e = false;       // acabou de interagir: o E ainda apertado nao vira tiro nem picareta
     float scan_left = 0.0f;       // segundos que o marcador do scanner ainda fica
     int wrong_order = 0;          // obeliscos errados nesta visita
+    float heat = 0.0f;            // calor no traje, 0..1; cheio, comeca a ferir
+    float burn = 0.0f;            // fracao de vida que o calor ja' tirou
+    int heat_warned = 0;
+    bool gauge = false;           // o medidor do alto da tela esta' aceso por nossa conta
+    bool nest_guard = false;      // quem mora no ninho ja' apareceu
     float altar = 0.0f;           // garras do altar: 0 fechadas, 1 abertas
     float air_cap = 0.0f, co2_cap = 0.0f;   // ver campaign_world.cpp
     std::optional<Prompt> prompt;
@@ -63,6 +68,8 @@ void ask_checkpoint();
 // ---- O que as missoes mudam no mundo (campaign_world.cpp) ----
 constexpr float kBurstSeconds = 75.0f;
 void update_world_events(float dt);    // todo quadro, inclusive em jogo livre
+void level_ground(SitePos at, float behind, float flat, float reach);
+Texture2D puff_texture();              // fumaca e fogo; so' com a janela aberta
 void prepare_ground();                 // aplaina o posto e as ruinas, uma vez por mundo
 void detonate();
 void start_boss_calm();                // os obeliscos acesos dispersam a tempestade

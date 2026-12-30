@@ -76,6 +76,8 @@ bool watch_trapped(Creature& c, float dt);  // verdadeiro = sem passagem ate' o 
 void feed_body(Creature& c, float dt);
 void brain_begin_frame(float dt);           // o que o jogador esta' fazendo de barulho
 void brain_end_frame();
+const CreatureTarget& mission_target();
+bool after_object(const Creature& c);       // o alvo dela agora e' o objeto da missao
 bool player_hidden();                       // respiro depois de renascer
 void brain_reset();
 

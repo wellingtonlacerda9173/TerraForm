@@ -5,6 +5,7 @@
 namespace ui {
 
 void campanha_ondas(const Ondas* o) { g_hud.ondas = o ? std::optional<Ondas>(*o) : std::nullopt; }
+void campanha_medidor(const Medidor* m) { g_hud.medidor = m ? std::optional<Medidor>(*m) : std::nullopt; }
 void campanha_chefe(const Chefe* c) { g_hud.chefe = c ? std::optional<Chefe>(*c) : std::nullopt; }
 
 void desenhar_ondas() {
@@ -17,6 +18,18 @@ void desenhar_ondas() {
     p.instr.cor = kSinal;
     p.instr.nivel = o.v;
     placa(vw() / 2, kMargemHud + 30, "inimigo", p);
+}
+
+void desenhar_medidor() {
+    if (!g_hud.medidor || g_hud.ondas || g_hud.chefe) return;
+    const Medidor& m = *g_hud.medidor;
+    Placa p;
+    p.rotulo = m.rotulo;
+    p.texto = m.texto;
+    p.centro = true;
+    p.instr.cor = m.alarme ? kSinal : kOsso;
+    p.instr.nivel = m.v;
+    placa(vw() / 2, kMargemHud + 30, m.icone.c_str(), p);
 }
 
 void desenhar_chefe() {

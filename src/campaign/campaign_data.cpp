@@ -56,10 +56,18 @@ Step defend(const char* text, Site site, std::vector<Wave> waves, float pause) {
     s.seconds = pause;
     return s;
 }
-Step protect(const char* text, Site site, float seconds, Wave squads) {
+Step protect(const char* text, Site site, float seconds, std::vector<Wave> waves) {
     Step s = make(StepKind::Protect, text, site);
     s.seconds = seconds;
-    s.waves = {std::move(squads)};
+    s.waves = std::move(waves);
+    return s;
+}
+// Termina quando o perigo passa ou quando o jogador se afasta o bastante dele.
+Step escape(const char* text, Site site, Site danger = Site::None, float by = 0.0f) {
+    Step s = make(StepKind::Escape, text, site);
+    s.leave = danger;
+    s.leave_by = by;
+    s.checkpoint = false;
     return s;
 }
 Step choose(const char* question, Option first, Option second) {
@@ -301,44 +309,62 @@ Mission under_sand() {
 // ============================================================================ ATO III
 
 Mission great_thaw() {
-    return {3, "O grande degelo", "Transforme gelo em rio.", false,
-        "sonda térmica; derretimento do lago à vista; criaturas que atacam um objeto",
+    return {3, "O grande degelo", "Transforme gelo em rio.", true, "",
         {{"agua", "Primeiros rios"}, {"sonda", "Sonda térmica"}},
         {
             interact("Finque a sonda térmica no lago congelado", "Fincar a sonda", Site::FrozenLake, 2.5f)
+                .at(0.300f, 0.440f)
+                .say(Lia, "Desmontei a broca reserva da base e montei uma sonda térmica. Ela está no seu traje.")
                 .say(Helena, "Trezentos metros de gelo. Embaixo, água que não vê o sol há três bilhões de anos."),
-            protect("Proteja a sonda até o gelo ceder", Site::FrozenLake, 90.0f, {{Crawler, 3}, {Stalker, 1}})
+            protect("Proteja a sonda até o gelo ceder: elas vêm quebrar o aparelho", Site::FrozenLake, 80.0f,
+                    {{{Crawler, 3}}, {{Crawler, 3}, {Stalker, 1}}, {{Crawler, 2}, {Brute, 1}}})
+                .at(0.360f, 0.480f).gives(Effect::Thaw)
+                .say(Lia, "A broca faz barulho, e barulho atrai visita. Elas vão direto nela, não em você.")
                 .then(Lia, "Fratura em toda a superfície. Sugiro margem. Agora."),
-            go_to("Saia de cima do gelo", Site::Panel, 60.0f).leaving(Site::FrozenLake, 90.0f)
+            escape("Saia de cima do gelo: ele está abrindo", Site::Panel)
+                .at(0.420f, 0.520f)
                 .then(Helena, "Está correndo. Está mesmo correndo. Marte tem um rio."),
         }};
 }
 
 Mission nest() {
-    return {3, "O ninho", "Elas saem de algum lugar. Feche-o.", false,
-        "modelo e vida própria dos ninhos; explosivo; queda permanente na quantidade de criaturas",
+    return {3, "O ninho", "Elas saem de algum lugar. Feche-o.", true, "",
         {{"pistola", "Pistola Mk III"}, {"cacada", "Menos criaturas na região"}},
         {
             go_to("Desça à cratera do ninho", Site::Nest, 25.0f)
+                .at(0.480f, 0.620f)
                 .say(Lia, "Todas as rotas das criaturas passam por esta cratera. Traga munição e bom senso."),
-            interact("Plante o explosivo nos ninhos", "Plantar o explosivo", Site::Nest, 1.5f),
-            defend("Resista à revoada", Site::Nest, {{{Crawler, 6}}, {{Brute, 2}, {Stalker, 2}}}, 10.0f)
-                .then(Helena, "Elas estavam protegendo a usina. A gente precisa que ela funcione, não que ela durma."),
-        }};
+            interact("Plante o explosivo no meio dos quatro ninhos", "Armar o explosivo", Site::Nest, 1.5f)
+                .at(0.560f, 0.640f).gives(Effect::PlantCharge)
+                .say(Lia, "Quatro ninhos, uma carga. Doze segundos de contagem. Use todos para correr."),
+            escape("Saia da cratera antes que o explosivo estoure", Site::None)
+                .at(0.570f, 0.640f),
+            defend("Resista à revoada", Site::Nest, {{{Crawler, 6}}, {{Crawler, 3}, {Stalker, 2}}, {{Brute, 1}, {Stalker, 1}, {Crawler, 2}}}, 10.0f)
+                .at(0.600f, 0.680f)
+                .say(Lia, "Ninhos destruídos. As donas estavam fora e não gostaram.")
+                .then(Helena, "Elas estavam protegendo a usina. A gente precisa que ela funcione, não que ela durma.")
+                .then(Lia, "Com o que sobrou do ninho dá para fazer uma Mk III. Use com carinho."),
+        },
+        Effect::PistolMk3};
 }
 
 Mission heart_of_fire() {
-    return {3, "Coração de fogo", "A usina precisa de um núcleo. Ele está no vulcão.", false,
-        "calor no traje; núcleo como item; erupção com rota de fuga",
+    return {3, "Coração de fogo", "A usina precisa de um núcleo. Ele está no vulcão.", true, "",
         {{"vulcao", "Núcleo térmico"}, {"traje", "Traje térmico"}},
         {
             go_to("Suba o vulcão até a borda da cratera", Site::Volcano, 20.0f)
-                .say(Helena, "O núcleo está na borda. Os antigos deixaram ali para carregar. Por muito tempo."),
+                .at(0.560f, 0.700f)
+                .say(Helena, "O núcleo está na borda. Os antigos deixaram ali para carregar. Por muito tempo.")
+                .say(Lia, "O traje aguenta menos de um minuto na borda. Se esquentar demais, afaste-se e espere."),
             interact("Retire o núcleo antes que o traje superaqueça", "Retirar o núcleo", Site::Volcano, 4.0f)
+                .at(0.660f, 0.740f).gives(Effect::TakeCore)
                 .then(Lia, "Tremor. Isso não é aplauso. Corra."),
-            go_to("Fuja da erupção: desça o vulcão", Site::Panel, 60.0f).leaving(Site::Volcano, 220.0f)
-                .then(Lia, "Você superou uma nuvem de cinza a pé. Vou parar de duvidar em voz alta."),
-        }};
+            escape("Fuja da erupção: desça o vulcão", Site::Panel, Site::Volcano, 200.0f)
+                .at(0.700f, 0.780f)
+                .then(Lia, "Você superou uma nuvem de cinza a pé. Vou parar de duvidar em voz alta.")
+                .then(Helena, "O calor do núcleo cabe num forro. Refiz o seu traje com o que aprendi dele."),
+        },
+        Effect::ThermalSuit};
 }
 
 // ============================================================================ ATO IV
@@ -435,6 +461,7 @@ const char* site_icon(Site s) {
         case Site::Ruins: case Site::Obelisk1: case Site::Obelisk2: case Site::Obelisk3: return "obelisco";
         case Site::Nest:        return "ninho";
         case Site::Volcano:     return "vulcao";
+        case Site::FrozenLake:  return "gelo";
         case Site::Seeder:      return "semente";
         default:                return "ir_ate";
     }

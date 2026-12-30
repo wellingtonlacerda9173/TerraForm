@@ -2,6 +2,7 @@
 
 #include "campaign/campaign_state.h"
 
+#include "campaign/campaign_act3.h"
 #include "campaign/colony.h"
 #include "modules_building.h"
 #include "save_format.h"
@@ -33,6 +34,21 @@ void write(SaveWriter& out) {
     out.put((uint8_t)p.sites.size());
     for (const SitePos& at : p.sites) out.put(at);
     out.put(p.burst);
+    out.put(p.thaw);
+    out.put(p.fuse);
+    out.put(p.eruption);
+    out.put(p.nests);
+    out.put((uint16_t)p.river.size());
+    for (const RiverNode& node : p.river) out.put(node);
+}
+
+static void read_act_three(SaveReader& in, Progress& p) {
+    in.get(p.thaw);
+    in.get(p.fuse);
+    in.get(p.eruption);
+    in.get(p.nests);
+    const int nodes = in.read<uint16_t>();
+    for (int i = 0; i < nodes && in.ok(); ++i) p.river.push_back(in.read<RiverNode>());
 }
 
 std::optional<Progress> read(SaveReader& in) {
@@ -59,6 +75,7 @@ std::optional<Progress> read(SaveReader& in) {
         if (i < kSiteCount) p.sites[(size_t)i] = at;
     }
     if (in.left() >= sizeof(p.burst)) in.get(p.burst);
+    if (in.left() >= sizeof(p.thaw)) read_act_three(in, p);
     if (!in.ok() || p.mission < 0 || p.mission > (int)missions().size() || p.step < 0) return std::nullopt;
     return p;
 }
@@ -82,6 +99,7 @@ void restore(const Progress& saved) {
             if (!g_progress.sites[(size_t)i].valid()) g_progress.sites[(size_t)i] = fresh[(size_t)i];
     }
     if (story()) prepare_ground();
+    prepare_act_three();
     if (const Mission* mission = current_mission()) {
         g_progress.step = std::min(g_progress.step, (int)mission->steps.size() - 1);
         step_entered(*current_step());

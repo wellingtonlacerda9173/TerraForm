@@ -365,6 +365,43 @@ TEST(rover, base_ate_a_aurora_semente_42) { drive_to_aurora(42); }
 TEST(rover, base_ate_a_aurora_semente_7) { drive_to_aurora(7); }
 TEST(rover, base_ate_a_aurora_semente_1337) { drive_to_aurora(1337); }
 
+// O nucleo acabou de sair: com o rover parado perto da borda da' para descer a tempo.
+TEST(rover, fuga_da_erupcao_do_ato_3) {
+    {
+        const World planet(kWorldWidth, kWorldHeight, 42);
+        start_world_from_copy(planet);
+    }
+    campaign::start_new_game();
+    const campaign::SitePos rim = campaign::site(campaign::Site::Volcano), panel = campaign::site(campaign::Site::Panel);
+    // O lugar mais perto da borda de onde o rover sai rodando.
+    std::vector<Vec2> path;
+    Vec2 from{};
+    for (int r = 10; r <= 90 && path.size() < 20; r += 6)
+        for (int i = 0; i < 12 && path.size() < 20; ++i) {
+            const float a = 2.0f * kPi * (float)i / 12.0f;
+            from = {(float)rim.x + std::round((float)r * std::cos(a)), (float)rim.z + std::round((float)r * std::sin(a))};
+            if (std::hypot(from.x - (float)panel.x, from.y - (float)panel.z) > std::hypot((float)(rim.x - panel.x), (float)(rim.z - panel.z)) + 20.0f) continue;
+            path = plan(from, {(float)panel.x, (float)panel.z});
+            // O berco do nucleo e' solido e `plan` nao o conhece.
+            if (std::any_of(path.begin(), path.end(), [&](Vec2 p) { return std::hypot(p.x - (float)rim.x, p.y - (float)rim.z) < 6.0f; })) path.clear();
+        }
+    REQUIRE(path.size() >= 20);
+    const Vec2 way = vec2_sub(path[6], path[0]);
+    rover::place_at(from.x, from.y, std::atan2(way.x, way.y) * 180.0f / kPi);
+    campaign::jump_to(10, 2);
+    campaign::apply(campaign::Effect::TakeCore, campaign::Site::Volcano);
+    beside_rover();
+    REQUIRE(rover::enter());
+    path.resize(std::min<size_t>(path.size(), 330));
+    const Trip trip = follow(path, 120.0f);
+    const Vec3 at = rover::state().pose.position;
+    std::printf("      parado a %.0f m da borda; %.0f m em %.0f s, casco %.0f\n", std::hypot(from.x - (float)rim.x, from.y - (float)rim.z), trip.length, trip.seconds, trip.hull);
+    CHECK(trip.arrived);
+    CHECK_GE(std::hypot(at.x - (float)rim.x, at.z - (float)rim.z), 200.0f);
+    CHECK_GE(trip.hull, 30.0f);
+    CHECK(campaign::has(campaign::kThermalSuit));
+}
+
 TEST(rover, salvar_e_carregar_dirigindo_ou_a_pe) {
     start_plain();
     board(420.0f, 200.0f, 65.0f);
