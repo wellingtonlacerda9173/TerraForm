@@ -566,6 +566,10 @@ void brain_reset() {
 }  // namespace creatures
 
 void creatures_set_target(const CreatureTarget& target) { creatures::s_target = target; }
+void creatures_scatter(float x, float z, float radius) {
+    for (Creature& c : g_creatures)
+        if (std::hypot(c.x - x, c.z - z) < radius) creatures::send_away(c);
+}
 void creatures_clear_target() { creatures::s_target = {}; }
 
 void notify_player_respawned() { creatures::s_grace = creatures::kRespawnGrace; }

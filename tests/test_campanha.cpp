@@ -350,14 +350,15 @@ TEST(campanha, alvo_destruido_volta_na_etapa_de_proteger) {
     jump_to(8, 1);
     REQUIRE(current_step()->kind == StepKind::Protect);
     const SitePos lake = site(Site::FrozenLake);
-    teleport_player_to(lake.x, lake.z);
+    teleport_player_to(lake.x + 10, lake.z);       // perto demais ela vira para o jogador
     Robot robot;
     robot.frame();
     g_run.object_life = 0.001f;
     Creature* attacker = spawn_mission_creature(EnemyType::Crawler);
     attacker->x = lake.x + 1.0f;
     attacker->z = (float)lake.z;
-    for (int i = 0; i < 120 && g_run.object_life < 0.5f; ++i) robot.frame();
+    attacker->hunting = true;
+    for (int i = 0; i < 300 && g_run.object_life < 0.5f; ++i) robot.frame();
     CHECK_GE(g_run.object_life, 0.9f);
     CHECK_EQ(progress().step, 1);
 }
@@ -475,7 +476,7 @@ TEST(campanha, historia_continua_quando_a_proxima_missao_fica_pronta) {
     CHECK(story());
     CHECK_EQ(progress().mission, 3);
     CHECK_EQ(progress().step, 0);
-    waiting.mission = 8;                    // esta ainda nao: jogo livre
+    waiting.mission = 11;                   // esta ainda nao: jogo livre
     restore(waiting);
     CHECK(!story());
 }

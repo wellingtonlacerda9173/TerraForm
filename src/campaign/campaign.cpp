@@ -43,8 +43,10 @@ constexpr float kFirstIntro = 1.0f, kBetweenMissions = 9.0f;
 
 bool calm() {
     if (!g_player.on_ground || g_player.hp < 35 || g_player_oxygen < 12.0f || !act_three_calm()) return false;
-    return std::none_of(g_creatures.begin(), g_creatures.end(), [](const Creature& c) {
-        return c.state == Creature::State::Chasing && std::hypot(c.x - g_player.pos.x, c.z - g_player.pos.y) < 30.0f;
+    // Um Rastejador teimoso segue por centenas de metros: com vida de sobra, basta ele nao estar em cima.
+    const float reach = g_run.since_save > 45.0f && g_player.hp >= 60 ? 7.0f : 30.0f;
+    return std::none_of(g_creatures.begin(), g_creatures.end(), [reach](const Creature& c) {
+        return c.state == Creature::State::Chasing && std::hypot(c.x - g_player.pos.x, c.z - g_player.pos.y) < reach;
     });
 }
 

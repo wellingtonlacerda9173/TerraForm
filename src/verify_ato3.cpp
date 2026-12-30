@@ -156,7 +156,7 @@ void prepare_fuse() {
 void prepare_blast() {
     act_three(kNestMission, step_of(kNestMission, StepKind::Escape), 0.60f);
     g_progress.fuse = kFuseSeconds - 0.6f;
-    view_nests(29.0f, 8.0f, 6.0f, 14.0f);
+    view_nests(17.0f, 12.0f, 6.0f, 12.0f);
 }
 bool blast_open() { return g_progress.fuse > kFuseSeconds + 0.7f; }
 void prepare_burnt() {
@@ -173,31 +173,39 @@ void prepare_burnt() {
 
 void prepare_core() { act_three(kFireMission, 1, 0.70f); g_run.heat = 0.35f; view(Site::Volcano, 2.4f, 4.6f, 0.0f, 0.0f, 8.0f, 4.6f, -14.0f); }
 void prepare_pulling() { act_three(kFireMission, 1, 0.70f); g_run.heat = 0.72f; view(Site::Volcano, 1.2f, 2.3f, 0.0f, 0.0f, 6.0f, 4.2f, -34.0f); }
-void eruption_at(float t, float away, float pitch) {
-    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), 0.76f);
+// `turn` graus para o lado da cratera: na encosta, de frente para ela a camera bateria no morro.
+void eruption_at(float t, float away, float turn, float pitch) {
+    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), 0.72f);
     g_progress.flags |= kHasCore;
     g_progress.eruption = t;
     float x = 0.0f, z = 0.0f;
     if (!crater_center(x, z)) throw SceneError("mundo sem cratera");
     const SitePos rim = site(Site::Volcano);
     const float dx = rim.x - x, dz = rim.z - z, d = std::max(1.0f, std::hypot(dx, dz));
-    const Spot stand = nearest_open_ground({(int)(rim.x + dx / d * away), (int)(rim.z + dz / d * away)}, 2);
-    look((float)stand.x, (float)stand.z, x, z, pitch, 6.0f);
+    const float px = rim.x + dx / d * away, pz = rim.z + dz / d * away, to = std::atan2(-dx, -dz) + turn * kPi / 180.0f;
+    look(px, pz, px + 50.0f * std::sin(to), pz + 50.0f * std::cos(to), pitch, 6.0f);
 }
-void prepare_eruption() { eruption_at(14.0f, 45.0f, 2.0f); }
-void prepare_bombs() { eruption_at(20.0f, 70.0f, 10.0f); }
-bool bomb_falling() { return std::any_of(lava_bombs().begin(), lava_bombs().end(), [](const Bomb& b) { return b.time > 0.62f * kBombFlight && b.time < 0.8f * kBombFlight; }); }
+void prepare_eruption() { eruption_at(14.0f, 3.0f, 0.0f, 4.0f); }
+void prepare_bombs() { eruption_at(20.0f, 60.0f, 150.0f, 24.0f); }
+// Dentro do quadro: a frente do jogador e nao muito para o lado.
+bool in_front(float x, float z) {
+    const float yaw = (g_camera.yaw + 180.0f) * kPi / 180.0f, dx = x - g_player.pos.x, dz = z - g_player.pos.y;
+    const float ahead = dx * std::sin(yaw) + dz * std::cos(yaw), side = std::fabs(dx * std::cos(yaw) - dz * std::sin(yaw));
+    return ahead > 2.0f && side < 0.7f * ahead + 1.0f;
+}
+bool bomb_falling() { return std::any_of(lava_bombs().begin(), lava_bombs().end(), [](const Bomb& b) { return b.time > 0.45f * kBombFlight && b.time < 0.95f * kBombFlight && in_front(b.x, b.z); }); }
 void prepare_column() {
-    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), 0.76f);
+    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), 0.72f);
     g_progress.flags |= kHasCore;
     g_progress.eruption = 45.0f;
     float x = 0.0f, z = 0.0f;
     if (!crater_center(x, z)) throw SceneError("mundo sem cratera");
-    const float dx = (float)g_base_x - x, dz = (float)g_base_y - z, d = std::hypot(dx, dz);
-    const Spot stand = nearest_open_ground({(int)(x + dx / d * 420.0f), (int)(z + dz / d * 420.0f)}, 2);
-    look((float)stand.x, (float)stand.z, x, z, 0.0f, 6.0f);
+    // Quase a salvo: mais longe que isto a etapa acaba e o letreiro cobre a vista.
+    const SitePos rim = site(Site::Volcano);
+    const float dx = (float)g_base_x - rim.x, dz = (float)g_base_y - rim.z, d = std::hypot(dx, dz);
+    look(rim.x + dx / d * 192.0f, rim.z + dz / d * 192.0f, x, z, 2.0f, 6.0f);
 }
-void prepare_cooked() { act_three(kFireMission, 1, 0.70f); g_run.heat = 1.0f; view(Site::Volcano, 5.0f, 9.0f, 0.0f, 0.0f, 10.0f, 5.0f); }
+void prepare_cooked() { act_three(kFireMission, 1, 0.70f); g_run.heat = 1.0f; view(Site::Volcano, 2.4f, 4.6f, 0.0f, 0.0f, 12.0f, 5.0f, 16.0f); }
 
 }  // namespace
 

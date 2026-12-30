@@ -30,6 +30,20 @@ bool near_eye(float x, float z, float reach) { return std::hypot(x - g_camera.po
 
 void halo(Vector3 at, float radius, Rgb c, float alpha) { render_glow_disc_3d({at.x, at.y, at.z}, radius, c.r, c.g, c.b, alpha, 14); }
 
+// Fio de espuma: transparente nas pontas, cheio no meio.
+void foam_streak(float x, float z, float dir_x, float dir_z, float length, float width, float alpha) {
+    for (const float half : {0.0f, 0.5f}) {
+        const float x0 = x + dir_x * length * half, z0 = z + dir_z * length * half, x1 = x0 + dir_x * length * 0.5f, z1 = z0 + dir_z * length * 0.5f;
+        const float w0 = half > 0.0f ? width * 0.5f : 0.0f, w1 = width * 0.5f - w0, y0 = ground(x0, z0) + 0.05f, y1 = ground(x1, z1) + 0.05f;
+        rlColor4f(0.86f, 0.95f, 1.0f, half > 0.0f ? alpha : 0.0f);
+        rlVertex3f(x0 + dir_z * w0, y0, z0 - dir_x * w0);
+        rlVertex3f(x0 - dir_z * w0, y0, z0 + dir_x * w0);
+        rlColor4f(0.86f, 0.95f, 1.0f, half > 0.0f ? 0.0f : alpha);
+        rlVertex3f(x1 - dir_z * w1, y1, z1 + dir_x * w1);
+        rlVertex3f(x1 + dir_z * w1, y1, z1 - dir_x * w1);
+    }
+}
+
 // Faixa deitada no chao, de (x0, z0) a (x1, z1).
 void flat_strip(float x0, float z0, float x1, float z1, float y, float width) {
     const float dx = x1 - x0, dz = z1 - z0, d = std::max(0.001f, std::hypot(dx, dz)), sx = -dz / d * width * 0.5f, sz = dx / d * width * 0.5f;
@@ -63,10 +77,11 @@ void draw_cracks() {
         // Borda clara de gelo moido e o fundo escuro da agua no meio.
         const float far = std::hypot(crack.x0 - g_camera.position.x, crack.z0 - g_camera.position.z);      // de longe engorda: linha fina some
         const float width = crack.width * (has(kLakeThawed) ? 2.4f : 1.5f) * (1.0f + 0.022f * far);
-        rlColor4f(0.90f, 0.97f, 1.0f, 0.50f);
-        flat_strip(crack.x0, crack.z0, x1, z1, y, 2.6f * width);
-        rlColor4f(0.03f, 0.12f, 0.17f, 0.92f);
-        flat_strip(crack.x0, crack.z0, x1, z1, y + 0.012f, width);
+        const float clear = 1.0f - smoothstep01(28.0f, 72.0f, far), lift = y + 0.0025f * far;     // o deslocamento cresce com a distancia: sem isso pisca com o gelo
+        rlColor4f(0.90f, 0.97f, 1.0f, 0.50f * clear);
+        flat_strip(crack.x0, crack.z0, x1, z1, lift, 2.6f * width);
+        rlColor4f(0.03f, 0.12f, 0.17f, 0.92f * clear);
+        flat_strip(crack.x0, crack.z0, x1, z1, lift + 0.012f + 0.001f * far, width);
     }
     rlEnd();
 }
@@ -102,9 +117,8 @@ void draw_current() {
         const RiverNode &a = river[(size_t)k], &b = river[(size_t)k + 2];
         if (std::abs(a.level - b.level) > 1) continue;
         const float dx = (float)(b.x - a.x), dz = (float)(b.z - a.z), d = std::max(0.5f, std::hypot(dx, dz)), t = at - (float)k;
-        const float x = a.x + dx * 0.5f * t - dz / d * side, z = a.z + dz * 0.5f * t + dx / d * side, length = 0.7f + 0.8f * place_hash(i, 71);
-        rlColor4f(0.93f, 0.97f, 1.0f, 0.42f * std::sin(phase * kPi));
-        flat_strip(x, z, x + dx / d * length, z + dz / d * length, ground(x, z) + 0.05f, 0.05f + 0.05f * place_hash(i, 73));
+        const float x = a.x + dx * 0.5f * t - dz / d * side, z = a.z + dz * 0.5f * t + dx / d * side, length = 1.1f + 1.6f * place_hash(i, 71);
+        foam_streak(x, z, dx / d, dz / d, length, 0.10f + 0.16f * place_hash(i, 73), 0.24f * std::sin(phase * kPi));
     }
     rlEnd();
 }
@@ -172,7 +186,7 @@ void draw_live_nest(gfx::Pass pass, const PropPlace& place, int index) {
     const float breath = 0.5f + 0.5f * std::sin(animation_cycle(1.6) + 1.7f * (float)index);
     const auto swell = [&](int egg) { return Vector3{0.0f, 0.045f * std::sin(animation_cycle(2.0) + 2.1f * (float)egg + (float)index), 0.0f}; };
     PropPlace at = place;
-    at.look.glow = 0.32f + 0.50f * breath + 6.0f * hurt;
+    at.look.glow = 0.20f + 0.34f * breath + 6.0f * hurt;
     prop_draw(pass, "creature_nest", at, {{"egg0", {}, swell(0)}, {"egg1", {}, swell(1)}, {"egg2", {}, swell(2)}, {"egg3", {}, swell(3)}, {"egg4", {}, swell(4)},
                                           {"maw", {0.0f, 4.0f * breath, 0.0f}, {0.0f, 0.05f * breath, 0.0f}}});
     if (pass != gfx::Pass::Transparent) return;
@@ -288,14 +302,14 @@ void draw_bomb(const Bomb& bomb) {
         const Vector3 at{Lerp(bomb.from_x, bomb.x, t), Lerp(bomb.from_y, y, t) + 4.0f * 42.0f * t * (1.0f - t), Lerp(bomb.from_z, bomb.z, t)};
         halo(at, 2.6f, kEmber, 0.55f);
         halo(at, 1.0f, {1.0f, 0.85f, 0.55f}, 0.95f);
-        const float ring = kBombRadius * (1.9f - 0.9f * t), level = 0.25f + 0.6f * t;
-        rlColor4f(kRed.r, kRed.g + 0.15f, kRed.b, level);
-        rlBegin(RL_QUADS);
-        for (int i = 0; i < 24; ++i) {
-            const float a = 0.2618f * (float)i, b = a + 0.2618f, x0 = bomb.x + ring * std::cos(a), z0 = bomb.z + ring * std::sin(a), x1 = bomb.x + ring * std::cos(b), z1 = bomb.z + ring * std::sin(b);
-            flat_strip(x0, z0, x1, z1, std::max(ground(x0, z0), ground(x1, z1)) + 0.10f, 0.22f);
+        const float ring = kBombRadius * (1.9f - 0.9f * t), level = 0.55f + 0.45f * t;
+        // Contas de luz, e nao uma faixa no chao: na encosta a faixa sumia dentro do relevo.
+        for (int i = 0; i < 20; ++i) {
+            const float a = 0.31416f * (float)i, x = bomb.x + ring * std::cos(a), z = bomb.z + ring * std::sin(a);
+            halo({x, ground(x, z) + 0.40f, z}, 0.62f, {kRed.r, kRed.g + 0.18f, kRed.b}, level);
         }
-        rlEnd();
+        // E um facho no meio, que se ve' por cima das pedras.
+        for (int i = 0; i < 5; ++i) halo({bomb.x, y + 0.6f + 0.9f * (float)i, bomb.z}, 1.5f - 0.18f * (float)i, kEmber, level * (0.6f - 0.1f * (float)i));
         return;
     }
     const float fade = 1.0f - (bomb.time - kBombFlight) / kBombGlow;

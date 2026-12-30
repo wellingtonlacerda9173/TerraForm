@@ -339,7 +339,7 @@ Mission nest() {
                 .say(Lia, "Quatro ninhos, uma carga. Doze segundos de contagem. Use todos para correr."),
             escape("Saia da cratera antes que o explosivo estoure", Site::None)
                 .at(0.570f, 0.640f),
-            defend("Resista à revoada", Site::Nest, {{{Crawler, 6}}, {{Crawler, 3}, {Stalker, 2}}, {{Brute, 2}, {Stalker, 1}}}, 10.0f)
+            defend("Resista à revoada", Site::Nest, {{{Crawler, 6}}, {{Crawler, 3}, {Stalker, 2}}, {{Brute, 1}, {Stalker, 1}, {Crawler, 2}}}, 10.0f)
                 .at(0.600f, 0.680f)
                 .say(Lia, "Ninhos destruídos. As donas estavam fora e não gostaram.")
                 .then(Helena, "Elas estavam protegendo a usina. A gente precisa que ela funcione, não que ela durma.")

@@ -66,6 +66,7 @@ void blow() {
     const SitePos at = site(Site::Nest);
     const float x = (float)at.x, z = (float)at.z;
     creatures_explosion(x, terrain_surface_y(*g_world, x, z) + 0.6f, z, 13.0f, 5000);
+    creatures_scatter(x, z, 70.0f);        // as que guardavam o ninho; a revoada vem em seguida
     play_meteor_impact_sound();
     camera_shake_add(0.8f);
     g_progress.flags |= kNestsBlown;

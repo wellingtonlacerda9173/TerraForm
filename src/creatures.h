@@ -236,6 +236,7 @@ int creatures_add_to_group(int group, EnemyType type, int count, float x, float 
 bool creatures_can_appear(EnemyType type, float x, float z, bool unseen);
 int creatures_alive(int group);                                 // criaturas e ninhos do grupo
 void creatures_remove_group(int group);                         // some sem contar como abate
+void creatures_scatter(float x, float z, float radius);         // assustadas: largam a luta e fogem de vez
 void creatures_dismiss_mission();                               // as da missao fogem e somem, sem contar como abate
 void creatures_set_wild_spawns(bool enabled);                   // a fauna nasce sozinha? (ligado por padrao)
 
