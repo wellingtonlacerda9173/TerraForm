@@ -116,3 +116,15 @@ TEST(fontes, entrada_so_pelo_input) {
         {"input.cpp", "win32_platform.cpp"});
     CHECK_EQ(join(found), std::string());
 }
+
+// A Jolt fica atras da fachada de src/physics/: trocar de biblioteca, ou de versao dela, mexe so' ali.
+TEST(fontes, jolt_so_dentro_de_physics) {
+    std::vector<std::string> found;
+    for (const auto& entry : fs::recursive_directory_iterator(fs::path(TERRAFORMA_SOURCE_DIR) / "src")) {
+        if (!entry.is_regular_file() || entry.path().parent_path().filename() == "physics") continue;
+        const std::string text = read_text(entry.path());
+        if (text.find("#include <Jolt") != std::string::npos || text.find("physics/jolt.h") != std::string::npos)
+            found.push_back(entry.path().filename().string());
+    }
+    CHECK_EQ(join(found), std::string());
+}

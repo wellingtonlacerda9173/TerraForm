@@ -40,6 +40,7 @@ void remove(Vehicle& v) {
 using namespace detail;
 
 Body create_vehicle(const VehicleSpec& spec, const Pose& pose) {
+    system();           // liga o alocador da Jolt antes da primeira forma
     JPH::StaticCompoundShapeSettings hull;
     for (const Box& box : spec.hull) hull.AddShape(to_jolt(box.center), JPH::Quat::sIdentity(), make_shape({Shape::Box, box.half, {}}));
     const JPH::Ref<JPH::Shape> body_shape = hull.Create().Get();
@@ -100,7 +101,11 @@ Body create_vehicle(const VehicleSpec& spec, const Pose& pose) {
         JPH::VehicleAntiRollBar bar;
         bar.mLeftWheel = 2*p;
         bar.mRightWheel = 2*p + 1;
-        bar.mStiffness = spec.anti_roll;
+        // A Jolt 5.7 le o impulso da barra como velocidade da mola: sem esta conta ela sai umas 50 vezes mais
+        // dura, e o carro pula parado na ladeira.
+        const WheelSpec& w = spec.wheels[(size_t)(2*p)];
+        const float omega = 2.0f*kPi*w.spring_hz, share = spec.mass/3.6f;
+        bar.mStiffness = spec.anti_roll/(kStep*share*(2.0f*w.damping*omega + kStep*omega*omega));
         vehicle.mAntiRollBars.push_back(bar);
     }
     drive_train->mDifferentialLimitedSlipRatio = 1.25f;
@@ -112,10 +117,13 @@ Body create_vehicle(const VehicleSpec& spec, const Pose& pose) {
     made->constraint->SetVehicleCollisionTester(new JPH::VehicleCollisionTesterCastCylinder((JPH::ObjectLayer)Layer::Vehicle, 0.3f));
     made->grip.assign(spec.wheels.size(), 1.0f);
     made->turn.assign(spec.wheels.size(), 0.0f);
+    const float most = 1.5f*spec.mass*kGravity/(float)spec.wheels.size()*kStep;
     controller(*made)->SetTireMaxImpulseCallback(
-        [](JPH::uint, float& along, float& across, float suspension, float friction_along, float friction_across, float, float, float) {
-            along = friction_along*suspension;
-            across = friction_across*suspension;
+        // Em chao quebrado o atrito de uma roda empurra a mola de outra, que aumenta o atrito, e o carro pula
+        // parado: a carga que conta para o atrito tem teto.
+        [most](JPH::uint, float& along, float& across, float suspension, float friction_along, float friction_across, float, float, float) {
+            along = friction_along*std::min(suspension, most);
+            across = friction_across*std::min(suspension, most);
         });
     Vehicle* raw = made.get();
     made->constraint->SetCombineFriction([raw](JPH::uint wheel, float& along, float& across, const JPH::Body&, const JPH::SubShapeID&) {

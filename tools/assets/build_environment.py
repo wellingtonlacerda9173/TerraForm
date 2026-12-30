@@ -94,7 +94,11 @@ def credits(cache: Cache, assets: Path):
         else:
             lines.append(f"| {file} | gerado por codigo (procedural.py), usa materiais de textures/build | "
                          "projeto TerraForm | - | CC0 1.0 |")
-    (assets / "CREDITS.md").write_text("\n".join(lines) + "\n", encoding="utf8")
+    # As bibliotecas do jogo sao escritas a mao no fim do arquivo.
+    target = assets / "CREDITS.md"
+    old = target.read_text(encoding="utf8") if target.exists() else ""
+    libraries = "\n" + old[old.index("## Bibliotecas"):] if "## Bibliotecas" in old else ""
+    target.write_text("\n".join(lines) + "\n" + libraries, encoding="utf8")
 
 
 def main():

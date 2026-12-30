@@ -220,6 +220,11 @@ void push_player_out(const World& world) {
 
 }  // namespace
 
+void forget_world() {
+    reset();
+    s_state = State{};
+}
+
 void prepare(const World& world) {
     if (s_state.world == world.identity.number) return;
     reset();

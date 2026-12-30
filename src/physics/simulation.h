@@ -21,6 +21,9 @@ void update(World& world, float frame_dt, const std::function<void(World&)>& bef
 // Mundo novo descarta tudo. update() ja' chama; quem cria corpo antes do primeiro quadro chama tambem.
 void prepare(const World& world);
 
+// Antes de trocar ou recarregar o mundo: nenhum corpo e nenhum bloco de relevo sobrevive.
+void forget_world();
+
 // O solo, um bloco ou uma pilha mudou (terrain_mesh_mark_dirty).
 void ground_changed(int tile_x, int tile_z);
 

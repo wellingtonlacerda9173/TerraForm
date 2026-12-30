@@ -2,6 +2,7 @@
 
 #include "game_clock.h"
 #include "gfx/gl.h"
+#include "physics/simulation.h"
 #include "raymath.h"
 #include "terrain/cpu_clock.h"
 #include "terrain/gpu_clock.h"
@@ -636,4 +637,5 @@ const Stats& stats() {
 void terrain_mesh_mark_dirty(int tile_x, int tile_z) {
     ui::mapa_textura_marcar(tile_x, tile_z);
     if (terrain::s_renderer) terrain::s_renderer->mark_dirty(tile_x, tile_z);
+    physics::ground_changed(tile_x, tile_z);
 }

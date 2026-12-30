@@ -198,6 +198,7 @@ JPH::Ref<JPH::Shape> make_shape(const Shape& shape) {
 using namespace detail;
 
 Body create(const BodyDef& def) {
+    simulation();       // antes de qualquer forma: e' ela que liga o alocador da Jolt
     JPH::BodyCreationSettings settings(make_shape(def.shape), to_jolt(def.pose.position), to_jolt(def.pose.rotation),
                                        JPH::EMotionType::Dynamic, layer_of(def.layer));
     settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
@@ -275,6 +276,7 @@ float mass(Body body) {
 
 // ============= Cenario =============
 Body create_mesh(const Vec3& origin, const std::vector<Vec3>& vertices, const std::vector<uint32_t>& triangles) {
+    simulation();
     JPH::VertexList points;
     points.reserve(vertices.size());
     for (const Vec3& v : vertices) points.push_back({v.x, v.y, v.z});
@@ -290,6 +292,7 @@ Body create_mesh(const Vec3& origin, const std::vector<Vec3>& vertices, const st
 
 Body create_boxes(const std::vector<Box>& boxes, const std::vector<Shape>& hulls) {
     if (boxes.empty() && hulls.empty()) return kNone;
+    simulation();
     const Vec3 origin = boxes.empty() ? hulls.front().points.front() : boxes.front().center;
     JPH::StaticCompoundShapeSettings compound;
     for (const Box& box : boxes)
@@ -306,6 +309,7 @@ Body create_boxes(const std::vector<Box>& boxes, const std::vector<Shape>& hulls
 
 // ============= Corpo articulado =============
 std::vector<Body> ragdoll_spawn(const std::vector<Bone>& bones, const Vec3& velocity) {
+    simulation();
     // Osso e pai se tocam na junta: sem o filtro eles se repeliriam para sempre.
     const JPH::Ref<JPH::GroupFilterTable> family = new JPH::GroupFilterTable((JPH::uint)bones.size());
     for (size_t i = 0; i < bones.size(); ++i)
@@ -351,6 +355,7 @@ std::vector<Body> ragdoll_spawn(const std::vector<Bone>& bones, const Vec3& velo
 
 // ============= Consultas =============
 bool raycast(const Vec3& from, const Vec3& to, RayHit& hit) {
+    if (!s_simulation) return false;
     const JPH::RRayCast ray(to_jolt(from), to_jolt(vec3_sub(to, from)));
     JPH::RayCastResult result;
     if (!simulation().system.GetNarrowPhaseQueryNoLock().CastRay(ray, result, {}, NotPlayer())) return false;
