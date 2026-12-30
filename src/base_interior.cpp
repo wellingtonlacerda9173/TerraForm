@@ -6,7 +6,8 @@
 #include "blocks.h"
 #include "world.h"              // World, g_world
 #include "player_physics.h"     // get_player_render_pos
-#include "render_primitives.h"  // g_frame_terrain_horizon, render_sphere_3d, render_glow_disc_3d, render_porthole_3d
+#include "render_primitives.h"  // g_frame_terrain_horizon, render_sphere_3d, render_glow_disc_3d
+#include "prop_models.h"
 #include "interiors.h"          // kInteriors, interior_at, interior_floor_y
 #include "modules_building.h"   // g_greenhouse_output
 
@@ -760,19 +761,17 @@ void base_interior_draw(gfx::Pass pass) {
             // Snap pro eixo dominante (as paredes sao alinhadas aos eixos).
             if (std::fabs(vx) > std::fabs(vz)) { vx = (vx > 0 ? 1.0f : -1.0f); vz = 0.0f; }
             else                               { vz = (vz > 0 ? 1.0f : -1.0f); vx = 0.0f; }
-            float wall_ang = std::atan2(vz, vx);
             float px2 = -vz, pz2 = vx;   // tangente da parede
-            // PORTAO: a MESMA funcao compartilhada que o exterior usa (render_airlock_hatch_3d), com o
-            // MESMO raio. Antes o interior tinha receita propria - e com as cores invertidas (folha
-            // clara 0.60 sobre parede clara 0.68) a porta literalmente desaparecia na parede, sobrando
-            // so' a placa de fundo azulada. Era o "a porta de saida nao parece com a porta de entrada".
-            // A placa de fundo, batentes e verga que eu tinha posto aqui SAIRAM: o exterior nao tem
-            // nada disso e le muito melhor - o painel de parede ja e' o fundo.
+            // PORTAO: a MESMA escotilha que o exterior usa (kit de tools/props/base.py). Antes o interior
+            // tinha receita propria, com as cores invertidas, e a porta desaparecia na parede: era o "a
+            // porta de saida nao parece com a porta de entrada".
             // Centro em +2.05: o raio EXTERNO do conjunto e' 1.89 (chapa 1.55 + aro 0.34), entao com o
             // centro em 1.45 o terco de baixo do portao ficava ENTERRADO no piso e sobrava meia-lua -
             // nao lia como escotilha. 2.05 poe o disco inteiro acima do chao (0.16 de folga).
-            render_airlock_hatch_3d({ex + vx * 1.42f, fy + 2.05f, ez + vz * 1.42f},
-                                    wall_ang, 1.55f, 0.30f);
+            PropPlace hatch = prop_place({ex + vx * 1.42f, fy + 2.05f, ez + vz * 1.42f}, std::atan2(-vx, -vz));
+            hatch.look.glow = 0.6f;
+            prop_draw(pass, "base_hatch", hatch);
+            rlSetTexture(rlGetTextureIdDefault());
             // Soleira: apron amarelo continuo, igual ao do lado de fora (era xadrez amarelo/preto -
             // outra coisa que fazia as duas portas parecerem diferentes).
             {

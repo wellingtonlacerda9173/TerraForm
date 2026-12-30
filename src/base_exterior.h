@@ -11,8 +11,8 @@ struct World;
 //
 // Duas coisas ficam separadas de proposito, e AS DUAS SAEM DESTA MESMA TABELA:
 //
-//   APARENCIA  - base_exterior_draw() desenha geometria LISA (cilindros com topo em domo, tubos,
-//                tanques, mastros, escotilhas). Cubos empilhados nunca vao parecer uma base
+//   APARENCIA  - base_exterior_draw() desenha os modelos de tools/props/base.py (cilindros com topo em
+//                domo, tubos, tanques, mastros, escotilhas). Cubos empilhados nunca vao parecer uma base
 //                espacial: leem como muro de blocos. Esta era a causa de "nao parece a base que
 //                pedi" - a versao anterior mostrava a propria casca de colisao.
 //   COLISAO    - base_exterior_stamp() estampa Block::BaseShell (invisivel, ver blocks.h) nas
@@ -49,6 +49,7 @@ struct ExtPiece {
     int   portholes;      // vigias em volta do corpo (0 = nenhuma)
     float door_deg;       // Drum: azimute da escotilha (-1000 = sem porta)
     float tint;           // 0 = casco branco, 1 = metal tecnico mais escuro
+    const char* model;    // em assets/models/props/
 };
 
 extern const ExtPiece kExterior[];
