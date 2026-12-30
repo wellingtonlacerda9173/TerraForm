@@ -22,6 +22,7 @@
 #include "minimap.h"
 #include "ui/map_screen.h"
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
+#include "verify_creatures.h"
 #include "verify_places.h"
 #include "world.h"
 
@@ -666,7 +667,8 @@ void prepare_hud_rover() {
 }  // namespace
 
 const std::vector<VerifyScene>& verify_scenes() {
-    static const std::vector<VerifyScene> scenes = {
+    static const std::vector<VerifyScene> scenes = [] {
+        std::vector<VerifyScene> all = {
         // nome                        o que a imagem mostra                                    preparo
         {"menu_titulo",                "tela de titulo",                                        prepare_title, nullptr, nullptr, 75, false},
         {"base_dia",                   "exterior da base com todos os modulos, meio-dia",       prepare_base_day},
@@ -728,6 +730,9 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"hud_ondas",                  "HUD: ondas em combate",                                 prepare_hud_ondas, shoot_first_creature, just_fired},
         {"hud_pulso",                  "HUD: pulso aberto (tecla Q)",                           prepare_base_day, hold_pulse, nullptr, 60},
         {"hud_rover",                  "HUD: painel do rover",                                  prepare_hud_rover},
-    };
+        };
+        add_creature_scenes(all);
+        return all;
+    }();
     return scenes;
 }

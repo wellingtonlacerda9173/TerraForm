@@ -20,6 +20,7 @@
 #include "ui/ui_canvas.h"
 #include "gfx/gfx.h"
 #include "camera.h"
+#include "creatures.h"
 #include "version.h"
 
 #include "textures.h"
@@ -169,6 +170,7 @@ void load_game_systems(bool with_audio) {
     init_texture_atlas();
     draw_loading_screen(0.30f);
     player_visual_load();
+    creatures_load();
     init_font();
     if (with_audio) init_game_audio();
     draw_loading_screen(0.65f);
@@ -189,6 +191,7 @@ void unload_game_systems() {
     delete g_world;
     g_world = nullptr;
 
+    creatures_unload();       // antes: player_visual_unload() fecha tambem os shaders dos modelos
     terrain::shutdown();
     player_visual_unload();
     ui::descarregar_fundo();

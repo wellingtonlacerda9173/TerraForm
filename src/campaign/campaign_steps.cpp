@@ -123,7 +123,7 @@ void spawn(const Step& step, EnemyType type, int index) {
         const float a = angle + (rng_next_f01() * 2.0f - 1.0f) * spread;
         const float d = near + rng_next_f01() * 8.0f;
         const float x = g_player.pos.x + std::cos(a) * d, z = g_player.pos.y + std::sin(a) * d;
-        if (!good_ground(x, z, true)) continue;
+        if (!good_ground(x, z, true) || !creatures_can_appear(type, x, z, attempt < 40)) continue;
         Creature c = make_creature(type, x, z);
         c.yaw = std::atan2(g_player.pos.y - z, g_player.pos.x - x);
         c.mission = true;
@@ -177,6 +177,23 @@ bool update_waves(const Step& step, float dt) {
         index += alive(squad.type);
     }
     g_run.spawned = true;
+    return false;
+}
+
+// O Guardiao tem luta propria (creatures/boss.cpp); o outro chefe, nas ruinas, e' um Alfa reforcado.
+bool is_guardian(const Step& step) { return step.kind == StepKind::Boss && step.site == Site::Seeder; }
+
+// true = ele caiu.
+bool update_guardian(const Step& step) {
+    const BossStage stage = boss_state().stage;
+    if (stage != BossStage::None) return stage == BossStage::Dead;
+    // Sobe da areia diante da Sementeira, no primeiro lugar em que cabe.
+    const SitePos door = site(step.site);
+    for (float out = 0.0f; out <= 40.0f; out += 4.0f)
+        for (int i = 0; i < 12; ++i) {
+            const float a = (float)i * kPi / 6.0f, x = door.x + out * std::cos(a), z = door.z + out * std::sin(a);
+            if (std::hypot(x - g_player.pos.x, z - g_player.pos.y) > 14.0f && boss_spawn(x, z)) return false;
+        }
     return false;
 }
 
@@ -304,6 +321,7 @@ void step_entered(const Step& step) {
         bool shown = false;
         show_tip("botão esquerdo", "Segure para quebrar o gelo", shown);
     }
+    if (is_guardian(step)) boss_reset();
     if (is_fight(step.kind)) g_selected = Block::LaserPistol;
     if (step.kind == StepKind::Build) {
         bool shown = false;
@@ -386,6 +404,7 @@ bool update_step(const Step& step, float dt) {
         case StepKind::Kill:
         case StepKind::Defend:
         case StepKind::Boss: {
+            if (is_guardian(step)) return update_guardian(step);     // ele mesmo cuida da barra
             const bool won = update_waves(step, dt);
             show_fight(step);
             return won;

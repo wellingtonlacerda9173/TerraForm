@@ -27,6 +27,15 @@ struct GaitSpec {
     float max_climb = 0.45f;                // degrau maior que isto é parede, não chão
     float heel_strike = 16.0f;              // graus; 0 para quem pisa com o pé reto
     float push_off = 1.0f;                  // quanto o calcanhar sobe no fim do apoio
+
+    // Quem não é gente diz as próprias medidas; com `stance` 0 valem as do astronauta.
+    float stance = 0.0f;                    // quanto o corpo anda com um pé no chão, em metros
+    float walk_speed = 1.0f, run_speed = 3.0f;      // m/s em que anda e em que já corre
+    float walk_duty = 0.65f, run_duty = 0.40f;      // parcela do ciclo com o pé no chão
+    float walk_lift = 0.1f, run_lift = 0.2f;        // altura do passo, em metros
+    float run_shift[kMaxFeet] = {};         // soma-se a `offset` ao correr: passo vira trote ou galope
+    float settle = 0.24f;                   // duração do passinho de acerto, em segundos
+    int settle_feet = 0;                    // quantos pés se acertam ao mesmo tempo; 0 = metade
 };
 
 struct Foot {
@@ -71,6 +80,7 @@ private:
     void ground_foot(Vector3& at, float body_y, GroundHeight ground) const;
     void feel_slope(Foot& foot, GroundHeight ground, float blend) const;
     float touchdown_pitch() const;
+    float offset(int i) const { return m_spec.offset[i] + m_spec.run_shift[i]*m_run; }
     void lift(Foot& foot, bool timed);
     void land(Foot& foot, Vector3 at, float yaw);
     void advance_swing(int i, Vector3 target, float yaw, float body_y, GroundHeight ground);

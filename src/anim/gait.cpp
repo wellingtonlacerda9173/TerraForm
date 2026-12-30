@@ -8,8 +8,7 @@ namespace {
 
 constexpr float kTeleport = 1.5f;           // andar mais que isto num quadro não é andar
 constexpr float kStillSpeed = 0.35f;        // abaixo disto o corpo está parado ou escorregando de leve
-constexpr float kSettleStep = 0.24f;        // duração do passinho de acerto, em segundos
-constexpr float kCatchUp = 0.09f;           // pé atrasado no ciclo desce neste tempo
+constexpr float kCatchUp = 0.375f;          // pé atrasado no ciclo desce nesta parcela do passinho
 constexpr float kLegReference = 0.81f;      // perna do astronauta: as medidas abaixo são dela
 
 float smooth(float edge0, float edge1, float x) {
@@ -104,7 +103,9 @@ void Gait::advance_swing(int i, Vector3 target, float yaw, float body_y, GroundH
 
     // Só quem corre para a frente recolhe o calcanhar; de lado e de costas o pé vai rente ao chão.
     const float tuck = std::clamp(0.25f + 0.75f*m_ahead, 0.15f, 1.0f);
-    const float height = scale*(0.055f + gait*tuck*(0.02f*m_moving + 0.17f*m_run));
+    const float height = m_spec.stance > 0.0f
+        ? (foot.timed ? 0.6f*m_spec.walk_lift : m_spec.walk_lift + (m_spec.run_lift - m_spec.walk_lift)*m_run)
+        : scale*(0.055f + gait*tuck*(0.02f*m_moving + 0.17f*m_run));
     foot.yaw = foot.from_yaw + angle_delta(foot.from_yaw, yaw)*e;
     const float peak = m_spec.push_off*(foot.timed ? 14.0f : tuck*(40.0f + 34.0f*m_run));
     const float strike = gait*touchdown_pitch();
@@ -132,10 +133,11 @@ void Gait::update(float dt, Vector3 body, float yaw, GroundHeight ground, bool s
     m_velocity = Vector3Lerp(m_velocity, Vector3Scale(step, 1.0f/dt), ease_rate(0.03f, dt));
     m_speed = Vector3Length(m_velocity);
     const float scale = m_spec.leg/kLegReference, pace = m_speed/scale;
-    const bool marching = !sliding && m_speed > kStillSpeed*scale;
+    const bool own = m_spec.stance > 0.0f;          // medidas próprias, de bicho
+    const bool marching = !sliding && m_speed > (own ? 0.12f*m_spec.walk_speed : kStillSpeed*scale);
     const bool starting = marching && m_moving < 0.02f;
     m_moving = approach_value(m_moving, marching ? 1.0f : 0.0f, 0.05f, dt);
-    m_run = smooth(1.7f, 3.2f, pace);
+    m_run = own ? smooth(m_spec.walk_speed, m_spec.run_speed, m_speed) : smooth(1.7f, 3.2f, pace);
 
     // De lado e de costas o passo é mais curto: as pernas não se cruzam.
     const Vector3 front = heading(yaw);
@@ -144,9 +146,15 @@ void Gait::update(float dt, Vector3 body, float yaw, GroundHeight ground, bool s
     const float shorten = (ahead < 0.0f ? 0.72f : 1.0f)*(0.62f + 0.38f*std::fabs(ahead));
     const float walk_stride = 0.62f + 0.55f*pace, run_stride = 1.20f + 0.36f*pace;
     m_stride = scale*shorten*(walk_stride + (run_stride - walk_stride)*m_run);
-    const float stance = scale*shorten*(0.34f + 0.36f*std::min(pace/1.4f, 1.0f) + 0.04f*m_run);
+    float stance = scale*shorten*(0.34f + 0.36f*std::min(pace/1.4f, 1.0f) + 0.04f*m_run);
     m_duty = std::clamp(stance/m_stride, 0.16f, 0.70f);
-    const float reach_ahead = stance*(0.41f - 0.04f*ahead);
+    float reach_ahead = stance*(0.41f - 0.04f*ahead);
+    if (own) {
+        stance = m_spec.stance*shorten*(0.55f + 0.45f*std::min(m_speed/m_spec.walk_speed, 1.0f));
+        m_duty = m_spec.walk_duty + (m_spec.run_duty - m_spec.walk_duty)*m_run;
+        m_stride = stance/m_duty;
+        reach_ahead = 0.5f*stance;
+    }
 
     if (starting) {
         // Sai com o pé que ficou mais para trás.
@@ -156,7 +164,7 @@ void Gait::update(float dt, Vector3 body, float yaw, GroundHeight ground, bool s
             const float along = Vector3DotProduct(Vector3Subtract(m_feet[i].plant, body), way);
             if (along < behind) { behind = along; last = i; }
         }
-        m_phase = m_duty - m_spec.offset[last];
+        m_phase = m_duty - offset(last);
     }
     const float turned = marching ? distance/m_stride : 0.0f;
     m_phase += turned;
@@ -168,7 +176,7 @@ void Gait::update(float dt, Vector3 body, float yaw, GroundHeight ground, bool s
     for (int i = 0; i < m_spec.feet; ++i) {
         Foot& foot = m_feet[i];
         const Vector3 rest = home(i, body, yaw);
-        float p = m_phase + m_spec.offset[i];
+        float p = m_phase + offset(i);
         p -= std::floor(p);
         const bool swing_time = marching && p >= m_duty;
         const float away = flat_distance(foot.plant, rest), twist = std::fabs(angle_delta(foot.yaw, yaw));
@@ -179,7 +187,8 @@ void Gait::update(float dt, Vector3 body, float yaw, GroundHeight ground, bool s
         }
         if (foot.planted) {
             const bool lost = away > 0.95f*m_spec.leg || twist > 70.0f;
-            const bool settle = !marching && in_air*2 < m_spec.feet && (away > 0.07f*scale || twist > 24.0f);
+            const int together = m_spec.settle_feet > 0 ? m_spec.settle_feet : (m_spec.feet + 1)/2;
+            const bool settle = !marching && in_air < together && (away > 0.07f*scale || twist > 24.0f);
             if (swing_time || lost || settle) {
                 lift(foot, !swing_time);
                 ++in_air;
@@ -191,14 +200,14 @@ void Gait::update(float dt, Vector3 body, float yaw, GroundHeight ground, bool s
             Vector3 target = rest;
             if (foot.timed || !marching) {
                 foot.timed = true;
-                foot.swing += dt/(marching ? 0.6f*kSettleStep : kSettleStep);
-                target = Vector3Add(target, Vector3Scale(m_velocity, std::max(1.0f - foot.swing, 0.0f)*0.6f*kSettleStep));
+                foot.swing += dt/(marching ? 0.6f*m_spec.settle : m_spec.settle);
+                target = Vector3Add(target, Vector3Scale(m_velocity, std::max(1.0f - foot.swing, 0.0f)*0.6f*m_spec.settle));
             } else if (swing_time) {
                 foot.swing += (1.0f - foot.swing)*turned/(1.0f - p + turned);
                 target = Vector3Add(target, Vector3Scale(way, (1.0f - p)*m_stride + reach_ahead));
             } else {
                 // O apoio já devia ter começado: na virada do ciclo falta só o último pedaço.
-                foot.swing = foot.swing > 0.8f ? 1.0f : foot.swing + dt/kCatchUp;
+                foot.swing = foot.swing > 0.8f ? 1.0f : foot.swing + dt/(kCatchUp*m_spec.settle);
                 target = Vector3Add(target, Vector3Scale(way, reach_ahead - p*m_stride));
             }
             foot.swing = std::min(foot.swing, 1.0f);
