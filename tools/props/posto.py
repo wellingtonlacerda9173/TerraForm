@@ -343,7 +343,10 @@ def detonador(k):
 
 # --- a fenda ------------------------------------------------------------------------------------------
 
-@modelo("fissure", (9000, 3000), 0.30, dict(base=0.10, baixo=0.45, altura=0.40, topo=0.26, fresta=0.20), alcance=1.2)
+ESCORIA = BASALTO._replace(cor=(52, 45, 43), sujo=0.02)
+
+
+@modelo("fissure", (9000, 3000), 0.30, dict(base=0.02, baixo=0.20, altura=0.25, topo=0.06, fresta=0.10), alcance=1.2)
 def fenda(k):
     """Rachadura de 8 m ao longo de X, com o basalto levantado nas beiras e a brasa no fundo. `cap` são as pedras que a
     entopem (somem na explosão) e `burst` os blocos que ela joga em volta."""
@@ -362,14 +365,14 @@ def fenda(k):
             alto = (0.24 + 0.52 * (1 - abs(x[i]) / 4.4)) * r.uniform(0.75, 1.25)
             t = (r.uniform(0.34, 0.50), alto, r.uniform(0.26, 0.38))
             z = meio[i] + lado * (vao[i] + t[2] * 0.80)
-            rocha(k, t, (x[i] + r.uniform(-0.1, 0.1), 0.02, z), 200 + i * 2 + (lado > 0), BASALTO, [("y", r.uniform(-25, 25)), ("x", lado * r.uniform(14, 30))], 8, 4)
+            rocha(k, t, (x[i] + r.uniform(-0.1, 0.1), 0.02, z), 200 + i * 2 + (lado > 0), ESCORIA, [("y", r.uniform(-25, 25)), ("x", lado * r.uniform(14, 30))], 8, 4)
         for i in range(7):
             t = r.uniform(0.14, 0.30)
-            rocha(k, (t * 1.3, t * 0.8, t), (r.uniform(-3.6, 3.6), 0.0, lado * r.uniform(1.15, 2.1)), 260 + i * 2 + (lado > 0), BASALTO, ("y", r.uniform(0, 360)), 7, 4)
+            rocha(k, (t * 1.3, t * 0.8, t), (r.uniform(-3.6, 3.6), 0.0, lado * r.uniform(1.15, 2.1)), 260 + i * 2 + (lado > 0), ESCORIA, ("y", r.uniform(0, 360)), 7, 4)
     with k.parte("cap"):
         for i, a in enumerate((-1.3, -0.45, 0.55, 1.45)):
             j = int(np.argmin(np.abs(x - a)))
-            rocha(k, (0.42, 0.30, 0.36), (a, 0.12, meio[j]), 300 + i, BASALTO, ("y", 40 * i), 8, 4)
+            rocha(k, (0.42, 0.30, 0.36), (a, 0.12, meio[j]), 300 + i, ESCORIA, ("y", 40 * i), 8, 4)
     with k.parte("burst"):
         for i in range(13):
             a, d = r.uniform(0, 360), r.uniform(2.6, 5.4)

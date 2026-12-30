@@ -2,6 +2,7 @@
 
 #include "anim/skeleton.h"
 #include "camera.h"
+#include "campaign/helena.h"
 #include "creatures/internal.h"     // fx_dust, soft_disc: os mesmos efeitos das criaturas
 #include "game_clock.h"
 #include "gfx/model.h"
@@ -286,6 +287,7 @@ void draw(gfx::Pass pass) {
         draw_stand_in(at, lit);
     }
     if (driving()) player_visual_draw_seated(pass, at*Joint{{0, 0, 0, 1}, socket_or("seat_l", kSeat)});
+    if (campaign::helena_aboard()) campaign::helena_draw_seated(pass, at*Joint{{0, 0, 0, 1}, socket_or("seat_r", {-kSeat.x, kSeat.y, kSeat.z})});
 }
 
 void collect_lights(std::vector<Light2D>& lights) {

@@ -30,6 +30,16 @@ enum Flag : uint32_t {
     kBlackBox = 1u << 3,
     kPostLit1 = 1u << 4,      // e os dois seguintes
     kCrashSite = 1u << 7,     // o modulo de pouso caiu neste mundo
+    kAntennaAligned = 1u << 8,
+    kRegionRevealed = 1u << 9,
+    kHelenaMet = 1u << 10,    // saiu do posto e acompanha o jogador
+    kHelenaHome = 1u << 11,   // vive na base
+    kLabData = 1u << 12,
+    kChargesBlown = 1u << 13,
+    kRuinsFound = 1u << 14,
+    kRuinsOpen = 1u << 15,    // os tres obeliscos acesos
+    kHasSeed = 1u << 16,
+    kGroundReady = 1u << 17,  // o chao do posto e das ruinas ja' foi aplainado
 };
 
 // Vai inteiro para o bloco CAMP do save. Campo novo entra no fim de write()/read().
@@ -46,6 +56,7 @@ struct Progress {
     uint32_t choices = 0;                     // 2 bits por missao: 0 = nao escolheu
     uint32_t collectibles = 0;
     Sites sites{};
+    float burst = 0.0f;                       // segundos desde a detonacao; para em kBurstSeconds
 };
 
 const Progress& progress();
@@ -98,6 +109,11 @@ void collect_lights(std::vector<Light2D>& out);
 float countdown();                            // segundos ate' o fim do prazo da etapa; -1 = sem prazo
 float alarm();                                // 1 = alarme do modulo tocando
 bool crate_ready();                           // a caixa perto da eclusa tem o que pegar
+bool scanner_answer();                        // tecla T: a etapa procura algo e o scanner respondeu
+
+// Objetos da campanha que barram o corpo e o rover: discos em pe'.
+struct Obstacle { float x, z, radius; };
+std::vector<Obstacle> obstacles();
 
 // ---- Dificuldade (configuracoes) ----
 struct Difficulty { float damage, survival, time; int squad; };

@@ -25,7 +25,7 @@ Step drive_to(const char* text, Site site, float radius) {
     s.kind = StepKind::Drive;
     return s;
 }
-// Segurar E em `count` lugares seguidos da lista de Site, em qualquer ordem.
+// Segurar E em `count` lugares seguidos da lista de Site, em qualquer ordem (ver Step::in_order).
 Step interact(const char* text, const char* action, Site site, float hold, int count = 1) {
     Step s = make(StepKind::Interact, text, site);
     s.action = action;
@@ -205,73 +205,96 @@ Mission first_night() {
 // ============================================================================ ATO II
 
 Mission voice_in_noise() {
-    return {2, "Voz no ruído", "Alguém está chamando. Ache o sinal.", false,
-        "modelo da antena retransmissora; revelar locais no mapa ao concluir",
+    return {2, "Voz no ruído", "Alguém está chamando. Ache o sinal.", true, "",
         {{"mapa", "Mapa atualizado"}, {"radio", "Novo contato: Helena"}},
         {
             go_to("Suba o pico mais alto da região: só de lá o sinal passa", Site::Peak, 12.0f)
                 .say(Lia, "Há uma voz no meio do ruído. Humana. Preciso de uma antena mais alta que a minha.")
-                .then(Lia, "Vista bonita. Pode olhar um minuto. Eu cubro o ponto."),
+                .then(Lia, "Vista bonita. Pode olhar um minuto. Eu cubro o ponto.")
+                .at(0.300f, 0.400f),
             interact("Alinhe a antena retransmissora com a base", "Alinhar a antena", Site::Peak, 3.0f)
                 .then(Helena, "…alguém na escuta? Aqui é Helena Prado, do Posto Vésper. Por favor, não desligue a antena.")
-                .then(Helena, "Estou sozinha há dezenove dias. Trouxe um baralho. Já perdi duas vezes para mim mesma."),
+                .then(Helena, "Estou sozinha há dezenove dias. Trouxe um baralho. Já perdi duas vezes para mim mesma.")
+                .at(0.330f, 0.420f).gives(Effect::AlignAntenna),
             kill("Derrube as criaturas atraídas pela antena", {{Stalker, 2}, {Crawler, 2}})
                 .say(Lia, "A antena está cantando na frequência delas. Companhia chegando.")
-                .then(Helena, "Eu ouvi tiros. Isso foi um sim? Vou considerar que foi um sim."),
-            go_to("Volte à base com as coordenadas do Posto Vésper", Site::Panel, 14.0f),
-        }};
+                .then(Helena, "Eu ouvi tiros. Isso foi um sim? Vou considerar que foi um sim.")
+                .at(0.350f, 0.430f),
+            go_to("Volte à base com as coordenadas do Posto Vésper", Site::Panel, 14.0f)
+                .at(0.380f, 0.460f),
+        },
+        Effect::RevealRegion};
 }
 
 Mission vesper() {
-    return {2, "Posto Vésper", "Helena está cercada. Traga-a para casa.", false,
-        "rover com passageiro; personagem Helena; modelo do Posto Vésper",
+    return {2, "Posto Vésper", "Helena está cercada. Traga-a para casa.", true, "",
         {{"habitat", "Helena vive na base"}, {"componentes", "6 Componentes"}},
         {
             drive_to("Vá até o Posto Vésper: Helena não aguenta outra noite", Site::Vesper, 30.0f)
-                .say(Helena, "Elas aprenderam a abrir a porta de fora. Falta a de dentro. Sem pressa, claro."),
+                .say(Helena, "Elas aprenderam a abrir a porta de fora. Falta a de dentro. Sem pressa, claro.")
+                .at(0.470f, 0.640f),
             defend("Rompa o cerco ao Posto Vésper", Site::Vesper,
                    {{{Crawler, 4}}, {{Stalker, 3}}, {{Brute, 1}, {Crawler, 3}}}, 12.0f)
-                .then(Helena, "Você é real. Desculpe, precisava conferir."),
+                .then(Helena, "Você é real. Desculpe, precisava conferir.")
+                .at(0.640f, 0.690f).gives(Effect::MeetHelena),
             choose("Helena quer voltar pelos dados do laboratório. O cerco está fechando.",
                    {"Buscar os dados", "Mais um ataque, mais 4 componentes"},
-                   {"Partir agora", "Caminho livre até a base"}),
+                   {"Partir agora", "Caminho livre até a base"})
+                .at(0.660f, 0.690f),
+            interact("Pegue os dados na bancada, ao lado do posto", "Pegar os dados", Site::VesperLab, 2.0f)
+                .if_chose(0).at(0.670f, 0.700f).gives(Effect::TakeLabData),
+            kill("Segure o último ataque ao posto", {{Stalker, 2}, {Crawler, 3}})
+                .say(Lia, "Elas também querem os dados. Ou o almoço.")
+                .if_chose(0).at(0.680f, 0.710f),
             drive_to("Leve Helena até a base", Site::Panel, 14.0f)
-                .say(Helena, "Dirija com calma. Estou segurando dezenove dias de amostras."),
+                .say(Helena, "Vá com calma. Estou segurando dezenove dias de amostras.")
+                .at(0.700f, 0.750f).gives(Effect::HelenaHome),
             build("Construa um Habitat: Helena precisa de um teto", Block::Habitat)
-                .then(Helena, "Um quarto com porta que fecha. Vou chorar um pouco, não repare."),
-        }};
+                .then(Helena, "Um quarto com porta que fecha. Vou chorar um pouco, não repare.")
+                .at(0.720f, 0.770f),
+        },
+        Effect::GiveComponents};
 }
 
 Mission breathe_deep() {
-    return {2, "Respirar fundo", "Marte guarda gás no subsolo. Solte-o.", false,
-        "cargas explosivas e detonação; fumarolas; transição do céu e tempestade de poeira",
+    return {2, "Respirar fundo", "Marte guarda gás no subsolo. Solte-o.", true, "",
         {{"atmosfera", "Atmosfera mais densa"}, {"fabrica_co2", "Céu em mudança"}},
         {
             interact("Instale as cargas nas 3 fendas vulcânicas", "Instalar a carga", Site::Fissure1, 2.0f, 3)
                 .say(Helena, "Há gás carbônico preso embaixo dessas fendas desde antes de existir gente.")
-                .say(Lia, "A doutora propõe explodir o chão. Refiz a conta. Infelizmente ela tem razão."),
-            go_to("Afaste-se das fendas antes de detonar", Site::Panel, 40.0f).leaving(Site::Fissure2, 120.0f),
+                .say(Lia, "A doutora propõe explodir o chão. Refiz a conta. Infelizmente ela tem razão.")
+                .at(0.300f, 0.440f),
+            go_to("Afaste-se das fendas antes de detonar", Site::Panel, 40.0f).leaving(Site::Fissure2, 120.0f)
+                .at(0.400f, 0.470f),
             interact("Detone as cargas pelo painel da base", "Detonar", Site::Panel, 2.5f)
-                .then(Helena, "Olha o céu. Olha a cor do céu!"),
+                .say(Lia, "Linha limpa. Quando acionar, olhe na direção do vulcão.")
+                .then(Helena, "Olha o céu. Olha a cor do céu!")
+                .at(0.420f, 0.500f).gives(Effect::Detonate),
             build("Construa a Fábrica de CO₂: ela sustenta o que as fendas soltaram", Block::CO2Factory)
-                .then(Lia, "Pressão subindo no planeta inteiro. Vem poeira junto. Avisei."),
+                .then(Lia, "Pressão subindo no planeta inteiro. Vem poeira junto. Avisei.")
+                .at(0.430f, 0.540f),
         }};
 }
 
 Mission under_sand() {
-    return {2, "Sob a areia", "Há algo antigo dentro da tempestade.", false,
-        "tempestade de poeira; modelo das ruínas e obeliscos com símbolos; item Semente",
+    return {2, "Sob a areia", "Há algo antigo dentro da tempestade.", true, "",
         {{"semente", "A Semente"}, {"registro", "A verdade sobre o pulso"}},
         {
             go_to("Ache as ruínas dentro da tempestade com o scanner (T)", Site::Ruins, 18.0f)
-                .say(Helena, "O sinal de três tons vem de lá. Leve o scanner, porque os olhos não vão servir."),
-            interact("Ative os obeliscos na ordem dos símbolos", "Ativar o obelisco", Site::Ruins, 2.0f)
-                .then(Helena, "Isto não é um templo. É uma usina. Uma usina de fazer planetas."),
+                .say(Helena, "O sinal de três tons vem de lá. Leve o scanner, porque os olhos não vão servir.")
+                .scanned().at(0.450f, 0.600f).gives(Effect::FindRuins),
+            interact("Ative os 3 obeliscos na ordem dos símbolos da parede", "Ativar o obelisco", Site::Obelisk1, 1.5f, 3)
+                .say(Helena, "Uma parede com três sinais. Um ponto, dois pontos, três pontos. Isso é uma ordem.")
+                .then(Helena, "Isto não é um templo. É uma usina. Uma usina de fazer planetas.")
+                .in_order().at(0.500f, 0.620f),
             boss("Derrube o guarda das ruínas", "Alfa das ruínas", Site::Ruins)
-                .then(Lia, "As criaturas são o sistema de segurança. Nós somos os invasores."),
+                .then(Lia, "As criaturas são o sistema de segurança. Nós somos os invasores.")
+                .at(0.560f, 0.640f),
             interact("Pegue a Semente no centro das ruínas", "Pegar a Semente", Site::Ruins, 2.0f)
-                .then(Helena, "A Sementeira. Começaram a dar vida a Marte e pararam no meio. Por quê?"),
-            go_to("Leve a Semente até a base", Site::Panel, 14.0f),
+                .then(Helena, "A Sementeira. Começaram a dar vida a Marte e pararam no meio. Por quê?")
+                .at(0.580f, 0.650f).gives(Effect::TakeSeed),
+            go_to("Leve a Semente até a base", Site::Panel, 14.0f)
+                .at(0.600f, 0.700f),
         }};
 }
 
@@ -394,6 +417,8 @@ const char* site_name(Site s) {
         case Site::Volcano:     return "Vulcão";
         case Site::Lighthouse1: case Site::Lighthouse2: case Site::Lighthouse3: return "Farol";
         case Site::Seeder:      return "Sementeira";
+        case Site::Obelisk1: case Site::Obelisk2: case Site::Obelisk3: return "Obelisco";
+        case Site::VesperLab:   return "Laboratório";
         default:                return "";
     }
 }
@@ -405,9 +430,9 @@ const char* site_icon(Site s) {
         case Site::Ice:         return "gelo";
         case Site::Post1: case Site::Post2: case Site::Post3: return "farol";
         case Site::Peak:        return "antena";
-        case Site::Vesper:      return "posto";
+        case Site::Vesper: case Site::VesperLab: return "posto";
         case Site::Fissure1: case Site::Fissure2: case Site::Fissure3: return "fenda";
-        case Site::Ruins:       return "colunas";
+        case Site::Ruins: case Site::Obelisk1: case Site::Obelisk2: case Site::Obelisk3: return "obelisco";
         case Site::Nest:        return "ninho";
         case Site::Volcano:     return "vulcao";
         case Site::Seeder:      return "semente";

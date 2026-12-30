@@ -25,6 +25,7 @@
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
 #include "verify_creatures.h"
 #include "verify_places.h"
+#include "verify_ato2.h"
 #include "verify_rover.h"
 #include "weather.h"
 #include "verify_props.h"
@@ -808,6 +809,7 @@ const std::vector<VerifyScene>& verify_scenes() {
         add_creature_scenes(all);
         add_rover_scenes(all);
         add_prop_scenes(all);
+        add_act_two_scenes(all);
         return all;
     }();
     return scenes;

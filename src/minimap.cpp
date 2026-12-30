@@ -1,4 +1,5 @@
 #include "raylib_platform.h"
+#include "campaign/campaign.h"
 #include "minimap.h"
 
 #include "blocks.h"              // Block, is_base_structure
@@ -131,6 +132,7 @@ void update_map_tick(float dt) {
 // (add_waypoint ja desenha no minimapa/mapa cheio de graca, zero renderizacao nova).
 bool scan_for_points_of_interest() {
     if (!g_world) return false;
+    if (campaign::scanner_answer()) return true;
     if (g_scan_cooldown > 0.0f) {
         ui::avisar("Scanner recarregando.", ui::TipoAviso::Aviso);
         return false;
