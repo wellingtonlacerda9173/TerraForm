@@ -69,6 +69,10 @@ struct Storm {
     float top = 0.0f;                       // altura a partir de fog_height
 };
 
+// Segundos em que toda animação dos shaders fecha ciclos inteiros: a volta do relógio não aparece. Quem usar
+// uTime num shader precisa de velocidade múltipla de 1/kTimeLoop (ou de 2*pi/kTimeLoop, em seno).
+constexpr float kTimeLoop = 5000.0f;
+
 // O que o jogo decide a cada quadro. Cores lineares, antes da exposição; direções no mundo.
 struct Environment {
     Vector3 sun_dir{0.0f, 1.0f, 0.0f};      // aponta PARA o sol; de noite, para a lua
@@ -82,7 +86,7 @@ struct Environment {
     float wet = 0.0f;                       // chão molhado, 0..1
     float horizon = 1000.0f;                // onde o relevo carregado acaba
     float exposure = 1.0f;
-    float time = 0.0f;
+    float time = 0.0f;                      // relógio das animações, dando a volta em kTimeLoop
     std::vector<PointLight> lights;         // só as kMaxLights primeiras contam
 };
 
@@ -117,6 +121,7 @@ struct Drops {
     int count = 0;
     Vector3 box{};                          // região em volta do olho, em metros
     Vector3 velocity{};
+    Vector3 travel{};                       // quanto já andou, dando a volta em 20 caixas
     float width = 0.0f, length = 0.0f;
     Vector3 color{};                        // linear
     float alpha = 0.0f;

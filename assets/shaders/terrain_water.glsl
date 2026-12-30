@@ -33,8 +33,8 @@ vec4 water_surface(vec3 world, vec2 p, float depth, float dist)
     float spark = pow(max(dot(n, h), 0.0), 180.0);
     c += uSunColor*lit*min(spark*1.4, 0.9)/max(cover, 0.25);
 
-    // Espuma leve na margem, que avança e recua devagar.
-    float edge = depth + 0.05*sin(uTime*0.9 + 9.0*w0.z) + 0.16*w1.z;
+    // Espuma leve na margem, que avança e recua devagar: 716 vezes por volta do relógio.
+    float edge = depth + 0.05*sin(uTime*0.8997521 + 9.0*w0.z) + 0.16*w1.z;
     float foam = (1.0 - smoothstep(0.02, 0.13, edge))*0.42*calm;
     c = mix(c, light*0.55, foam);
     cover = max(cover, foam)*smoothstep(0.0, 0.035, depth);

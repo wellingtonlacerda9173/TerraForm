@@ -875,6 +875,7 @@ static gfx::Options render_options() {
 // this file: win32_platform.cpp's WinMain() (the win32_platform extraction stage) calls it
 // from another translation unit now, via its own forward declaration.
 void render_world(int win_w, int win_h) {
+    if (win_w <= 0 || win_h <= 0) return;   // minimizada: sem proporcao de tela, a projecao viraria NaN
     if (g_state == GameState::Menu) {
         ClearBackground(Color{8, 16, 29, 255});
         render_menus(win_w, win_h);
@@ -1260,6 +1261,7 @@ void update_game(float dt) {
     // update_menu_input() above.
     if (update_build_menu_input()) return;
 
+    animation_clock_advance(dt);         // antes: na cena o dia para, a agua nao
     if (campaign::update(dt)) return;
 
     // Return to base with H

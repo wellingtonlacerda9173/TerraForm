@@ -24,6 +24,7 @@ struct WeatherNow {
 // todo clima leva alguns segundos para sumir. Um pedido novo substitui o anterior; Calm dispersa o atual.
 void weather_request(Weather kind, float seconds);
 const WeatherNow& weather_now();
+void weather_reset();                       // mundo novo ou recarregado: volta ao calmo, com o chao seco
 
 void weather_allow_wild(bool allowed);      // clima raro por conta propria; desligado por padrao
 

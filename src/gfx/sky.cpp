@@ -15,10 +15,11 @@ namespace {
 Shader s_shader{}, s_drops{}, s_soft{};
 unsigned s_empty_vao = 0, s_map = 0, s_soft_map = 0, s_soft_fbo = 0;
 int s_soft_width = 0, s_soft_height = 0;
+bool s_soft_ready = false;
 int s_soft_rays = -1, s_soft_turn = -1, s_soft_galaxy = -1, s_soft_on = -1;
 int s_rays = -1, s_sun_disc = -1, s_moon = -1, s_planet = -1, s_planet_axis = -1, s_stars = -1, s_star_turn = -1;
 int s_meteor_head = -1, s_meteor_tail = -1, s_veil = -1, s_overcast = -1;
-int s_box = -1, s_velocity = -1, s_shape = -1, s_color = -1;
+int s_box = -1, s_velocity = -1, s_travel = -1, s_shape = -1, s_color = -1;
 
 // ============= Manchas do céu =============
 // Uma textura que emenda nas bordas, sempre igual: canais descritos em sky.glsl.
@@ -151,7 +152,7 @@ void set(int location, Vector3 v, float w) { glUniform4f(location, v.x, v.y, v.z
 
 // Alvo de meia resolução das nuvens. Refeito quando o tamanho da cena muda.
 bool resize_soft(int width, int height) {
-    if (s_soft_fbo && width == s_soft_width && height == s_soft_height) return true;
+    if (s_soft_fbo && width == s_soft_width && height == s_soft_height) return s_soft_ready;
     if (!s_soft_fbo) {
         glGenTextures(1, &s_soft_map);
         glGenFramebuffers(1, &s_soft_fbo);
@@ -166,7 +167,9 @@ bool resize_soft(int width, int height) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindFramebuffer(GL_FRAMEBUFFER, s_soft_fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_soft_map, 0);
-    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    // Recusado, continua recusado ate' o tamanho mudar.
+    s_soft_ready = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    return s_soft_ready;
 }
 
 // Nuvens e Via Láctea em meia resolução. Falso: não há nenhuma das duas, ou a placa recusou o alvo.
@@ -202,6 +205,7 @@ void load() {
     if (s_drops.id) {
         s_box = glGetUniformLocation(s_drops.id, "uBox");
         s_velocity = glGetUniformLocation(s_drops.id, "uVelocity");
+        s_travel = glGetUniformLocation(s_drops.id, "uTravel");
         s_shape = glGetUniformLocation(s_drops.id, "uShape");
         s_color = glGetUniformLocation(s_drops.id, "uColor");
     }
@@ -238,6 +242,7 @@ void unload() {
     if (s_soft_fbo) glDeleteFramebuffers(1, &s_soft_fbo);
     if (s_soft_map) glDeleteTextures(1, &s_soft_map);
     s_soft_fbo = s_soft_map = 0;
+    s_soft_ready = false;
     if (s_map) glDeleteTextures(1, &s_map);
     if (s_empty_vao) glDeleteVertexArrays(1, &s_empty_vao);
     s_map = s_empty_vao = 0;
@@ -289,6 +294,7 @@ void draw_drops(const Drops& drops, const Matrix& view_proj) {
     glUniformMatrix4fv(s_drops.locs[SHADER_LOC_MATRIX_MVP], 1, GL_FALSE, MatrixToFloatV(view_proj).v);
     set(s_box, drops.box);
     set(s_velocity, drops.velocity);
+    set(s_travel, drops.travel);
     glUniform2f(s_shape, drops.width, drops.length);
     set(s_color, drops.color, drops.alpha);
     glBindVertexArray(s_empty_vao);

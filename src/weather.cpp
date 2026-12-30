@@ -1,6 +1,7 @@
 #include "weather.h"
 
 #include "camera.h"
+#include "game_clock.h"
 #include "game_state.h"         // kDayLength, rng_next_f01
 #include "interiors.h"
 #include "noise.h"              // lerp
@@ -73,16 +74,16 @@ void draw_sand_snakes(float level) {
     rlNormal3f(0.0f, 1.0f, 0.0f);
     for (int i = 0; i < kCount; ++i) {
         const float speed = 7.0f + 5.0f*hash(i, 1), length = 3.5f + 4.0f*hash(i, 2), width = 0.05f + 0.13f*hash(i, 3)*hash(i, 8);
-        const float forward = wrap(hash(i, 4)*kBox + speed*g_day_time - along(eye, go), kBox) - 0.5f*kBox;
+        const float forward = wrap(hash(i, 4)*kBox + animation_cycle(speed, kBox) - along(eye, go), kBox) - 0.5f*kBox;
         const float across = wrap(hash(i, 5)*kBox - along(eye, side), kBox) - 0.5f*kBox;
         const float rim = std::max(std::fabs(forward), std::fabs(across))/(0.5f*kBox);
-        const float gust = 0.5f + 0.5f*std::sin(g_day_time*0.9f + 0.18f*across + 6.0f*hash(i, 6));
+        const float gust = 0.5f + 0.5f*std::sin(animation_cycle(0.9) + 0.18f*across + 6.0f*hash(i, 6));
         const float alpha = level*0.42f*gust*(1.0f - smoothstep01(0.7f, 1.0f, rim));
         if (alpha < 0.02f) continue;
         Vec3 left[kPieces + 1], middle[kPieces + 1], right[kPieces + 1];
         for (int k = 0; k <= kPieces; ++k) {
             const float t = (float)k/(float)kPieces, f = forward + (t - 0.5f)*length;
-            const float sway = across + 0.28f*std::sin(0.8f*(along(eye, go) + f) + 7.0f*hash(i, 7) - g_day_time*1.5f);
+            const float sway = across + 0.28f*std::sin(0.8f*(along(eye, go) + f) + 7.0f*hash(i, 7) - animation_cycle(1.5));
             const Vec2 p{eye.x + go.x*f + side.x*sway, eye.y + go.y*f + side.y*sway};
             const float y = terrain_surface_y(*g_world, p.x, p.y) + 0.05f, half = width*(1.0f - 0.6f*t);
             left[k] = {p.x - side.x*half, y, p.y - side.y*half};
@@ -115,7 +116,7 @@ void draw_splashes(float level) {
     rlBegin(RL_QUADS);
     rlNormal3f(0.0f, 1.0f, 0.0f);
     for (int i = 0; i < kCount; ++i) {
-        const float clock = g_day_time/kLife + hash(i, 1);
+        const float clock = animation_cycle(1.0/kLife, 4096.0) + hash(i, 1);
         const int turn = (int)std::floor(clock);
         const float t = clock - (float)turn, size = 0.015f + 0.055f*t, a = level*0.40f*(1.0f - t);
         const float x = std::floor(eye.x) + (hash(i, 2*turn) - 0.5f)*2.0f*kReach, z = std::floor(eye.y) + (hash(i, 2*turn + 1) - 0.5f)*2.0f*kReach;
@@ -133,6 +134,13 @@ void draw_splashes(float level) {
     }
     rlEnd();
     rlNormal3f(0.0f, 0.0f, 0.0f);
+}
+
+// Cada gota corre a um passo proprio, multiplo de 1/20 (drops.vs): em 20 caixas todas fecham a volta.
+void draw_drops(gfx::Drops& drops) {
+    drops.travel = {animation_cycle(drops.velocity.x, 20.0f*drops.box.x), animation_cycle(drops.velocity.y, 20.0f*drops.box.y),
+                    animation_cycle(drops.velocity.z, 20.0f*drops.box.z)};
+    gfx::draw_drops(drops);
 }
 
 }  // namespace
@@ -163,6 +171,8 @@ void weather_allow_wild(bool allowed) { s_state.wild = allowed; }
 float weather_sight(float clear_range, float storm) {
     return lerp(clear_range, std::min(clear_range, 12.0f), smoothstep01(0.0f, 1.0f, storm));
 }
+
+void weather_reset() { s_state = State{}; }
 
 void weather_update(float dt) {
     State& s = s_state;
@@ -248,7 +258,7 @@ void weather_draw(gfx::Pass pass) {
         grains.length = 0.55f;
         grains.color = Vector3Scale({1.10f, 0.66f, 0.36f}, lerp(0.08f, 0.95f, day));
         grains.alpha = 0.50f*blow;
-        gfx::draw_drops(grains);
+        draw_drops(grains);
     }
     if (now.rain > 0.02f) {
         gfx::Drops rain;
@@ -259,6 +269,6 @@ void weather_draw(gfx::Pass pass) {
         rain.length = 0.62f;
         rain.color = Vector3Scale({0.86f, 0.94f, 1.04f}, lerp(0.10f, 0.75f, day));
         rain.alpha = 0.55f;
-        gfx::draw_drops(rain);
+        draw_drops(rain);
     }
 }

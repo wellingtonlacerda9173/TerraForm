@@ -6,7 +6,7 @@ layout(std140) uniform Frame
     mat4 uInvViewProj;
     mat4 uShadowMatrix[2];      // mundo -> (u, v, profundidade) de cada cascata
     vec3 uCameraPos;
-    float uTime;
+    float uTime;                // dá a volta em gfx::kTimeLoop (5000 s)
     vec3 uSunDir;               // aponta PARA o sol; de noite, para a lua
     float uExposure;
     vec3 uSunColor;             // zero dentro da base: lá quem ilumina são as luminárias

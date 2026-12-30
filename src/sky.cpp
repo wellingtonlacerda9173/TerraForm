@@ -1,6 +1,7 @@
 #include "sky.h"
 
 #include "config_types.h"       // SkyConfig
+#include "game_clock.h"
 #include "game_state.h"         // kDayLength, rng_next_f01
 #include "items_particles.h"    // ShootingStar
 #include "noise.h"              // lerp
@@ -185,7 +186,8 @@ gfx::Sky sky_now(float day_phase, float atmosphere) {
 
     sky.veil = 1.0f - 0.75f*clear;
     sky.clouds = 0.50f*smoothstep01(0.40f, 1.0f, atmosphere);
-    sky.cloud_drift = {g_day_time*6.0f, g_day_time*2.2f};
+    // 2700*730: onde as duas manchas da nuvem emendam (sky.glsl). Sao dias de jogo, com erro de centimetros.
+    sky.cloud_drift = {animation_cycle(6.0, 1971000.0), animation_cycle(2.2, 1971000.0)};
     return sky;
 }
 

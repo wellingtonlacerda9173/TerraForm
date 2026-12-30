@@ -49,7 +49,8 @@ vec3 star_layer(vec3 d, float pixel, float cells, float share, float gain, uint 
     float size = max(0.62*pixel, 0.00050), far = length(d - normalize(star))/size;
     if (far > 3.0) return vec3(0.0);
     float light = 0.10 + 2.6*pow(r.y, 6.0);
-    float twinkle = 1.0 - 0.30*(1.0 - 0.6*d.y)*(0.5 + 0.5*sin(uTime*(2.0 + 5.0*q.z) + 40.0*r.z));
+    float beat = floor((2.0 + 5.0*q.z)*795.7747)/795.7747;      // ciclos inteiros por volta do relógio
+    float twinkle = 1.0 - 0.30*(1.0 - 0.6*d.y)*(0.5 + 0.5*sin(uTime*beat + 40.0*r.z));
     vec3 tint = mix(vec3(1.0, 0.72, 0.48), vec3(0.62, 0.78, 1.0), smoothstep(0.1, 0.9, r.z));
     return tint*(gain*light*twinkle*exp(-far*far)*(0.00050*0.00050)/(size*size)*2.2);
 }

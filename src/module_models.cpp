@@ -1,4 +1,5 @@
 #include "module_models.h"
+#include "game_clock.h"
 
 #include "raylib_platform.h"
 #include "blocks.h"
@@ -13,7 +14,6 @@
 #include <cmath>
 
 extern World* g_world;
-extern float g_day_time;
 extern int g_base_x, g_base_y;
 
 namespace {
@@ -25,7 +25,6 @@ enum class Stage { Solid, Glass, Glow };
 struct Ctx {
     float x, y, z;      // canto/centro do tile e altura do solo
     float yaw;          // orientacao (aponta pro centro da base)
-    float t;            // tempo, pra animacao discreta
     float scale;        // 1.0 normal, maior quando aprimorado
     bool  active;       // false = sem energia/danificado: apaga os emissivos
     Stage stage;
@@ -125,7 +124,7 @@ void model_generator(const Ctx& c) {
     cylinder(c, 0.20f, 0.86f, 0.20f, 0.07f, 0.34f, 0.30f, 0.31f, 0.34f);
     box(c, 0.20f, 1.04f, 0.20f, 0.20f, 0.06f, 0.20f, 0.22f, 0.23f, 0.26f);
     // Visor do arco: pulsa forte - le como motor girando.
-    float arc = 0.55f + 0.45f * std::sin(c.t * 7.0f);
+    float arc = 0.55f + 0.45f * std::sin(animation_cycle(7.0));
     emit(c, 0.28f, 0.44f, 0.0f, 0.06f, 0.24f, 0.30f, 0.35f * arc + 0.4f, 0.85f * arc, 1.0f * arc);
     glow(c, 0.34f, 0.44f, 0.0f, 0.22f, 0.5f, 0.85f, 1.0f, 0.30f * arc);
 }
@@ -138,7 +137,7 @@ void model_water(const Ctx& c) {
     box(c, 0.16f, 0.52f, -0.16f, 0.26f, 0.80f, 0.26f, 0.40f, 0.44f, 0.50f);
     box(c, 0.16f, 0.96f, -0.16f, 0.34f, 0.10f, 0.34f, 0.30f, 0.33f, 0.38f);
     // Haste que desce pro solo (sobe e desce devagar: bomba trabalhando).
-    float stroke = c.active ? std::sin(c.t * 2.2f) * 0.10f : 0.0f;
+    float stroke = c.active ? std::sin(animation_cycle(2.2)) * 0.10f : 0.0f;
     box(c, 0.16f, 0.30f + stroke, -0.16f, 0.08f, 0.66f, 0.08f, 0.62f, 0.66f, 0.72f);
     // Tanque cilindrico com faixa de nivel azul.
     cylinder(c, -0.20f, 0.44f, 0.20f, 0.24f, 0.64f, 0.52f, 0.56f, 0.62f);
@@ -217,7 +216,7 @@ void model_workshop(const Ctx& c) {
     box(c, 0.20f, 0.38f, 0.46f, 0.08f, 0.14f, 0.08f, 0.70f, 0.72f, 0.76f);
     box(c, 0.02f, 0.36f, 0.46f, 0.16f, 0.10f, 0.10f, 0.60f, 0.45f, 0.20f);
     // Faisca de solda intermitente - o sinal de "oficina trabalhando".
-    float weld = std::sin(c.t * 11.0f);
+    float weld = std::sin(animation_cycle(11.0));
     if (weld > 0.55f) {
         emit(c, 0.20f, 0.46f, 0.46f, 0.07f, 0.07f, 0.07f, 1.0f, 0.95f, 0.80f);
         glow(c, 0.20f, 0.46f, 0.46f, 0.16f, 1.0f, 0.9f, 0.7f, 0.35f);
@@ -237,7 +236,7 @@ void model_co2(const Ctx& c) {
         box(c, -0.16f, 1.14f, 0.22f * sgn, 0.26f, 0.06f, 0.26f, 0.26f, 0.23f, 0.21f);
         // Pluma: 3 baforadas subindo em ciclo, escurecendo. Aditivo suave.
         for (int k = 0; k < 3; ++k) {
-            const float ph = std::fmod(c.t * 0.35f + (float)k * 0.333f, 1.0f);
+            const float ph = std::fmod(animation_cycle(0.35, 1.0) + (float)k * 0.333f, 1.0f);
             glow(c, -0.16f, 1.20f + ph * 0.80f, 0.22f * sgn, 0.12f + ph * 0.20f,
                  0.75f, 0.72f, 0.66f, (1.0f - ph) * 0.16f);
         }
@@ -283,13 +282,13 @@ void model_terraformer(const Ctx& c) {
     cylinder(c, 0.0f, 0.90f, 0.0f, 0.13f, 1.50f, 0.46f, 0.48f, 0.54f);              // mastro
     // Aneis girando em alturas diferentes (giro = yaw somado ao tempo).
     for (int i = 0; i < 3; ++i) {
-        const float spin = c.active ? c.t * (0.6f + 0.25f * (float)i) : 0.0f;
+        const float spin = c.active ? animation_cycle(0.6 + 0.25 * i) : 0.0f;
         const float yy = 1.05f + (float)i * 0.34f, rr = 0.42f - (float)i * 0.08f;
         tilted(c, 0.0f, yy, 0.0f, rr * 2.0f, 0.05f, 0.09f, 0.0f, 0.70f, 0.50f, 0.90f, 1.0f, spin);
         tilted(c, 0.0f, yy, 0.0f, 0.09f, 0.05f, rr * 2.0f, 0.0f, 0.70f, 0.50f, 0.90f, 1.0f, spin);
     }
     // Nucleo pulsante no topo.
-    float p = 0.65f + 0.35f * std::sin(c.t * 2.4f);
+    float p = 0.65f + 0.35f * std::sin(animation_cycle(2.4));
     if (c.stage == Stage::Solid) {
         const float k = c.active ? p : 0.25f;
         rlTexCoord2f(c.active ? gfx::emissive_u(2.0f) : 0.0f, 0.0f);
@@ -316,7 +315,7 @@ void model_scaffold(const Ctx& c, float progress) {
     box(c, 0.0f, h, 0.0f, 0.76f, 0.05f, 0.76f, 0.72f, 0.60f, 0.22f);
     // Faixa de progresso na base + luz de obra piscando.
     box(c, 0.0f, 0.13f, 0.0f, 0.72f * progress, 0.05f, 0.20f, 0.95f, 0.75f, 0.20f);
-    if (std::sin(c.t * 4.0f) > 0.0f) {
+    if (std::sin(animation_cycle(4.0)) > 0.0f) {
         emit(c, 0.0f, h + 0.10f, 0.0f, 0.08f, 0.08f, 0.08f, 1.0f, 0.65f, 0.15f);
         glow(c, 0.0f, h + 0.10f, 0.0f, 0.22f, 1.0f, 0.6f, 0.15f, 0.30f);
     }
@@ -334,7 +333,6 @@ void draw_one(Stage stage, bool shadow, Block type, int tx, int tz, bool upgrade
     c.yaw = std::atan2((float)g_base_x - wx, (float)g_base_y - wz);
     c.stage = stage;
     c.shadow = shadow;
-    c.t = g_day_time;
     c.scale = upgraded ? 1.16f : 1.0f;   // aprimorado e' visivelmente maior
     c.active = active;
 

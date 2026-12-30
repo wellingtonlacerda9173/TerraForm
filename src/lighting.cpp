@@ -13,6 +13,7 @@
 #include "base_interior.h"      // kBaseLamps, base_interior_ambient
 #include "base_exterior.h"      // kBaseFloods
 #include "campaign/campaign.h"
+#include "game_clock.h"
 #include "interiors.h"
 #include "session_state.h"
 #include "sky.h"
@@ -190,7 +191,7 @@ std::vector<gfx::PointLight> pick_lights(Vec2 pos, float pos_y, float strength) 
         const float distance = std::hypot(l.x - pos.x, l.y - pos.y);
         float level = l.intensity*strength*clamp01((cut - light_reach(l, pos, pos_y))/3.0f);
         level *= clamp01(((float)kScanRadius - distance)/kScanFade);
-        if (l.flicker) level *= 0.925f + 0.075f*std::sin(g_day_time*l.flicker_speed);
+        if (l.flicker) level *= 0.925f + 0.075f*std::sin(animation_cycle(l.flicker_speed));
         if (level <= 0.0f) continue;
         out.push_back({{l.x, l.height, l.y}, l.radius, Vector3Scale(gfx::to_linear({l.r, l.g, l.b}), level)});
     }
@@ -214,7 +215,7 @@ gfx::Environment lighting_environment(const gfx::Sky& sky, float horizon) {
     collect_lights(pos, pos_y, room >= 0);
 
     gfx::Environment env;
-    env.time = g_day_time;
+    env.time = animation_cycle(1.0, gfx::kTimeLoop);
     env.sky = sky;
 
     if (room >= 0) {
