@@ -83,45 +83,40 @@ def capim_baixo():
     return _tufo(3, 36, 0.20, 1.25, 0.21, ("lamina",))
 
 
-def _almofadas(semente, quantas, espalha, raio, altura, casa):
-    """Musgo e líquen: calotas irregulares que se encostam."""
+def _tapete(semente, raio, altura, casa):
+    """Musgo e líquen: uma mancha baixa e ondulada, rente ao chão. A borda é o recorte da textura."""
     p = Planta(semente)
-    s = p.sorte
     from folhas import uv
-    for i in range(quantas):
-        a, d = i * 2.4 + s.uniform(-0.4, 0.4), espalha * math.sqrt(i / quantas)
-        c = np.array([math.cos(a) * d, 0, math.sin(a) * d])
-        r, h = raio * s.uniform(0.7, 1.15) * (1 - 0.35 * i / quantas), altura * s.uniform(0.6, 1.2) * (1 - 0.3 * i / quantas)
-        ondas = s.uniform(0, 6.28, 3)
-        malhas = []
-        for faces, aneis in ((11, (0.42, 0.78, 1.0)), (7, (0.62, 1.0)), (5, (1.0,))):
-            ang = np.linspace(0, 2 * np.pi, faces, endpoint=False)
-            borda = r * (1 + 0.16 * np.sin(2 * ang + ondas[0]) + 0.10 * np.sin(3 * ang + ondas[1]) + 0.07 * np.sin(5 * ang + ondas[2]))
-            P, N = [c + [0, h * (0.45 if faces == 5 else 1), 0]], [[0, 1, 0]]     # sem anel do meio, a calota viraria pirâmide
-            for k in aneis:
-                y = h * math.sqrt(max(0.0, 1 - k * k)) - 0.03 * (k == 1.0)
-                for g, b in zip(ang, borda):
-                    P.append(c + [math.cos(g) * b * k, y, math.sin(g) * b * k])
-                    N.append(unit([math.cos(g) * k * h / r * 1.6, 1.05 - 0.55 * k, math.sin(g) * k * h / r * 1.6]))
-            F = [(0, 1 + (k + 1) % faces, 1 + k) for k in range(faces)]
-            for n in range(len(aneis) - 1):
-                for k in range(faces):
-                    u, v = 1 + n * faces + k, 1 + n * faces + (k + 1) % faces
-                    F += [(u, v, u + faces), (v, v + faces, u + faces)]
-            P = np.array(P)
-            malhas.append((P, np.array(N, float), uv(casa, 0.5 + P[:, 0] * 0.95, 0.5 + P[:, 2] * 0.95), np.array(F)))
-        p.soma(malhas, c, (1.0, 1.25 if i < 3 else 0), tom=s.random(), ao=lambda P: 0.78 + 0.22 * (P[:, 1] / altura).clip(0, 1), folha=0.55)
+    ondas = p.sorte.uniform(0, 6.28, 4)
+    malhas = []
+    for faces, aneis in ((12, (0.35, 0.70, 1.0)), (8, (0.55, 1.0)), (6, (1.0,))):
+        ang = np.linspace(0, 2 * np.pi, faces, endpoint=False)
+        P = [[0, 0, 0]] + [[math.cos(g) * k * raio, 0, math.sin(g) * k * raio] for k in aneis for g in ang]
+        P = np.array(P)
+        x, z, k = P[:, 0] / raio, P[:, 2] / raio, np.hypot(P[:, 0], P[:, 2]) / raio
+        relevo = 1 + 0.35 * np.sin(3.1 * x + ondas[0]) * np.sin(2.7 * z + ondas[1]) + 0.25 * np.sin(6 * x + 5 * z + ondas[2])
+        P[:, 1] = altura * relevo * (1 - k ** 2) + 0.008
+        N = np.stack([x * k * altura / raio * 2, np.ones(len(P)), z * k * altura / raio * 2], 1)
+        F = [(0, 1 + (j + 1) % faces, 1 + j) for j in range(faces)]
+        for n in range(len(aneis) - 1):
+            for j in range(faces):
+                u, v = 1 + n * faces + j, 1 + n * faces + (j + 1) % faces
+                F += [(u, v, u + faces), (v, v + faces, u + faces)]
+        folga = 1 / math.cos(math.pi / faces)       # o polígono cobre o círculo do desenho
+        P[:, [0, 2]] *= folga
+        malhas.append((P, N, uv(casa, (0.5 + x * folga / 2).clip(0, 1), (0.5 + z * folga / 2).clip(0, 1)), np.array(F)))
+    p.soma(malhas, (0, 0, 0), (1.0, 1.0), tom=0.5, ao=0.95, folha=0.35)
     return p
 
 
-@especie("moss_01", (460, 180, 16))
+@especie("moss_01", (60, 24, 6))
 def musgo():
-    return _almofadas(4, 8, 0.30, 0.15, 0.040, "musgo")
+    return _tapete(4, 0.42, 0.030, "musgo")
 
 
-@especie("moss_02", (400, 150, 16))
+@especie("moss_02", (60, 24, 6))
 def liquen():
-    return _almofadas(5, 7, 0.24, 0.11, 0.014, "liquen")
+    return _tapete(5, 0.32, 0.010, "liquen")
 
 
 @especie("fern_01", (260, 90, 20))

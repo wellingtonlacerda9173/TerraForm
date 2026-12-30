@@ -1,6 +1,8 @@
 #include "vegetation.h"
 
+#include "campaign/campaign.h"
 #include "interiors.h"
+#include "modules_building.h"
 #include "player_physics.h"
 #include "save_data.h"
 #include "session_state.h"
@@ -24,6 +26,7 @@ struct Spread { Vec2 center{}; float radius = 0.0f, seconds = 0.0f, age = 0.0f; 
 struct State {
     std::optional<unsigned long long> world;
     std::array<Spread, kMaxPatches> spreads{};
+    std::array<std::optional<bool>, kMaxPatches> beacons{};       // como cada farol estava na ultima chamada
     std::optional<float> held;
     Growth growth;
 };
@@ -78,6 +81,16 @@ void spread_from(int patch, Vec2 center, float radius, float seconds, float elap
 
 void clear_patch(int patch) { spread_from(patch, {}, 0.0f, 0.0f); }
 
+void beacon(int index, Vec2 at, bool lit) {
+    if (index < 0 || index >= kMaxPatches) return;
+    follow_world();
+    std::optional<bool>& known = s_state.beacons[(size_t)index];
+    if (known == lit) return;
+    if (lit) spread_from(index, at, kBeaconRadius, kBeaconSeconds, known ? 0.0f : kBeaconSeconds);
+    else if (known) clear_patch(index);
+    known = lit;
+}
+
 void hold_planet(float amount) {
     follow_world();
     s_state.held = clamp01(amount);
@@ -99,7 +112,32 @@ void update(float dt) {
     growth.walker = {at.x, get_player_render_y(), at.y};
 }
 
-std::vector<terrain::KeepClear> base_keep_clear() {
+namespace {
+
+// Raio livre em volta de cada lugar da campanha: o objeto, com o que ele tem na frente e atras.
+float site_clearing(campaign::Site site) {
+    using campaign::Site;
+    switch (site) {
+        case Site::Lander: case Site::Cargo: return 4.0f;
+        case Site::Aurora: return 9.5f;
+        case Site::Supplies: case Site::Weapon: case Site::AuroraCrate: case Site::Panel: return 1.8f;
+        case Site::Post1: case Site::Post2: case Site::Post3: return 1.2f;
+        case Site::Peak: return 3.0f;
+        case Site::Vesper: return 11.0f;
+        case Site::VesperLab: return 2.5f;
+        case Site::Fissure1: case Site::Fissure2: case Site::Fissure3: return 5.5f;
+        case Site::Ruins: return 16.0f;
+        case Site::Obelisk1: case Site::Obelisk2: case Site::Obelisk3: return 2.2f;
+        case Site::Lighthouse1: case Site::Lighthouse2: case Site::Lighthouse3: return 5.0f;
+        case Site::Nest: return 14.0f;
+        case Site::Seeder: return 20.0f;
+        default: return 0.0f;                   // so' um ponto do terreno, ou dentro do patio
+    }
+}
+
+}  // namespace
+
+std::vector<terrain::KeepClear> keep_clear() {
     std::vector<terrain::KeepClear> zones;
     const float x = (float)g_base_x, z = (float)g_base_y;
     zones.push_back({x, z, x, z, 46.0f});       // patio planificado, com as vagas dos modulos
@@ -114,6 +152,14 @@ std::vector<terrain::KeepClear> base_keep_clear() {
     int cx = 0, cz = 0;
     interior_district_center(cx, cz);
     zones.push_back({(float)cx - 45.0f, (float)cz - 40.0f, (float)cx + 45.0f, (float)cz + 40.0f, 4.0f});
+    int spawn_x = 0, spawn_z = 0;
+    base_spawn_tile(spawn_x, spawn_z);
+    zones.push_back({(float)spawn_x, (float)spawn_z, (float)spawn_x + 10.0f, (float)spawn_z + 14.0f, 6.0f});    // rover: a vaga e a saida dela
+    for (int i = 0; i < campaign::kSiteCount; ++i) {
+        const campaign::SitePos at = campaign::site((campaign::Site)i);
+        const float clear = site_clearing((campaign::Site)i);
+        if (at.valid() && clear > 0.0f) zones.push_back({(float)at.x, (float)at.z, (float)at.x, (float)at.z, clear});
+    }
     return zones;
 }
 

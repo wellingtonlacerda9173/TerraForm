@@ -1,6 +1,7 @@
 #include "terrain/plants.h"
 
 #include "math_core.h"
+#include "terrain/rocks.h"
 #include "terrain_surface.h"
 
 #include <algorithm>
@@ -19,8 +20,8 @@ constexpr PlantKind kPlants[kPlantCount] = {
     {"grass_03",      38.0f,   6.0f, 14.0f,  0.20f, 0.35f, 0.20f, 0.0f,  false},
     {"reed_01",       90.0f,   17.0f, 34.0f, 1.30f, 0.55f, 0.25f, 0.0f,  false},
     {"reed_02",       70.0f,   10.0f, 24.0f, 0.80f, 0.42f, 0.25f, 0.0f,  false},
-    {"moss_01",       36.0f,   7.0f, 16.0f,  0.10f, 0.36f, 0.16f, 0.0f,  false},
-    {"moss_02",       30.0f,   6.0f, 14.0f,  0.05f, 0.30f, 0.16f, 0.0f,  false},
+    {"moss_01",       36.0f,   7.0f, 16.0f,  0.05f, 0.45f, 0.16f, 0.0f,  true},
+    {"moss_02",       30.0f,   6.0f, 14.0f,  0.03f, 0.34f, 0.16f, 0.0f,  true},
     {"fern_01",       80.0f,   10.0f, 26.0f, 0.50f, 0.56f, 0.25f, 24.0f, true},
     {"fern_02",       70.0f,   9.0f, 24.0f,  0.38f, 0.52f, 0.25f, 24.0f, true},
     {"shrub_01",      150.0f,  15.0f, 42.0f, 0.95f, 0.80f, 0.25f, 60.0f, true},
@@ -44,6 +45,7 @@ uint8_t to_byte(float v) { return (uint8_t)std::lround(std::clamp(v, 0.0f, 1.0f)
 
 // Distância até a coluna marcada mais perto, em colunas, no máximo `kFar`.
 constexpr float kFar = 8.0f;
+constexpr int kStoneBorder = 2;                 // colunas em volta em que ainda pode haver pedra que toque a planta
 using Field = std::array<float, (size_t)kSide*(size_t)kSide>;
 void spread(Field& field) {
     auto relax = [&](int x, int z, int dx, int dz, float step) {
@@ -86,7 +88,8 @@ private:
 
     void survey();
     Place at(float x, float z) const;           // em metros do mundo
-    bool free(const Place& p, float built, float rock) const;
+    bool free(const Place& p, float built, float rock, float foot) const;
+    float open(const Place& p, float built) const;
     void add(const Place& p, Plant plant, float size, float born, uint32_t roll, float rank);
     void wild_column(int x, int z);
     void shore_column(int x, int z);
@@ -96,6 +99,7 @@ private:
     const World& m_columns;
     const Ground& m_ground;
     std::vector<KeepClear> m_keep_clear;
+    std::array<std::vector<Stone>, (size_t)kSide*(size_t)kSide> m_stones;       // por coluna
     Field m_built, m_rock, m_water, m_land, m_bush;
     std::vector<PlantSpot> m_carpet[(size_t)(kCellsPerSide*kCellsPerSide)][kCarpetPlants];
     Plants m_out;
@@ -107,8 +111,8 @@ void Planting::survey() {
             const size_t i = (size_t)(z*kSide + x);
             const Block ground = m_columns.get_ground(x, z), object = m_columns.get(x, z);
             const bool water = ground == Block::Water, own = object == Block::Leaves || object == Block::Wood;
-            const bool ore = object != ground && (object == Block::Stone || object == Block::Coal || object == Block::Iron || object == Block::Copper ||
-                                                  object == Block::Crystal || object == Block::Metal);
+            const bool ore = object == Block::Stone || object == Block::Coal || object == Block::Iron || object == Block::Copper ||
+                             object == Block::Crystal || object == Block::Metal;
             const bool bare = object == Block::Air || object == ground || is_ground_like(object);
             const bool built = is_base_structure(ground) || is_base_structure(object) || m_columns.stack_height[i] > 0 || ground == Block::Lava ||
                                object == Block::Lava || terrain_tile_is_rigid(m_columns, x, z) || (!bare && !own && !ore && !water);
@@ -143,16 +147,28 @@ Planting::Place Planting::at(float x, float z) const {
     return out;
 }
 
-// `built` e `rock`: colunas livres exigidas até construção (ou lava) e até afloramento de minério.
-bool Planting::free(const Place& p, float built, float rock) const {
+// `built` e `rock`: colunas livres exigidas até construção (ou lava) e até afloramento de minério. `foot`: raio do pé
+// da planta, que não atravessa pedra solta.
+bool Planting::free(const Place& p, float built, float rock, float foot) const {
     const size_t i = (size_t)p.column;
     if (m_built[i] < built || m_rock[i] < rock || richness(m_columns.ground[i]) <= 0.0f) return false;
     for (const KeepClear& zone : m_keep_clear)
         if (zone.distance(p.x, p.z) < built) return false;
+    for (int dz = -kStoneBorder; dz <= kStoneBorder; ++dz)
+        for (int dx = -kStoneBorder; dx <= kStoneBorder; ++dx)
+            for (const Stone& stone : m_stones[(size_t)(p.column + dz*kSide + dx)])
+                if (std::hypot(stone.x - p.x, stone.z - p.z) < 0.85f*stone_radius(stone) + foot) return false;
     // A água avança sobre a margem até onde a praia aflora.
     if (m_water[i] > 2.5f) return true;
     float level = 0.0f;
     return !terrain_water_level(m_columns, p.x - (float)m_region.world_x(0), p.z - (float)m_region.world_z(0), level) || p.y > level + 0.02f;
+}
+
+// Rareia na beira do que tem de ficar livre, em vez de acabar numa linha.
+float Planting::open(const Place& p, float built) const {
+    float away = 1e9f;
+    for (const KeepClear& zone : m_keep_clear) away = std::min(away, zone.distance(p.x, p.z));
+    return 0.15f + 0.85f*smoothstep01(built, built + 9.0f, away);
 }
 
 void Planting::add(const Place& p, Plant plant, float size, float born, uint32_t roll, float rank) {
@@ -213,9 +229,9 @@ void Planting::wild_column(int x, int z) {
         const Place p = spot();
         const float birth = born(0.14f, 0.52f);
         const float steep = smoothstep01(0.85f, 0.45f, p.slope);
-        if (chance >= grass*steep || !free(p, 1.6f, 1.6f)) continue;
-        // Alto no úmido, baixo no seco; em manchas da mesma espécie.
-        const float height = moisture + 0.55f*(pick - 0.5f);
+        if (chance >= grass*steep*open(p, 1.6f) || !free(p, 1.6f, 1.6f, 0.05f)) continue;
+        // Alto no úmido, baixo no seco e no pé da rocha; em manchas da mesma espécie.
+        const float height = moisture + 0.55f*(pick - 0.5f) - 0.40f*smoothstep01(4.0f, 2.0f, m_rock[(size_t)p.column]);
         const Plant plant = height > 0.70f ? Plant::GrassTall : height > 0.44f ? Plant::GrassFine : Plant::GrassLow;
         add(p, plant, (0.65f + 0.60f*size)*(0.78f + 0.40f*lush), birth, look, rank);
     }
@@ -227,7 +243,7 @@ void Planting::wild_column(int x, int z) {
         const float birth = born(0.01f, 0.24f);
         const bool barren = rich < 0.5f || moisture < 0.42f;
         const float amount = barren ? 0.12f*air + 0.04f : 0.20f*air*lush;
-        if (chance < amount*smoothstep01(1.0f, 0.6f, p.slope) && free(p, 1.6f, 1.2f))
+        if (chance < amount*smoothstep01(1.0f, 0.6f, p.slope) && free(p, 1.6f, 1.6f, 0.16f))
             add(p, barren && kind < 0.75f ? Plant::Lichen : Plant::Moss, 0.55f + 0.95f*size*size, birth, look, rank);
     }
     {
@@ -235,7 +251,7 @@ void Planting::wild_column(int x, int z) {
         const uint32_t look = bits();
         const Place p = spot();
         const float birth = born(0.32f, 0.64f);
-        if (chance < 0.16f*life*lush*lush*smoothstep01(0.75f, 0.4f, p.slope) && free(p, 2.2f, 1.7f) && m_bush[column] > 0.9f)
+        if (chance < 0.16f*life*lush*lush*smoothstep01(0.75f, 0.4f, p.slope)*open(p, 2.2f) && free(p, 2.2f, 1.7f, 0.12f) && m_bush[column] > 0.9f)
             add(p, kind < 0.6f ? Plant::Fern : Plant::FernOpen, 0.60f + 0.75f*size, birth, look, rank);
     }
     {
@@ -243,7 +259,7 @@ void Planting::wild_column(int x, int z) {
         const uint32_t look = bits();
         const Place p = spot();
         const float birth = born(0.46f, 0.74f);
-        if (chance < 0.045f*life*smoothstep01(0.36f, 0.60f, moisture)*smoothstep01(0.65f, 0.35f, p.slope) && free(p, 2.6f, 2.1f) && m_bush[column] > 1.9f)
+        if (chance < 0.045f*life*smoothstep01(0.36f, 0.60f, moisture)*smoothstep01(0.65f, 0.35f, p.slope)*open(p, 2.6f) && free(p, 2.6f, 2.3f, 0.20f) && m_bush[column] > 1.9f)
             add(p, kind < 0.55f ? Plant::Shrub : Plant::ShrubSlim, 0.60f + 0.85f*size, birth, look, rank);
     }
     // Uma árvore por quadra de 5 m, no máximo, em bosques.
@@ -256,7 +272,7 @@ void Planting::wild_column(int x, int z) {
     const Place p = spot();
     const float birth = born(0.56f, 0.75f);
     if (chance >= life*(0.05f + 0.60f*grove)*smoothstep01(0.34f, 0.58f, moisture)*smoothstep01(0.50f, 0.25f, p.slope) || rich < 0.5f) return;
-    if (!free(p, 5.0f, 2.6f) || m_bush[column] < 2.9f) return;
+    if (!free(p, 5.0f, 2.6f, 0.25f) || m_bush[column] < 2.9f) return;
     add(p, kind < 0.40f ? Plant::Tree : kind < 0.72f ? Plant::TreeSlim : Plant::TreeSmall, 0.62f + 0.62f*size, birth, look, 1.0f);
 }
 
@@ -296,13 +312,19 @@ void Planting::world_blocks() {
             const uint32_t look = hash(wx, wz, 91u);
             const Place p = at((float)wx, (float)wz);
             PlantSpot spot{p.x, p.y, p.z, (uint8_t)(look & 255), 64, (uint8_t)(look >> 8 & 255), 0, 0, 0, 255, Plant::Harvest};
-            const float size = hash01(wx, wz, 92u);
+            float size = hash01(wx, wz, 92u);
             if (object == Block::Leaves) {
                 float level = 0.0f;
                 if (terrain_water_level(m_columns, (float)x, (float)z, level) && level > p.y) {
+                    // O bloco é da grade; a folha, não: sai do centro da coluna e varia de tamanho em grupos, maiores
+                    // junto da margem e miúdas para dentro do lago.
                     spot.plant = Plant::Lily;
-                    spot.y = level;
-                    spot.size = (uint8_t)(56.0f + 14.0f*size);
+                    spot.x += 0.76f*(hash01(wx, wz, 93u) - 0.5f);
+                    spot.z += 0.76f*(hash01(wx, wz, 94u) - 0.5f);
+                    spot.y = level + 0.02f*hash01(wx, wz, 95u);      // as que se encostam não disputam o mesmo plano
+                    const float shore = smoothstep01(6.0f, 1.0f, m_land[(size_t)(z*kSide + x)]);
+                    size = 0.45f*size*size + 0.30f*shore + 0.25f*smoothstep01(0.35f, 0.65f, ground_moisture((float)wx*6.0f, (float)wz*6.0f));
+                    spot.size = (uint8_t)(24.0f + 50.0f*size);
                 } else {
                     spot.size = (uint8_t)(50.0f + 16.0f*size);
                 }
@@ -323,6 +345,10 @@ void Planting::world_blocks() {
 Plants Planting::build(bool wild) {
     world_blocks();
     if (!wild) return std::move(m_out);
+    for (const Stone& stone : build_stones(m_region, kStoneBorder)) {
+        const int x = (int)std::floor(stone.x + 0.5f) - m_region.world_x(0), z = (int)std::floor(stone.z + 0.5f) - m_region.world_z(0);
+        m_stones[(size_t)(std::clamp(z, 0, kSide - 1)*kSide + std::clamp(x, 0, kSide - 1))].push_back(stone);
+    }
     for (int z = kMargin; z < kMargin + kBlockTiles; ++z) {
         for (int x = kMargin; x < kMargin + kBlockTiles; ++x) {
             wild_column(x, z);

@@ -23,6 +23,11 @@ void Schedule::mark_dirty(int tx, int tz) {
         for (int bx = first(tx); bx <= last(tx, m_columns); ++bx) ++m_blocks[(size_t)(bz*m_columns + bx)].version;
 }
 
+void Schedule::refresh_detail() {
+    for (Block& block : m_blocks)
+        if (block.detail || block.building) ++block.version;
+}
+
 float Schedule::distance(int block, Vec2 eye) const {
     const float x0 = (float)(block%m_columns*kBlockTiles), z0 = (float)(block/m_columns*kBlockTiles);
     const float dx = std::max({x0 - eye.x, eye.x - x0 - (float)kBlockTiles, 0.0f});

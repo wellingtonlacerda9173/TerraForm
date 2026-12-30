@@ -135,6 +135,7 @@ private:
     RockDraw m_rocks;
     PlantDraw m_plants;
     bool m_wild = false;                    // as malhas de perto já vêm com vegetação
+    std::vector<KeepClear> m_keep_clear;
     double m_now = 0.0;
     GpuClock m_clock;
     std::vector<double> m_cpu;              // ms por quadro: atualizar e enviar os três passes
@@ -307,10 +308,9 @@ void Renderer::upload_water(Cell& cell, const std::vector<GroundVertex>& vertice
 }
 
 void Renderer::submit(const World& world, Vec2 eye, int limit) {
-    const std::vector<KeepClear> keep_clear = m_wild ? vegetation::base_keep_clear() : std::vector<KeepClear>{};
     for (const Schedule::Job& job : m_schedule.next(eye, detail_radius(), limit - m_workers.in_flight())) {
         auto region = std::make_unique<Region>(world, job.block % m_schedule.columns(), job.block / m_schedule.columns());
-        m_workers.submit({job.block, job.version, job.detail, std::move(region), m_wild, keep_clear});
+        m_workers.submit({job.block, job.version, job.detail, std::move(region), m_wild, m_keep_clear});
     }
 }
 
@@ -426,9 +426,12 @@ void Renderer::update(const World& world, Vector3 eye, const Look& look) {
     const bool new_world = m_identity != world.identity.number;
     if (new_world) adopt(world);
     m_now = animation_cycle(1.0, 1e6);
-    if (look.growth.any() && !m_wild) {         // a primeira planta do planeta: os blocos já montados voltam à fila
+    if (m_wild || look.growth.any()) {
+        // A primeira planta do planeta, ou um lugar da campanha que mudou: os blocos já montados voltam à fila.
+        std::vector<KeepClear> keep_clear = vegetation::keep_clear();
+        if (!m_wild || keep_clear != m_keep_clear) m_schedule.refresh_detail();
+        m_keep_clear = std::move(keep_clear);
         m_wild = true;
-        for (const int block : m_detailed) m_schedule.forget_detail(block);
     }
     resize_detail(look.quality);
     release_far_detail(at);

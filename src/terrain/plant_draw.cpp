@@ -164,6 +164,14 @@ void PlantDraw::set(int index, Plants plants, double now) {
         }
         block.cell_height[cell] = height;
     }
+    // Por espécie e do maior para o menor rank: de cada bloco só se olha o que chega até a câmera.
+    std::vector<PlantSpot>& loose = block.plants.loose;
+    std::stable_sort(loose.begin(), loose.end(), [](const PlantSpot& a, const PlantSpot& b) { return a.plant != b.plant ? a.plant < b.plant : a.rank > b.rank; });
+    block.loose = {};
+    for (size_t i = 0; i < loose.size(); ++i) {
+        Plants::Run& run = block.loose[(size_t)loose[i].plant];
+        if (!run.count++) run.first = (uint32_t)i;
+    }
     block.any = !block.plants.loose.empty() || !block.plants.blocks.empty() || !block.plants.carpet.empty();
     block.low = {1e9f, 1e9f, 1e9f};
     block.high = {-1e9f, -1e9f, -1e9f};
@@ -221,15 +229,23 @@ void PlantDraw::pick(const PlantSpot& spot, const Scene& scene, bool shadow, flo
     if (grown < 1.0f) bucket.back().size = (uint8_t)std::max(1.0f, (float)spot.size*grown);
 }
 
-void PlantDraw::collect_loose(const Block& block, const Scene& scene, bool shadow) {
+void PlantDraw::collect_loose(const Block& block, const Scene& scene, bool shadow, float nearest) {
     // Sem folga para o que cresce pouco: o bloco em que nada brotou nem entra na conta.
     if (scene.growth->any()) {
         // Sem manchas, o que ainda não brotou no planeta não brotou em lugar nenhum.
         bool patches = false;
         for (const vegetation::Patch& patch : scene.growth->patches) patches |= patch.front > 0.0f;
         const float grown = patches ? 1.0f : scene.growth->planet;
-        for (const PlantSpot& spot : block.plants.loose)
-            if ((float)spot.born <= grown*255.0f) pick(spot, scene, shadow, 1.0f);
+        for (int plant = 0; plant < kPlantCount; ++plant) {
+            const Plants::Run& run = block.loose[(size_t)plant];
+            if (!run.count || m_reach[plant] <= nearest) continue;
+            const float reach = reach_of(plant_kind((Plant)plant), scene);
+            for (uint32_t i = run.first; i < run.first + run.count; ++i) {
+                const PlantSpot& spot = block.plants.loose[i];
+                if (reach_at(reach, spot.rank) <= nearest) break;           // daqui em diante, todas somem antes
+                if ((float)spot.born <= grown*255.0f) pick(spot, scene, shadow, 1.0f);
+            }
+        }
     }
     for (size_t i = 0; i < block.plants.blocks.size(); ++i) {
         const float t = clamp01((float)((scene.now - block.since[i])/kSproutSeconds));
@@ -250,7 +266,8 @@ void PlantDraw::draw(gfx::Pass pass, const Scene& scene) {
             const float dx = std::max({block.low.x - scene.eye.x, scene.eye.x - block.high.x, 0.0f});
             const float dz = std::max({block.low.z - scene.eye.z, scene.eye.z - block.high.z, 0.0f});
             const Vector3 center = Vector3Scale(Vector3Add(block.low, block.high), 0.5f);
-            if (std::hypot(dx, dz) < furthest && gfx::visible(center, 0.5f*Vector3Distance(block.low, block.high) + 6.0f)) collect_loose(block, scene, shadow);
+            const float nearest = std::hypot(dx, dz);
+            if (nearest < furthest && gfx::visible(center, 0.5f*Vector3Distance(block.low, block.high) + 6.0f)) collect_loose(block, scene, shadow, nearest);
         }
         if (shadow || block.plants.carpet.empty() || !scene.growth->any()) continue;
         const float reach = 90.0f*kQuality[scene.quality].reach + 46.0f;

@@ -2,13 +2,17 @@
 
 #include "test_framework.h"
 
+#include "campaign/campaign.h"
 #include "game_state.h"
 #include "items_particles.h"
 #include "player_physics.h"
 #include "save_data.h"
+#include "modules_building.h"
 #include "terrain/plants.h"
+#include "terrain/rocks.h"
 #include "terrain_surface.h"
 #include "vegetation.h"
+#include "vehicle/rover.h"
 #include "world.h"
 #include "world_slots.h"
 
@@ -194,9 +198,93 @@ TEST(vegetacao, nunca_em_agua_funda_lava_modulo_ou_paredao) {
     }
 }
 
+// Altura da rocha de afloramento acima do ponto, tirada da malha que se desenha; negativa = nao ha' rocha ali.
+struct RockCover {
+    explicit RockCover(const Outcrops& rock) : m_rock(rock) {}
+    float above(const PlantSpot& s) const {
+        float best = -1.0f;
+        for (size_t t = 0; t + 2 < m_rock.indices.size(); t += 3) {
+            const RockVertex &a = m_rock.vertices[m_rock.indices[t]], &b = m_rock.vertices[m_rock.indices[t + 1]], &c = m_rock.vertices[m_rock.indices[t + 2]];
+            if (s.x < std::min({a.x, b.x, c.x}) || s.x > std::max({a.x, b.x, c.x}) || s.z < std::min({a.z, b.z, c.z}) || s.z > std::max({a.z, b.z, c.z})) continue;
+            const float d = (b.z - c.z)*(a.x - c.x) + (c.x - b.x)*(a.z - c.z);
+            if (std::fabs(d) < 1e-6f) continue;
+            const float u = ((b.z - c.z)*(s.x - c.x) + (c.x - b.x)*(s.z - c.z))/d, v = ((c.z - a.z)*(s.x - c.x) + (a.x - c.x)*(s.z - c.z))/d;
+            if (u >= 0.0f && v >= 0.0f && u + v <= 1.0f) best = std::max(best, u*a.y + v*b.y + (1.0f - u - v)*c.y - s.y);
+        }
+        return best;
+    }
+private:
+    const Outcrops& m_rock;
+};
+
+TEST(vegetacao, nada_atravessa_afloramento_nem_pedra) {
+    start_real_game();
+    int blocks = 0, on_rock = 0, on_stone = 0, plants_seen = 0;
+    for (int bz = 1; bz < g_world->h/kBlockTiles - 1 && blocks < 60; ++bz) {
+        for (int bx = 1 + bz%3; bx < g_world->w/kBlockTiles - 1 && blocks < 60; bx += 3) {
+            const Region region(*g_world, bx, bz);
+            const Outcrops rock = build_outcrops(region);
+            if (rock.indices.empty()) continue;
+            const Plants plants = build_plants(region, build_fine_ground(region), {}, true);
+            if (plants.carpet.size() < 200) continue;
+            ++blocks;
+            const RockCover cover(rock);
+            const std::vector<Stone> stones = build_stones(region, 2);
+            for (const auto* list : {&plants.carpet, &plants.loose}) {
+                for (const PlantSpot& s : *list) {
+                    ++plants_seen;
+                    on_rock += cover.above(s) > 0.02f;
+                    on_stone += std::any_of(stones.begin(), stones.end(), [&](const Stone& stone) { return std::hypot(stone.x - s.x, stone.z - s.z) < 0.8f*stone_radius(stone); });
+                }
+            }
+        }
+    }
+    CHECK(blocks > 10);
+    CHECK(plants_seen > 5000);
+    CHECK_EQ(on_rock, 0);
+    CHECK_EQ(on_stone, 0);
+}
+
+// Os discos em que o jogador esbarra, as vagas de obra e a vaga do rover.
+TEST(vegetacao, objetos_da_campanha_vagas_e_rover_ficam_livres) {
+    start_real_game();
+    campaign::start_new_game();
+    campaign::jump_to(5, 0);                    // o rover e' entregue depois da missao 3
+    rover::update(*g_world, 1.0f/60.0f, false);
+    struct Disc { float x, z, radius; };
+    std::vector<Disc> discs;
+    for (const campaign::Obstacle& o : campaign::obstacles()) discs.push_back({o.x, o.z, o.radius + 0.4f});
+    for (int i = 0; i < campaign::kSiteCount; ++i) {
+        const campaign::Site site = (campaign::Site)i;
+        const bool feature = site == campaign::Site::Volcano || site == campaign::Site::Ice || site == campaign::Site::FrozenLake;     // terreno, nao objeto
+        if (campaign::site(site).valid() && !feature) discs.push_back({(float)campaign::site(site).x, (float)campaign::site(site).z, 1.0f});
+    }
+    CHECK(discs.size() > 15);
+    REQUIRE(rover::state().placed);
+    discs.push_back({rover::state().pose.position.x, rover::state().pose.position.z, 3.0f});
+    for (const BuildSlotInfo& slot : g_build_slots) discs.push_back({(float)slot.x, (float)slot.y, 2.0f});
+
+    const std::vector<KeepClear> zones = vegetation::keep_clear();
+    int inside = 0;
+    for (const Disc& disc : discs) {
+        CASE("em " << disc.x << ", " << disc.z);
+        int here = 0;
+        for (int bz = (int)(disc.z - disc.radius)/kBlockTiles; bz <= (int)(disc.z + disc.radius)/kBlockTiles; ++bz) {
+            for (int bx = (int)(disc.x - disc.radius)/kBlockTiles; bx <= (int)(disc.x + disc.radius)/kBlockTiles; ++bx) {
+                const Plants plants = plants_of(*g_world, bx, bz, true, zones);
+                for (const auto* list : {&plants.carpet, &plants.loose})
+                    for (const PlantSpot& s : *list) here += std::hypot(s.x - disc.x, s.z - disc.z) < disc.radius;
+            }
+        }
+        CHECK_EQ(here, 0);
+        inside += here;
+    }
+    CHECK_EQ(inside, 0);
+}
+
 TEST(vegetacao, base_e_caminho_das_portas_ficam_livres) {
     start_real_game();
-    const std::vector<KeepClear> zones = vegetation::base_keep_clear();
+    const std::vector<KeepClear> zones = vegetation::keep_clear();
     int inside = 0, on_path = 0, around = 0;
     for (int bz = g_base_y/kBlockTiles - 3; bz <= g_base_y/kBlockTiles + 3; ++bz) {
         for (int bx = g_base_x/kBlockTiles - 3; bx <= g_base_x/kBlockTiles + 3; ++bx) {
@@ -336,4 +424,33 @@ TEST(vegetacao, farol_faz_brotar_em_volta_com_raio_que_cresce) {
     start_world_from_copy(real_world());
     vegetation::update(0.0f);
     CHECK(!vegetation::growth().any());
+}
+
+// O que a campanha chama a cada quadro, so' com o progresso dela: aceso agora cresce, aceso no save ja' esta' pronto.
+TEST(vegetacao, farol_da_campanha_sai_do_progresso) {
+    start_real_game();
+    vegetation::update(0.0f);
+    const Vec2 at{1000.0f, 700.0f};
+    auto center = [&] { return vegetation::growth_at(vegetation::growth(), at.x, at.y); };
+    vegetation::beacon(0, at, false);
+    CHECK_EQ(center(), 0.0f);
+    float before = 0.0f;
+    for (int second = 0; second < (int)vegetation::kBeaconSeconds; ++second) {
+        vegetation::beacon(0, at, true);
+        vegetation::update(1.0f);
+        CHECK_GE(center(), before);
+        before = center();
+    }
+    CHECK_NEAR(center(), 1.0f, 0.001f);
+    CHECK(vegetation::growth_at(vegetation::growth(), at.x + 0.6f*vegetation::kBeaconRadius, at.y) > 0.3f);
+    CHECK_EQ(vegetation::growth_at(vegetation::growth(), at.x + 1.05f*vegetation::kBeaconRadius, at.y), 0.0f);
+
+    start_world_from_copy(real_world());
+    vegetation::beacon(0, at, true);
+    CHECK_NEAR(center(), 1.0f, 0.001f);
+    vegetation::beacon(0, at, false);
+    CHECK_EQ(center(), 0.0f);
+    vegetation::beacon(-1, at, true);
+    vegetation::beacon(vegetation::kMaxPatches, at, true);
+    CHECK_EQ(center(), 0.0f);
 }

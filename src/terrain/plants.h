@@ -42,6 +42,7 @@ static_assert(sizeof(PlantSpot) == 20, "PlantSpot fora do formato de plant.glsl"
 // Retângulo com cantos redondos onde nada brota.
 struct KeepClear {
     float x0, z0, x1, z1, round;
+    bool operator==(const KeepClear& o) const { return x0 == o.x0 && z0 == o.z0 && x1 == o.x1 && z1 == o.z1 && round == o.round; }
     float distance(float x, float z) const;     // negativa dentro
 };
 

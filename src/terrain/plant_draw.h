@@ -35,11 +35,12 @@ private:
         Plants plants;
         std::vector<double> since;              // de cada bloco do mundo: quando surgiu à vista do jogador
         std::array<Vector2, (size_t)(kCellsPerSide*kCellsPerSide)> cell_height{};   // baixo e alto do tapete
+        std::array<Plants::Run, (size_t)kPlantCount> loose{};       // fatia de cada espécie em plants.loose
         Vector3 low{}, high{};                  // do que não é tapete
         bool any = false, seen = false;
     };
     void collect_carpet(const Block& block, int index, const Scene& scene);
-    void collect_loose(const Block& block, const Scene& scene, bool shadow);
+    void collect_loose(const Block& block, const Scene& scene, bool shadow, float nearest);
     void pick(const PlantSpot& spot, const Scene& scene, bool shadow, float grown);
 
     std::vector<Block> m_blocks;

@@ -1,16 +1,19 @@
 #include "verify_plants.h"
 
 #include "camera.h"
+#include "campaign/campaign.h"
 #include "game_state.h"
 #include "input.h"
 #include "inventory_crafting.h"
 #include "math_core.h"
+#include "modules_building.h"
 #include "player_physics.h"
 #include "raylib_platform.h"
 #include "save_data.h"
 #include "terrain/plants.h"
 #include "terrain_surface.h"
 #include "vegetation.h"
+#include "vehicle/rover.h"
 #include "verify_places.h"
 #include "weather.h"
 #include "world.h"
@@ -140,6 +143,42 @@ void prepare_green_door() {
     look({g_base_x + 4, g_base_y + 44}, 12.0f, 14.0f, 5.0f, kMorning);
 }
 
+// O que o jogador constroi e o que a campanha poe no mundo, com o planeta ja' verde em volta.
+void prepare_green_modules() {
+    finish_planet();
+    const Spot at = nearest_open_ground({g_base_x + 70, g_base_y + 50}, 6);
+    const Block types[] = {Block::SolarPanel, Block::Greenhouse, Block::OxygenGenerator, Block::Habitat, Block::TerraformerBeacon};
+    for (int i = 0; i < 5; ++i) {
+        const Spot spot{at.x - 8 + 4 * i, at.z};
+        g_world->set(spot.x, spot.z, types[i]);
+        Module module;
+        module.type = types[i];
+        module.x = spot.x;
+        module.y = spot.z;
+        module.status = ModuleStatus::Active;
+        g_modules.push_back(module);
+    }
+    look({at.x, at.z - 7}, 0.0f, 16.0f, 5.0f, kAfternoon);
+}
+void prepare_green_parking() {
+    finish_planet();
+    rover::update(*g_world, 1.0f / 60.0f, false);     // entrega o rover na vaga
+    const physics::Pose& pose = rover::state().pose;
+    const Spot at{(int)std::lround(pose.position.x) + 5, (int)std::lround(pose.position.z) + 9};
+    look(at, heading_between(at, {(int)std::lround(pose.position.x), (int)std::lround(pose.position.z)}), 12.0f, 5.0f, kAfternoon);
+}
+template <campaign::Site kSite, int kAway>
+void prepare_green_site() {
+    campaign::start_new_game();
+    finish_planet();
+    const campaign::SitePos site = campaign::site(kSite);
+    if (!site.valid()) throw SceneError("este mundo nao tem o lugar");
+    // Do lado da base, que e' para onde ele olha, um pouco de lado.
+    const float turn = std::atan2((float)(g_base_x - site.x), (float)(g_base_y - site.z)) + 0.4f;
+    const Spot at{site.x + (int)std::lround(std::sin(turn) * (float)kAway), site.z + (int)std::lround(std::cos(turn) * (float)kAway)};
+    look(at, heading_between(at, {site.x, site.z}), 14.0f, 6.0f, kAfternoon);
+}
+
 // Missao 12: o planeta ainda frio e so' um circulo verde em volta do ponto, na metade do caminho.
 void prepare_beacon_ring() {
     set_climate(5.0f, 60.0f, 45.0f, TerraPhase::Thawing);
@@ -178,12 +217,19 @@ void prepare_lilies() {
     prepare_shore();
     const std::vector<Spot> lake = nearest_patch(Block::Water, 400);
     const Spot stand{world_to_tile(g_player.pos.x), world_to_tile(g_player.pos.y)};
-    int placed = 0;
-    for (const Spot& s : lake) {
-        const float away = std::hypot((float)(s.x - stand.x), (float)(s.z - stand.z));
-        if (away > 14.0f || (s.x * 7 + s.z * 13) % 5 != 0) continue;
-        g_world->set(s.x, s.z, Block::Leaves);
-        ++placed;
+    // Copas de quatro arvores que nasciam na margem, como o jogo as espalhava: um losango cheio de falhas.
+    int placed = 0, trees = 0;
+    for (const Spot& trunk : lake) {
+        const float away = std::hypot((float)(trunk.x - stand.x), (float)(trunk.z - stand.z));
+        if (away < 3.0f || away > 13.0f || (trunk.x * 31 + trunk.z * 17) % 23 != 0 || trees++ >= 5) continue;
+        for (int dz = -3; dz <= 3; ++dz) {
+            for (int dx = -3; dx <= 3; ++dx) {
+                const int x = trunk.x + dx, z = trunk.z + dz;
+                if (std::abs(dx) + std::abs(dz) > 4 || ((x * 73) ^ (z * 151)) % 7 < 3 || g_world->get_ground(x, z) != Block::Water) continue;
+                g_world->set(x, z, Block::Leaves);
+                ++placed;
+            }
+        }
     }
     if (!placed) throw SceneError("nenhuma agua perto para as folhas");
     g_camera.yaw -= 62.0f;
@@ -216,6 +262,10 @@ void add_plant_scenes(std::vector<VerifyScene>& scenes) {
         {"veg_noite",         "campo de noite",                                        prepare_field_night},
         {"veg_base",          "a base no planeta terraformado, de tres quartos",       prepare_green_base},
         {"veg_porta",         "da porta da eclusa para fora: caminho livre",           prepare_green_door},
+        {"veg_modulos",       "modulos construidos no campo: nenhuma planta neles",    prepare_green_modules},
+        {"veg_vaga",          "o rover na vaga, com o planeta verde",                  prepare_green_parking},
+        {"veg_ruinas",        "as ruinas no planeta verde",                            prepare_green_site<campaign::Site::Ruins, 22>},
+        {"veg_vesper",        "o Posto Vesper no planeta verde",                       prepare_green_site<campaign::Site::Vesper, 18>},
         {"veg_farol",         "mancha em volta de um ponto, no planeta ainda frio",    prepare_beacon_ring},
         {"veg_colheita_antes", "arvore e arbustos colhiveis",                          prepare_harvest},
         {"veg_colheita",      "o arbusto da mira colhido, com a materia na mao",       prepare_harvest, hold_harvest, harvested},

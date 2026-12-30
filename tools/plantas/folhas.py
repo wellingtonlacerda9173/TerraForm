@@ -183,17 +183,34 @@ def _superficie(casa, semente, cores, celulas, estica=1.0, contraste=1.0):
     return t
 
 
+def _tapete(casa, semente, cores, celulas, cheio, contraste=1.0):
+    """Musgo e líquen: a superfície acima, recortada numa mancha que se desfaz em ilhas para a borda. `cheio`: até que
+    fração do raio ela é contínua."""
+    t = _superficie(casa, semente, cores, celulas, contraste=contraste)
+    sorte = np.random.default_rng(semente + 100)
+    y, x = np.mgrid[0:t.h, 0:t.w]
+    r = np.hypot(x / t.w - 0.5, y / t.h - 0.5) * 2
+    largo, miudo = _ruido(sorte, t.h, t.w, 5, 3), _ruido(sorte, t.h, t.w, 22, 3)
+    falta = np.clip((r - cheio) / (0.97 - cheio), 0, None)      # 0 no meio, 1 na borda
+    dentro = (0.45 * largo + 0.55 * miudo - 0.5) * 3.4 + 0.42 - 1.05 * falta
+    cor = np.asarray(t.img, float)[..., :3]
+    # Tufinhos: claros em cima, escuros nos vãos e na beira de cada ilha.
+    cor = cor * (0.62 + 0.55 * miudo + 0.25 * np.clip(dentro * 1.6, 0, 1))[..., None]
+    t.img = Image.fromarray(np.dstack([cor.clip(0, 255), np.where((dentro > 0) & (r < 0.98), 255, 0)]).astype(np.uint8), "RGBA")
+    return t
+
+
 def _ninfeia():
     t = Tela("ninfeia")
     a = np.radians(np.linspace(14, 346, 60))
     r = 0.485 * (1 + 0.012 * np.sin(9 * a))
     borda = np.stack([0.5 + r * np.cos(a), 0.5 + r * np.sin(a)], 1)
     centro = np.array([[0.53, 0.5]])
-    t.poligono(np.concatenate([centro, borda]), (92, 78, 48))
-    t.poligono(np.concatenate([centro, 0.5 + (borda - 0.5) * 0.955]), (76, 98, 52))
-    t.poligono(np.concatenate([centro, 0.5 + (borda - 0.5) * 0.62]), (84, 108, 57))
+    t.poligono(np.concatenate([centro, borda]), (74, 66, 46))
+    t.poligono(np.concatenate([centro, 0.5 + (borda - 0.5) * 0.955]), (58, 74, 48))
+    t.poligono(np.concatenate([centro, 0.5 + (borda - 0.5) * 0.62]), (65, 82, 53))
     for g in np.radians(np.linspace(24, 336, 15)):
-        t.linha([(0.53, 0.5), (0.5 + 0.45 * math.cos(g), 0.5 + 0.45 * math.sin(g))], (116, 132, 78), 0.008)
+        t.linha([(0.53, 0.5), (0.5 + 0.45 * math.cos(g), 0.5 + 0.45 * math.sin(g))], (88, 100, 68), 0.007)
     return t
 
 
@@ -227,8 +244,8 @@ def desenhar():
         "ramo_miudo": _ramo("ramo_miudo", 14, (92, 106, 62), 40, 0.078, 0.024, 10, (106, 72, 52), 1.1)[0],
         "colheita": _colheita(),
         "ninfeia": _ninfeia(),
-        "musgo": _superficie("musgo", 21, [(74, 84, 40), (90, 102, 48), (104, 116, 54), (124, 130, 66)], 5),
-        "liquen": _superficie("liquen", 22, [(104, 96, 74), (126, 120, 90), (140, 134, 98), (150, 126, 82)], 4, contraste=1.3),
+        "musgo": _tapete("musgo", 21, [(54, 52, 36), (68, 68, 43), (82, 81, 52), (100, 94, 66)], 5, 0.10),
+        "liquen": _tapete("liquen", 22, [(78, 72, 60), (92, 87, 72), (104, 99, 82), (110, 98, 76)], 4, 0.0, 1.2),
         "fronde_a": _fronde("fronde_a", 31, (80, 106, 52), 30, 0.22),
         "fronde_b": _fronde("fronde_b", 32, (98, 112, 58), 26, 0.34),
         "casca": _superficie("casca", 23, [(48, 38, 31), (84, 68, 54), (112, 94, 76), (140, 124, 104)], 9, 0.28, 1.25),

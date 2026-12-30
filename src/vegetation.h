@@ -37,10 +37,21 @@ float growth_at(const Growth& growth, float x, float z);
 // Aonde a vegetacao do planeta tende com este clima. Funcao pura: carregar um save da' o mesmo valor.
 float target_for(TerraPhase phase, float temperature, float atmosphere);
 
-// Missao 12 (os farois): faz brotar em volta de `center`, com o raio indo de 0 a `radius` em `seconds`. Vale em
-// qualquer fase, porque a chamada ja' e' o acontecimento. `patch`: 0 a kMaxPatches - 1, um por farol; chamar de
-// novo com o mesmo troca o anterior. Nao vai para o save: ao carregar, chamar outra vez, depois de g_world
-// existir, com `elapsed` = segundos desde que o farol acendeu (ou `seconds`, se ja' terminou).
+// ---- Para a campanha: os farois da missao 12 ----
+//
+// Chamar uma vez por quadro para cada farol, com `lit` tirado do progresso que a campanha ja' grava:
+//
+//     const bool lit = !story() || mission > kBeacons || (mission == kBeacons && site_used(lighthouse));
+//     vegetation::beacon(i, {(float)at.x, (float)at.z}, lit);        // i de 0 a 2
+//
+// Nada disto vai para o save. Farol que acende durante a partida faz brotar do pe' dele para fora, ate'
+// kBeaconRadius metros em kBeaconSeconds; farol que o mundo ja' traz aceso (jogo carregado) aparece pronto. Vale em
+// qualquer fase do planeta. Dentro do circulo nada nasce em rocha, agua funda, lava, construcao ou objeto da campanha.
+constexpr float kBeaconRadius = 70.0f, kBeaconSeconds = 45.0f;
+void beacon(int index, Vec2 at, bool lit);
+
+// A mancha que o farol usa, para quem precisar de outro raio ou ritmo: de 0 a `radius` em `seconds`, ja' passados
+// `elapsed`. `patch`: 0 a kMaxPatches - 1; chamar de novo com o mesmo troca a anterior.
 void spread_from(int patch, Vec2 center, float radius, float seconds, float elapsed = 0.0f);
 void clear_patch(int patch);
 
@@ -50,7 +61,8 @@ void update(float dt);
 // Modo de verificacao e testes: prende o valor do planeta neste mundo.
 void hold_planet(float amount);
 
-// Onde a base nao deixa brotar: o patio, a frente das portas e o distrito dos interiores.
-std::vector<terrain::KeepClear> base_keep_clear();
+// Onde nada brota: o patio da base com as vagas dos modulos, a frente das portas, a vaga do rover, o distrito dos
+// interiores e o pe' de cada objeto da campanha. Bloco construido fora daqui ja' afasta as plantas (terrain/plants.h).
+std::vector<terrain::KeepClear> keep_clear();
 
 }  // namespace vegetation
