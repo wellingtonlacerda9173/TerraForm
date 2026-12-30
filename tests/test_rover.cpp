@@ -381,7 +381,7 @@ TEST(rover, fuga_da_erupcao_do_ato_3) {
             const float a = 2.0f * kPi * (float)i / 12.0f;
             from = {(float)rim.x + std::round((float)r * std::cos(a)), (float)rim.z + std::round((float)r * std::sin(a))};
             if (std::hypot(from.x - (float)panel.x, from.y - (float)panel.z) > std::hypot((float)(rim.x - panel.x), (float)(rim.z - panel.z)) + 20.0f) continue;
-            path = plan(from, {(float)panel.x, (float)panel.z});
+            path = motorista::plan(from, {(float)panel.x, (float)panel.z});
             // O berco do nucleo e' solido e `plan` nao o conhece.
             if (std::any_of(path.begin(), path.end(), [&](Vec2 p) { return std::hypot(p.x - (float)rim.x, p.y - (float)rim.z) < 6.0f; })) path.clear();
         }
@@ -393,7 +393,7 @@ TEST(rover, fuga_da_erupcao_do_ato_3) {
     beside_rover();
     REQUIRE(rover::enter());
     path.resize(std::min<size_t>(path.size(), 330));
-    const Trip trip = follow(path, 120.0f);
+    const motorista::Trip trip = motorista::follow(path, 120.0f, [] { frame(); return true; });
     const Vec3 at = rover::state().pose.position;
     std::printf("      parado a %.0f m da borda; %.0f m em %.0f s, casco %.0f\n", std::hypot(from.x - (float)rim.x, from.y - (float)rim.z), trip.length, trip.seconds, trip.hull);
     CHECK(trip.arrived);
