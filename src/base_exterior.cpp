@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 extern int   g_base_x;
 extern int   g_base_y;
@@ -195,7 +196,14 @@ namespace {
 
 void draw_pieces(gfx::Pass pass, float cx, float base_y, float cz) {
     const float night = compute_night_alpha(std::fmod(g_day_time, kDayLength) / kDayLength);
-    for (int i = 0; i < kExteriorCount; ++i) {
+    // Da peca mais perto para a mais longe: o que uma esconde da outra nem chega a ser pintado.
+    int order[kExteriorCount];
+    std::iota(order, order + kExteriorCount, 0);
+    auto away = [&](int i) {
+        return std::hypot(cx + kExterior[i].dx - g_camera.position.x, cz + kExterior[i].dz - g_camera.position.z) - kExterior[i].radius;
+    };
+    std::sort(order, order + kExteriorCount, [&](int a, int b) { return away(a) < away(b); });
+    for (int i : order) {
         const ExtPiece& p = kExterior[i];
         const float wx = cx + p.dx, wz = cz + p.dz;
         // CAMERA DENTRO DA PECA: nao desenha. A camera fica ~4.8 atras do jogador, entao andando
