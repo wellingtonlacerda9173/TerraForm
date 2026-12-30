@@ -17,20 +17,20 @@ from forja.sdf import unitario
 
 
 class Material(NamedTuple):
-    id: int                 # o de assets/shaders/character_material.glsl; 9 é a janela, só de prop.fs
+    id: int                 # o de assets/shaders/character_material.glsl; 9 (janela) e 10 (vidraça) são só de prop.fs
     cor: tuple              # sRGB, 0..255
     sujo: float = 0.0       # desgaste a mais
 
 
-TECIDO, PLASTICO, METAL, VIDRO, BORRACHA, EMISSIVO, QUITINA, CARNE, OSSO_, JANELA_ = range(10)
+TECIDO, PLASTICO, METAL, VIDRO, BORRACHA, EMISSIVO, QUITINA, CARNE, OSSO_, JANELA_, VIDRACA_ = range(11)
 
 BRANCO = Material(PLASTICO, (222, 218, 208))
 BRANCO_USADO = Material(PLASTICO, (204, 198, 186), 0.08)
 CINZA = Material(PLASTICO, (150, 149, 146))
 GRAFITE = Material(PLASTICO, (62, 64, 68))
 ESCURO = Material(PLASTICO, (34, 35, 38))
-LARANJA = Material(PLASTICO, (212, 82, 20))
-AMARELO = Material(PLASTICO, (222, 158, 34))
+LARANJA = Material(PLASTICO, (184, 82, 38))
+AMARELO = Material(PLASTICO, (204, 146, 50))
 VERDE = Material(PLASTICO, (70, 128, 92))
 AZUL = Material(PLASTICO, (40, 84, 142))
 ACO = Material(METAL, (176, 177, 178))
@@ -46,6 +46,7 @@ VISOR = Material(VIDRO, (52, 58, 66))
 VISOR_OURO = Material(VIDRO, (170, 112, 44))
 CELULA = Material(VIDRO, (26, 40, 92))
 JANELA = Material(JANELA_, (255, 206, 142))
+VIDRACA = Material(VIDRACA_, (196, 214, 210))    # transparente: só em modelo `_glass`
 TERRA = Material(BORRACHA, (92, 58, 40), 0.2)
 FOLHA = Material(TECIDO, (62, 124, 48))
 FOLHA_CLARA = Material(TECIDO, (112, 160, 66))
@@ -92,8 +93,8 @@ _EIXOS = {"y": np.eye(3), "z": orientar((0, 0, 1), (0, 1, 0)), "x": orientar((1,
 class Peca:
     """Uma malha em construção num nível de detalhe."""
 
-    def __init__(self, nivel=0, corte=0.0):
-        self.nivel, self.corte = nivel, corte
+    def __init__(self, nivel=0, corte=0.0, fino=0.0):
+        self.nivel, self.corte, self.fino = nivel, corte, fino
         self.partes = ["body"]
         self.pivos = {"body": np.zeros(3)}
         self.pais = {"body": None}
@@ -152,6 +153,10 @@ class Peca:
         """Lados de um círculo neste nível."""
         return n if self.nivel == 0 else max(minimo, int(round(n * 0.5)))
 
+    def chanfro(self, c):
+        """O que é menor que `fino` não aparece à distância em que a peça é vista: não gasta triângulo."""
+        return 0.0 if self.nivel or c < self.fino else c
+
     def pequeno(self, tamanho):
         return self.nivel > 0 and tamanho < self.corte
 
@@ -186,8 +191,7 @@ class Peca:
         if self.pequeno(2 * h.max()):
             return
         c = min(0.16 * h.min() * 2, 0.02 + 0.012 * h.max()) if ch is None else min(ch, 0.45 * h.min() * 2)
-        if self.nivel > 0:
-            c = 0.0
+        c = self.chanfro(c)
         P, N = [], []
         indice = {}
         for sx in (-1, 1):
@@ -244,7 +248,7 @@ class Peca:
         if perfil[0][0] < 1e-9 and perfil[-1][0] < 1e-9 or perfil[0] == perfil[-1]:
             if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(perfil, perfil[1:] + perfil[:1])) < 0:
                 perfil = perfil[::-1]
-        aneis = _aneis_do_perfil(perfil, 0.0 if self.nivel else ch, liso)
+        aneis = _aneis_do_perfil(perfil, self.chanfro(ch), liso)
         n = self.seg(lados)
         inteiro = abs(ate - de) >= 360.0
         if not inteiro:
@@ -285,8 +289,19 @@ class Peca:
         t = np.linspace(-math.pi / 2, math.pi / 2, g + 1)
         self.torno([(raio * math.cos(a), raio * achata * math.sin(a)) for a in t], pos, "y", lados, mat, 0.0, liso=181.0)
 
-    def extrusao(self, contorno, z0, z1, mat=BRANCO, pos=(0, 0, 0), giro=None, ch=None, sujo=0.0):
-        """Contorno (x, y) fechado, levado de z0 a z1, com chanfro em todas as arestas."""
+    def placa(self, contorno, z, mat, pos=(0, 0, 0), giro=None, sujo=0.0):
+        """Só a face da frente de um contorno (x, y): vidro, adesivo, faixa pintada."""
+        C = np.asarray(contorno, float)
+        if (C[:, 0] * np.roll(C[:, 1], -1) - np.roll(C[:, 0], -1) * C[:, 1]).sum() < 0:
+            C = C[::-1]
+        if self.pequeno(max(np.ptp(C[:, 0]), np.ptp(C[:, 1]))):
+            return
+        with self.em(pos, giro):
+            self.add(np.column_stack([C, np.full(len(C), z)]), np.tile([0, 0, 1.0], (len(C), 1)), _triangular(C), mat, sujo)
+
+    def extrusao(self, contorno, z0, z1, mat=BRANCO, pos=(0, 0, 0), giro=None, ch=None, sujo=0.0, fundo=True):
+        """Contorno (x, y) fechado, levado de z0 a z1, com chanfro em todas as arestas. Sem `fundo`, a face de z0
+        (encostada em outra peça) não é criada."""
         C = np.asarray(contorno, float)
         x, y = C[:, 0], C[:, 1]
         if (x * np.roll(y, -1) - np.roll(x, -1) * y).sum() < 0:
@@ -295,7 +310,7 @@ class Peca:
         tam = max(np.ptp(C[:, 0]), np.ptp(C[:, 1]), esp)
         if self.pequeno(tam):
             return
-        c = 0.0 if self.nivel else (min(0.22 * esp, 0.012) if ch is None else min(ch, 0.45 * esp))
+        c = self.chanfro(min(0.22 * esp, 0.012) if ch is None else min(ch, 0.45 * esp))
         n = len(C)
         d = np.roll(C, -1, axis=0) - C
         comp = np.linalg.norm(d, axis=1)
@@ -323,12 +338,13 @@ class Peca:
         for z, nz in ((zs[0], -1.0), (zs[1], 1.0)):         # tampa e o chanfro dela
             P += [np.column_stack([dentro, np.full(m, z)])]
             N += [np.tile([0, 0, nz], (m, 1))]
-            tampa = _triangular(dentro)
-            F += [np.asarray(tampa) + base]
+            tapa = fundo or nz > 0
+            if tapa:
+                F += [np.asarray(_triangular(dentro)) + base]
             P += [np.column_stack([aro, np.full(m, z - nz * c)])]
             N += [np.column_stack([nor, np.zeros(m)])]
             i, j = np.arange(m), (np.arange(m) + 1) % m
-            if c > 0:
+            if c > 0 and tapa:
                 F += [np.stack([base + i, base + j, base + m + j], 1), np.stack([base + i, base + m + j, base + m + i], 1)]
             base += 2 * m
         i, j = np.arange(m), (np.arange(m) + 1) % m
@@ -337,12 +353,12 @@ class Peca:
         with self.em(pos, giro):
             self.add(np.concatenate(P), np.concatenate(N), np.concatenate(F), mat, sujo)
 
-    def moldura(self, fora, dentro, z0, z1, mat=GRAFITE, pos=(0, 0, 0), giro=None, ch=None):
-        """Aro entre dois contornos com o mesmo número de pontos (batente, caixilho)."""
+    def moldura(self, fora, dentro, z0, z1, mat=GRAFITE, pos=(0, 0, 0), giro=None, ch=None, fundo=False):
+        """Aro entre dois contornos com o mesmo número de pontos (batente, caixilho). `fundo`: também a face de z0."""
         A, B = np.asarray(fora, float), np.asarray(dentro, float)
         if self.pequeno(max(np.ptp(A[:, 0]), np.ptp(A[:, 1]))):
             return
-        c = 0.0 if self.nivel else (min(0.2 * abs(z1 - z0), 0.015) if ch is None else ch)
+        c = self.chanfro(min(0.2 * abs(z1 - z0), 0.015) if ch is None else ch)
         n = len(A)
         P, N, F = [], [], []
 
@@ -364,21 +380,26 @@ class Peca:
                 suave = f[i] @ m[i] > 0.93
                 ni, nj = (m[i], m[j]) if suave else (f[i], f[i])
                 for p, z, k, nz in ((C[i], zs[0], ni, 0), (C[j], zs[0], nj, 0), (C[j], zs[1], nj, 0), (C[i], zs[1], ni, 0)):
-                    P.append((*p, z + (c if z == zs[0] else -c)))
+                    P.append((*p, z + (c if z == zs[0] else -c) * (sinal > 0 or fundo)))
                     N.append((*k, nz))
                 F += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
+                canto = base
                 base += 4
                 if c > 0:
                     for z, nz, q in ((zs[0], -1.0, (0, 1)), (zs[1], 1.0, (3, 2))):
+                        if (nz < 0 and not fundo) or sinal < 0 and not fundo:
+                            continue
                         P += [(*(C[i] - m[i] * c), z), (*(C[j] - m[j] * c), z)]
                         N += [(0, 0, nz), (0, 0, nz)]
-                        o = base - 4 if nz < 0 else base - 6
+                        o = canto
                         F += [(o + q[0], o + q[1], base + 1), (o + q[0], base + 1, base)]
                         base += 2
         for z, nz in ((zs[0], -1.0), (zs[1], 1.0)):         # tampas em anel
+            if nz < 0 and not fundo:
+                continue
             _, ma = vertices(A, 1.0)
             _, mb = vertices(B, -1.0)
-            P += [(*p, z) for p in A - ma * c] + [(*p, z) for p in B - mb * c]
+            P += [(*p, z) for p in A - ma * c] + [(*p, z) for p in (B - mb * c if fundo else B)]
             N += [(0, 0, nz)] * (2 * n)
             for i in range(n):
                 j = (i + 1) % n
@@ -388,9 +409,11 @@ class Peca:
             self.add(P, N, F, mat)
 
     def tubo(self, pontos, raio, mat=BORRACHA_PRETA, lados=8, curva=None, fechado=False, tampas=True, r1=None, perfil=None,
-             passo=None, frente=None):
-        """Tubo que segue `pontos`, com os cantos arredondados em `curva` metros. `perfil`: seção (x, y) própria."""
+             passo=None, frente=None, aberto=False):
+        """Tubo que segue `pontos`, com os cantos arredondados em `curva` metros. `perfil`: seção (x, y) própria;
+        `aberto`: sem a face de baixo dela, a que encosta em outra peça."""
         pts = np.asarray(pontos, float)
+        pts = pts[np.concatenate([[True], np.linalg.norm(np.diff(pts, axis=0), axis=1) > 1e-6])]
         if self.pequeno(max(np.ptp(pts, axis=0).max(), 2 * raio)) or (self.nivel and raio * 2 < self.corte * 0.12):
             return
         C = _curvar(pts, 2.5 * raio if curva is None else curva, fechado, 2 if self.nivel else (passo or 4))
@@ -413,6 +436,9 @@ class Peca:
             pares = [(i, i + 1) for i in range(k)]
         else:
             sec, nsec, pares = _secao(np.asarray(perfil, float))
+            if aberto:
+                fundo = sec[:, 0].min()
+                pares = [(i, j) for i, j in pares if max(sec[i][0], sec[j][0]) > fundo + 1e-6 and nsec[i][0] + nsec[j][0] > -0.5]
         r = np.linspace(1.0, 1.0 if r1 is None else r1 / raio, n)[:, None, None]
         esc = raio if perfil is None else 1.0
         P = C[:, None] + (U[:, None] * sec[None, :, :1] + V[:, None] * sec[None, :, 1:]) * esc * r
@@ -474,13 +500,12 @@ class Peca:
             fora /= np.maximum(np.linalg.norm(fora, axis=1)[:, None], 1e-9)
             if ((Pb[L] - centro) * fora).sum() < 0:
                 fora = -fora
-            P += [P0[L] + N0[L] * esp, Pb[L] + Nb[L] * (esp - c), Pb[L] - Nb[L] * (0.0 if fundo else enterra)]
-            N += [N0[L], fora, fora]
-            for r in range(2) if c > 0 else (1,):
-                x, y = k + r * q, k + (r + 1) * q
-                j = np.arange(q - 1)
-                F += [np.stack([x + j, x + j + 1, y + j + 1], 1), np.stack([x + j, y + j + 1, y + j], 1)]
-            k += 3 * q
+            # Uma fita só, da aresta de cima ao pé: a normal corre de uma face à outra e faz o chanfro.
+            P += [P0[L] + N0[L] * esp, Pb[L] - Nb[L] * (0.0 if fundo else enterra)]
+            N += [N0[L] * 0.8 + fora * 0.6, fora]
+            j = np.arange(q - 1)
+            F += [np.stack([k + j, k + j + 1, k + q + j + 1], 1), np.stack([k + j, k + q + j + 1, k + q + j], 1)]
+            k += 2 * q
         self.add(np.concatenate(P), np.concatenate(N), np.concatenate(F), mat, sujo)
 
     def superficie(self, S, u, v, mat, nu=8, nv=4, sujo=0.0):

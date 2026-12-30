@@ -22,8 +22,11 @@ public:
     Vector3 center() const { return m_center; }             // da esfera que contém o modelo em repouso
     float radius() const { return m_radius; }
 
-    // `bones` saem de anim::to_model, no espaço do modelo.
-    void draw(Pass pass, Vector3 origin, const ModelInstance* instances, int count, const anim::Joint* bones, int level) const;
+    // `bones` saem de anim::to_model, no espaço do modelo. Acima de `cut` metros a peça ainda não existe (obra).
+    // No passe transparente, a malha inteira é tratada como vidro.
+    void draw(Pass pass, Vector3 origin, const ModelInstance* instances, int count, const anim::Joint* bones, int level,
+              float cut = kWhole) const;
+    static constexpr float kWhole = 1e6f;
 
 private:
     struct Level {

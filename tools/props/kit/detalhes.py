@@ -28,8 +28,7 @@ def na_curva(S, u, v, saida=0.0):
 def parafuso(k: Peca, pos, normal=(0, 0, 1), r=0.02, mat=ACO):
     if k.nivel:
         return
-    k.torno([(r * 1.35, 0.0), (r * 1.35, r * 0.25), (r, r * 0.3), (r * 0.86, r * 0.95), (0, r * 0.95)], pos, normal, 6, mat, 0,
-            liso=20)
+    k.torno([(r * 1.2, 0.0), (r * 0.95, r * 0.9), (0, r * 0.9)], pos, normal, 5, mat, 0, liso=20)
 
 
 def aro_de_parafusos(k: Peca, raio, n, z=0.0, r=0.02, mat=ACO, inicio=0.0):
@@ -43,36 +42,36 @@ def corrimao(k: Peca, pontos, altura=1.0, mat=AMARELO, r=0.022, meio=True, passo
     """Montantes, barra de cima e barra do meio ao longo de `pontos` (a linha do piso)."""
     P = np.asarray(pontos, float)
     cima = np.array([0, 1.0, 0])
-    k.tubo(P + cima * altura, r, mat, 6, curva=0.12)
+    k.tubo(P + cima * altura, r, mat, 5, curva=0.12, passo=2)
     if meio:
-        k.tubo(P + cima * altura * 0.52, r * 0.7, mat, 5, curva=0.12)
+        k.tubo(P + cima * altura * 0.52, r * 0.7, mat, 4, curva=0.12, passo=2)
     for a, b in zip(P[:-1], P[1:]):
         n = max(1, int(round(np.linalg.norm(b - a) / passo)))
         for i in range(n):
             p = a + (b - a) * i / n
-            k.tubo([p, p + cima * altura], r, mat, 6, tampas=False)
-            k.cilindro(r * 2.2, 0, 0.02, p, lados=8, mat=FERRO, ch=0.004)
-    k.tubo([P[-1], P[-1] + cima * altura], r, mat, 6, tampas=False)
+            k.tubo([p, p + cima * altura], r, mat, 5, tampas=False)
+            k.caixa((r * 4, 0.02, r * 4), p + cima * 0.01, FERRO, ch=0)
+    k.tubo([P[-1], P[-1] + cima * altura], r, mat, 5, tampas=False)
 
 
 def escada(k: Peca, altura, largura=0.42, passo=0.28, mat=ACO, afasta=0.16):
     """Marinheiro, encostada no plano XY e virada para +Z."""
     for x in (-largura / 2, largura / 2):
-        k.tubo([(x, 0, 0), (x, 0, afasta), (x, altura, afasta), (x, altura, 0)], 0.02, mat, 6, curva=0.08)
+        k.tubo([(x, 0, 0), (x, 0, afasta), (x, altura, afasta), (x, altura, 0)], 0.02, mat, 5, curva=0.08, passo=2)
     for i in range(1, int(altura / passo) + 1):
-        k.tubo([(-largura / 2, i * passo - 0.06, afasta), (largura / 2, i * passo - 0.06, afasta)], 0.014, mat, 6, tampas=False)
+        k.tubo([(-largura / 2, i * passo - 0.06, afasta), (largura / 2, i * passo - 0.06, afasta)], 0.014, mat, 4, tampas=False)
 
 
 def alca(k: Peca, largura, afasta=0.05, r=0.012, mat=FERRO):
     """Pegador em U no plano XY, ao longo de X, saindo em +Z."""
-    k.tubo([(-largura / 2, 0, 0), (-largura / 2, 0, afasta), (largura / 2, 0, afasta), (largura / 2, 0, 0)], r, mat, 6,
-           curva=afasta * 0.6)
+    k.tubo([(-largura / 2, 0, 0), (-largura / 2, 0, afasta), (largura / 2, 0, afasta), (largura / 2, 0, 0)], r, mat, 5,
+           curva=afasta * 0.5, tampas=False, passo=2)
 
 
 def respiro(k: Peca, w, h, n=5, mat=GRAFITE, fundo=ESCURO, prof=0.05):
     """Grade de lamelas inclinadas dentro de uma moldura."""
     k.moldura(retangulo(w, h), retangulo(w * 0.88, h - w * 0.12), -0.02, prof, mat)
-    k.caixa((w * 0.9, h - w * 0.1, 0.01), (0, 0, 0.0), fundo, ch=0)
+    k.placa(retangulo(w * 0.9, h - w * 0.1), 0.004, fundo)
     dy = (h - w * 0.12) / n
     for i in range(n):
         k.caixa((w * 0.88, dy * 0.82, 0.008), (0, -h / 2 + w * 0.06 + dy * (i + 0.5), prof * 0.45), mat, ch=0.002, giro=("x", -38))
@@ -86,23 +85,22 @@ def aletas(k: Peca, w, h, prof, n, mat=ACO, grossura=0.012):
         k.caixa((w, 0.03, prof * 0.5), (0, y, prof * 0.42), FERRO, ch=0.004)
 
 
-def vigia(k: Peca, raio, mat=GRAFITE, n=20, parafusos=10, prof=0.09, luz=JANELA, cruz=False, saida=0.07):
+def vigia(k: Peca, raio, mat=GRAFITE, n=16, parafusos=6, prof=0.09, luz=JANELA, cruz=False, saida=0.07):
     """Janela redonda: flange, aro saliente, vidro recuado com espessura e parafusos."""
-    k.torno([(raio * 1.42, -0.06), (raio * 1.42, saida * 0.45), (raio * 1.22, saida * 0.55), (raio * 1.18, saida),
-             (raio * 1.02, saida), (raio * 0.98, saida - prof), (raio * 0.98, -0.06)], (0, 0, 0), "z", n, mat, 0.012)
-    k.torno([(raio, saida - prof - 0.01), (raio * 0.93, saida - prof + 0.014), (0, saida - prof + 0.014)], (0, 0, 0), "z", n, luz, 0,
-            liso=40)
+    k.torno([(raio * 1.42, -0.04), (raio * 1.38, saida * 0.5), (raio * 1.2, saida * 0.55), (raio * 1.16, saida), (raio, saida),
+             (raio * 0.97, saida - prof)], (0, 0, 0), "z", n, mat, 0)
+    k.torno([(raio * 0.99, saida - prof), (0, saida - prof)], (0, 0, 0), "z", n, luz, 0)
     if cruz:
         for g in (0, 90):
             k.caixa((raio * 1.98, raio * 0.09, 0.03), (0, 0, saida - prof + 0.028), mat, ch=0.006, giro=("z", g))
     aro_de_parafusos(k, raio * 1.31, parafusos, saida * 0.5, max(0.014, raio * 0.045))
 
 
-def janela(k: Peca, w, h, mat=GRAFITE, luz=JANELA, raio=0.08, borda=0.07, prof=0.08, saida=0.05, montantes=0, parafusos=True):
+def janela(k: Peca, w, h, mat=GRAFITE, luz=JANELA, raio=0.08, borda=0.07, prof=0.08, saida=0.05, montantes=0, parafusos=False):
     """Janela retangular de cantos redondos, com o vidro recuado."""
-    fora, dentro = retangulo(w + 2 * borda, h + 2 * borda, raio + borda * 0.7, 3), retangulo(w, h, raio, 3)
-    k.moldura(fora, dentro, -0.05, saida, mat, ch=0.012)
-    k.extrusao(retangulo(w * 1.01, h * 1.01, raio, 3), saida - prof - 0.02, saida - prof, luz, ch=0)
+    fora, dentro = retangulo(w + 2 * borda, h + 2 * borda, raio + borda * 0.7, 1), retangulo(w, h, raio, 1)
+    k.moldura(fora, dentro, saida - prof - 0.01, saida, mat, ch=0.012)
+    k.placa(dentro, saida - prof, luz)
     for i in range(montantes):
         x = -w / 2 + w * (i + 1) / (montantes + 1)
         k.caixa((0.035, h, 0.05), (x, 0, saida - prof + 0.02), mat, ch=0.008)
@@ -112,14 +110,13 @@ def janela(k: Peca, w, h, mat=GRAFITE, luz=JANELA, raio=0.08, borda=0.07, prof=0
                 parafuso(k, (sx * (w / 2 + borda * 0.45), sy * (h / 2 + borda * 0.45), saida), r=0.012)
 
 
-def mangueira(k: Peca, pontos, r=0.03, mat=BORRACHA_PRETA, bocal=ACO, curva=None, lados=8):
+def mangueira(k: Peca, pontos, r=0.03, mat=BORRACHA_PRETA, bocal=ACO, curva=None, lados=6):
     """Mangueira com um bocal em cada ponta."""
     P = np.asarray(pontos, float)
-    k.tubo(P, r, mat, lados, curva=4 * r if curva is None else curva, tampas=False)
+    k.tubo(P, r, mat, lados, curva=4 * r if curva is None else curva, tampas=False, passo=2)
     for a, b in ((P[0], P[1]), (P[-1], P[-2])):
         d = (b - a) / np.linalg.norm(b - a)
-        k.torno([(0, -r * 0.6), (r * 1.7, -r * 0.6), (r * 1.7, r * 0.8), (r * 1.35, r * 1.0), (r * 1.3, r * 2.2), (r * 0.9, r * 2.3)], a, d,
-                8, bocal, 0.003)
+        k.torno([(r * 1.7, -r * 0.6), (r * 1.7, r * 0.9), (r * 1.3, r * 1.1), (r * 1.25, r * 2.2), (r * 0.9, r * 2.3)], a, d, lados, bocal, 0)
 
 
 def cabo_solto(a, b, folga, n=7):
@@ -139,7 +136,7 @@ def refletor(k: Peca, luz, w=0.30, h=0.16, prof=0.14, mat=GRAFITE):
     """Holofote retangular com aletas atrás, virado para +Z."""
     k.caixa((w, h, prof), (0, 0, -prof / 2), mat, ch=0.018)
     k.moldura(retangulo(w * 1.06, h * 1.1), retangulo(w * 0.86, h * 0.76), -0.012, 0.03, mat)
-    k.caixa((w * 0.86, h * 0.76, 0.012), (0, 0, 0.006), luz, ch=0.002)
+    k.placa(retangulo(w * 0.87, h * 0.77), 0.010, luz)
     if not k.nivel:
         for i in range(5):
             k.caixa((w * 0.05, h * 0.9, 0.04), (-w * 0.38 + w * 0.19 * i, 0, -prof - 0.015), mat, ch=0.003)
@@ -147,15 +144,15 @@ def refletor(k: Peca, luz, w=0.30, h=0.16, prof=0.14, mat=GRAFITE):
 
 def listras(k: Peca, w, h, n, esp=0.006, claro=AMARELO, escuro=ESCURO):
     """Faixa de perigo no plano XY: base escura e barras inclinadas."""
-    k.caixa((w, h, esp), (0, 0, esp / 2), escuro, ch=0.001)
+    k.caixa((w, h, esp), (0, 0, esp / 2), escuro, ch=0)
     if k.nivel:
-        k.caixa((w * 0.98, h * 0.5, esp), (0, 0, esp), claro, ch=0)
+        k.placa(retangulo(w * 0.98, h * 0.5), esp + 0.004, claro)
         return
     p = w / n
     for i in range(n):
         x = -w / 2 + p * i
-        k.extrusao([(x, -h / 2), (x + p * 0.5, -h / 2), (min(x + p * 0.5 + h * 0.6, w / 2), h / 2), (min(x + h * 0.6, w / 2 - 0.001), h / 2)],
-                   esp, esp * 2.2, claro, ch=0.0008)
+        k.placa([(x, -h / 2), (x + p * 0.5, -h / 2), (min(x + p * 0.5 + h * 0.6, w / 2), h / 2), (min(x + h * 0.6, w / 2 - 0.001), h / 2)],
+                esp + 0.002, claro)
 
 
 def pe(k: Peca, pos, altura, r=0.05, base=0.18, mat=GRAFITE):
@@ -165,11 +162,11 @@ def pe(k: Peca, pos, altura, r=0.05, base=0.18, mat=GRAFITE):
     k.torno([(0, -0.03), (base, -0.03), (base, 0.03), (base * 0.55, 0.07), (r * 1.3, 0.09), (0, 0.09)], (x, y, z), lados=12, mat=mat, ch=0.01)
 
 
-def parabolica(k: Peca, raio, fundura=0.28, mat=BRANCO, n=28):
+def parabolica(k: Peca, raio, fundura=0.28, mat=BRANCO, n=18):
     """Antena parabólica olhando para +Z, com o alimentador em tripé. Origem no fundo do prato."""
-    t = np.linspace(0, 1, 5)
+    t = np.linspace(0, 1, 4)
     frente = [(raio * x, raio * fundura * x * x) for x in t]
-    costas = [(raio * x, raio * fundura * x * x - 0.035) for x in t[::-1]]
+    costas = [(raio * x, raio * fundura * x * x - 0.035) for x in (1.0, 0.55, 0.0)]
     k.torno(frente[:1] + costas[::-1] + frente[::-1], eixo="z", lados=n, mat=mat, ch=0.006, liso=40)
     foco = raio * 0.9
     k.cilindro(raio * 0.09, foco - 0.02, foco + 0.12, eixo="z", lados=10, mat=GRAFITE)
@@ -183,7 +180,7 @@ def parabolica(k: Peca, raio, fundura=0.28, mat=BRANCO, n=28):
 _LETRAS = {
     "A": "0060 3060 0510 1510 2510 1210 2210", "B": "0060 1010 2010 1210 2210 1510 2510 3110 3310 3410",
     "C": "0060 1010 2010 3010 1510 2510 3510", "D": "0060 1010 2010 1510 2510 3140",
-    "E": "0060 1010 2010 3010 1210 2210 1510 2510 3510", "G": "0060 1010 2010 3030 2210 1510 2510 3510",
+    "E": "0060 1010 2010 3010 1210 2210 1510 2510 3510", "F": "0060 1210 2210 1510 2510 3510", "G": "0060 1010 2010 3030 2210 1510 2510 3510",
     "H": "0060 3060 1210 2210", "I": "1060", "L": "0060 1010 2010 3010", "M": "0060 3060 1410 2410 1310",
     "N": "0060 3060 1310 1210 2210", "O": "0060 3060 1010 2010 1510 2510", "P": "0060 1510 2510 3320 1210 2210",
     "R": "0060 1510 2510 3310 3410 1210 2210 3020", "S": "0010 1010 2010 3020 1210 2210 0320 1510 2510 3510",

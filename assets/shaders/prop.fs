@@ -1,9 +1,10 @@
 #version 330
 #include "lighting.glsl"
 #include "character_material.glsl"
-// Objetos de engenharia (gfx::InstancedModel). Mesmos materiais dos personagens, e mais um: a janela.
+// Objetos de engenharia (gfx::InstancedModel). Mesmos materiais dos personagens, e mais dois vidros.
 
 const int MAT_WINDOW = 9;       // vidro com uma sala acesa atrás
+const int MAT_PANE = 10;        // vidro que se atravessa com os olhos: só no passe transparente
 
 in vec3 fragOffset;
 in vec3 fragNormal;
@@ -43,7 +44,7 @@ void main()
 {
     vec3 n = normalize(gl_FrontFacing ? fragNormal : -fragNormal);
     vec3 world = uCameraPos + fragOffset, v = -normalize(fragOffset), bindNormal = normalize(fragBindNormal);
-    bool glass = fragMaterial == MAT_GLASS || fragMaterial == MAT_WINDOW;
+    bool glass = fragMaterial == MAT_GLASS || fragMaterial == MAT_WINDOW || fragMaterial == MAT_PANE;
 
     float splash = value_noise(fragBind*5.0)*0.5;
     float dust = fragLook.x*(1.0 - smoothstep(0.1, 1.4, fragBind.y + splash - 0.2));
@@ -71,5 +72,11 @@ void main()
                           *fragLook.w*(1.0 - soot)/uExposure;
         s.ao = 0.0;
     }
-    finalColor = vec4(shade(s, world), 1.0);
+    float opacity = 1.0;
+    if (fragMaterial == MAT_PANE)
+    {
+        opacity = mix(0.16, 0.90, pow(1.0 - max(dot(s.normal, v), 0.0), 3.0)) + 0.5*max(rime, soot);
+        s.emissive /= max(opacity, 0.3);        // o reflexo não enfraquece com a transparência
+    }
+    finalColor = vec4(shade(s, world), min(opacity, 1.0));
 }

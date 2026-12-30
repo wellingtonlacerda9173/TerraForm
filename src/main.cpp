@@ -39,6 +39,7 @@
 #include "base_interior.h"        // base_interior_draw (mobilia/plantas/teto das salas)
 #include "interiors.h"             // interiors_update/interior_at (exterior selado + interiores)
 #include "base_exterior.h"         // base_exterior_draw (o modelo proprio do exterior)
+#include "prop_models.h"
 #include "module_models.h"         // modules_draw (geometria propria de cada modulo)
 #include "meteor_crater.h"
 #include "world_parts.h"           // objects_draw e as outras partes do mundo
@@ -846,6 +847,7 @@ static void draw_world(gfx::Pass pass) {
     campaign_props_draw(pass);
     base_interior_draw(pass);
     creatures_draw(pass);
+    prop_statues_draw(pass);
     player_visual_draw(pass);
     drops_draw(pass);
     meteors_draw(pass);

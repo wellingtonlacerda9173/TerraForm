@@ -10,6 +10,7 @@
 #include "world.h"
 #include "player_physics.h"
 #include "player_visual.h"
+#include "prop_models.h"
 #include "game_state.h"
 #include "config_types.h"
 #include "config_io.h"
@@ -171,6 +172,7 @@ void load_game_systems(bool with_audio) {
     draw_loading_screen(0.30f);
     player_visual_load();
     creatures_load();
+    props_load();
     init_font();
     if (with_audio) init_game_audio();
     draw_loading_screen(0.65f);
@@ -191,6 +193,7 @@ void unload_game_systems() {
     delete g_world;
     g_world = nullptr;
 
+    props_unload();
     creatures_unload();       // antes: player_visual_unload() fecha tambem os shaders dos modelos
     terrain::shutdown();
     player_visual_unload();

@@ -11,9 +11,12 @@ layout(location = 7) in vec4 placeRow1;
 layout(location = 8) in vec4 placeRow2;
 layout(location = 9) in vec4 placeLook;
 
+out float gl_ClipDistance[1];
+
 uniform mat4 mvp;
 uniform vec4 uBones[3*64];                      // cada parte em 3 linhas: repouso -> pose
 uniform vec3 uOrigin;                           // no mundo; as cópias são dadas em volta dela
+uniform float uCut;                             // altura, no modelo, em que a obra parou
 
 mat3x4 part_matrix()
 {
@@ -22,5 +25,10 @@ mat3x4 part_matrix()
 }
 mat3x4 place_matrix() { return mat3x4(placeRow0, placeRow1, placeRow2); }
 
-vec3 prop_point() { return vec4(vec4(bindPosition, 1.0)*part_matrix(), 1.0)*place_matrix(); }
+vec3 prop_point()
+{
+    vec3 at = vec4(bindPosition, 1.0)*part_matrix();
+    gl_ClipDistance[0] = uCut - at.y;
+    return vec4(at, 1.0)*place_matrix();
+}
 vec3 prop_direction(vec3 v) { return vec4(vec4(v, 0.0)*part_matrix(), 0.0)*place_matrix(); }

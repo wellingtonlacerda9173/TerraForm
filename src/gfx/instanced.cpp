@@ -13,7 +13,7 @@ namespace {
 // Um programa por passe, comum a todos os modelos. `plain` atende o caminho simples do motor.
 struct Program {
     Shader shader{};
-    int mvp = -1, origin = -1, bones = -1;
+    int mvp = -1, origin = -1, bones = -1, cut = -1;
 };
 Program s_lit, s_shadow, s_plain;
 unsigned s_instances = 0;                   // memória das cópias, regravada a cada lote
@@ -29,6 +29,7 @@ void load_programs() {
         p.mvp = glGetUniformLocation(p.shader.id, "mvp");
         p.origin = glGetUniformLocation(p.shader.id, "uOrigin");
         p.bones = glGetUniformLocation(p.shader.id, "uBones");
+        p.cut = glGetUniformLocation(p.shader.id, "uCut");
         return p;
     };
     s_lit = load("prop.vs", "prop.fs");
@@ -103,8 +104,9 @@ void InstancedModel::unload() {
     m_skeleton = {};
 }
 
-void InstancedModel::draw(Pass pass, Vector3 origin, const ModelInstance* instances, int count, const anim::Joint* bones, int level) const {
-    if (!ready() || count <= 0 || pass == Pass::Transparent) return;
+void InstancedModel::draw(Pass pass, Vector3 origin, const ModelInstance* instances, int count, const anim::Joint* bones, int level,
+                          float cut) const {
+    if (!ready() || count <= 0) return;
     load_programs();
     const bool simple = mesh_shader().id == rlGetShaderIdDefault();
     const Program& program = simple ? s_plain : (pass == Pass::Shadow ? s_shadow : s_lit);
@@ -125,16 +127,20 @@ void InstancedModel::draw(Pass pass, Vector3 origin, const ModelInstance* instan
     glUniformMatrix4fv(program.mvp, 1, GL_FALSE, MatrixToFloatV(mvp).v);
     glUniform3f(program.origin, origin.x, origin.y, origin.z);
     glUniform4fv(program.bones, 3*bone_count, &rows[0].x);
+    glUniform1f(program.cut, cut);
 
     const Level& mesh = m_levels[(size_t)std::clamp(level, 0, levels() - 1)];
     glBindVertexArray(mesh.vertex_array);
     glBindBuffer(GL_ARRAY_BUFFER, s_instances);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(count*sizeof(ModelInstance)), instances, GL_STREAM_DRAW);
     // As peças são sólidos fechados: a face de trás nunca aparece, e de dentro da peça a câmera vê através dela.
-    const bool culling = glIsEnabled(GL_CULL_FACE) == GL_TRUE;
-    if (!culling) glEnable(GL_CULL_FACE);
+    // Cortada, a peça mostra o avesso.
+    const bool culling = glIsEnabled(GL_CULL_FACE) == GL_TRUE, open = cut < kWhole;
+    if (open) glEnable(GL_CLIP_DISTANCE0);
+    if (culling == open) (open ? glDisable : glEnable)(GL_CULL_FACE);
     glDrawElementsInstanced(GL_TRIANGLES, mesh.index_count, GL_UNSIGNED_INT, nullptr, count);
-    if (!culling) glDisable(GL_CULL_FACE);
+    if (culling == open) (open ? glEnable : glDisable)(GL_CULL_FACE);
+    if (open) glDisable(GL_CLIP_DISTANCE0);
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glUseProgram(0);

@@ -16,13 +16,15 @@ from .malha import Peca
 RAIZ = Path(__file__).resolve().parents[3]
 SAIDA = RAIZ / "assets/models/props"
 MODELOS = {}
+QUALIDADE = dict(direcoes=72, pontos=260_000)       # gerar.py --rascunho baixa
 
 
-def modelo(nome, tri, corte, poeira=None, chao=True, alcance=None):
+def modelo(nome, tri, corte, poeira=None, chao=True, alcance=None, fino=0.0):
     """Registra o roteiro de um modelo. `tri`: limites de triângulos (lod0, lod1); `corte`: no lod1, some o que for
-    menor que isto (m); `poeira`: ver _poeira; `chao`: o solo também tapa a luz."""
+    menor que isto (m); `poeira`: ver _poeira; `chao`: o solo também tapa a luz; `fino`: chanfro
+    menor que isto (m) não é criado."""
     def registrar(f):
-        MODELOS[nome] = SimpleNamespace(nome=nome, f=f, tri=tri, corte=corte, poeira=poeira or {}, chao=chao, alcance=alcance)
+        MODELOS[nome] = SimpleNamespace(nome=nome, f=f, tri=tri, corte=corte, poeira=poeira or {}, chao=chao, alcance=alcance, fino=fino)
         return f
     return registrar
 
@@ -34,7 +36,7 @@ def _direcoes(n):
     return np.stack([r * np.cos(a), y, r * np.sin(a)], 1)
 
 
-def oclusao(P, N, F, alcance, chao, direcoes=72, malha=256, pontos=260_000):
+def oclusao(P, N, F, alcance, chao, direcoes, pontos, malha=256):
     """Quanto do céu cada vértice vê, contando só o que está a menos de `alcance` metros.
 
     Mapa de profundidade por direção: a superfície é semeada de pontos, e cada vértice é comparado com o ponto
@@ -91,11 +93,11 @@ def _poeira(P, N, ao, base=0.10, baixo=0.55, altura=0.35, topo=0.22, fresta=0.30
 
 
 def construir(m, nivel):
-    k = Peca(nivel, m.corte)
+    k = Peca(nivel, m.corte, m.fino)
     m.f(k)
     P, N, F, cor, mat, sujo, J = k.juntar()
     alcance = m.alcance or 0.35 * np.linalg.norm(np.ptp(P, axis=0))
-    ao = oclusao(P, N, F, alcance, m.chao)
+    ao = oclusao(P, N, F, alcance, m.chao, **QUALIDADE)
     wear = np.clip(_poeira(P, N, ao, **m.poeira) + sujo, 0.0, 0.98)
     ao = np.clip(0.10 + 0.95 * ao, 0, 1)
     W = np.zeros((len(P), 4), np.float32)
