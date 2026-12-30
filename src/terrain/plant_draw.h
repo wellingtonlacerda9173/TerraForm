@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gfx/gfx.h"
 #include "terrain/materials.h"
 #include "terrain/plants.h"
 #include "vegetation.h"
@@ -39,6 +40,20 @@ private:
         Vector3 low{}, high{};                  // do que não é tapete
         bool any = false, seen = false;
     };
+    // As plantas de um passe, já na placa. Escolhidas com folga, servem até a câmera sair dela.
+    struct List {
+        unsigned buffer = 0;
+        std::array<std::array<int, kLods>, (size_t)kPlantCount> counts{};
+        std::array<Vector4, 6> planes{};
+        Vector3 eye{};
+        float reach = 0.0f;
+        int quality = -1, grown = -1;           // de 0 a 255; -1 = nada brota, 256 = com manchas
+        uint64_t revision = 0;
+        bool sprouting = false;                 // algo ainda cresce à vista: refaz a cada quadro
+    };
+    bool fresh(const List& list, const Scene& scene, int grown) const;
+    bool visible(Vector3 center, float radius, float away) const;
+    void rebuild(List& list, const Scene& scene, bool shadow, int grown);
     void collect_carpet(const Block& block, int index, const Scene& scene);
     void collect_loose(const Block& block, const Scene& scene, bool shadow, float nearest);
     void pick(const PlantSpot& spot, const Scene& scene, bool shadow, float grown);
@@ -46,12 +61,16 @@ private:
     std::vector<Block> m_blocks;
     Model m_models[kPlantCount]{};
     Program m_solid, m_cutout, m_shadow, m_shadow_cutout;
-    unsigned m_texture = 0, m_instances = 0;
+    unsigned m_texture = 0;
+    std::array<List, 1 + gfx::kCascades> m_lists{};     // a câmera e cada cascata de sombra
+    int m_cascade = 0;
+    uint64_t m_revision = 1;                    // muda com os blocos
     size_t m_model_bytes = 0;
     std::vector<PlantSpot> m_buckets[kPlantCount][kLods];
     std::vector<PlantSpot> m_upload;
     float m_reach[kPlantCount]{};                   // alcance no passe em curso
-    int m_triangles = 0;
+    int m_grown = -1, m_triangles = 0;
+    bool m_sprouting = false;
     bool m_ready = false;
 };
 

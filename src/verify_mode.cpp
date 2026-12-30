@@ -245,7 +245,7 @@ void measure_plants(const VerifyScene& scene, const AppOptions& options, SceneRe
             terrain::show_plants(shown == 1);
             time_frames(scene, options, kSettle, no_deadline);
             gfx::take_timings();
-            side_cpu[shown] = time_frames(scene, options, kFrames, no_deadline).cpu.p50;
+            side_cpu[shown] = time_frames(scene, options, kFrames, no_deadline).cpu.mean;
             const gfx::Timings timings = gfx::take_timings();
             side_gpu[shown] = timings.scene_gpu + timings.shadow_gpu;
         }

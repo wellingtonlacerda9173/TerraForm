@@ -21,6 +21,9 @@ constexpr unsigned kPlaceAttribute = 10, kLookAttribute = 11, kLeanAttribute = 1
 struct Quality { float carpet, reach, detail; };
 constexpr Quality kQuality[] = {{0.40f, 0.65f, 0.70f}, {0.75f, 1.0f, 1.0f}, {1.0f, 1.25f, 1.25f}};
 
+// Folga da lista guardada: quanto a câmera pode andar (m) e girar (rad) antes de escolher tudo de novo.
+constexpr float kSlackMove = 1.0f, kSlackTurn = 0.07f;
+
 constexpr float kSproutSeconds = 14.0f;         // o arbusto que surge em jogo cresce à vista
 
 float reach_of(const PlantKind& kind, const PlantDraw::Scene& scene) { return std::min(kind.reach*kQuality[scene.quality].reach, scene.reach); }
@@ -105,7 +108,7 @@ void PlantDraw::load() {
     m_shadow.load("plant_shadow.vs", "shadow.fs");
     m_shadow_cutout.load("plant_shadow.vs", "plant_shadow.fs");
     m_texture = load_leaves();
-    glGenBuffers(1, &m_instances);
+    for (List& list : m_lists) glGenBuffers(1, &list.buffer);
     m_ready = m_solid.ready() && m_cutout.ready() && m_shadow.ready() && m_shadow_cutout.ready() && m_texture;
     if (!m_texture) log_line("plantas: falta assets/textures/plants/leaves.png");
     for (int i = 0; i < kPlantCount; ++i) {
@@ -128,16 +131,26 @@ void PlantDraw::unload() {
     }
     for (Program* program : {&m_solid, &m_cutout, &m_shadow, &m_shadow_cutout}) program->unload();
     glDeleteTextures(1, &m_texture);
-    glDeleteBuffers(1, &m_instances);
-    m_texture = m_instances = 0;
+    m_texture = 0;
+    for (List& list : m_lists) {
+        glDeleteBuffers(1, &list.buffer);
+        list = {};
+    }
 }
 
-void PlantDraw::resize(int blocks) { m_blocks.assign((size_t)blocks, Block{}); }
+void PlantDraw::resize(int blocks) {
+    m_blocks.assign((size_t)blocks, Block{});
+    ++m_revision;
+}
 
-void PlantDraw::clear(int block) { m_blocks[(size_t)block] = {}; }
+void PlantDraw::clear(int block) {
+    if (m_blocks[(size_t)block].any) ++m_revision;
+    m_blocks[(size_t)block] = {};
+}
 
 void PlantDraw::set(int index, Plants plants, double now) {
     Block& block = m_blocks[(size_t)index];
+    ++m_revision;
     // O que não estava aqui na montagem anterior nasceu agora: brota. Na primeira montagem, tudo já existia.
     std::vector<double> since(plants.blocks.size(), -1e9);
     if (block.seen) {
@@ -185,6 +198,21 @@ void PlantDraw::set(int index, Plants plants, double now) {
 
 size_t PlantDraw::bytes() const { return m_texture ? m_model_bytes + (size_t)1024*1024*4*4/3 : 0; }
 
+bool PlantDraw::visible(Vector3 center, float radius, float away) const { return gfx::visible(center, radius + kSlackMove + kSlackTurn*away); }
+
+bool PlantDraw::fresh(const List& list, const Scene& scene, int grown) const {
+    if (list.revision != m_revision || list.sprouting || list.grown != grown || list.quality != scene.quality || list.reach != scene.reach) return false;
+    if (Vector3Distance(list.eye, scene.eye) > kSlackMove) return false;
+    const std::array<Vector4, 6>& planes = gfx::view_planes();
+    for (size_t i = 0; i < planes.size(); ++i) {
+        const Vector3 now{planes[i].x, planes[i].y, planes[i].z}, then{list.planes[i].x, list.planes[i].y, list.planes[i].z};
+        // Quanto o plano andou medido na câmera; o resto vem do giro e cresce com a distância.
+        const float moved = Vector3DotProduct(now, scene.eye) + planes[i].w - Vector3DotProduct(then, scene.eye) - list.planes[i].w;
+        if (std::fabs(moved) > kSlackMove || Vector3Distance(now, then) > kSlackTurn) return false;
+    }
+    return true;
+}
+
 void PlantDraw::collect_carpet(const Block& block, int index, const Scene& scene) {
     const Quality& quality = kQuality[scene.quality];
     for (int plant = 0; plant < kCarpetPlants; ++plant) {
@@ -198,10 +226,10 @@ void PlantDraw::collect_carpet(const Block& block, int index, const Scene& scene
         const float half = 0.5f*(float)kCellTiles;
         const float dx = std::max(std::fabs(cx - scene.eye.x) - half, 0.0f), dz = std::max(std::fabs(cz - scene.eye.z) - half, 0.0f);
         const float dy = std::max({height.x - scene.eye.y, scene.eye.y - height.y, 0.0f});
-        const float nearest = std::sqrt(dx*dx + dy*dy + dz*dz), reach = reach_of(kind, scene);
+        const float nearest = std::max(std::sqrt(dx*dx + dy*dy + dz*dz) - kSlackMove, 0.0f), reach = reach_of(kind, scene);
         if (nearest >= reach) continue;
         const float rise = 0.5f*(height.y - height.x) + kind.height;
-        if (!gfx::visible({cx, 0.5f*(height.x + height.y) + 0.5f*kind.height, cz}, std::sqrt(2.0f*half*half + rise*rise) + kind.radius)) continue;
+        if (!visible({cx, 0.5f*(height.x + height.y) + 0.5f*kind.height, cz}, std::sqrt(2.0f*half*half + rise*rise) + kind.radius, nearest + 2.0f*half)) continue;
         // Em ordem de rank: só os primeiros chegam até aqui, e só a parte que a qualidade planta.
         uint32_t count = run.count;
         while (count > 0 && reach_at(reach, spots[count - 1].rank) <= nearest) --count;
@@ -217,10 +245,11 @@ void PlantDraw::pick(const PlantSpot& spot, const Scene& scene, bool shadow, flo
     const float dx = spot.x - scene.eye.x, dy = spot.y - scene.eye.y, dz = spot.z - scene.eye.z, away = dx*dx + dy*dy + dz*dz;
     float reach = m_reach[(size_t)spot.plant];
     if (away >= reach*reach) return;
-    reach = shadow ? std::min(kind.shadow, reach_at(reach, spot.rank)) : reach_at(reach, spot.rank);
+    reach = reach_at(reach_of(kind, scene), spot.rank) + kSlackMove;
+    if (shadow) reach = std::min(kind.shadow, reach);
     if (away >= reach*reach) return;
     const float size = (float)spot.size/64.0f, half = 0.5f*kind.height*size;
-    if (!gfx::visible({spot.x, spot.y + half, spot.z}, std::hypot(half, kind.radius*size) + 0.2f)) return;
+    if (!visible({spot.x, spot.y + half, spot.z}, std::hypot(half, kind.radius*size) + 0.2f, std::sqrt(away))) return;
     const float detail = kQuality[scene.quality].detail;
     const float near_lod = kind.near_lod*detail, far_lod = kind.far_lod*detail;
     const int lod = away < near_lod*near_lod ? 0 : away < far_lod*far_lod ? 1 : 2;
@@ -231,11 +260,7 @@ void PlantDraw::pick(const PlantSpot& spot, const Scene& scene, bool shadow, flo
 
 void PlantDraw::collect_loose(const Block& block, const Scene& scene, bool shadow, float nearest) {
     // Sem folga para o que cresce pouco: o bloco em que nada brotou nem entra na conta.
-    if (scene.growth->any()) {
-        // Sem manchas, o que ainda não brotou no planeta não brotou em lugar nenhum.
-        bool patches = false;
-        for (const vegetation::Patch& patch : scene.growth->patches) patches |= patch.front > 0.0f;
-        const float grown = patches ? 1.0f : scene.growth->planet;
+    if (m_grown >= 0) {
         for (int plant = 0; plant < kPlantCount; ++plant) {
             const Plants::Run& run = block.loose[(size_t)plant];
             if (!run.count || m_reach[plant] <= nearest) continue;
@@ -243,22 +268,23 @@ void PlantDraw::collect_loose(const Block& block, const Scene& scene, bool shado
             for (uint32_t i = run.first; i < run.first + run.count; ++i) {
                 const PlantSpot& spot = block.plants.loose[i];
                 if (reach_at(reach, spot.rank) <= nearest) break;           // daqui em diante, todas somem antes
-                if ((float)spot.born <= grown*255.0f) pick(spot, scene, shadow, 1.0f);
+                if ((int)spot.born <= m_grown) pick(spot, scene, shadow, 1.0f);
             }
         }
     }
     for (size_t i = 0; i < block.plants.blocks.size(); ++i) {
         const float t = clamp01((float)((scene.now - block.since[i])/kSproutSeconds));
+        m_sprouting |= t < 1.0f;
         pick(block.plants.blocks[i], scene, shadow, 0.30f + 0.70f*t*(2.0f - t));
     }
 }
 
-void PlantDraw::draw(gfx::Pass pass, const Scene& scene) {
-    if (!m_ready || pass == gfx::Pass::Transparent) return;
-    const bool shadow = pass == gfx::Pass::Shadow;
+void PlantDraw::rebuild(List& list, const Scene& scene, bool shadow, int grown) {
+    m_grown = grown;
+    m_sprouting = false;
     for (auto& lods : m_buckets)
         for (auto& bucket : lods) bucket.clear();
-    for (int plant = 0; plant < kPlantCount; ++plant) m_reach[plant] = shadow ? std::min(plant_kind((Plant)plant).shadow, reach_of(plant_kind((Plant)plant), scene)) : reach_of(plant_kind((Plant)plant), scene);
+    for (int plant = 0; plant < kPlantCount; ++plant) m_reach[plant] = kSlackMove + (shadow ? std::min(plant_kind((Plant)plant).shadow, reach_of(plant_kind((Plant)plant), scene)) : reach_of(plant_kind((Plant)plant), scene));
     const float furthest = shadow ? 115.0f : scene.reach;
     for (const Block& block : m_blocks) {
         if (!block.any) continue;
@@ -266,10 +292,10 @@ void PlantDraw::draw(gfx::Pass pass, const Scene& scene) {
             const float dx = std::max({block.low.x - scene.eye.x, scene.eye.x - block.high.x, 0.0f});
             const float dz = std::max({block.low.z - scene.eye.z, scene.eye.z - block.high.z, 0.0f});
             const Vector3 center = Vector3Scale(Vector3Add(block.low, block.high), 0.5f);
-            const float nearest = std::hypot(dx, dz);
-            if (nearest < furthest && gfx::visible(center, 0.5f*Vector3Distance(block.low, block.high) + 6.0f)) collect_loose(block, scene, shadow, nearest);
+            const float nearest = std::max(std::hypot(dx, dz) - kSlackMove, 0.0f), size = Vector3Distance(block.low, block.high);
+            if (nearest < furthest && visible(center, 0.5f*size + 6.0f, Vector3Distance(center, scene.eye))) collect_loose(block, scene, shadow, nearest);
         }
-        if (shadow || block.plants.carpet.empty() || !scene.growth->any()) continue;
+        if (shadow || block.plants.carpet.empty() || grown < 0) continue;
         const float reach = 90.0f*kQuality[scene.quality].reach + 46.0f;
         const PlantSpot& any = block.plants.carpet.front();
         if (std::hypot(any.x - scene.eye.x, any.z - scene.eye.z) > reach) continue;
@@ -278,14 +304,44 @@ void PlantDraw::draw(gfx::Pass pass, const Scene& scene) {
     m_upload.clear();
     for (const auto& lods : m_buckets)
         for (const auto& bucket : lods) m_upload.insert(m_upload.end(), bucket.begin(), bucket.end());
+    for (int plant = 0; plant < kPlantCount; ++plant)
+        for (int lod = 0; lod < kLods; ++lod) list.counts[(size_t)plant][(size_t)lod] = (int)m_buckets[plant][lod].size();
+    glBindBuffer(GL_ARRAY_BUFFER, list.buffer);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(m_upload.size()*sizeof(PlantSpot)), m_upload.data(), GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    list.planes = gfx::view_planes();
+    list.eye = scene.eye;
+    list.reach = scene.reach;
+    list.quality = scene.quality;
+    list.grown = grown;
+    list.revision = m_revision;
+    list.sprouting = m_sprouting;
+}
+
+void PlantDraw::draw(gfx::Pass pass, const Scene& scene) {
+    if (!m_ready || pass == gfx::Pass::Transparent) return;
+    const bool shadow = pass == gfx::Pass::Shadow;
+    // As cascatas vêm em ordem, antes da câmera. Se um dia não vierem, a lista só é refeita à toa.
+    List& list = m_lists[shadow ? (size_t)(1 + m_cascade) : 0];
+    m_cascade = shadow ? (m_cascade + 1)%gfx::kCascades : 0;
+    int grown = -1;
+    if (scene.growth->any()) {
+        // Sem manchas, o que ainda não brotou no planeta não brotou em lugar nenhum.
+        grown = (int)(scene.growth->planet*255.0f);
+        for (const vegetation::Patch& patch : scene.growth->patches)
+            if (patch.front > 0.0f) grown = 256;
+    }
+    if (!fresh(list, scene, grown)) rebuild(list, scene, shadow, grown);
     if (!shadow) m_triangles = 0;
-    if (m_upload.empty()) return;
+    bool empty = true;
+    for (const auto& lods : list.counts)
+        for (const int count : lods) empty &= count == 0;
+    if (empty) return;
 
     glActiveTexture(GL_TEXTURE0 + kPlantUnit);
     glBindTexture(GL_TEXTURE_2D, m_texture);
     glActiveTexture(GL_TEXTURE0);
-    glBindBuffer(GL_ARRAY_BUFFER, m_instances);
-    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(m_upload.size()*sizeof(PlantSpot)), m_upload.data(), GL_STREAM_DRAW);
+    glBindBuffer(GL_ARRAY_BUFFER, list.buffer);
 
     const Matrix mvp = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
     const vegetation::Growth& growth = *scene.growth;
@@ -296,8 +352,8 @@ void PlantDraw::draw(gfx::Pass pass, const Scene& scene) {
         const PlantKind& kind = plant_kind((Plant)plant);
         const Program& program = kind.cutout ? (shadow ? m_shadow_cutout : m_cutout) : shadow ? m_shadow : m_solid;
         for (int lod = 0; lod < kLods; ++lod) {
-            const std::vector<PlantSpot>& bucket = m_buckets[plant][lod];
-            if (bucket.empty()) continue;
+            const int count = list.counts[(size_t)plant][(size_t)lod];
+            if (!count) continue;
             if (current != &program) {
                 current = &program;
                 glUseProgram(program.shader.id);
@@ -319,9 +375,9 @@ void PlantDraw::draw(gfx::Pass pass, const Scene& scene) {
             attribute(kLookAttribute, 4, GL_UNSIGNED_BYTE, offsetof(PlantSpot, yaw));
             attribute(kLeanAttribute, 2, GL_BYTE, offsetof(PlantSpot, lean_x));
             attribute(kRankAttribute, 1, GL_UNSIGNED_BYTE, offsetof(PlantSpot, rank));
-            glDrawElementsInstanced(GL_TRIANGLES, mesh.triangleCount*3, GL_UNSIGNED_SHORT, nullptr, (GLsizei)bucket.size());
-            offset += bucket.size()*sizeof(PlantSpot);
-            if (!shadow) m_triangles += mesh.triangleCount*(int)bucket.size();
+            glDrawElementsInstanced(GL_TRIANGLES, mesh.triangleCount*3, GL_UNSIGNED_SHORT, nullptr, count);
+            offset += (size_t)count*sizeof(PlantSpot);
+            if (!shadow) m_triangles += mesh.triangleCount*count;
         }
     }
     glBindVertexArray(0);

@@ -642,7 +642,11 @@ Cost Renderer::take_cost() {
         samples.clear();
         return median;
     };
-    const double cpu = take_median(m_cpu), plants_cpu = take_median(m_plants_cpu);
+    const double cpu = take_median(m_cpu);
+    // Média: a escolha das plantas só é refeita em alguns quadros, e a mediana esconderia esses.
+    double plants_cpu = 0.0;
+    for (const double sample : m_plants_cpu) plants_cpu += sample/(double)m_plants_cpu.size();
+    m_plants_cpu.clear();
     return {cpu, gpu[GpuClock::ShadowGround], gpu[GpuClock::ShadowRocks], gpu[GpuClock::Ground], gpu[GpuClock::Rocks], gpu[GpuClock::Water],
             (double)(m_bytes + m_rocks.bytes() + m_plants.bytes())/1048576.0, gpu[GpuClock::ShadowPlants], gpu[GpuClock::Plants], plants_cpu};
 }
