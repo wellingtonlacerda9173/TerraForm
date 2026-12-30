@@ -171,6 +171,7 @@ template <campaign::Site kSite, int kAway>
 void prepare_green_site() {
     campaign::start_new_game();
     finish_planet();
+    vegetation::hold_planet(1.0f);          // o mundo ja' tinha comecado: sem isto a vegetacao ainda estaria crescendo
     const campaign::SitePos site = campaign::site(kSite);
     if (!site.valid()) throw SceneError("este mundo nao tem o lugar");
     // Do lado da base, que e' para onde ele olha, um pouco de lado.
