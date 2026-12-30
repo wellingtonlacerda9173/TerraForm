@@ -50,35 +50,6 @@ void render_plane_3d(float x, float y, float z, float size, float r, float g, fl
 void render_sphere_3d(float x, float y, float z, float radius, float r, float g, float b, float a = 1.0f,
                        int lat_seg = 6, int lon_seg = 10, float scale_y = 1.0f, float scale_z = 1.0f);
 
-// Escotilha/vigia de vidro (estilo submarino) numa parede CILINDRICA: disco de vidro + aro metalico
-// grosso com degrau + parafusos no aro + 2 barras cruzadas (mullion). O disco fica no plano TANGENTE
-// ao cilindro no angulo `wall_angle_rad` (normal radial pra fora) - NAO e' billboard-pra-camera, de
-// proposito: mesmo raciocinio de render_beam_3d, uma janela e' parte da estrutura e tem que girar
-// junto com ela, senao ela "desliza" pela parede conforme a camera orbita.
-//   center       - centro do vidro no mundo (o chamador ja empurra pra fora do raio da parede)
-//   glass_radius - raio do vidro; frame_width - espessura do aro em volta dele
-//   bolts        - quantos parafusos ao redor do aro (0 = nenhum)
-//   glow         - 0..1, "interior aceso visto de fora": o vidro passa a emitir, na cor quente da luz.
-void render_porthole_3d(Vec3 center, float wall_angle_rad, float glass_radius, float frame_width,
-                        float gr, float gg, float gb, float galpha,
-                        float fr, float fg, float fb,
-                        int segments = 16, int bolts = 10, float glow = 0.0f);
-
-// ============= Escotilha de eclusa (a MESMA nos dois lados da porta) =============
-// Monta o portao redondo completo: chapa externa clara com aro metalico e parafusos, e por cima um
-// disco interno ESCURO com aro proprio e as barras cruzadas. O contraste claro-fora / escuro-dentro e'
-// o que faz o conjunto ler como porta; sem ele o disco desaparece numa parede clara.
-//
-// Existe como funcao unica porque o jogador reportou "a porta de saida nao parece com a porta de
-// entrada": o exterior (base_exterior.cpp) e o interior (base_interior.cpp) tinham cada um a sua
-// receita, e a de dentro estava com as cores invertidas (folha clara sobre parede clara) - a porta
-// simplesmente nao aparecia. Com uma funcao so', elas nao podem divergir de novo.
-//   center     - centro do portao, no plano da parede (o chamador ja poe na altura certa)
-//   wall_angle - normal da parede (0 = +X, pi/2 = +Z), mesma convencao de render_porthole_3d
-//   radius     - raio da chapa externa; todo o resto e' proporcional a ele
-//   glow       - brilho do disco interno (usado pra "acender" a porta de noite)
-void render_airlock_hatch_3d(Vec3 center, float wall_angle_rad, float radius, float glow);
-
 // Caixa com as 3 dimensoes INDEPENDENTES e girada em torno de Y. render_cube_3d so' faz cubos (um
 // unico `size`), e quase nada de equipamento e' cubico: a mochila a jato, por exemplo, tinha o
 // comentario "corpo achatado, nao um cubo" mas era literalmente um cubo de 0.30, porque nao havia

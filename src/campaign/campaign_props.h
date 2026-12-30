@@ -1,7 +1,7 @@
 #pragma once
 
-// Objetos da campanha que ainda nao tem modelo: modulo caido, caixas, capsula, painel, caixa-preta e
-// postes. Desenho provisorio de caixas; para trocar por modelo, so' este par de arquivos muda.
+// Objetos da campanha: modulo caido, caixas, capsula, painel, destroco da Aurora com a caixa-preta e
+// postes. Os modelos saem de tools/props/campanha.py.
 
 #include "gfx/gfx.h"
 

@@ -1,6 +1,7 @@
 #include "module_models.h"
 #include "game_clock.h"
 
+#include "prop_models.h"
 #include "raylib_platform.h"
 #include "blocks.h"
 #include "world.h"
@@ -18,358 +19,155 @@ extern int g_base_x, g_base_y;
 
 namespace {
 
-// Cada modelo e' percorrido uma vez por etapa e so' as pecas dela saem: assim todos os vidros e todos
-// os brilhos dos modulos vao cada um num lote so'.
-enum class Stage { Solid, Glass, Glow };
-
-struct Ctx {
-    float x, y, z;      // canto/centro do tile e altura do solo
-    float yaw;          // orientacao (aponta pro centro da base)
-    float scale;        // 1.0 normal, maior quando aprimorado
-    bool  active;       // false = sem energia/danificado: apaga os emissivos
-    Stage stage;
-    bool  shadow;       // passe de sombra: so' a silhueta importa
-};
-
-Vec3 P(const Ctx& c, float fwd, float up, float side) {
-    float cs = std::cos(c.yaw), sn = std::sin(c.yaw);
-    // Mesma base local de render_box_oriented_3d: frente = (sn, cos), direita = (cs, -sn).
-    return Vec3{ c.x + sn * fwd + cs * side, c.y + up, c.z + cs * fwd - sn * side };
-}
-
-// Uma troca de primitiva aqui cobre as 45 caixas dos 9 modelos de uma vez: este helper e' a
-// UNICA porta pelo qual elas passam. Chanfrada, a mesma peca deixa de ler como cubo de LEGO.
-void box(const Ctx& c, float fwd, float up, float side, float sx, float sy, float sz,
-         float r, float g, float b) {
-    if (c.stage != Stage::Solid) return;
-    const auto draw = c.shadow ? render_box_oriented_3d : render_chamfered_box_3d;
-    draw(P(c, fwd * c.scale, up * c.scale, side * c.scale),
-         sx * c.scale, sy * c.scale, sz * c.scale, c.yaw, r, g, b, 1.0f);
-}
-
-void tilted(const Ctx& c, float fwd, float up, float side, float sx, float sy, float sz,
-            float pitch, float r, float g, float b, float a = 1.0f, float turn = 0.0f) {
-    if (c.stage != (a < 1.0f ? Stage::Glass : Stage::Solid)) return;
-    render_box_tilted_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale),
-                         sx * c.scale, sy * c.scale, sz * c.scale, c.yaw + turn, pitch, r, g, b, a);
-}
-
-// Emissivo: apaga quando o modulo esta parado - e' o que da leitura de "ligado/desligado" sem HUD.
-void emit(const Ctx& c, float fwd, float up, float side, float sx, float sy, float sz,
-          float r, float g, float b) {
-    if (c.stage != Stage::Solid) return;
-    if (!c.active) {
-        box(c, fwd, up, side, sx, sy, sz, r * 0.35f, g * 0.35f, b * 0.35f);
-        return;
-    }
-    gfx::Emissive bright;
-    render_box_oriented_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale),
-                           sx * c.scale, sy * c.scale, sz * c.scale, c.yaw, r, g, b, 1.0f);
-}
-
-void glow(const Ctx& c, float fwd, float up, float side, float radius, float r, float g, float b, float a) {
-    if (c.stage != Stage::Glow || !c.active) return;
-    render_glow_disc_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale), radius * c.scale, r, g, b, a, 14);
-}
-
-// Cilindro vertical aproximado por N caixas giradas - nao existe primitivo de cilindro em
-// render_primitives (base_exterior.cpp tem um local, mas privado). 4 caixas a 45 graus dao uma
-// silhueta octogonal, suficiente na escala de um modulo.
-void cylinder(const Ctx& c, float fwd, float up, float side, float radius, float height,
-              float r, float g, float b) {
-    if (c.stage != Stage::Solid) return;
-    for (int i = 0; i < 2; ++i) {
-        float extra = (float)i * (kPi * 0.25f);
-        render_box_oriented_3d(P(c, fwd * c.scale, up * c.scale, side * c.scale),
-                               radius * 2.0f * c.scale, height * c.scale, radius * 2.0f * c.scale,
-                               c.yaw + extra, r, g, b, 1.0f);
-    }
-}
-
-// ---------------------------------------------------------------- PAINEL SOLAR
-// Duas mesas fotovoltaicas INCLINADAS sobre um mastro central, com travessas claras marcando as
-// celulas. A inclinacao e' o que identifica um painel solar - era exatamente o que faltava.
-void model_solar(const Ctx& c) {
-    const float pitch = -0.42f;   // ~24 graus, borda de tras levantada
-    box(c, 0.0f, 0.10f, 0.0f, 0.34f, 0.20f, 0.34f, 0.30f, 0.32f, 0.36f);            // base
-    box(c, 0.0f, 0.34f, 0.0f, 0.10f, 0.46f, 0.10f, 0.42f, 0.44f, 0.48f);            // mastro
-    for (float sgn : {-1.0f, 1.0f}) {
-        // Mesa: quase plana, larga, inclinada.
-        tilted(c, 0.0f, 0.60f, 0.36f * sgn, 0.62f, 0.045f, 0.72f, pitch, 0.10f, 0.16f, 0.42f);
-        // Travessas de celula (3 por mesa) - mais claras, ligeiramente acima da mesa.
-        for (int k = -1; k <= 1; ++k) {
-            tilted(c, (float)k * 0.22f, 0.60f + 0.030f + (float)k * 0.09f, 0.36f * sgn,
-                   0.60f, 0.012f, 0.055f, pitch, 0.62f, 0.68f, 0.82f);
-        }
-        // Moldura da borda de baixo.
-        tilted(c, -0.33f, 0.60f - 0.135f, 0.36f * sgn, 0.62f, 0.05f, 0.06f, pitch, 0.52f, 0.55f, 0.60f);
-        // Braco de sustentacao.
-        box(c, -0.16f, 0.44f, 0.30f * sgn, 0.07f, 0.28f, 0.07f, 0.38f, 0.40f, 0.44f);
-    }
-    // Piloto de operacao na base.
-    emit(c, 0.16f, 0.22f, 0.0f, 0.05f, 0.05f, 0.05f, 0.35f, 0.95f, 1.0f);
-}
-
-// ---------------------------------------------------------------- GERADOR DE ENERGIA
-// Bloco de maquina com PILHA DE ALETAS de radiador, escapamento e visor de arco eletrico pulsando.
-void model_generator(const Ctx& c) {
-    box(c, 0.0f, 0.06f, 0.0f, 0.80f, 0.12f, 0.80f, 0.26f, 0.27f, 0.30f);            // laje
-    box(c, -0.06f, 0.42f, 0.0f, 0.62f, 0.60f, 0.56f, 0.44f, 0.40f, 0.22f);          // corpo
-    // Aletas de radiador inclinadas na traseira - a assinatura visual de um gerador.
-    for (int k = 0; k < 5; ++k) {
-        tilted(c, -0.34f, 0.30f + (float)k * 0.13f, 0.0f, 0.52f, 0.03f, 0.26f, -0.30f,
-               0.58f, 0.60f, 0.64f);
-    }
-    // Escapamento: tubo + coifa.
-    cylinder(c, 0.20f, 0.86f, 0.20f, 0.07f, 0.34f, 0.30f, 0.31f, 0.34f);
-    box(c, 0.20f, 1.04f, 0.20f, 0.20f, 0.06f, 0.20f, 0.22f, 0.23f, 0.26f);
-    // Visor do arco: pulsa forte - le como motor girando.
-    float arc = 0.55f + 0.45f * std::sin(animation_cycle(7.0));
-    emit(c, 0.28f, 0.44f, 0.0f, 0.06f, 0.24f, 0.30f, 0.35f * arc + 0.4f, 0.85f * arc, 1.0f * arc);
-    glow(c, 0.34f, 0.44f, 0.0f, 0.22f, 0.5f, 0.85f, 1.0f, 0.30f * arc);
-}
-
-// ---------------------------------------------------------------- EXTRATOR / PURIFICADOR DE AGUA
-// Torre de bomba com haste que ENTRA NO CHAO, tanque cilindrico ao lado e visor de nivel.
-void model_water(const Ctx& c) {
-    box(c, 0.0f, 0.06f, 0.0f, 0.78f, 0.12f, 0.78f, 0.26f, 0.28f, 0.32f);
-    // Torre da bomba.
-    box(c, 0.16f, 0.52f, -0.16f, 0.26f, 0.80f, 0.26f, 0.40f, 0.44f, 0.50f);
-    box(c, 0.16f, 0.96f, -0.16f, 0.34f, 0.10f, 0.34f, 0.30f, 0.33f, 0.38f);
-    // Haste que desce pro solo (sobe e desce devagar: bomba trabalhando).
-    float stroke = c.active ? std::sin(animation_cycle(2.2)) * 0.10f : 0.0f;
-    box(c, 0.16f, 0.30f + stroke, -0.16f, 0.08f, 0.66f, 0.08f, 0.62f, 0.66f, 0.72f);
-    // Tanque cilindrico com faixa de nivel azul.
-    cylinder(c, -0.20f, 0.44f, 0.20f, 0.24f, 0.64f, 0.52f, 0.56f, 0.62f);
-    emit(c, -0.20f, 0.30f, 0.20f, 0.36f, 0.16f, 0.36f, 0.20f, 0.55f, 0.95f);
-    box(c, -0.20f, 0.80f, 0.20f, 0.30f, 0.08f, 0.30f, 0.34f, 0.37f, 0.42f);
-    // Tubo ligando torre e tanque.
-    box(c, 0.0f, 0.72f, 0.02f, 0.50f, 0.08f, 0.08f, 0.46f, 0.50f, 0.56f);
-    glow(c, -0.20f, 0.30f, 0.20f, 0.26f, 0.25f, 0.6f, 1.0f, 0.20f);
-}
-
-// ---------------------------------------------------------------- GERADOR DE OXIGENIO
-// Tres cilindros de gas verticais com valvulas em cima e uma grade de ventilacao na frente.
-void model_oxygen(const Ctx& c) {
-    box(c, 0.0f, 0.06f, 0.0f, 0.78f, 0.12f, 0.78f, 0.24f, 0.28f, 0.28f);
-    const float ox[3] = { -0.18f, 0.02f, 0.22f };
-    const float oz[3] = {  0.18f, -0.14f, 0.16f };
-    for (int i = 0; i < 3; ++i) {
-        cylinder(c, ox[i], 0.52f, oz[i], 0.16f, 0.80f, 0.78f, 0.82f, 0.86f);
-        box(c, ox[i], 0.94f, oz[i], 0.14f, 0.10f, 0.14f, 0.34f, 0.38f, 0.40f);      // valvula
-        box(c, ox[i], 0.62f, oz[i], 0.34f, 0.05f, 0.34f, 0.30f, 0.60f, 0.45f);      // cinta verde
-    }
-    // Grade de ventilacao (lamelas) na face da frente.
-    for (int k = 0; k < 4; ++k) {
-        box(c, 0.36f, 0.20f + (float)k * 0.10f, 0.0f, 0.06f, 0.05f, 0.44f, 0.36f, 0.40f, 0.42f);
-    }
-    // Piloto verde + brilho suave: O2 fluindo.
-    emit(c, 0.30f, 0.66f, -0.28f, 0.06f, 0.06f, 0.06f, 0.30f, 1.0f, 0.55f);
-    glow(c, 0.0f, 0.14f, 0.0f, 0.40f, 0.3f, 1.0f, 0.6f, 0.14f);
-}
-
-// ---------------------------------------------------------------- ESTUFA
-// Abobada de VIDRO sobre canteiro, com plantas visiveis dentro e lampadas de cultivo magenta.
-void model_greenhouse(const Ctx& c) {
-    box(c, 0.0f, 0.08f, 0.0f, 0.86f, 0.16f, 0.86f, 0.32f, 0.26f, 0.20f);            // canteiro
-    box(c, 0.0f, 0.19f, 0.0f, 0.74f, 0.08f, 0.74f, 0.24f, 0.16f, 0.10f);            // terra
-    // Plantas: 5 tufos deterministicos (posicao por indice, nao aleatoria por frame).
-    for (int i = 0; i < 5; ++i) {
-        float a = (float)i * 1.2566f;
-        float rr = 0.22f;
-        float h = 0.16f + 0.06f * std::sin((float)i * 2.1f);
-        box(c, std::cos(a) * rr, 0.26f + h * 0.5f, std::sin(a) * rr, 0.07f, h, 0.07f, 0.20f, 0.55f, 0.22f);
-        box(c, std::cos(a) * rr, 0.26f + h, std::sin(a) * rr, 0.20f, 0.05f, 0.20f, 0.28f, 0.72f, 0.30f);
-    }
-    // Abobada de vidro: 4 paineis inclinados formando um telhado de duas aguas + cumeeira.
-    for (float sgn : {-1.0f, 1.0f}) {
-        tilted(c, 0.0f, 0.62f, 0.24f * sgn, 0.86f, 0.035f, 0.52f, 0.0f, 0.62f, 0.82f, 0.92f, 0.34f);
-        tilted(c, 0.0f, 0.52f, 0.42f * sgn, 0.86f, 0.035f, 0.34f, -0.9f, 0.60f, 0.80f, 0.90f, 0.34f,
-               sgn > 0.0f ? 0.0f : kPi);
-    }
-    box(c, 0.0f, 0.70f, 0.0f, 0.88f, 0.05f, 0.06f, 0.50f, 0.54f, 0.58f);            // cumeeira
-    for (float sgn : {-1.0f, 1.0f}) {                                                // montantes
-        box(c, 0.40f * sgn, 0.40f, 0.0f, 0.05f, 0.44f, 0.86f, 0.46f, 0.50f, 0.54f);
-    }
-    // Lampada de cultivo: magenta, a leitura instantanea de estufa.
-    emit(c, 0.0f, 0.62f, 0.0f, 0.40f, 0.04f, 0.10f, 1.0f, 0.40f, 0.85f);
-    glow(c, 0.0f, 0.24f, 0.0f, 0.44f, 1.0f, 0.35f, 0.8f, 0.20f);
-}
-
-// ---------------------------------------------------------------- OFICINA
-// Galpao com telhado de duas aguas, porta de enrolar e bancada com ferramentas na frente.
-void model_workshop(const Ctx& c) {
-    box(c, 0.0f, 0.06f, 0.0f, 0.86f, 0.12f, 0.86f, 0.28f, 0.28f, 0.30f);
-    box(c, 0.0f, 0.42f, 0.0f, 0.76f, 0.60f, 0.72f, 0.48f, 0.44f, 0.36f);            // corpo
-    // Telhado de duas aguas.
-    for (float sgn : {-1.0f, 1.0f}) {
-        tilted(c, 0.0f, 0.80f, 0.22f * sgn, 0.88f, 0.05f, 0.50f, -0.55f, 0.40f, 0.36f, 0.30f, 1.0f,
-               sgn > 0.0f ? 0.0f : kPi);
-    }
-    box(c, 0.0f, 0.92f, 0.0f, 0.90f, 0.05f, 0.06f, 0.34f, 0.32f, 0.28f);
-    // Porta de enrolar (lamelas) na frente.
-    for (int k = 0; k < 5; ++k) {
-        box(c, 0.39f, 0.18f + (float)k * 0.11f, 0.0f, 0.04f, 0.09f, 0.44f, 0.62f, 0.64f, 0.66f);
-    }
-    // Bancada lateral + ferramentas.
-    box(c, 0.10f, 0.30f, 0.46f, 0.44f, 0.06f, 0.22f, 0.42f, 0.30f, 0.18f);
-    box(c, 0.20f, 0.38f, 0.46f, 0.08f, 0.14f, 0.08f, 0.70f, 0.72f, 0.76f);
-    box(c, 0.02f, 0.36f, 0.46f, 0.16f, 0.10f, 0.10f, 0.60f, 0.45f, 0.20f);
-    // Faisca de solda intermitente - o sinal de "oficina trabalhando".
-    float weld = std::sin(animation_cycle(11.0));
-    if (weld > 0.55f) {
-        emit(c, 0.20f, 0.46f, 0.46f, 0.07f, 0.07f, 0.07f, 1.0f, 0.95f, 0.80f);
-        glow(c, 0.20f, 0.46f, 0.46f, 0.16f, 1.0f, 0.9f, 0.7f, 0.35f);
-    }
-}
-
-// ---------------------------------------------------------------- FABRICA DE CO2
-// Bloco industrial com DUAS CHAMINES e pluma de gas subindo.
-void model_co2(const Ctx& c) {
-    box(c, 0.0f, 0.06f, 0.0f, 0.84f, 0.12f, 0.84f, 0.24f, 0.24f, 0.26f);
-    box(c, -0.04f, 0.40f, 0.0f, 0.66f, 0.56f, 0.66f, 0.40f, 0.34f, 0.30f);
-    // Reator cilindrico ao lado.
-    cylinder(c, 0.24f, 0.50f, 0.26f, 0.18f, 0.72f, 0.52f, 0.46f, 0.38f);
-    // Chamines com aba no topo.
-    for (float sgn : {-1.0f, 1.0f}) {
-        cylinder(c, -0.16f, 0.86f, 0.22f * sgn, 0.10f, 0.52f, 0.34f, 0.30f, 0.28f);
-        box(c, -0.16f, 1.14f, 0.22f * sgn, 0.26f, 0.06f, 0.26f, 0.26f, 0.23f, 0.21f);
-        // Pluma: 3 baforadas subindo em ciclo, escurecendo. Aditivo suave.
-        for (int k = 0; k < 3; ++k) {
-            const float ph = std::fmod(animation_cycle(0.35, 1.0) + (float)k * 0.333f, 1.0f);
-            glow(c, -0.16f, 1.20f + ph * 0.80f, 0.22f * sgn, 0.12f + ph * 0.20f,
-                 0.75f, 0.72f, 0.66f, (1.0f - ph) * 0.16f);
-        }
-    }
-    // Tubulacao e visor quente.
-    box(c, 0.10f, 0.72f, 0.0f, 0.44f, 0.08f, 0.08f, 0.46f, 0.42f, 0.36f);
-    emit(c, 0.32f, 0.38f, 0.0f, 0.06f, 0.18f, 0.24f, 1.0f, 0.55f, 0.20f);
-}
-
-// ---------------------------------------------------------------- HABITAT
-// Modulo habitacional: cilindro deitado sobre bercos, com escotilha, vigias e antena.
-void model_habitat(const Ctx& c) {
-    box(c, 0.0f, 0.06f, 0.0f, 0.86f, 0.12f, 0.86f, 0.26f, 0.27f, 0.30f);
-    // Casco: caixa larga + cantos chanfrados (2 caixas giradas) = leitura de cilindro deitado.
-    box(c, 0.0f, 0.48f, 0.0f, 0.80f, 0.56f, 0.74f, 0.80f, 0.82f, 0.86f);
-    tilted(c, 0.0f, 0.76f, 0.0f, 0.68f, 0.22f, 0.68f, 0.0f, 0.74f, 0.76f, 0.80f, 1.0f, kPi * 0.25f);
-    // Bercos.
-    for (float sgn : {-1.0f, 1.0f}) {
-        box(c, 0.26f * sgn, 0.18f, 0.0f, 0.14f, 0.24f, 0.80f, 0.34f, 0.36f, 0.40f);
-    }
-    // Escotilha de entrada na frente + vigias nas laterais.
-    box(c, 0.41f, 0.42f, 0.0f, 0.05f, 0.38f, 0.38f, 0.42f, 0.45f, 0.50f);
-    emit(c, 0.44f, 0.42f, 0.0f, 0.03f, 0.22f, 0.22f, 0.35f, 0.75f, 0.95f);
-    for (float sgn : {-1.0f, 1.0f}) {
-        emit(c, -0.10f, 0.52f, 0.38f * sgn, 0.20f, 0.16f, 0.04f, 0.95f, 0.85f, 0.55f);
-    }
-    // Antena curta.
-    box(c, -0.28f, 0.94f, 0.24f, 0.04f, 0.34f, 0.04f, 0.50f, 0.52f, 0.56f);
-    emit(c, -0.28f, 1.13f, 0.24f, 0.05f, 0.05f, 0.05f, 1.0f, 0.35f, 0.30f);
-    glow(c, 0.44f, 0.42f, 0.0f, 0.20f, 0.4f, 0.8f, 1.0f, 0.16f);
-}
-
-// ---------------------------------------------------------------- TERRAFORMADOR (BEACON)
-// Mastro alto com aneis suspensos girando e um nucleo emissivo no topo - o unico modulo que precisa
-// ler como "aparelho que muda o planeta", entao e' o mais alto e o unico com anel animado.
-void model_terraformer(const Ctx& c) {
-    box(c, 0.0f, 0.08f, 0.0f, 0.88f, 0.16f, 0.88f, 0.24f, 0.24f, 0.28f);
-    // Tres contrafortes.
-    for (int i = 0; i < 3; ++i) {
-        float a = (float)i * 2.0944f;
-        box(c, std::cos(a) * 0.30f, 0.36f, std::sin(a) * 0.30f, 0.10f, 0.48f, 0.10f, 0.38f, 0.40f, 0.46f);
-    }
-    cylinder(c, 0.0f, 0.90f, 0.0f, 0.13f, 1.50f, 0.46f, 0.48f, 0.54f);              // mastro
-    // Aneis girando em alturas diferentes (giro = yaw somado ao tempo).
-    for (int i = 0; i < 3; ++i) {
-        const float spin = c.active ? animation_cycle(0.6 + 0.25 * i) : 0.0f;
-        const float yy = 1.05f + (float)i * 0.34f, rr = 0.42f - (float)i * 0.08f;
-        tilted(c, 0.0f, yy, 0.0f, rr * 2.0f, 0.05f, 0.09f, 0.0f, 0.70f, 0.50f, 0.90f, 1.0f, spin);
-        tilted(c, 0.0f, yy, 0.0f, 0.09f, 0.05f, rr * 2.0f, 0.0f, 0.70f, 0.50f, 0.90f, 1.0f, spin);
-    }
-    // Nucleo pulsante no topo.
-    float p = 0.65f + 0.35f * std::sin(animation_cycle(2.4));
-    if (c.stage == Stage::Solid) {
-        const float k = c.active ? p : 0.25f;
-        rlTexCoord2f(c.active ? gfx::emissive_u(2.0f) : 0.0f, 0.0f);
-        render_sphere_3d(c.x, c.y + 1.80f * c.scale, c.z, 0.17f * c.scale, 0.85f * k, 0.55f * k, 1.0f * k, 1.0f);
-        rlTexCoord2f(0.0f, 0.0f);
-    }
-    glow(c, 0.0f, 1.80f, 0.0f, 0.52f, 0.8f, 0.45f, 1.0f, 0.30f * p);
-    // Feixe curto pro ceu.
-    if (c.active && c.stage == Stage::Glow) {
-        render_beam_3d({c.x, c.y + 1.90f * c.scale, c.z}, {c.x, c.y + 4.20f * c.scale, c.z},
-                       0.10f * c.scale, 0.75f, 0.50f, 1.0f, 0.22f * p);
-    }
-}
-
-// Andaime de obra: o que aparece no slot ENQUANTO o modulo esta sendo construido. Antes o slot
-// ficava visualmente vazio durante os 15-120s da obra e nada indicava que algo estava acontecendo
-// ali (o jogador so' via o toast do menu).
-void model_scaffold(const Ctx& c, float progress) {
-    float h = 0.30f + progress * 0.80f;
-    box(c, 0.0f, 0.05f, 0.0f, 0.80f, 0.10f, 0.80f, 0.30f, 0.28f, 0.24f);
-    for (float sx : {-1.0f, 1.0f}) for (float sz : {-1.0f, 1.0f}) {
-        box(c, 0.34f * sz, h * 0.5f, 0.34f * sx, 0.06f, h, 0.06f, 0.70f, 0.58f, 0.20f);
-    }
-    box(c, 0.0f, h, 0.0f, 0.76f, 0.05f, 0.76f, 0.72f, 0.60f, 0.22f);
-    // Faixa de progresso na base + luz de obra piscando.
-    box(c, 0.0f, 0.13f, 0.0f, 0.72f * progress, 0.05f, 0.20f, 0.95f, 0.75f, 0.20f);
-    if (std::sin(animation_cycle(4.0)) > 0.0f) {
-        emit(c, 0.0f, h + 0.10f, 0.0f, 0.08f, 0.08f, 0.08f, 1.0f, 0.65f, 0.15f);
-        glow(c, 0.0f, h + 0.10f, 0.0f, 0.22f, 1.0f, 0.6f, 0.15f, 0.30f);
-    }
-}
-
-void draw_one(Stage stage, bool shadow, Block type, int tx, int tz, bool upgraded, bool active, float progress, bool building) {
-    float wx = tile_center(tx), wz = tile_center(tz);
-    float base_y = terrain_grid_y(*g_world, 2 * tx, 2 * tz);
-    if (!gfx::visible({wx, base_y + 1.2f, wz}, stage == Stage::Glow ? 4.0f : 2.0f)) return;
-
-    Ctx c{};
-    c.x = wx; c.y = base_y; c.z = wz;
-    // Aponta pro centro da base: a fileira de modulos no anel fica "olhando pra dentro", o que le
-    // como instalacao organizada em vez de pecas jogadas em angulos aleatorios.
-    c.yaw = std::atan2((float)g_base_x - wx, (float)g_base_y - wz);
-    c.stage = stage;
-    c.shadow = shadow;
-    c.scale = upgraded ? 1.16f : 1.0f;   // aprimorado e' visivelmente maior
-    c.active = active;
-
-    if (building) { model_scaffold(c, progress); return; }
-
-    switch (type) {
-        case Block::SolarPanel:        model_solar(c); break;
-        case Block::EnergyGenerator:   model_generator(c); break;
-        case Block::WaterExtractor:    model_water(c); break;
-        case Block::OxygenGenerator:   model_oxygen(c); break;
-        case Block::Greenhouse:        model_greenhouse(c); break;
-        case Block::Workshop:          model_workshop(c); break;
-        case Block::CO2Factory:        model_co2(c); break;
-        case Block::Habitat:           model_habitat(c); break;
-        case Block::TerraformerBeacon: model_terraformer(c); break;
-        default: break;
-    }
-
-    // Marca de aprimorado: anel dourado na base. Antes o upgrade (tecla R) nao tinha NENHUMA
-    // representacao no mundo - o jogador pagava e nada mudava na tela.
-    if (upgraded && stage == Stage::Glow)
-        render_glow_disc_3d({wx, base_y + 0.03f, wz}, 0.58f, 1.0f, 0.82f, 0.30f, 0.22f, 16);
-}
-
 // Um modulo ou uma obra a desenhar neste quadro.
 struct Site {
     Block type;
     int tx, tz;
-    bool upgraded, active;
-    float progress;
-    bool building;
+    bool upgraded = false, active = true, damaged = false;
+    float progress = 1.0f;
+    bool building = false;
 };
 std::vector<Site> s_sites;
 
-void draw_all(Stage stage, bool shadow) {
-    for (const Site& s : s_sites)
-        draw_one(stage, shadow, s.type, s.tx, s.tz, s.upgraded, s.active, s.progress, s.building);
+const char* model_of(Block type) {
+    switch (type) {
+        case Block::SolarPanel:        return "mod_solar";
+        case Block::EnergyGenerator:   return "mod_generator";
+        case Block::WaterExtractor:    return "mod_water";
+        case Block::OxygenGenerator:   return "mod_oxygen";
+        case Block::Greenhouse:        return "mod_greenhouse";
+        case Block::Workshop:          return "mod_workshop";
+        case Block::CO2Factory:        return "mod_co2";
+        case Block::Habitat:           return "mod_habitat";
+        case Block::TerraformerBeacon: return "mod_terraformer";
+        default:                       return nullptr;
+    }
+}
+
+float arc_pulse() { return 0.55f + 0.45f * std::sin(animation_cycle(7.0)); }
+float core_pulse() { return 0.65f + 0.35f * std::sin(animation_cycle(2.4)); }
+bool welding() { return std::sin(animation_cycle(11.0)) > 0.55f; }
+
+// Quanto as luzes proprias do modulo brilham. Apagar tudo quando ele para e' o que da' a leitura de
+// "ligado/desligado" sem HUD.
+float glow_of(const Site& s) {
+    if (!s.active) return 0.0f;
+    switch (s.type) {
+        case Block::EnergyGenerator:   return 0.7f + 0.8f * arc_pulse();
+        case Block::TerraformerBeacon: return 3.0f * core_pulse();
+        default:                       return 1.5f;
+    }
+}
+
+struct Placed {
+    float x, y, z, yaw, scale;
+    // Frente = (sen, cos) do giro, direita = (cos, -sen).
+    Vec3 at(float front, float up, float right) const {
+        const float s = std::sin(yaw), c = std::cos(yaw);
+        front *= scale; right *= scale;
+        return {x + s * front + c * right, y + up * scale, z + c * front - s * right};
+    }
+    void halo(float front, float up, float right, float radius, float r, float g, float b, float alpha) const {
+        render_glow_disc_3d(at(front, up, right), radius * scale, r, g, b, alpha, 14);
+    }
+};
+
+Placed placed(const Site& s) {
+    const float x = tile_center(s.tx), z = tile_center(s.tz);
+    // Aponta pro centro da base: a fileira de modulos no anel fica "olhando pra dentro", o que le
+    // como instalacao organizada em vez de pecas jogadas em angulos aleatorios.
+    // Aprimorado e' visivelmente maior.
+    return {x, terrain_grid_y(*g_world, 2 * s.tx, 2 * s.tz), z, std::atan2((float)g_base_x - x, (float)g_base_y - z),
+            s.upgraded ? 1.16f : 1.0f};
+}
+
+// Andaime com o convite subindo e, dentro dele, o modulo ja' montado ate' a altura da obra: quem olha
+// sabe o que esta' sendo feito e quanto falta.
+constexpr float kDeckLow = 0.30f, kDeckRise = 1.05f;
+
+void draw_model(gfx::Pass pass, const Site& s) {
+    const char* model = model_of(s.type);
+    if (!model) return;
+    const Placed p = placed(s);
+    PropPlace place = prop_place({p.x, p.y, p.z}, p.yaw);
+    place.scale = p.scale;
+    place.look.dust = 0.25f;
+    if (s.building) {
+        PropPlace scaffold = place;
+        scaffold.look.glow = std::sin(animation_cycle(4.0)) > 0.0f ? 2.0f : 0.15f;
+        prop_draw(pass, "mod_scaffold", scaffold, {{"deck", {}, {0.0f, kDeckRise * s.progress, 0.0f}}});
+        place.built = 0.12f + 0.88f * s.progress;
+        place.look.glow = 0.0f;
+        if (pass != gfx::Pass::Transparent) prop_draw(pass, model, place);
+        return;
+    }
+    place.look.glow = glow_of(s);
+    if (s.damaged) {
+        place.look.scorch = 0.85f;
+        place.look.dust = 0.6f;
+    }
+    // Graus girados a `speed` radianos por segundo; parado, fica na posicao de repouso.
+    const auto turn = [&](double speed) { return s.active ? animation_cycle(speed * 57.29578, 360.0) : 0.0f; };
+    switch (s.type) {
+        case Block::EnergyGenerator:
+            prop_draw(pass, model, place, {{"fan", {0.0f, turn(9.0), 0.0f}}});
+            break;
+        case Block::WaterExtractor:        // bomba trabalhando: a haste sobe e desce devagar
+            prop_draw(pass, model, place, {{"pump", {}, {0.0f, (s.active ? std::sin(animation_cycle(2.2)) : 0.0f) * 0.09f, 0.0f}}});
+            break;
+        case Block::OxygenGenerator:
+            prop_draw(pass, model, place, {{"fan", {0.0f, 0.0f, turn(6.0)}}});
+            break;
+        case Block::TerraformerBeacon:     // o unico com partes que orbitam: "aparelho que muda o planeta"
+            prop_draw(pass, model, place, {{"ring0", {8.0f, turn(0.60), 0.0f}},
+                                           {"ring1", {-10.0f, -turn(0.85), 0.0f}},
+                                           {"ring2", {12.0f, turn(1.10), 0.0f}}});
+            break;
+        default:
+            prop_draw(pass, model, place);
+            break;
+    }
+}
+
+void draw_glow(const Site& s) {
+    const Placed p = placed(s);
+    if (!gfx::visible({p.x, p.y + 1.2f, p.z}, 4.0f)) return;
+    if (s.building) {
+        if (std::sin(animation_cycle(4.0)) > 0.0f)
+            p.halo(0.60f, kDeckLow + kDeckRise * s.progress + 0.12f, 0.60f, 0.20f, 1.0f, 0.6f, 0.15f, 0.35f);
+        return;
+    }
+    // Marca de aprimorado: anel dourado na base. Antes o upgrade (tecla R) nao tinha NENHUMA
+    // representacao no mundo - o jogador pagava e nada mudava na tela.
+    if (s.upgraded) render_glow_disc_3d({p.x, p.y + 0.03f, p.z}, 0.75f, 1.0f, 0.82f, 0.30f, 0.22f, 16);
+    if (!s.active) return;
+    switch (s.type) {
+        case Block::EnergyGenerator: p.halo(0.60f, 0.52f, 0.0f, 0.24f, 0.5f, 0.85f, 1.0f, 0.30f * arc_pulse()); break;
+        case Block::WaterExtractor:  p.halo(0.0f, 0.62f, -0.62f, 0.20f, 0.25f, 0.6f, 1.0f, 0.18f); break;
+        case Block::OxygenGenerator: p.halo(0.60f, 1.02f, -0.30f, 0.14f, 0.3f, 1.0f, 0.6f, 0.25f); break;
+        case Block::Greenhouse:      p.halo(0.0f, 0.95f, 0.0f, 0.55f, 1.0f, 0.35f, 0.8f, 0.16f); break;
+        case Block::Workshop:              // faisca de solda intermitente: "oficina trabalhando"
+            if (welding()) {
+                p.halo(0.48f, 0.60f, 0.42f, 0.22f, 1.0f, 0.9f, 0.7f, 0.45f);
+                p.halo(0.48f, 0.60f, 0.42f, 0.05f, 1.0f, 1.0f, 0.95f, 1.0f);
+            }
+            break;
+        case Block::CO2Factory:            // pluma: baforadas subindo em ciclo e sumindo
+            for (float side : {-1.0f, 1.0f})
+                for (int k = 0; k < 3; ++k) {
+                    const float ph = std::fmod(animation_cycle(0.35, 1.0) + (float)k * 0.333f, 1.0f);
+                    p.halo(-0.30f, 1.78f + ph * 0.80f, 0.28f * side, 0.12f + ph * 0.20f, 0.75f, 0.72f, 0.66f, (1.0f - ph) * 0.16f);
+                }
+            break;
+        case Block::Habitat: p.halo(0.62f, 0.62f, 0.0f, 0.24f, 1.0f, 0.82f, 0.55f, 0.16f); break;
+        case Block::TerraformerBeacon: {
+            const float pulse = core_pulse();
+            p.halo(0.0f, 1.92f, 0.0f, 0.55f, 0.8f, 0.45f, 1.0f, 0.30f * pulse);
+            render_beam_3d(p.at(0.0f, 2.02f, 0.0f), p.at(0.0f, 4.20f, 0.0f), 0.10f * p.scale, 0.75f, 0.50f, 1.0f, 0.22f * pulse);
+            break;
+        }
+        default: break;
+    }
 }
 
 } // namespace
@@ -398,11 +196,12 @@ void modules_collect() {
             if (!g_world->in_bounds(tx, tz)) continue;
             const Block type = g_world->get(tx, tz);
             if (!is_module(type) || !near_enough(tx, tz)) continue;
-            Site site{type, tx, tz, false, true, 1.0f, false};
+            Site site{type, tx, tz};
             for (const Module& m : g_modules) {
                 if (m.x != tx || m.y != tz) continue;
                 site.upgraded = m.upgraded;
-                site.active = m.status != ModuleStatus::NoPower && m.status != ModuleStatus::Damaged;
+                site.damaged = m.status == ModuleStatus::Damaged;
+                site.active = m.status != ModuleStatus::NoPower && !site.damaged;
                 break;
             }
             s_sites.push_back(site);
@@ -416,19 +215,15 @@ void modules_collect() {
         const BuildSlotInfo& slot = g_build_slots[job.slot_index];
         if (!near_enough(slot.x, slot.y)) continue;
         const float done = 1.0f - job.time_remaining / std::max(0.01f, job.total_time);
-        s_sites.push_back({job.module_type, slot.x, slot.y, false, true, std::clamp(done, 0.0f, 1.0f), true});
+        s_sites.push_back({job.module_type, slot.x, slot.y, false, true, false, std::clamp(done, 0.0f, 1.0f), true});
     }
 }
 
 void modules_draw(gfx::Pass pass) {
-    if (s_sites.empty()) return;
+    for (const Site& s : s_sites) draw_model(pass, s);
+    if (pass != gfx::Pass::Transparent || s_sites.empty()) return;
     rlSetTexture(rlGetTextureIdDefault());   // NAO rlSetTexture(0): pra id 0 o rlgl nao troca nada
-    if (pass != gfx::Pass::Transparent) {
-        draw_all(Stage::Solid, pass == gfx::Pass::Shadow);
-        return;
-    }
-    draw_all(Stage::Glass, false);
     gfx::begin_glow();
-    draw_all(Stage::Glow, false);
+    for (const Site& s : s_sites) draw_glow(s);
     gfx::end_glow();
 }

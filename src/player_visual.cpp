@@ -187,7 +187,6 @@ void player_visual_load() {
 
 void player_visual_unload() {
     s_model.unload();
-    unload_gear();
     gfx::shutdown_models();
 }
 

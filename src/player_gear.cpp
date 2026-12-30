@@ -5,13 +5,12 @@
 #include "gfx/gfx.h"
 #include "campaign/colony.h"
 #include "player_physics.h"
+#include "prop_models.h"
 #include "raymath.h"
 #include "render_primitives.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
-#include <vector>
 
 namespace {
 
@@ -28,10 +27,15 @@ struct InSocket {
 
 Vec3 to_vec3(Vector3 v) { return {v.x, v.y, v.z}; }
 
-// Caixa de cantos chanfrados, entregue quadrilátero a quadrilátero (os cantos são quadriláteros com dois
-// vértices iguais). O chanfro dá a aresta que pega luz.
-template <class Quad>
-void box_quads(Vector3 center, float width, float height, float length, Quad quad) {
+void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d) {
+    for (Vector3 p : {a, b, c, d}) rlVertex3f(p.x, p.y, p.z);
+}
+
+// Caixa de cantos chanfrados (os cantos são quadriláteros com dois vértices iguais). O chanfro dá a aresta que
+// pega luz.
+void box(Vector3 center, float width, float height, float length, Vector3 color) {
+    rlBegin(RL_QUADS);
+    rlColor4f(color.x, color.y, color.z, 1.0f);
     const float half[3] = {0.5f*width, 0.5f*height, 0.5f*length};
     const float cut = std::min(0.30f*std::min({half[0], half[1], half[2]}), 0.055f);
     // Cada canto tem três vértices: um sobre a face de cada eixo.
@@ -55,97 +59,23 @@ void box_quads(Vector3 center, float width, float height, float length, Quad qua
             if (a == 0) for (const auto& tip : s) quad(corner(0, tip), corner(1, tip), corner(2, tip), corner(2, tip));
         }
     }
+    rlEnd();
 }
 
 // Cilindro facetado ao longo de Z, com as duas tampas.
-template <class Quad>
-void barrel_quads(float z0, float z1, float r0, float r1, float y, float turn, int sides, Quad quad) {
+void barrel(float z0, float z1, float r0, float r1, float y, Vector3 color, int sides = 10) {
+    rlBegin(RL_QUADS);
+    rlColor4f(color.x, color.y, color.z, 1.0f);
     for (int i = 0; i < sides; ++i) {
-        const float a = turn*DEG2RAD + 2.0f*PI*(float)i/(float)sides, b = a + 2.0f*PI/(float)sides;
+        const float a = 2.0f*PI*(float)i/(float)sides, b = a + 2.0f*PI/(float)sides;
         auto rim = [y](float angle, float radius, float z) { return Vector3{radius*std::cos(angle), y + radius*std::sin(angle), z}; };
         const Vector3 near_a = rim(a, r0, z0), near_b = rim(b, r0, z0), far_a = rim(a, r1, z1), far_b = rim(b, r1, z1);
         quad(near_a, near_b, far_b, far_a);
         quad({0, y, z0}, {0, y, z0}, near_b, near_a);
         quad({0, y, z1}, {0, y, z1}, far_a, far_b);
     }
-}
-
-void emit(Vector3 a, Vector3 b, Vector3 c, Vector3 d) {
-    for (Vector3 p : {a, b, c, d}) rlVertex3f(p.x, p.y, p.z);
-}
-
-// O que muda a cada quadro vai pelo lote...
-void box(Vector3 center, float width, float height, float length, Vector3 color) {
-    rlBegin(RL_QUADS);
-    rlColor4f(color.x, color.y, color.z, 1.0f);
-    box_quads(center, width, height, length, emit);
     rlEnd();
 }
-
-void barrel(float z0, float z1, float r0, float r1, float y, Vector3 color, float turn = 0.0f, int sides = 10) {
-    rlBegin(RL_QUADS);
-    rlColor4f(color.x, color.y, color.z, 1.0f);
-    barrel_quads(z0, z1, r0, r1, y, turn, sides, emit);
-    rlEnd();
-}
-
-// ...e o que não muda sobe uma vez para a placa: refazer a pistola inteira nos três passes custava 0,7 ms de
-// CPU por quadro, mais que todo o resto do jogador.
-class Solid {
-public:
-    // `key` diz qual versão da peça é esta: só remonta quando ela muda.
-    bool begin(int key) {
-        if (key == m_key) return false;
-        unload();
-        m_key = key;
-        return true;
-    }
-    void box(Vector3 center, float width, float height, float length, Vector3 color) {
-        box_quads(center, width, height, length, [&](Vector3 a, Vector3 b, Vector3 c, Vector3 d) { add(a, b, c, d, color); });
-    }
-    void barrel(float z0, float z1, float r0, float r1, float y, Vector3 color, int sides = 10) {
-        barrel_quads(z0, z1, r0, r1, y, 0.0f, sides, [&](Vector3 a, Vector3 b, Vector3 c, Vector3 d) { add(a, b, c, d, color); });
-    }
-    void end() {
-        m_mesh.vertexCount = (int)m_points.size();
-        m_mesh.triangleCount = m_mesh.vertexCount/3;
-        m_mesh.vertices = (float*)MemAlloc((unsigned)(m_points.size()*sizeof(Vector3)));
-        // Zeradas, e não ausentes: a raylib cria a memória da coordenada de textura mesmo sem ela, e o lixo que
-        // estiver lá vira brilho infinito em lit.fs. Normal zero pede ao shader a do plano da face.
-        m_mesh.texcoords = (float*)MemAlloc((unsigned)(m_points.size()*sizeof(Vector2)));
-        m_mesh.normals = (float*)MemAlloc((unsigned)(m_points.size()*sizeof(Vector3)));
-        m_mesh.colors = (unsigned char*)MemAlloc((unsigned)(m_colors.size()*sizeof(Color)));
-        std::memcpy(m_mesh.vertices, m_points.data(), m_points.size()*sizeof(Vector3));
-        std::memcpy(m_mesh.colors, m_colors.data(), m_colors.size()*sizeof(Color));
-        UploadMesh(&m_mesh, false);
-        m_points = {};
-        m_colors = {};
-    }
-    void draw(const anim::Joint& at) const {
-        static Material material = LoadMaterialDefault();
-        material.shader = gfx::mesh_shader();
-        DrawMesh(m_mesh, material, anim::to_matrix(at));
-        rlSetTexture(rlGetTextureIdDefault());          // DrawMesh solta a textura do lote
-    }
-    void unload() {
-        if (m_mesh.vertexCount) UnloadMesh(m_mesh);
-        m_mesh = {};
-        m_key = -1;
-    }
-
-private:
-    void add(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 color) {
-        for (Vector3 p : {a, b, c, a, c, d}) m_points.push_back(p);
-        const Color tint = ColorFromNormalized({color.x, color.y, color.z, 1.0f});
-        m_colors.insert(m_colors.end(), 6, tint);
-    }
-    std::vector<Vector3> m_points;
-    std::vector<Color> m_colors;
-    Mesh m_mesh{};
-    int m_key = -1;
-};
-
-Solid s_pistol, s_tool;                     // na placa: não é estado de sessão
 
 // Retângulo no plano do encaixe, um fio de cabelo à frente dele.
 void panel(float x0, float x1, float y0, float y1, float z, Vector3 color) {
@@ -199,69 +129,22 @@ constexpr float kBarrelAxis = 0.075f;
 // Ponto da pistola a partir do cabo: para a frente, para cima e para o lado.
 Vector3 from_grip(float forward, float up, float side = 0.0f) { return {side, up + 0.055f, forward - 0.015f}; }
 
-void build_pistol(bool mk2, bool mk3, bool legacy) {
-    const auto G = from_grip;
-    Solid& gun = s_pistol;
-
-    // Cabo inclinado para trás e guarda-mato.
-    gun.box(G(0.015f, -0.055f, 0), 0.040f, 0.115f, 0.056f, {0.16f, 0.17f, 0.20f});
-    gun.box(G(-0.004f, -0.105f, 0), 0.043f, 0.050f, 0.060f, {0.13f, 0.14f, 0.16f});
-    gun.box(G(0.075f, -0.075f, 0), 0.018f, 0.012f, 0.085f, {0.20f, 0.21f, 0.24f});
-    gun.box(G(0.113f, -0.048f, 0), 0.018f, 0.060f, 0.012f, {0.20f, 0.21f, 0.24f});
-
-    // Corpo, com placa clara de cada lado. Dourada com o trilho de legado completo (missão 13).
-    gun.box(G(0.085f, 0.015f, 0), 0.072f, 0.080f, 0.19f, {0.26f, 0.28f, 0.32f});
-    Vector3 plate{0.52f, 0.55f, 0.60f};
-    if (mk2) plate = {0.40f, 0.72f, 0.80f};
-    if (mk3) plate = {0.62f, 0.88f, 0.96f};
-    if (legacy) plate = {0.86f, 0.72f, 0.30f};
-    for (float side : {-1.0f, 1.0f}) gun.box(G(0.085f, 0.015f, 0.039f*side), 0.010f, 0.050f, 0.13f, plate);
-
-    // Mira.
-    gun.box(G(0.10f, 0.062f, 0), 0.030f, 0.018f, 0.11f, {0.20f, 0.21f, 0.24f});
-    gun.box(G(0.055f, 0.084f, 0), 0.026f, 0.032f, 0.016f, {0.34f, 0.36f, 0.40f});
-    gun.box(G(0.155f, 0.080f, 0), 0.010f, 0.026f, 0.016f, {0.34f, 0.36f, 0.40f});
-
-    // Cano com anéis de refrigeração e bocal.
-    gun.barrel(0.145f, 0.335f, 0.024f, 0.024f, kBarrelAxis, {0.22f, 0.24f, 0.27f});
-    for (float z : {0.180f, 0.260f}) gun.barrel(z - 0.011f, z + 0.011f, 0.034f, 0.034f, kBarrelAxis, {0.44f, 0.47f, 0.52f});
-    gun.barrel(0.310f, 0.350f, 0.030f, 0.033f, kBarrelAxis, {0.14f, 0.15f, 0.17f});
-    gun.box(G(0.03f, 0.055f, 0), 0.050f, 0.026f, 0.085f, {0.10f, 0.11f, 0.13f});       // berço da célula
-    if (mk2) gun.box(G(0.10f, 0.074f, 0), 0.044f, 0.010f, 0.15f, {0.30f, 0.33f, 0.38f});
-    if (mk3) {
-        for (float z : {0.210f, 0.290f}) gun.barrel(z - 0.008f, z + 0.008f, 0.032f, 0.032f, kBarrelAxis, {0.58f, 0.62f, 0.68f});
-        gun.box(G(0.215f, -0.032f, 0), 0.042f, 0.034f, 0.13f, {0.12f, 0.13f, 0.15f});
-    }
-}
-
-void build_tool() {
-    const Vector3 dark{0.12f, 0.125f, 0.14f}, frame{0.30f, 0.315f, 0.34f}, paint{0.80f, 0.36f, 0.09f};
-    s_tool.box({0.0f, 0.0f, 0.0f}, 0.040f, 0.120f, 0.052f, dark);               // punho
-    s_tool.box({0.0f, 0.075f, -0.015f}, 0.078f, 0.070f, 0.190f, paint);         // motor
-    s_tool.box({0.0f, 0.118f, -0.010f}, 0.040f, 0.020f, 0.150f, frame);
-    s_tool.box({0.0f, 0.075f, -0.122f}, 0.060f, 0.052f, 0.030f, dark);
-    s_tool.box({0.0f, 0.040f, 0.155f}, 0.056f, 0.060f, 0.170f, frame);          // corpo dianteiro
-    s_tool.box({0.0f, -0.006f, 0.205f}, 0.034f, 0.036f, 0.100f, dark);          // apoio da mão esquerda
-    s_tool.barrel(0.235f, 0.275f, 0.042f, 0.036f, 0.030f, dark);
-    s_tool.barrel(0.275f, 0.390f, 0.030f, 0.006f, 0.030f, dark, 6);             // miolo da broca
+PropPlace in_hand(const anim::Joint& hand) {
+    PropPlace place;
+    place.at = hand;
+    place.look.dust = 0.0f;
+    return place;
 }
 
 }  // namespace
 
-void unload_gear() {
-    s_pistol.unload();
-    s_tool.unload();
-}
-
 // Nível da arma (1..3, ver weapon_level em creatures.h): as peças mudam com ele, a ponta do cano não.
 void draw_pistol(gfx::Pass pass, const anim::Joint& hand) {
     const int level = weapon_level();
-    const bool mk2 = level >= 2, mk3 = level >= 3, legacy = colony::legacy_done();
-    if (s_pistol.begin(2*level + (legacy ? 1 : 0))) {
-        build_pistol(mk2, mk3, legacy);
-        s_pistol.end();
-    }
-    s_pistol.draw(hand);
+    const bool mk2 = level >= 2, mk3 = level >= 3;
+    // Placas douradas com o trilho de legado completo (missão 13).
+    const Vector3 gold = colony::legacy_done() ? Vector3{} : kPropHidden;
+    prop_draw(pass, mk3 ? "pistol_mk3" : (mk2 ? "pistol_mk2" : "pistol_mk1"), in_hand(hand), {{"gold", {}, gold}});
     if (pass == gfx::Pass::Shadow) return;
 
     // Célula de energia: a barra acesa encurta conforme a recarga.
@@ -290,18 +173,11 @@ void draw_pistol_glow(const anim::Joint& hand) {
 }
 
 void draw_tool(gfx::Pass pass, const anim::Joint& hand, float angle) {
-    if (s_tool.begin(0)) {
-        build_tool();
-        s_tool.end();
-    }
-    s_tool.draw(hand);
+    // Broca cônica em três coroas que giram ao contrário uma da outra.
+    prop_draw(pass, "drill", in_hand(hand), {{"bit0", {0.0f, 0.0f, angle}}, {"bit1", {0.0f, 0.0f, -angle}}, {"bit2", {0.0f, 0.0f, angle}}});
     if (pass == gfx::Pass::Shadow) return;
 
-    // Broca cônica em três coroas que giram ao contrário uma da outra.
     const InSocket local(hand);
-    const float z[] = {0.275f, 0.318f, 0.356f, 0.395f}, r[] = {0.036f, 0.028f, 0.019f, 0.006f};
-    for (int i = 0; i < 3; ++i)
-        barrel(z[i], z[i + 1] - 0.006f, r[i], r[i + 1] + 0.004f, 0.030f, {0.52f, 0.54f, 0.57f}, i == 1 ? -angle : angle, 6);
     const gfx::Emissive bright;
     box({0.0f, 0.096f, 0.084f}, 0.044f, 0.012f, 0.020f, {1.0f, 0.62f, 0.18f});
 }
@@ -334,7 +210,7 @@ void draw_status_light(const anim::Joint& lamp, bool fuel_ok, float pulse) {
     const InSocket local(lamp);
     const gfx::Emissive bright;
     const Vector3 color = Vector3Scale(fuel_ok ? Vector3{0.35f, 1.0f, 0.45f} : Vector3{1.0f, 0.16f, 0.10f}, pulse);
-    barrel(0.0f, 0.0065f, 0.0105f, 0.0085f, 0.0f, color, 0.0f, 12);
+    barrel(0.0f, 0.0065f, 0.0105f, 0.0085f, 0.0f, color, 12);
 }
 
 void draw_headlamp_glow(const anim::Joint& lamp, float intensity) {
