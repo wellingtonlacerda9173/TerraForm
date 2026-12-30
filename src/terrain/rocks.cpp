@@ -241,12 +241,14 @@ bool natural(Block ground) {
 
 Outcrops build_outcrops(const Region& region) { return OutcropMesh(region).build(); }
 
-std::vector<Stone> build_stones(const Region& region) {
+float stone_radius(const Stone& stone) { return (stone.model < kPebbleModels ? 0.28f : 2.1f)*stone.size; }
+
+std::vector<Stone> build_stones(const Region& region, int border) {
     const World& columns = region.columns();
     const Site site(region);
     std::vector<Stone> stones;
-    for (int z = kMargin; z < kMargin + kBlockTiles; ++z) {
-        for (int x = kMargin; x < kMargin + kBlockTiles; ++x) {
+    for (int z = kMargin - border; z < kMargin + kBlockTiles + border; ++z) {
+        for (int x = kMargin - border; x < kMargin + kBlockTiles + border; ++x) {
             const int wx = region.world_x(x), wz = region.world_z(z);
             auto roll = [&](uint32_t salt) { return hash01(wx, wz, 60 + salt); };
             auto place = [&](float dx, float dz, float size, int model, uint32_t salt) {

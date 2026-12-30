@@ -45,6 +45,7 @@ Gerado por `tools/assets/build_environment.py`. Arquivos processados (cor, escal
 | models/props/container_01.glb | gerado por codigo (procedural.py), usa materiais de textures/build | projeto TerraForm | - | CC0 1.0 |
 | models/props/debris_01.glb | gerado por codigo (procedural.py), usa materiais de textures/build | projeto TerraForm | - | CC0 1.0 |
 | models/props/debris_02.glb | gerado por codigo (procedural.py), usa materiais de textures/build | projeto TerraForm | - | CC0 1.0 |
+| models/plants/*.glb, textures/plants/leaves.png | gerado por codigo (tools/plantas) | projeto TerraForm | - | CC0 1.0 |
 
 ## Bibliotecas
 

@@ -9,7 +9,7 @@ namespace terrain {
 // Quanto a placa gasta em cada parte do solo, por quadro. A resposta é lida quadros depois, sem travar.
 class GpuClock {
 public:
-    enum Part { ShadowGround, ShadowRocks, Ground, Rocks, Water, kParts };
+    enum Part { ShadowGround, ShadowRocks, Ground, Rocks, Water, ShadowPlants, Plants, kParts };
 
     void begin(Part part);
     void end();

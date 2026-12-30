@@ -78,9 +78,7 @@ void draw_object(const ObjectTile& o, gfx::Pass pass, float occluder) {
     const Tint t = tint_of(o.object, tex, o.tz);
     if (!belongs(pass, t.a, occluder)) return;
     const float x = (float)o.tx, z = (float)o.tz, a = t.a*occluder;
-    if (o.object == Block::Leaves) {
-        render_plane_3d_tex(x, o.ground + 0.60f, z, 1.0f, tex.top, t.r, t.g, t.b, a);
-    } else if (o.object == Block::Water) {
+    if (o.object == Block::Water) {
         const float wave = 0.05f*std::sin(animation_cycle(2.0) + x*0.5f + z*0.3f);
         render_plane_3d_tex(x, o.ground - 0.18f + wave, z, 1.0f, tex.top, t.r, t.g, t.b, a);
     } else if (scrap_mesh_supported(o.object)) {

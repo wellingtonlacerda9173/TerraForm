@@ -123,7 +123,7 @@ View s_view;
 Options s_options;
 Sky s_sky;
 Matrix s_camera_view, s_camera_projection, s_light_view, s_light_projection[kCascades];
-Vector4 s_planes[6];
+std::array<Vector4, 6> s_planes{};
 
 GpuTimer s_shadow_timer, s_scene_timer, s_post_timer;
 DynamicScale s_dynamic;
@@ -453,6 +453,8 @@ bool visible(Vector3 center, float radius) {
         if (p.x*center.x + p.y*center.y + p.z*center.z + p.w < -radius) return false;
     return true;
 }
+
+const std::array<Vector4, 6>& view_planes() { return s_planes; }
 
 static void bind_shadow_shader() {
     glUseProgram(s_shadow.id);

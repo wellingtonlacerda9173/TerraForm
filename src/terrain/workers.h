@@ -1,6 +1,7 @@
 #pragma once
 
 #include "terrain/block.h"
+#include "terrain/plants.h"
 #include "terrain/rocks.h"
 
 #include <condition_variable>
@@ -18,6 +19,8 @@ struct Request {
     uint32_t version = 0;           // do bloco, quando a cópia foi tirada
     bool detail = false;            // também a malha de perto
     std::unique_ptr<Region> region;
+    bool wild = false;              // o planeta já tem vegetação
+    std::vector<KeepClear> keep_clear;
 };
 
 struct Result {
@@ -31,6 +34,7 @@ struct Result {
     std::vector<GroundVertex> water;    // daqui para baixo, só com detalhe
     Outcrops outcrops;
     std::vector<Stone> stones;
+    Plants plants;
 };
 
 std::unique_ptr<Result> build(const Request& request);

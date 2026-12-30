@@ -28,6 +28,7 @@
 #include "verify_ato2.h"
 #include "verify_rover.h"
 #include "weather.h"
+#include "verify_plants.h"
 #include "verify_props.h"
 #include "world.h"
 
@@ -48,8 +49,7 @@ extern UnlockProgress g_unlocks;
 
 namespace {
 
-// ============= Montagem =============
-
+// ============= Montagem ======
 // Fracao do dia: 0 = meia-noite, 0.25 = amanhecer, 0.5 = meio-dia, 0.75 = anoitecer.
 void set_time_of_day(float phase) { g_day_time = kDayLength * phase; }
 
@@ -146,8 +146,7 @@ Spot inside_district(int x, int z) {
     return {center_x + x, center_z + z};
 }
 
-// ============= Base =============
-
+// ============= Base ======
 void prepare_title() { g_state = GameState::Menu; }
 
 void prepare_base_day() {
@@ -174,8 +173,7 @@ void prepare_greenhouse() {
     stage(inside_district(greenhouse.spawn_x - 3, greenhouse.spawn_z), greenhouse.spawn_facing_deg, 14.0f, 4.5f);
 }
 
-// ============= Terreno =============
-
+// ============= Terreno ======
 void prepare_mountain_day() {
     stage(find_mountain_view(), 6.0f, 5.5f);
     set_time_of_day(0.5f);
@@ -257,8 +255,7 @@ void prepare_lake_shore() {
     set_time_of_day(0.45f);
 }
 
-// ============= Ceu =============
-
+// ============= Ceu ======
 // Rumo (Viewpoint::heading) de um azimute do ceu: 0 = +x, a volta para +z.
 float heading_of(float azimuth) { return 90.0f - azimuth * (180.0f / kPi); }
 
@@ -289,8 +286,7 @@ void prepare_sky_flight() {
     reset_player_physics_runtime(true);
 }
 
-// ============= Clima =============
-
+// ============= Clima ======
 // O tempo ate' o instante da foto corre sem o resto do jogo: a parede leva meio minuto para chegar.
 void weather_at(Weather kind, float seconds, float phase, float heading, float atmosphere) {
     look_at_sky(phase, heading, atmosphere);
@@ -309,8 +305,7 @@ void prepare_storm_inside() { weather_at(Weather::DustStorm, 40.0f, 0.42f, kStor
 void prepare_storm_night() { weather_at(Weather::DustStorm, 40.0f, 1.0f, kStormHeading, 40.0f); }
 void prepare_rain() { weather_at(Weather::Rain, 25.0f, 0.42f, 60.0f, 100.0f); }
 
-// ============= Percursos =============
-// O jogador e' levado em linha reta, a passo constante, para o quadro so' mudar pelo movimento.
+// ============= Percursos ======// O jogador e' levado em linha reta, a passo constante, para o quadro so' mudar pelo movimento.
 
 constexpr float kTravelStep = 0.25f;                // 15 m/s
 constexpr int kTravelFrames = 800;                  // 200 m
@@ -360,8 +355,7 @@ void prepare_terraformed() {
     set_time_of_day(0.5f);
 }
 
-// ============= Personagem e criaturas =============
-
+// ============= Personagem e criaturas ======
 void prepare_player_front() {
     stage(nearest_open_ground(south_of_base(44), 5), 0.0f, 4.0f, 3.0f);
     orbit_camera(180.0f);
@@ -421,8 +415,7 @@ void aim_and_shoot() {
     simulate_key(KEY_E, true);
 }
 
-// ============= Animacoes do personagem =============
-// O quadro e' congelado num instante escolhido pelo proprio movimento (fase do passo, altura do pulo),
+// ============= Animacoes do personagem ======// O quadro e' congelado num instante escolhido pelo proprio movimento (fase do passo, altura do pulo),
 // nunca por contagem de tempo: assim a foto mostra sempre a mesma pose.
 
 // De lado para a camera, em terreno aberto, com espaco para correr.
@@ -503,8 +496,7 @@ void prepare_swim() {
 }
 bool swimming() { return g_physics.in_water; }
 
-// ============= Telas =============
-
+// ============= Telas ======
 void prepare_dial_critical() {
     prepare_base_day();
     g_player_oxygen = 9.0f;
@@ -589,8 +581,7 @@ void prepare_death() {
     player_died(DeathCause::Oxygen);
 }
 
-// ============= Campanha: o Ato I em seis momentos =============
-
+// ============= Campanha: o Ato I em seis momentos ======
 using campaign::Site;
 
 // Jogador a `away` metros do lugar, do lado de `from`, olhando para ele com o corpo fora do meio.
@@ -673,8 +664,7 @@ void prepare_camp_death() {
     player_died(DeathCause::Creature, enemy_archetype(EnemyType::Crawler).name);
 }
 
-// ============= HUD da campanha (dados de exemplo das maquetes) =============
-
+// ============= HUD da campanha (dados de exemplo das maquetes) ======
 void prepare_hud_radio() {
     prepare_base_day();
     ui::campanha_radio({"Dra. Helena Prado", ui::kHelena,
@@ -809,6 +799,7 @@ const std::vector<VerifyScene>& verify_scenes() {
         add_creature_scenes(all);
         add_rover_scenes(all);
         add_prop_scenes(all);
+        add_plant_scenes(all);
         add_act_two_scenes(all);
         return all;
     }();
