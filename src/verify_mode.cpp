@@ -90,6 +90,7 @@ struct SceneResult {
     double worst_jump = 0;  // o maior salto isolado, em vezes a diferenca dos quadros vizinhos (1 = nenhum)
     gfx::Timings gfx{};     // parcelas do motor de desenho, em mediana por quadro
     terrain::Cost ground{};
+    struct Plants { double gpu = 0.0, cpu = 0.0, spread = 0.0; int triangles = 0; } plants;     // a mais por quadro, em ms
 };
 
 // De onde vem o mundo de cada cena: copia de um mundo recem-gerado, ou o save de --load.
@@ -230,6 +231,33 @@ void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& r
     result.measured_frames = steady.frames;
 }
 
+// Quanto a vegetacao custa: com e sem ela, intercalado, na mesma cena. Mediana das diferencas de cada par.
+void measure_plants(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
+    constexpr int kPairs = 5, kSettle = 6, kFrames = 24;
+    result.plants.triangles = terrain::stats().plant_triangles;
+    if (!result.plants.triangles) return;
+    const auto no_deadline = Clock::now() + std::chrono::minutes(5);
+    std::vector<double> gpu, cpu;
+    for (int pair = 0; pair < kPairs; ++pair) {
+        double side_gpu[2], side_cpu[2];
+        for (const int shown : {pair % 2, 1 - pair % 2}) {
+            terrain::show_plants(shown == 1);
+            time_frames(scene, options, kSettle, no_deadline);
+            gfx::take_timings();
+            side_cpu[shown] = time_frames(scene, options, kFrames, no_deadline).cpu.p50;
+            const gfx::Timings timings = gfx::take_timings();
+            side_gpu[shown] = timings.scene_gpu + timings.shadow_gpu;
+        }
+        gpu.push_back(side_gpu[1] - side_gpu[0]);
+        cpu.push_back(side_cpu[1] - side_cpu[0]);
+    }
+    terrain::show_plants(true);
+    const FrameStats all = summarize(gpu);
+    result.plants.gpu = all.p50;
+    result.plants.spread = all.max - all.min;
+    result.plants.cpu = summarize(cpu).p50;
+}
+
 SceneResult run_scene(const VerifyScene& scene, const WorldSource& source, const AppOptions& options) {
     SceneResult result;
     result.name = scene.name;
@@ -248,6 +276,7 @@ SceneResult run_scene(const VerifyScene& scene, const WorldSource& source, const
         warm_up_and_capture(scene, options, result);
         if (scene.film_frames) film(scene, options, result);
         measure(scene, options, result);
+        measure_plants(scene, options, result);
     } catch (const SceneError& error) {
         result.error = error.what();
     }
@@ -307,6 +336,9 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
             std::snprintf(gfx_ms, sizeof(gfx_ms),
                           ", \"solo\": {\"cpu\": %.2f, \"sombra_solo\": %.2f, \"sombra_pedras\": %.2f, \"solo\": %.2f, \"pedras\": %.2f, \"agua\": %.2f, \"memoria_mb\": %.0f}",
                           g.cpu, g.shadow_ground, g.shadow_rocks, g.ground, g.rocks, g.water, g.memory);
+            file << gfx_ms;
+            std::snprintf(gfx_ms, sizeof(gfx_ms), ", \"plantas\": {\"gpu_a_mais\": %.2f, \"cpu_a_mais\": %.2f, \"gpu_variacao\": %.2f, \"triangulos\": %d, \"sombra\": %.2f, \"passe\": %.2f, \"cpu\": %.2f}",
+                          result.plants.gpu, result.plants.cpu, result.plants.spread, result.plants.triangles, g.shadow_plants, g.plants, g.plants_cpu);
             file << gfx_ms;
         } else {
             file << ", \"ok\": false, \"erro\": " << json_string(result.error);

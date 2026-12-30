@@ -27,6 +27,7 @@
 #include "verify_places.h"
 #include "verify_rover.h"
 #include "weather.h"
+#include "verify_plants.h"
 #include "verify_props.h"
 #include "world.h"
 
@@ -808,6 +809,7 @@ const std::vector<VerifyScene>& verify_scenes() {
         add_creature_scenes(all);
         add_rover_scenes(all);
         add_prop_scenes(all);
+        add_plant_scenes(all);
         return all;
     }();
     return scenes;

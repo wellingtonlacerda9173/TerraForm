@@ -2,6 +2,7 @@
 
 #include "gfx/gl.h"
 #include "math_core.h"
+#include "terrain/plants.h"
 #include "user_paths.h"
 
 #include <algorithm>
@@ -20,7 +21,7 @@ const char* const kLayers[] = {
     "terrain/ice", "terrain/grass", "terrain/mud", "build/concrete", "build/panel_dark", "build/panel_white",
 };
 constexpr int kLayerCount = (int)std::size(kLayers);
-constexpr int kLayerSize = 1024, kNoiseSize = 512, kWaveSize = 256;
+constexpr int kLayerSize = 1024, kWaveSize = 256;
 
 // De extensões que a glad da raylib não declara; toda placa de OpenGL 3.3 em uso tem.
 constexpr unsigned kMaxAnisotropy = 0x84FE, kSrgbDxt1 = 0x8C4C, kDxt5 = 0x83F3;
@@ -32,55 +33,6 @@ uint32_t hash(uint32_t x, uint32_t y, uint32_t seed) {
 }
 float unit(uint32_t h) { return (float)(h & 0xFFFFFFu)/(float)0x1000000u; }
 
-// Ruído de valor em oitavas que emenda nas bordas. `cells`: células por lado na primeira oitava.
-std::vector<float> octaves(int cells, int count, uint32_t seed) {
-    std::vector<float> out((size_t)(kNoiseSize*kNoiseSize), 0.0f);
-    float gain = 1.0f;
-    for (int octave = 0; octave < count; ++octave, cells *= 2, gain *= 0.55f) {
-        for (int y = 0; y < kNoiseSize; ++y) {
-            const float v = (float)(y*cells)/(float)kNoiseSize;
-            const int y0 = (int)v;
-            const float fy = smoothstep01(0.0f, 1.0f, v - (float)y0);
-            for (int x = 0; x < kNoiseSize; ++x) {
-                const float u = (float)(x*cells)/(float)kNoiseSize;
-                const int x0 = (int)u;
-                const float fx = smoothstep01(0.0f, 1.0f, u - (float)x0);
-                auto at = [&](int dx, int dy) { return unit(hash((uint32_t)((x0 + dx)%cells), (uint32_t)((y0 + dy)%cells), seed + (uint32_t)octave)); };
-                const float low = at(0, 0)*(1.0f - fx) + at(1, 0)*fx, high = at(0, 1)*(1.0f - fx) + at(1, 1)*fx;
-                out[(size_t)(y*kNoiseSize + x)] += gain*(low*(1.0f - fy) + high*fy);
-            }
-        }
-    }
-    // Média 0,5 e desvio 0,2: os limiares dos shaders contam com isso.
-    double sum = 0.0, squares = 0.0;
-    for (const float v : out) { sum += v; squares += (double)v*v; }
-    const float mean = (float)(sum/(double)out.size()), deviation = (float)std::sqrt(squares/(double)out.size() - (double)mean*mean);
-    for (float& v : out) v = std::clamp(0.5f + 0.2f*(v - mean)/deviation, 0.0f, 1.0f);
-    return out;
-}
-
-// Distância até a divisa entre placas irregulares: rachadura de gelo e de crosta de lava.
-std::vector<float> plates(int cells, uint32_t seed) {
-    std::vector<float> out((size_t)(kNoiseSize*kNoiseSize));
-    for (int y = 0; y < kNoiseSize; ++y) {
-        for (int x = 0; x < kNoiseSize; ++x) {
-            const float u = (float)(x*cells)/(float)kNoiseSize, v = (float)(y*cells)/(float)kNoiseSize;
-            float first = 9.0f, second = 9.0f;
-            for (int dy = -1; dy <= 1; ++dy) {
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const int cx = (int)u + dx, cy = (int)v + dy;
-                    const uint32_t wx = (uint32_t)((cx + cells)%cells), wy = (uint32_t)((cy + cells)%cells);
-                    const float away = std::hypot((float)cx + unit(hash(wx, wy, seed)) - u, (float)cy + unit(hash(wx, wy, seed + 1)) - v);
-                    if (away < first) { second = first; first = away; }
-                    else if (away < second) second = away;
-                }
-            }
-            out[(size_t)(y*kNoiseSize + x)] = std::min(second - first, 1.0f);
-        }
-    }
-    return out;
-}
-
 unsigned make_texture(int size, const std::vector<uint8_t>& pixels) {
     unsigned id = 0;
     glGenTextures(1, &id);
@@ -91,13 +43,6 @@ unsigned make_texture(int size, const std::vector<uint8_t>& pixels) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glBindTexture(GL_TEXTURE_2D, 0);
     return id;
-}
-
-unsigned make_noise() {
-    const std::vector<float> channels[4] = {octaves(4, 6, 11), octaves(4, 6, 29), octaves(16, 5, 47), plates(9, 71)};
-    std::vector<uint8_t> pixels((size_t)(kNoiseSize*kNoiseSize)*4);
-    for (size_t i = 0; i < pixels.size(); ++i) pixels[i] = (uint8_t)std::lround(channels[i%4][i/4]*255.0f);
-    return make_texture(kNoiseSize, pixels);
 }
 
 // Soma de ondas com número inteiro de cristas por lado: emenda nas bordas.
@@ -209,7 +154,7 @@ bool Materials::load() {
     if (complete) {
         albedo = make_atlas(colors, true);
         relief = make_atlas(reliefs, false);
-        noise = make_noise();
+        noise = make_texture(kNoiseSize, noise_pixels());
         wave = make_waves();
     }
     for (auto* images : {&colors, &reliefs})
@@ -256,7 +201,7 @@ void Program::load(const char* vertex, const char* fragment) {
     const struct { const char* name; int unit; } samplers[] = {
         {"albedoMap", kAlbedoUnit}, {"reliefMap", kReliefUnit}, {"noiseMap", kNoiseUnit}, {"waveMap", kWaveUnit},
         {"surfaceMap", kSurfaceUnit}, {"soilMapA", kSoilAUnit}, {"soilMapB", kSoilBUnit}, {"floorMap", kFloorUnit},
-        {"stoneColor", kStoneColorUnit}, {"stoneNormal", kStoneNormalUnit},
+        {"stoneColor", kStoneColorUnit}, {"stoneNormal", kStoneNormalUnit}, {"plantMap", kPlantUnit},
     };
     for (const auto& sampler : samplers) glUniform1i(glGetUniformLocation(shader.id, sampler.name), sampler.unit);
     glUseProgram(0);
@@ -266,6 +211,11 @@ void Program::load(const char* vertex, const char* fragment) {
     copy = glGetUniformLocation(shader.id, "uCopy");
     thaw = glGetUniformLocation(shader.id, "uThaw");
     water_fade = glGetUniformLocation(shader.id, "uWaterFade");
+    growth = glGetUniformLocation(shader.id, "uGrowth");
+    patches = glGetUniformLocation(shader.id, "uPatches");
+    lod = glGetUniformLocation(shader.id, "uLod");
+    wind = glGetUniformLocation(shader.id, "uWind");
+    walker = glGetUniformLocation(shader.id, "uWalker");
 }
 
 void Program::unload() {

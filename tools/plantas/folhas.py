@@ -199,7 +199,7 @@ def _ninfeia():
 
 def _colheita():
     """O arbusto que se colhe: folha larga e cachos de frutos cor de creme, que nenhuma outra planta tem."""
-    t, sorte = _ramo("colheita", 41, (86, 108, 62), 12, 0.215, 0.066, 5, ponta=1.15, abre=52)
+    t, sorte = _ramo("colheita", 41, (84, 108, 60), 17, 0.155, 0.048, 7, ponta=1.15, abre=52)
     for cx, cy in ((0.33, 0.44), (0.69, 0.56), (0.50, 0.80), (0.60, 0.27)):
         for _ in range(8):
             x, y, r = cx + sorte.normal(0, 0.034), cy + sorte.normal(0, 0.034), sorte.uniform(0.019, 0.027)
@@ -221,21 +221,21 @@ def _espiga():
 
 def desenhar():
     telas = {
-        "ramo_a": _ramo("ramo_a", 11, (84, 104, 56), 15, 0.185, 0.050, 6)[0],
-        "ramo_b": _ramo("ramo_b", 12, (94, 110, 58), 14, 0.175, 0.056, 5, ponta=0.9, abre=54)[0],
-        "ramo_fino": _ramo("ramo_fino", 13, (104, 116, 78), 19, 0.20, 0.022, 7, ponta=0.85, abre=36)[0],
-        "ramo_miudo": _ramo("ramo_miudo", 14, (98, 106, 66), 24, 0.115, 0.036, 7, (106, 72, 52), 1.1)[0],
+        "ramo_a": _ramo("ramo_a", 11, (82, 104, 55), 30, 0.112, 0.030, 9)[0],
+        "ramo_b": _ramo("ramo_b", 12, (92, 110, 58), 27, 0.106, 0.034, 8, ponta=0.9, abre=54)[0],
+        "ramo_fino": _ramo("ramo_fino", 13, (98, 114, 74), 33, 0.132, 0.0145, 9, ponta=0.85, abre=36)[0],
+        "ramo_miudo": _ramo("ramo_miudo", 14, (92, 106, 62), 40, 0.078, 0.024, 10, (106, 72, 52), 1.1)[0],
         "colheita": _colheita(),
         "ninfeia": _ninfeia(),
-        "musgo": _superficie("musgo", 21, [(44, 50, 24), (70, 78, 34), (96, 102, 44), (128, 126, 62)], 5),
-        "liquen": _superficie("liquen", 22, [(92, 84, 66), (128, 122, 92), (150, 142, 104), (168, 122, 62)], 4, contraste=1.3),
+        "musgo": _superficie("musgo", 21, [(74, 84, 40), (90, 102, 48), (104, 116, 54), (124, 130, 66)], 5),
+        "liquen": _superficie("liquen", 22, [(104, 96, 74), (126, 120, 90), (140, 134, 98), (150, 126, 82)], 4, contraste=1.3),
         "fronde_a": _fronde("fronde_a", 31, (80, 106, 52), 30, 0.22),
         "fronde_b": _fronde("fronde_b", 32, (98, 112, 58), 26, 0.34),
         "casca": _superficie("casca", 23, [(48, 38, 31), (84, 68, 54), (112, 94, 76), (140, 124, 104)], 9, 0.28, 1.25),
         "lamina": _lamina("lamina", 24, (92, 88, 48), (90, 108, 52), (138, 134, 74), 9),
         "espiga": _espiga(),
         "junco": _lamina("junco", 25, (104, 104, 62), (84, 106, 60), (126, 122, 70), 14),
-        "palha": _lamina("palha", 26, (104, 94, 56), (128, 118, 74), (146, 132, 88), 7),
+        "palha": _lamina("palha", 26, (98, 96, 54), (118, 116, 68), (138, 130, 84), 7),
         "topo": _superficie("topo", 27, [(96, 74, 50), (134, 106, 74), (156, 128, 92), (120, 94, 66)], 3, contraste=0.8),
     }
     atlas = np.zeros((LADO, LADO, 4), np.uint8)

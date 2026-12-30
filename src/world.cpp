@@ -202,6 +202,8 @@ void try_spawn_tree(World& world, int x, int y) {
             Block cur = world.get(tx, ty);
             if (is_module(cur) || is_base_structure(cur)) continue;
             if (object_block_at(world, tx, ty) != Block::Air) continue;
+            const Block soil = world.get_ground(tx, ty);
+            if (soil == Block::Water || soil == Block::Lava) continue;
 
             world.set(tx, ty, Block::Leaves);
         }

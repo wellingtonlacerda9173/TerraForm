@@ -70,12 +70,12 @@ def _tufo(semente, laminas, altura, abre, raio, casas, espigas=0):
 
 @especie("grass_01", (260, 80, 16))
 def capim_fino():
-    return _tufo(1, 34, 0.34, 0.95, 0.15, ("lamina", "lamina", "lamina", "palha"))
+    return _tufo(1, 34, 0.34, 0.95, 0.15, ("lamina",)*6 + ("palha",))
 
 
 @especie("grass_02", (260, 80, 16))
 def capim_espigado():
-    return _tufo(2, 30, 0.46, 0.75, 0.13, ("lamina", "lamina", "lamina", "palha"), 4)
+    return _tufo(2, 30, 0.46, 0.75, 0.13, ("lamina",)*5 + ("palha",), 4)
 
 
 @especie("grass_03", (260, 80, 16))
@@ -97,7 +97,7 @@ def _almofadas(semente, quantas, espalha, raio, altura, casa):
         for faces, aneis in ((11, (0.42, 0.78, 1.0)), (7, (0.62, 1.0)), (5, (1.0,))):
             ang = np.linspace(0, 2 * np.pi, faces, endpoint=False)
             borda = r * (1 + 0.16 * np.sin(2 * ang + ondas[0]) + 0.10 * np.sin(3 * ang + ondas[1]) + 0.07 * np.sin(5 * ang + ondas[2]))
-            P, N = [c + [0, h, 0]], [[0, 1, 0]]
+            P, N = [c + [0, h * (0.45 if faces == 5 else 1), 0]], [[0, 1, 0]]     # sem anel do meio, a calota viraria pirâmide
             for k in aneis:
                 y = h * math.sqrt(max(0.0, 1 - k * k)) - 0.03 * (k == 1.0)
                 for g, b in zip(ang, borda):
@@ -110,18 +110,18 @@ def _almofadas(semente, quantas, espalha, raio, altura, casa):
                     F += [(u, v, u + faces), (v, v + faces, u + faces)]
             P = np.array(P)
             malhas.append((P, np.array(N, float), uv(casa, 0.5 + P[:, 0] * 0.95, 0.5 + P[:, 2] * 0.95), np.array(F)))
-        p.soma(malhas, c, (1.0, 1.25 if i < 3 else 0), tom=s.random(), ao=lambda P: 0.45 + 0.55 * (P[:, 1] / altura).clip(0, 1) ** 0.6, folha=0.55)
+        p.soma(malhas, c, (1.0, 1.25 if i < 3 else 0), tom=s.random(), ao=lambda P: 0.78 + 0.22 * (P[:, 1] / altura).clip(0, 1), folha=0.55)
     return p
 
 
-@especie("moss_01", (400, 160, 16))
+@especie("moss_01", (460, 180, 16))
 def musgo():
-    return _almofadas(4, 7, 0.27, 0.17, 0.075, "musgo")
+    return _almofadas(4, 8, 0.30, 0.15, 0.040, "musgo")
 
 
-@especie("moss_02", (300, 110, 16))
+@especie("moss_02", (400, 150, 16))
 def liquen():
-    return _almofadas(5, 5, 0.22, 0.15, 0.028, "liquen")
+    return _almofadas(5, 7, 0.24, 0.11, 0.014, "liquen")
 
 
 @especie("fern_01", (260, 90, 20))
@@ -251,23 +251,23 @@ def _arvore(semente, altura, casas, copas, cartas, tamanho, raio_tronco, curva, 
             p.soma([tubo([pe, meio, centro], [grosso, grosso * 0.7, grosso * 0.3], 4, "casca"),
                     tubo([pe, centro], [grosso, grosso * 0.4], 3, "casca", 0.5), None], pe, (1.0, 0), balanco=verga, tom=0.4, ao=0.6, folha=0)
         n = round(cartas * r * r)
-        _copa(p, centro, (r, r * 0.78, r), n, tamanho, casas, 3, 3, 0.55, (1.55, 1.65), (0.45, 0.85))
+        _copa(p, centro, (r, r * 0.78, r), n, tamanho, casas, 3, 2, 0.55, (1.55, 1.75), (0.45, 0.85))
     return p
 
 
-@especie("tree_01", (900, 330, 110))
+@especie("tree_01", (960, 360, 130))
 def arvore_jovem():
     return _arvore(11, 3.6, ("ramo_a", "ramo_a", "ramo_b"), [(0.92, 0.0, 0.62), (0.74, 0.62, 0.66), (0.66, 0.74, 0.62), (0.78, 0.55, 0.60),
                                                           (0.56, 0.70, 0.52), (0.60, 0.62, 0.50)], 66, 0.62, 0.075, 0.16)
 
 
-@especie("tree_02", (900, 330, 110))
+@especie("tree_02", (960, 360, 130))
 def arvore_esguia():
     return _arvore(12, 4.6, ("ramo_fino", "ramo_fino", "ramo_a"), [(0.95, 0.0, 0.46), (0.84, 0.30, 0.52), (0.74, 0.42, 0.56), (0.64, 0.50, 0.56),
                                                                 (0.54, 0.52, 0.54), (0.45, 0.46, 0.46), (0.70, 0.30, 0.5)], 78, 0.62, 0.070, 0.10, 0.22)
 
 
-@especie("tree_03", (900, 330, 110))
+@especie("tree_03", (960, 360, 130))
 def arvore_nova():
     return _arvore(13, 2.5, ("ramo_b",), [(0.90, 0.0, 0.48), (0.72, 0.36, 0.50), (0.66, 0.44, 0.48), (0.58, 0.40, 0.42)], 84, 0.50, 0.045, 0.12)
 
@@ -297,11 +297,11 @@ def _margem(semente, laminas, altura, espigas):
         eixo = _arco((math.cos(a) * r, -0.06, math.sin(a) * r), a, altura * s.uniform(1.0, 1.18), 0.02, 0.16, 5)
         def verga(P):
             return (P[:, 1] / altura).clip(0, 1.2) ** 1.6 * 0.7
-        p.soma([tubo(eixo[[0, 2, 4]], [0.006, 0.005, 0.003], 3, "junco"), fita(eixo[[0, 2, 4]], polar(a + 1.57, 1.57), [0.011, 0.010, 0.008], "junco", ponta=False)[:4], None], (0, 0, 0), (1, 0), balanco=verga, tom=0.5)
+        p.soma([tubo(eixo[[0, 2, 4]], [0.006, 0.005, 0.003], 3, "junco"), fita(eixo[[0, 2, 4]], polar(a + 1.57, 1.57), [0.011, 0.010, 0.008], "junco", ponta=False)[:4], None], (0, 0, 0), (0, 0), balanco=verga, tom=0.5)
         alto = unit(eixo[-1] - eixo[-2])
         topo = eixo[-1] - alto * 0.05
         cabeca = [topo - alto * 0.17, topo - alto * 0.15, topo - alto * 0.02, topo]
-        p.soma([tubo(cabeca, [0.004, 0.0145, 0.0145, 0.003], 6, "espiga"), tubo([cabeca[0], cabeca[3]], [0.013, 0.012], 3, "espiga"), None], topo, (1.5, 0),
+        p.soma([tubo(cabeca, [0.004, 0.0145, 0.0145, 0.003], 6, "espiga"), tubo([cabeca[0], cabeca[3]], [0.013, 0.012], 3, "espiga"), None], topo, (0, 0),
                balanco=verga, tom=0.5, folha=0.1)
     return p
 

@@ -98,6 +98,21 @@ vec3 shade(Surface s, vec3 world_pos);   // sol + sombra + ambiente + luzes pont
   `assets/textures/terrain/`.
 - Se um shader não compilar: registrar no log e cair num caminho simples, nunca tela preta.
 
+### Vegetação
+
+- **Quanto** brotou: `src/vegetation.*`. Um número de 0 a 1 para o planeta, tirado da fase, da temperatura e da
+  atmosfera (0 antes da fase Habitável), mais até quatro manchas em volta de pontos (`vegetation::spread_from`, para
+  os faróis da missão 12). Nada disso vai para o save.
+- **Onde** nasce: `src/terrain/plants.*`, função pura das colunas e da semente, nas threads dos blocos. Cada planta
+  guarda em que ponto do crescimento brota: musgo, capim, samambaia e junco, arbusto, árvore.
+- **Desenho**: `src/terrain/plant_draw.*`, um lote por espécie e nível. Crescimento, vento e passagem entre níveis
+  são contas de `assets/shaders/plant.glsl`. A luz é por vértice (`plant.vs`), exceção ao `shade()`: são muitas
+  folhas de poucos pixels. As plantas saem antes do solo, para o material dele não ser calculado onde elas tapam.
+- O solo esverdeia em `terrain.fs` com o mesmo ruído de umidade (`ground_moisture`): é o que se vê ao longe.
+- `Block::Leaves` é o arbusto colhível, `Block::Wood` é árvore enquanto tiver folhas em volta e tora sem elas. Os
+  dois aparecem sempre, seja qual for o crescimento: são recurso do jogador.
+- Modelos e atlas: `tools/plantas/`.
+
 ## 7. Personagens
 
 GLB com esqueleto gerado por `tools/characters/`. Convenção por vértice em

@@ -160,7 +160,7 @@ static bool ray_aabb_hit(Vec3 ray_o, Vec3 ray_d, float ray_max, const Vec3& bmin
 }
 
 // O que esta' EM CIMA do solo da coluna: objeto e pilha numa caixa so' (mirar em qualquer altura de
-// uma torre seleciona a torre), ou a copa de folhas.
+// uma torre seleciona a torre), ou o arbusto.
 static bool ray_hits_object(const World& world, Vec3 ray_o, Vec3 ray_d, float ray_max, int tx, int tz) {
     const Block object = object_block_at(world, tx, tz);
     const float stack = (float)world.stack_height_at(tx, tz);
@@ -169,8 +169,11 @@ static bool ray_hits_object(const World& world, Vec3 ray_o, Vec3 ray_d, float ra
     const float base_y = terrain_grid_y(world, 2 * tx, 2 * tz);
     float bottom = base_y - 0.05f, top = base_y + get_block_height(object) + stack + 0.05f;
     if (stack <= 0.0f && object == Block::Leaves) {
-        bottom = base_y + 0.45f;
-        top = base_y + 0.82f;
+        // O arbusto inteiro, do chao 'a copa; sobre a agua (saves antigos), a folha que boia.
+        float level = 0.0f;
+        const bool afloat = terrain_water_level(world, (float)tx, (float)tz, level) && level > base_y;
+        bottom = afloat ? level - 0.10f : base_y + 0.05f;
+        top = afloat ? level + 0.15f : base_y + 0.85f;
     }
     float hit_t = 0.0f;
     return ray_aabb_hit(ray_o, ray_d, ray_max, {tile_min(tx), bottom, tile_min(tz)}, {tile_max(tx), top, tile_max(tz)}, hit_t);

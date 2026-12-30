@@ -1,6 +1,7 @@
 #version 330
 #include "lighting.glsl"
 #include "terrain_water.glsl"
+#include "growth.glsl"
 // Solo. O que ele é (areia, neve, gelo...) e para onde aponta vêm de mapas do mundo inteiro, iguais em
 // qualquer nível de malha: trocar de nível não muda cor nem luz.
 
@@ -151,6 +152,23 @@ void main()
     drift = smoothstep(0.38, 0.62, drift + 0.9*(broad.r - 0.5) + 0.7*(grain.r - 0.5))*step(0.02, drift);
     a.r = min(mix(a.r, drift, 0.85), max(1.0 - a.g - a.b - a.a - dot(b, vec4(1.0)), 0.0));
     float bare = max(1.0 - dot(a, vec4(1.0)) - dot(b, vec4(1.0)), 0.0);
+    // Vegetação: o tapete de perto são plantas de verdade; este verde é o chão entre elas e tudo o que está longe.
+    // As contas são as de plants.cpp, com o mesmo ruído.
+    float green = 0.0;
+    if (uGrowth + uPatches[0].z + uPatches[1].z + uPatches[2].z + uPatches[3].z > 0.0)
+    {
+        float moist = 0.6*broad.g + 0.4*grain.g + 0.42*b.b;
+        float rich = bare + b.b + b.g + 0.25*a.r + 0.2*a.g + 0.12*b.r;
+        float high = 1.0 - 0.94*smoothstep(14.0, 75.0, world.y - 92.0);
+        float ripe = smoothstep(0.0, 0.42, growth_at(p) - 0.62*(1.0 - moist) + 0.12*(crumbs.r - 0.5));
+        green = rich*high*smoothstep(0.78, 0.92, n.y)*ripe*mix(0.30, 1.0, smoothstep(0.30, 0.62, moist))*(1.0 - smoothstep(0.1, 0.6, surface.a));
+        green = min(green, 1.0);
+        green = clamp(green + 4.0*green*(1.0 - green)*(0.75*(crumbs.r - 0.5) + 0.55*(grain.b - 0.5)), 0.0, 1.0)*(1.0 - b.g);     // borda em tufos
+        a *= 1.0 - green;
+        b.rba *= 1.0 - green;
+        bare *= 1.0 - green;
+        b.g += green;
+    }
     float cliff = smoothstep(0.845, 0.735, n.y + 0.10*(grain.b - 0.5));     // rocha à mostra acima de uns 38 graus
     // Terraformação: o regolito vira terra e barro em manchas que crescem com o degelo.
     float alive = bare*smoothstep(0.0, 0.3, uThaw*1.25 - 0.75*broad.g - 0.25*grain.r);
@@ -173,6 +191,7 @@ void main()
     if (wall < 0.99)
     {
         m = material(first);
+        float covered = first == GRASS ? 1.0 : 0.0;
         float share = max(w2 - w3, 0.0)/max(w1 + w2 - 2.0*w3, 1e-4);
         if (share > 0.17)       // abaixo disso a mistura pela altura só passa de zero em pedra isolada
         {
@@ -182,8 +201,12 @@ void main()
             m.tilt = mix(m.tilt, other.tilt, k);
             m.roughness = mix(m.roughness, other.roughness, k);
             m.height = mix(m.height, other.height, k);
+            covered = mix(covered, second == GRASS ? 1.0 : 0.0, k);
         }
+        // O verde ralo, que não chega a ser relva, tinge a terra: sem isso a mancha acabaria num risco.
+        m.albedo = mix(m.albedo, vec3(0.115, 0.130, 0.055), 0.75*max(green - covered, 0.0));
     }
+    m.roughness = mix(m.roughness, 1.0, green);     // folhagem não reflete o sol como areia molhada
     vec3 bent = normalize(vec3(n.x + m.tilt.x*n.y, n.y, n.z + m.tilt.y*n.y));
 
     // ---- Encosta: rocha em camadas, projetada de lado ----
