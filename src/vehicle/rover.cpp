@@ -288,33 +288,16 @@ bool ensure_body(const World& world) {
     return true;
 }
 
-// Os objetos da campanha nao estao na grade de blocos: para o rover, sao pilares. As medidas sao as que o
-// jogador ja' encontra a pe' (campaign_props.cpp).
+// Os objetos da campanha nao estao na grade de blocos: para o rover, sao pilares.
 void place_campaign_obstacles(const World& world) {
-    using campaign::Site;
-    struct Solid { Site site; float radius, right = 0.0f, front = 0.0f; };
-    static constexpr Solid kSolids[] = {
-        {Site::Lander, 1.95f}, {Site::Cargo, 1.15f}, {Site::Panel, 0.55f}, {Site::Supplies, 0.75f}, {Site::Weapon, 0.75f},
-        {Site::Aurora, 2.3f, -3.6f, -4.6f}, {Site::Aurora, 2.3f, -1.2f, -4.6f}, {Site::Aurora, 2.3f, 1.2f, -4.6f}, {Site::Aurora, 2.3f, 3.6f, -4.6f},
-        {Site::Aurora, 0.75f}, {Site::AuroraCrate, 0.75f}, {Site::Post1, 0.45f}, {Site::Post2, 0.45f}, {Site::Post3, 0.45f}};
-    const bool crashed = campaign::has(campaign::kCrashSite), supplied = crashed || campaign::crate_ready();
-    const bool any = campaign::site(Site::Panel).valid();
-    uint32_t key = any ? 1u + crashed + 2u*supplied : 0u;
-    for (int i = 0; any && i < campaign::kSiteCount; ++i)
-        key = key*31u + (uint32_t)campaign::site((Site)i).x*7u + (uint32_t)campaign::site((Site)i).z;
+    const std::vector<campaign::Obstacle> solids = campaign::obstacles();
+    uint32_t key = (uint32_t)solids.size();
+    for (const campaign::Obstacle& o : solids) key = key*31u + (uint32_t)std::lround(o.x*8.0f)*7u + (uint32_t)std::lround(o.z*8.0f);
     if (s_rover.obstacles == key && s_rover.obstacles_world == physics::generation()) return;
     s_rover.obstacles = key;
     s_rover.obstacles_world = physics::generation();
     std::vector<physics::Pillar> pillars;
-    for (const Solid& solid : kSolids) {
-        const campaign::SitePos at = campaign::site(solid.site);
-        if (!any || !at.valid()) continue;
-        if ((solid.site == Site::Lander || solid.site == Site::Weapon) && !crashed) continue;
-        if (solid.site == Site::Supplies && !supplied) continue;
-        const float yaw = std::atan2((float)(g_base_x - at.x), (float)(g_base_y - at.z)), s = std::sin(yaw), c = std::cos(yaw);
-        const float x = (float)at.x + solid.right*c + solid.front*s, z = (float)at.z - solid.right*s + solid.front*c;
-        pillars.push_back({{x, terrain_surface_y(world, x, z), z}, solid.radius, 2.6f});
-    }
+    for (const campaign::Obstacle& o : solids) pillars.push_back({{o.x, terrain_surface_y(world, o.x, o.z), o.z}, o.radius, 2.6f});
     physics::set_pillars(pillars);
     s_rover.pillars = std::move(pillars);
 }

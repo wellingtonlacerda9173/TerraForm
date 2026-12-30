@@ -22,6 +22,7 @@
 #include "ui/ui_canvas.h"
 #include "gfx/gfx.h"
 #include "camera.h"
+#include "campaign/helena.h"
 #include "creatures.h"
 #include "version.h"
 
@@ -174,6 +175,7 @@ void load_game_systems(bool with_audio) {
     player_visual_load();
     creatures_load();
     props_load();
+    campaign::helena_load();
     init_font();
     if (with_audio) init_game_audio();
     draw_loading_screen(0.65f);
@@ -195,6 +197,7 @@ void unload_game_systems() {
     g_world = nullptr;
 
     props_unload();
+    campaign::helena_unload();
     creatures_unload();       // antes: player_visual_unload() fecha tambem os shaders dos modelos
     terrain::shutdown();
     rover::unload();

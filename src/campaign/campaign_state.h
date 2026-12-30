@@ -3,6 +3,7 @@
 // Interno a campanha: o estado partilhado entre campaign*.cpp.
 
 #include "campaign/campaign.h"
+#include "gfx/gfx.h"
 
 namespace campaign {
 
@@ -29,6 +30,10 @@ struct Run {
     float healing = 0.0f;         // fracao de vida a devolver no intervalo
     bool in_vehicle = false;
     bool release_e = false;       // acabou de interagir: o E ainda apertado nao vira tiro nem picareta
+    float scan_left = 0.0f;       // segundos que o marcador do scanner ainda fica
+    int wrong_order = 0;          // obeliscos errados nesta visita
+    float altar = 0.0f;           // garras do altar: 0 fechadas, 1 abertas
+    float air_cap = 0.0f, co2_cap = 0.0f;   // ver campaign_world.cpp
     std::optional<Prompt> prompt;
 };
 extern Run g_run;
@@ -54,6 +59,18 @@ void apply(Effect effect, Site where);
 void keep_out_of_props();              // o corpo do jogador nao atravessa os objetos da campanha
 void say(const std::vector<Line>& lines);
 void ask_checkpoint();
+
+// ---- O que as missoes mudam no mundo (campaign_world.cpp) ----
+constexpr float kBurstSeconds = 75.0f;
+void update_world_events(float dt);    // todo quadro, inclusive em jogo livre
+void prepare_ground();                 // aplaina o posto e as ruinas, uma vez por mundo
+void detonate();
+void start_boss_calm();                // os obeliscos acesos dispersam a tempestade
+void draw_world_events(gfx::Pass pass);
+void world_event_lights(std::vector<Light2D>& out);
+int obelisk_symbol(int obelisk);       // 0..2, por mundo
+int mural_symbol(int place);           // a ordem que a parede mostra
+Site next_obelisk();                   // o proximo da ordem; None = todos acesos
 
 // ---- HUD (campaign_hud.cpp) ----
 void refresh_map();

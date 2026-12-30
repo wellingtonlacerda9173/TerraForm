@@ -2,6 +2,7 @@
 
 #include "campaign/campaign_state.h"
 
+#include "audio.h"
 #include "campaign/colony.h"
 #include "camera.h"
 #include "creatures.h"
@@ -33,6 +34,16 @@ constexpr float kChoiceSeconds = 0.8f, kSkipSeconds = 1.2f;
 float distance_to(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
 Site offset(Site first, int i) { return (Site)((int)first + i); }
 
+// Obelisco errado: a sequencia recomeca, e so' ela.
+void lose_sequence(const Step& step) {
+    for (int i = 0; i < step.count; ++i) g_progress.used &= ~(1u << (int)offset(step.site, i));
+    g_progress.count = 0;
+    play_creature_stomp_sound(0.7f);
+    ui::avisar("Símbolo fora de ordem. Os obeliscos se apagaram.", ui::TipoAviso::Aviso);
+    if (++g_run.wrong_order % 2 == 0)
+        say({{Voice::Lia, "A parede atrás do altar conta: um ponto, dois pontos, três pontos. Siga os símbolos dela."}});
+}
+
 bool is_fight(StepKind kind) {
     return kind == StepKind::Kill || kind == StepKind::Defend || kind == StepKind::Protect || kind == StepKind::Boss;
 }
@@ -58,7 +69,16 @@ bool all_used(const Step& step) {
 // Segurou ate' o fim em `where`. Devolve true se isso termina a etapa atual.
 bool touched(int index, Site where) {
     const Step& step = mission_at(g_progress.mission).steps[(size_t)index];
+    if (step.ordered && where != next_obelisk()) {
+        lose_sequence(step);
+        refresh_map();
+        return false;
+    }
     g_progress.used |= 1u << (int)where;
+    if (step.ordered) {
+        play_steam_hiss_sound();
+        if (all_used(step)) start_boss_calm();
+    }
     apply(step.effect, where);
     const bool current = index == g_progress.step;
     if (all_used(step)) say(step.after);
@@ -312,6 +332,7 @@ bool crate_needed() {
 // ============================================================================ etapas
 
 bool already_done(const Step& step) {
+    if (step.chosen >= 0 && choice_of(g_progress.mission) != step.chosen) return true;
     switch (step.kind) {
         case StepKind::Build: return built(step.block);
         case StepKind::Interact:
@@ -340,6 +361,8 @@ void step_entered(const Step& step) {
     g_run.spawned = false;
     g_run.misses = 0;
     g_run.object_life = 1.0f;
+    g_run.wrong_order = 0;
+    g_run.scan_left = 0.0f;
     g_run.prompt.reset();
     g_run.pause = step.kind == StepKind::Defend ? 5.0f : step.kind == StepKind::Kill && step.site == Site::None ? 0.8f : 0.0f;
     if (step.kind == StepKind::Collect) {
@@ -353,6 +376,10 @@ void step_entered(const Step& step) {
     if (step.kind == StepKind::Build) {
         bool shown = false;
         show_tip("B", "Abrir construção", shown);
+    }
+    if (step.by_scanner) {
+        bool shown = false;
+        show_tip("T", "Usar o scanner: ele aponta o sinal por alguns segundos", shown);
     }
     if (step.kind == StepKind::Interact && g_progress.mission == 0 && g_progress.step == 1) {
         bool shown = false;

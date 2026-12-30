@@ -20,7 +20,8 @@ struct SitePos {
 };
 using Sites = std::array<SitePos, kSiteCount>;
 
-Sites compute_sites(const World& world, int base_x, int base_z);
+// `known`: lugares ja' gravados de um mundo antigo. Os que andam juntos (obeliscos com as ruinas) seguem os dele.
+Sites compute_sites(const World& world, int base_x, int base_z, const Sites* known = nullptr);
 
 // ---- Caminho a pe' ----
 
