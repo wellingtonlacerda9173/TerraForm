@@ -2,6 +2,8 @@
 
 #include "raylib_platform.h"
 
+#include <array>
+
 // ============= Input (raw keyboard polling) =============
 // Extracted verbatim from main.cpp (original lines ~1787-1796) - see input.h for the full
 // extraction-stage description of why key_pressed() loses "static" and why the g_prev_*
@@ -11,6 +13,9 @@ static bool g_simulated = false;
 static std::vector<int> g_sim_keys;      // teclas apertadas agora
 static std::vector<int> g_sim_buttons;   // botoes do mouse apertados agora
 static Vec2 g_sim_mouse = {0.0f, 0.0f};
+static Vec2 g_seen_mouse = {0.0f, 0.0f}; // onde o mouse simulado estava na ultima desk_used()
+static float g_mouse_travel = 0.0f;      // pixels andados ha' pouco: vai esquecendo com o tempo
+static size_t g_desk_held = 0;           // teclas e botoes do mouse apertados na ultima desk_used()
 
 static bool is_held(const std::vector<int>& held, int code) {
     return std::find(held.begin(), held.end(), code) != held.end();
@@ -33,6 +38,7 @@ bool key_pressed(int vk, bool& prev) {
 }
 
 static bool g_captured = false;
+static bool g_cursor_shown = true;
 
 void input_capture_mouse(bool captured) {
     if (captured == g_captured) return;
@@ -40,9 +46,18 @@ void input_capture_mouse(bool captured) {
     if (g_simulated) return;
     if (captured) DisableCursor();
     else EnableCursor();
+    if (!captured && !g_cursor_shown) HideCursor();
 }
 
 bool input_mouse_captured() { return g_captured; }
+
+void input_show_cursor(bool shown) {
+    if (shown == g_cursor_shown) return;
+    g_cursor_shown = shown;
+    if (g_simulated || g_captured) return;
+    if (shown) ShowCursor();
+    else HideCursor();
+}
 
 Vec2 mouse_delta() {
     if (g_simulated) return {0.0f, 0.0f};
@@ -61,11 +76,79 @@ bool mouse_button_down(int button) {
     return g_simulated ? is_held(g_sim_buttons, button) : IsMouseButtonDown(button);
 }
 
+static size_t desk_held() {
+    if (g_simulated) return g_sim_keys.size() + g_sim_buttons.size();
+    size_t held = 0;
+    for (int button = MOUSE_BUTTON_LEFT; button <= MOUSE_BUTTON_MIDDLE; ++button) held += IsMouseButtonDown(button);
+    for (int key = KEY_SPACE; key <= KEY_KB_MENU; ++key) held += IsKeyDown(key);
+    return held;
+}
+
+static Vec2 desk_travel() {
+    if (!g_simulated) return mouse_delta();
+    const Vec2 moved{g_sim_mouse.x - g_seen_mouse.x, g_sim_mouse.y - g_seen_mouse.y};
+    g_seen_mouse = g_sim_mouse;
+    return moved;
+}
+
+bool desk_used(float dt) {
+    constexpr float kPixels = 12.0f, kSeconds = 0.2f;
+    g_mouse_travel = std::max(0.0f, g_mouse_travel - dt*kPixels/kSeconds) + vec2_length(desk_travel());
+    const size_t held = desk_held();
+    // So' o aperto conta: um livro esquecido em cima do teclado nao rouba as dicas de quem joga com controle.
+    const bool used = held > g_desk_held || g_mouse_travel > kPixels || (!g_simulated && GetMouseWheelMove() != 0.0f);
+    g_desk_held = held;
+    if (used) g_mouse_travel = 0.0f;
+    return used;
+}
+
+// ============= Controle =============
+struct Pad {
+    bool connected = false;
+    unsigned buttons = 0;               // um bit por GAMEPAD_BUTTON_*
+    std::array<float, 6> axes{};
+    std::string name;
+};
+static std::array<Pad, kPadCount> g_pads;
+
+// Da GLFW que vem dentro da raylib. IsGamepadAvailable() aceita volante, manche e ate' teclado que se diz joystick;
+// sem traducao para o desenho de um controle, a raylib devolve tudo zerado, e zero num gatilho e' meio curso.
+extern "C" int glfwJoystickIsGamepad(int pad);
+
+void input_poll_pads() {
+    if (g_simulated) return;
+    for (int i = 0; i < kPadCount; ++i) {
+        Pad now;
+        now.connected = IsGamepadAvailable(i) && glfwJoystickIsGamepad(i);
+        if (now.connected) now.name = GetGamepadName(i);
+        // Em segundo plano o controle continua ligado, mas quem esta' jogando e' outra janela.
+        if (now.connected && input_has_focus()) {
+            for (int button = GAMEPAD_BUTTON_LEFT_FACE_UP; button <= GAMEPAD_BUTTON_RIGHT_THUMB; ++button)
+                if (IsGamepadButtonDown(i, button)) now.buttons |= 1u << button;
+            for (int axis = GAMEPAD_AXIS_LEFT_X; axis <= GAMEPAD_AXIS_RIGHT_Y; ++axis) now.axes[(size_t)axis] = GetGamepadAxisMovement(i, axis);
+            for (const int axis : {GAMEPAD_AXIS_LEFT_TRIGGER, GAMEPAD_AXIS_RIGHT_TRIGGER})
+                now.axes[(size_t)axis] = 0.5f*(GetGamepadAxisMovement(i, axis) + 1.0f);
+        }
+        g_pads[(size_t)i] = now;
+    }
+}
+
+bool pad_connected(int pad) { return g_pads[(size_t)pad].connected; }
+bool pad_button_down(int pad, int button) { return (g_pads[(size_t)pad].buttons >> button) & 1u; }
+float pad_axis(int pad, int axis) { return g_pads[(size_t)pad].axes[(size_t)axis]; }
+const std::string& pad_name(int pad) { return g_pads[(size_t)pad].name; }
+bool input_has_focus() { return g_simulated || IsWindowFocused(); }
+
+// ============= Entrada simulada =============
 void input_simulation_start() {
     g_simulated = true;
     g_captured = false;
     g_sim_keys.clear();
     g_sim_buttons.clear();
+    g_seen_mouse = g_sim_mouse;
+    g_mouse_travel = 0.0f;
+    g_desk_held = 0;
+    g_pads.fill({});
 }
 
 bool input_is_simulated() { return g_simulated; }
@@ -75,3 +158,20 @@ void simulate_key(int vk, bool down) { set_held(g_sim_keys, vk, down); }
 void simulate_mouse_position(float x, float y) { g_sim_mouse = {x, y}; }
 
 void simulate_mouse_button(int button, bool down) { set_held(g_sim_buttons, button, down); }
+
+void simulate_pad(int pad, bool connected, const char* name) {
+    g_pads[(size_t)pad] = {};
+    g_pads[(size_t)pad].connected = connected;
+    if (connected) g_pads[(size_t)pad].name = name;
+}
+
+void simulate_pad_button(int pad, int button, bool down) {
+    if (!pad_connected(pad)) simulate_pad(pad, true);
+    unsigned& buttons = g_pads[(size_t)pad].buttons;
+    buttons = down ? buttons | 1u << button : buttons & ~(1u << button);
+}
+
+void simulate_pad_axis(int pad, int axis, float value) {
+    if (!pad_connected(pad)) simulate_pad(pad, true);
+    g_pads[(size_t)pad].axes[(size_t)axis] = value;
+}

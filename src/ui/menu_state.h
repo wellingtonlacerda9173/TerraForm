@@ -10,7 +10,7 @@
 
 namespace ui {
 
-enum class Tela { Titulo, Mundos, Pausa, Configuracoes, Morte, Carregamento };
+enum class Tela { Titulo, Mundos, Pausa, Configuracoes, Morte, Carregamento, SemControle };
 enum class Acao { Continuar, Novo, Carregar, Configuracoes, Sair, Salvar, MenuPrincipal, Retornar };
 
 struct ItemMenu {
@@ -18,7 +18,8 @@ struct ItemMenu {
     const char* texto;
 };
 
-constexpr int kAbas = 4;
+enum Aba { kAbaJogo, kAbaVideo, kAbaAudio, kAbaControle, kAbaBotoes, kAbaTeclado, kAbas };
+constexpr int kVistasDeBotoes = 3;      // a pe', no rover, nos menus
 constexpr float kSegurarApagar = 1.5f;
 constexpr float kEntradaMorte = 0.8f;
 constexpr float kEsperaMorte = 1.0f;
@@ -32,8 +33,12 @@ struct EstadoMenu {
     float carregamento = -1.0f;         // >= 0: previa do modo de verificacao
 
     int foco_titulo = 0, foco_pausa = 0, foco_morte = 0, foco_mundo = 0;
+    int foco_unico = 0;                 // a tela de um item so'
     int aba = 0;
     int foco_config[kAbas] = {};
+    int vista_botoes = 0;
+    bool sem_controle = false;          // a pausa veio do controle que se desligou
+    bool controle_voltou = false;
     float marca = 0.0f;                 // posicao desenhada do foco da lista (desliza)
 
     int confirmar = -1;                 // item que espera o segundo Enter

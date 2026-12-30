@@ -99,7 +99,6 @@ void placa(float x, float y, const char* ic, const Placa& p);
 struct Elemento { Block bloco; const char* nome; const char* icone; Color cor; };
 const Elemento* elemento(Block b);
 const char* icone_do_modulo(Block b);
-std::string milhar(float v, int casas);   // virgula decimal
 
 void desenhar_satelites();
 void desenhar_rastreador(const Objetivo& o);

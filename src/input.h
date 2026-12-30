@@ -2,6 +2,8 @@
 
 #include "math_core.h"   // Vec2
 
+#include <string>
+
 // ============= Input (raw keyboard polling) =============
 // Extracted verbatim from main.cpp (original lines ~1787-1796): the two lowest-level
 // keyboard-polling primitives used throughout gameplay/menu/building-interaction input
@@ -34,12 +36,30 @@ bool mouse_button_down(int button);
 void input_capture_mouse(bool captured);
 bool input_mouse_captured();
 Vec2 mouse_delta();
+void input_show_cursor(bool shown);     // quem joga com controle nao ve a seta do sistema
+
+// Uma vez por quadro: alguem apertou uma tecla ou andou com o mouse mais que um esbarrao na mesa.
+bool desk_used(float dt);
+
+// ============= Controle =============
+// Leitura crua, com os botoes e eixos da raylib (GAMEPAD_BUTTON_*, GAMEPAD_AXIS_*). O jogo nao pergunta aqui:
+// pergunta pela acao do jogador (actions.h), que sabe de quem e' cada controle.
+constexpr int kPadCount = 4;
+void input_poll_pads();                     // uma vez por quadro: tudo abaixo le a foto que ela tira
+bool pad_connected(int pad);
+bool pad_button_down(int pad, int button);
+float pad_axis(int pad, int axis);          // analogico de -1 a 1 (para baixo e' positivo); gatilho de 0 a 1
+const std::string& pad_name(int pad);
+bool input_has_focus();                     // a janela do jogo esta' na frente; sempre verdade com entrada simulada
 
 // ============= Entrada simulada =============
-// Modo de verificacao e testes: teclado e mouse reais passam a ser ignorados e tudo fica solto ate'
+// Modo de verificacao e testes: teclado, mouse e controles reais passam a ser ignorados e tudo fica solto ate'
 // alguem apertar por aqui. Chamar input_simulation_start() de novo solta tudo outra vez.
 void input_simulation_start();
 bool input_is_simulated();
 void simulate_key(int vk, bool down);
 void simulate_mouse_position(float x, float y);
 void simulate_mouse_button(int button, bool down);
+void simulate_pad(int pad, bool connected, const char* name = "Xbox Controller");
+void simulate_pad_button(int pad, int button, bool down);       // estes dois ja' conectam o controle
+void simulate_pad_axis(int pad, int axis, float value);

@@ -1,5 +1,6 @@
 #include "ui_canvas.h"
 
+#include "action_text.h"
 #include "user_paths.h"
 
 #include <algorithm>
@@ -208,25 +209,34 @@ const Font& fonte_para(float t) { return g_fonte.base[t * g_fonte.tamanho * g_s 
 struct Pedaco {
     std::string s;
     float dx, dy, t;
+    int botao = 0;      // desenho de um botao do controle no meio da frase
 };
+constexpr float kPassoBotao = 1.5f, kTamanhoBotao = 1.34f, kMeioBotao = 0.34f;     // em relacao ao texto
 
 float largura(const std::string& s, float t, float esp) {
     return MeasureTextEx(fonte_para(t), s.c_str(), t * g_fonte.tamanho, esp).x;
 }
 
-// '₂' nao existe na Bahnschrift: vira um "2" a 66%, 0,12 em abaixo da linha.
+// '₂' nao existe na Bahnschrift: vira um "2" a 66%, 0,12 em abaixo da linha. Botao vira o desenho dele.
 std::vector<Pedaco> pedacos(const std::string& s, float t, float esp, float& total) {
     static const std::string kSub = "\xE2\x82\x82";
+    const auto especial = [&](size_t i) { return s.compare(i, kSub.size(), kSub) == 0 || botao_da_letra(s, i) != 0; };
     std::vector<Pedaco> out;
     float x = 0.0f;
     size_t de = 0;
     while (de < s.size()) {
-        const size_t p = s.find(kSub, de);
-        if (p == de) {
+        if (const int codigo = botao_da_letra(s, de)) {
+            out.push_back({"", x, 0.0f, t, codigo});
+            de += kLetraBotao;
+            x += t * kPassoBotao + esp;
+            continue;
+        }
+        size_t ate = de;
+        while (ate < s.size() && !especial(ate)) ++ate;
+        if (ate == de) {
             out.push_back({"2", x, t * 0.12f, t * 0.66f});
             de += kSub.size();
         } else {
-            const size_t ate = p == std::string::npos ? s.size() : p;
             out.push_back({s.substr(de, ate - de), x, 0.0f, t});
             de = ate;
         }
@@ -238,6 +248,7 @@ std::vector<Pedaco> pedacos(const std::string& s, float t, float esp, float& tot
 
 void glifos(const std::vector<Pedaco>& l, float x, float y, float esp, Color cor) {
     for (const Pedaco& p : l) {
+        if (p.botao) continue;
         const Vector2 pos{x + p.dx, y + p.dy - p.t * g_fonte.subida};
         DrawTextEx(fonte_para(p.t), p.s.c_str(), pos, p.t * g_fonte.tamanho, esp, cor);
     }
@@ -250,6 +261,8 @@ void pinta(const std::vector<Pedaco>& l, float x, float y, const Texto& o) {
         for (const auto& s : kSombra) glifos(l, x + s[0], y + s[1], o.esp, tinta(kTinta, s[2] * o.a));
     }
     glifos(l, x, y, o.esp, tinta(o.cor, o.a));
+    for (const Pedaco& p : l)
+        if (p.botao) botao(p.botao, x + p.dx + p.t * kPassoBotao * 0.5f, y - p.t * kMeioBotao, p.t * kTamanhoBotao, kOsso, o.a);
 }
 
 bool carregar_fonte(const char* arquivo, float tamanho, float subida) {
@@ -466,13 +479,13 @@ void icone_sombra(const char* nome, float cx, float cy, float t, Color cor, floa
 
 float medir(const std::string& s, float t, float esp) {
     float total = 0.0f;
-    pedacos(s, piso(t), esp, total);
+    pedacos(traduzir(s), piso(t), esp, total);
     return total;
 }
 
 float txt(const std::string& s, float x, float y, const Texto& o) {
     float w = 0.0f;
-    const std::vector<Pedaco> l = pedacos(s, piso(o.t), o.esp, w);
+    const std::vector<Pedaco> l = pedacos(traduzir(s), piso(o.t), o.esp, w);
     pinta(l, x - w * o.al, y, o);
     return w;
 }
@@ -497,7 +510,8 @@ float num(const std::string& s, float x, float y, const Texto& o) {
     return w;
 }
 
-std::vector<std::string> quebra(const std::string& s, float t, float larg) {
+std::vector<std::string> quebra(const std::string& texto, float t, float larg) {
+    const std::string s = traduzir(texto);
     std::vector<std::string> linhas;
     std::string atual;
     size_t de = 0;
@@ -546,28 +560,48 @@ void regua(float x, float y, float w, int n, int maior, const CorMarca& cor, flo
     }
 }
 
-float tecla(const std::string& s, float cx, float cy, Color cor) {
-    const float t = kTxApoio, w = std::max(32.0f, medir(s, t) + 18.0f), h = 32.0f;
-    caixa(cx - w * 0.5f, cy - h * 0.5f, w, h, 6.0f, kTinta, 0.72f);
-    caixa(cx - w * 0.5f, cy - h * 0.5f, w, h, 6.0f, cor, 0.9f, 2.0f);
-    txt(s, cx, cy + t * 0.36f, {t, cor, 0.5f, 0, 1, false});
+constexpr float kEntreBotoes = 6.0f;
+
+float largura_tecla(const std::string& s, float t_botao) {
+    const std::string q = tecla_da_dica(s);
+    if (q.empty()) return 0.0f;
+    if (q[0] == '#') return t_botao;
+    if (botao_da_letra(q, 0)) return (float)(q.size() / kLetraBotao) * (t_botao + kEntreBotoes) - kEntreBotoes;
+    return std::max(32.0f, medir(q, kTxApoio) + 18.0f);
+}
+
+float tecla(const std::string& s, float cx, float cy, Color cor, float t_botao) {
+    const std::string q = tecla_da_dica(s);
+    const float w = largura_tecla(q, t_botao);
+    if (q.empty()) return 0.0f;
+    if (q[0] == '#') {
+        icone(q.c_str() + 1, cx, cy, t_botao, kOsso);
+    } else if (botao_da_letra(q, 0)) {
+        float x = cx - w * 0.5f + t_botao * 0.5f;
+        for (size_t i = 0; i < q.size(); i += kLetraBotao, x += t_botao + kEntreBotoes) botao(botao_da_letra(q, i), x, cy, t_botao, cor);
+    } else {
+        constexpr float t = kTxApoio, h = 32.0f;
+        caixa(cx - w * 0.5f, cy - h * 0.5f, w, h, 6.0f, kTinta, 0.72f);
+        caixa(cx - w * 0.5f, cy - h * 0.5f, w, h, 6.0f, cor, 0.9f, 2.0f);
+        txt(q, cx, cy + t * 0.36f, {t, cor, 0.5f, 0, 1, false});
+    }
     return w;
 }
 
-float dica(float x, float y, const std::string& tec, const std::string& s, Color cor) {
-    float w = 28.0f;
-    if (!tec.empty() && tec[0] == '#') {
-        icone(tec.c_str() + 1, x + 14, y, 28, kOsso);
-    } else {
-        w = std::max(32.0f, medir(tec, kTxApoio) + 18.0f);
-        tecla(tec, x + w * 0.5f, y);
+float dica(float x, float y, const std::string& tec, const std::string& s, Color cor, float segurando) {
+    constexpr float kBotao = 28.0f;
+    const float w = largura_tecla(tec, kBotao);
+    tecla(tec, x + w * 0.5f, y, kOsso, kBotao);
+    if (segurando > 0.0f) {
+        anel(x + w * 0.5f, y, 19, 22.5f, 0, 360, kOsso, 0.28f);
+        anel(x + w * 0.5f, y, 19, 22.5f, 0, 360 * segurando, kSinal);
     }
-    return w + 10.0f + txt(s, x + w + 10.0f, y + 7.0f, {kTxApoio, cor}) + 34.0f;
+    return w + 10.0f + txt(s, x + w + 10.0f, y + 7.0f, {kTxApoio, segurando > 0.0f ? kOsso : cor}) + 34.0f;
 }
 
 void rodape(const std::vector<Dica>& dicas) {
     float x = kMargemMenu;
-    for (const Dica& d : dicas) x += dica(x, g_vh - 62.0f, d.tecla, d.texto);
+    for (const Dica& d : dicas) x += dica(x, g_vh - 62.0f, d.tecla, d.texto, kOsso2, d.segurando);
 }
 
 void marca_foco(float x, float y) {

@@ -19,6 +19,7 @@ void avisar(const std::string& texto, TipoAviso tipo = TipoAviso::Info);
 // ---- Nomes com acento ----
 const char* nome_do_modulo(Block b);
 std::string texto_falta(const CraftCost& custo);   // "4 Metal, 2 Ferro": o que falta para pagar
+std::string milhar(float v, int casas);            // virgula decimal
 
 // ---- Campanha ----
 struct Radio { std::string nome; Color cor; std::string fala; };

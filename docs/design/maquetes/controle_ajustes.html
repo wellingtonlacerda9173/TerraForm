@@ -1,0 +1,25 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - configurações, controle</title><body><script src="icones.js"></script><script src="icones_novos.js"></script><script src="ui.js"></script><script src="controle.js"></script><script>
+// ?foco=0..6 (padrao 5, zona morta)   ?sem=1 nenhum controle conectado
+const F = +(Q.get('foco') ?? 5), SEM = Q.get('sem');
+const L = [
+  ['Sensibilidade da câmera', 'regua', 5 / 15, 15, 5, '100%', 'Quanto mais marcas acesas, mais rápido o analógico direito gira a câmera.'],
+  ['Sensibilidade ao mirar', 'regua', 5 / 15, 15, 5, '100%', 'Vale com a pistola apontada. Mais baixa ajuda a acertar de longe.'],
+  ['Inverter eixo vertical', 'opcoes', ['Não', 'Sim'], 0, 0, 0, 'Com Sim, empurrar o analógico para cima passa a olhar para baixo.'],
+  ['Ajuda de mira', 'opcoes', ['Desligada', 'Leve', 'Forte'], 1, 0, 0, 'A mira freia sobre a criatura e puxa um pouco para ela. O tiro continua sendo seu.'],
+  ['Vibração', 'regua', 1, 10, 5, '100%', 'Em 0% o controle não vibra. Ao mudar, ele dá uma amostra.'],
+  ['Zona morta', 'regua', 8 / 20, 20, 5, '16%', 'Se a câmera anda sozinha com o analógico solto, aumente até ela parar.'],
+  ['Desenho dos botões', 'opcoes', ['Automático', 'Xbox', 'PlayStation'], 0, 0, 0, 'Troque se os botões na tela não forem os do seu controle.'],
+];
+iniciar({ fundo: 'tarde', desenha() {
+  ret(0, 0, UI.VW, UI.VH, COR.tinta, .60); degH(0, 0, 2400, UI.VH, COR.tinta, .90, 0); txt('Configurações', 96, 130, { t: TX.tela }); abas('controle');
+  const P = 84; L.forEach((r, i) => { const y = 316 + i * P, f = i === F, X = 600, W = 480; if (f) { linha(96, y, 132, y, 3.4, COR.lume); tri([132, y - 6, 142, y, 132, y + 6], COR.lume); } txt(r[0], f ? 156 : 96, y + 9, { t: TX.corpo + 2, c: f ? COR.osso : COR.osso2 });
+    if (r[1] === 'regua') { controle(X, y + 6, W, r[3], r[4], r[2], { foco: f }); num(r[5], X + W + 30, y + 9, { t: TX.corpo, c: f ? COR.osso : COR.osso2 }); if (f) { icone('seta_esq', X - 30, y, 22, COR.lume); icone('seta_dir', X + W + 104, y, 22, COR.lume); } }
+    else { let cx = X; r[2].forEach((o, k) => { const s = k === r[3]; anel(cx + 9, y, 7.4, 9.4, 0, 360, s ? COR.lume : COR.osso, s ? 1 : .6); if (s) disco(cx + 9, y, 5, COR.lume); cx += 28 + txt(o, cx + 28, y + 9, { t: TX.corpo, c: s ? COR.osso : COR.osso2 }) + 36; }); } });
+  txt(L[F][6], 96, 316 + L.length * P + 14, { t: TX.apoio, c: COR.osso2 });
+  const x = UI.VW - 96 - 516, y0 = 442; if (UI.VW > 1700) { txt('TESTE AQUI', x, 326, { t: TX.rotulo, esp: 2, c: COR.osso2 });
+    if (SEM) { icone('controle_fora', x + 250, 470, 96, COR.osso2); txt('Nenhum controle ligado', x + 250, 566, { t: TX.corpo, al: .5 }); txt('Ligue um a qualquer momento.', x + 250, 598, { t: TX.apoio, al: .5, c: COR.osso2 }); }
+    else { analogico(x + 112, y0 + 24, 98, .16, .06, -.05, 'Esquerdo'); analogico(x + 388, y0 + 24, 98, .16, .52, -.44, 'Direito'); txt('Dentro do círculo do meio o jogo não sente nada.', x, 648, { t: TX.apoio, c: COR.osso2 });
+      for (const [i, n, s, v] of [[0, 'l2', 'Mirar', .0], [1, 'r2', 'Usar', .72]]) { const Y = 722 + i * 66; botao(B[n].slice(1), x + 18, Y - 6, 34); regua(x + 52, Y + 4, 320, 20, 5, aceso(v, 20.001, COR.lume), { h: 10, hm: 18, e: 2.4 }); num(Math.round(v * 100) + '%', x + 400, Y + 4, { t: TX.apoio }); } } }
+  rodape([[B.l1 + ' ' + B.r1, 'trocar de aba'], ['#pad_cruz_v', 'escolher'], ['#pad_cruz_h', 'ajustar'], [B.leste, 'voltar']]); txt('Tudo é salvo na hora', UI.VW - 96, UI.VH - 55, { t: TX.apoio, al: 1, c: COR.osso2 });
+} });
+</script></body></html>

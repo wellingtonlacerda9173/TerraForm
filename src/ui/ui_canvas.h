@@ -76,11 +76,15 @@ void regua(float x, float y, float w, int n, int maior, const CorMarca& cor, flo
            float e = 2.0f);
 
 // ---- Componentes ----
-float tecla(const std::string& s, float cx, float cy, Color cor = kOsso);
-float dica(float x, float y, const std::string& tec, const std::string& s, Color cor = kOsso2);
+// `s` e' um marcador de acao (action_text.h): tecla, icone do mouse ou botoes do controle, conforme o aparelho.
+float tecla(const std::string& s, float cx, float cy, Color cor = kOsso, float t_botao = 34.0f);
+float largura_tecla(const std::string& s, float t_botao = 34.0f);
+// `segurando` de 0 a 1 enche o anel em volta da tecla: a acao pede para segurar.
+float dica(float x, float y, const std::string& tec, const std::string& s, Color cor = kOsso2, float segurando = 0.0f);
 struct Dica {
     const char* tecla;
     const char* texto;
+    float segurando = 0.0f;
 };
 void rodape(const std::vector<Dica>& dicas);
 

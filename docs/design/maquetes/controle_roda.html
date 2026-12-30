@@ -1,0 +1,10 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - roda de ações</title><body><script src="icones.js"></script><script src="icones_novos.js"></script><script src="ui.js"></script><script src="controle.js"></script><script>
+// ?sel=0..7 (padrao 0), -1 = aberta sem escolha   ?rover=1
+const SEL = +(Q.get('sel') ?? 0), R = Q.get('rover');
+iniciar({ fundo: R ? 'rover' : 'real_lago', mini: R ? 'mini_rover' : 'mini_dia', desenha() {
+  mostrador({ o2: 74, yaw: 12, marcas: [{ dx: -324, dy: -275, c: COR.lume }] }); satelites({ traje: 78 });
+  if (R) painelRover({ kmh: 0, bat: 62, casco: 63, aut: '5,8 km' }); else emMaos({ item: 'pedra', qtd: 124 });
+  roda(R ? RODA_ROVER : RODA_PE, SEL);
+  const nao = SEL >= 0 && (R ? RODA_ROVER : RODA_PE)[SEL].nao; dicas([[B.rs, 'escolher'], [B.l1, SEL < 0 ? 'soltar fecha' : nao ? 'soltar fecha, sem gastar nada' : 'soltar faz'], [B.leste, 'cancelar']], UI.VW / 2, UI.VH - 74, { fundo: .72, c: COR.osso });
+} });
+</script></body></html>

@@ -11,9 +11,7 @@
 #include "campaign/campaign.h"
 #include "campaign/death.h"
 #include "minimap.h"            // remove_nearest_waypoint (limpa o marcador da obra concluida)
-#include "creatures.h"          // weapon_level/weapon_level_up (upgrade da pistola, tecla U)
-#include "items_particles.h"    // spawn_block_particles (efeito visual do upgrade)
-#include "base_interior.h"     // kFurniture/base_interior_stamp_furniture (mobilia com fisica)
+#include "base_interior.h"    // kFurniture/base_interior_stamp_furniture (mobilia com fisica)
 #include "interiors.h"         // kInteriors (alcovas de porta) / build_interiors (distrito)
 #include "base_exterior.h"     // base_exterior_stamp (casca de colisao do modelo do exterior)
 #include "session_state.h"
@@ -327,11 +325,11 @@ void generate_base(World& world) {
     base_exterior_stamp(world, best_x, surface, (int)pad_h);
 
 
-    auto place_slot = [&](int sx, int sy, const std::string& label) {
+    auto place_slot = [&](int sx, int sy) {
         if (!world.in_bounds(sx, sy)) return;
         world.set_ground(sx, sy, Block::BuildSlot);
         world.set(sx, sy, Block::BuildSlot);
-        g_build_slots.push_back({sx, sy, Block::Air, label});
+        g_build_slots.push_back({sx, sy, Block::Air});
     };
 
     // === SLOTS DE CONSTRUCAO (anel EXTERNO ao complexo) ===
@@ -343,21 +341,16 @@ void generate_base(World& world) {
     // tipo de buraco que esta reforma existe pra eliminar. 38 fica fora de tudo (modulos axiais
     // terminam em 30, diagonais em 21) e ainda dentro do achatamento de raio 46, entao os modulos do
     // jogador formam um anel tecnico em volta da instalacao - o que combina com a referencia.
-    static const char* kSlotLabels[10] = {
-        "Solar 1", "Solar 2", "Solar 3", "Water Extractor", "O2 Generator",
-        "Solar 4", "Energia", "CO2 Factory", "Terraformer", "Habitat"
-    };
     const float kSlotRingRadius = 38.0f;
-    // Os 2 slots de Estufa sairam desta lista: agora nascem DENTRO da sala Estufa do distrito de
-    // interiores (ver kInteriors[].build_slots em interiors.cpp), que e' onde o jogador pediu que a
-    // estufa fosse funcional. A contagem total de slots continua 10 aqui + 3 no distrito (2 estufa,
-    // 1 oficina); o menu escolhe "o primeiro slot vazio", entao a ORDEM dos 10 externos foi mantida
-    // e apenas os 2 rotulos liberados foram reaproveitados.
+    // Os 2 slots de Estufa sairam daqui: agora nascem DENTRO da sala Estufa do distrito de interiores
+    // (ver kInteriors[].build_slots em interiors.cpp), que e' onde o jogador pediu que a estufa fosse
+    // funcional. Sao 10 aqui + 3 no distrito (2 estufa, 1 oficina); o menu escolhe "o primeiro slot
+    // vazio", entao a ORDEM dos 10 externos importa.
     for (int i = 0; i < 10; ++i) {
         float angle = (float)i / 10.0f * 2.0f * kPi;
         int sx = cx + (int)std::lround(std::cos(angle) * kSlotRingRadius);
         int sy = cy + (int)std::lround(std::sin(angle) * kSlotRingRadius);
-        place_slot(sx, sy, kSlotLabels[i]);
+        place_slot(sx, sy);
     }
     // === DECORACAO 3D: destroco do foguete ===
     // Reposicionado pra (-30,-34): o antigo (+18,-18) e' agora o centro do modulo tecnico NE, e
@@ -429,12 +422,12 @@ void rebuild_build_slots_from_world() {
         for (int x = 0; x < g_world->w; ++x) {
             Block t = g_world->get(x, y);
             if (t == Block::BuildSlot) {
-                g_build_slots.push_back({x, y, Block::Air, "Slot"});
+                g_build_slots.push_back({x, y, Block::Air});
             } else if (is_module(t) && g_world->get_ground(x, y) == Block::BuildSlot) {
                 // Slot JA ocupado: ao concluir a construcao, update_modules() sobrescreve so o
                 // tile de cima (world.set(slot.x, slot.y, module)) e deixa o ground como
                 // BuildSlot - e' dali que o vinculo slot<->modulo e' recuperado.
-                g_build_slots.push_back({x, y, t, "Slot"});
+                g_build_slots.push_back({x, y, t});
             }
         }
     }
@@ -449,104 +442,50 @@ ModuleStats get_module_stats(Block b) {
     ModuleStats s{};
     switch (b) {
         case Block::SolarPanel:
-            s.name = "Painel Solar";
-            s.description = "Gera energia basica";
             s.energy_production = 3.0f;
             s.construction_time = 15.0f;
             break;
         case Block::EnergyGenerator:
-            s.name = "Gerador de Energia";
-            s.description = "Fonte principal de energia";
             s.energy_production = 8.0f;
             s.energy_consumption = 0.0f;
             s.construction_time = 45.0f;
             break;
         case Block::OxygenGenerator:
-            s.name = "Gerador de Oxigenio";
-            s.description = "Produz O2 para a base";
             s.oxygen_production = 2.0f;
             s.energy_consumption = 1.0f;
             s.construction_time = 30.0f;
             break;
         case Block::WaterExtractor:
-            s.name = "Purificador de Agua";
-            s.description = "Extrai e purifica agua";
             s.water_production = 1.5f;
             s.energy_consumption = 0.8f;
             s.construction_time = 25.0f;
             break;
         case Block::Greenhouse:
-            s.name = "Estufa";
-            s.description = "Produz comida";
             s.food_production = 1.0f;
             s.energy_consumption = 0.5f;
             s.construction_time = 40.0f;
             break;
         case Block::Workshop:
-            s.name = "Oficina";
-            s.description = "Repara modulos e fabrica componentes com N";
             s.integrity_bonus = 2.0f;
             s.energy_consumption = 1.5f;
             s.construction_time = 60.0f;
             break;
         case Block::CO2Factory:
-            s.name = "Fabrica de CO2";
-            s.description = "Aquece o planeta e adensa a atmosfera";
             s.co2_production = 8.0f;
             s.energy_consumption = 2.0f;
             s.construction_time = 50.0f;
             break;
         case Block::Habitat:
-            s.name = "Habitat";
-            s.description = "Moradia extra";
             s.energy_consumption = 0.3f;
             s.construction_time = 90.0f;
             break;
         case Block::TerraformerBeacon:
-            s.name = "Terraformador";
-            s.description = "Transforma o solo apos o degelo. Usa agua e energia";
             s.energy_consumption = 5.0f;
             s.construction_time = 120.0f;
             break;
-        default:
-            s.name = "Unknown";
-            s.description = "";
-            break;
+        default: break;
     }
     return s;
-}
-
-// Get module status for display. NOTE: unused anywhere in the codebase (pre-existing
-// dead code from before this refactor) - stays static since nothing outside this file
-// calls it.
-static ModuleStatus get_module_status(Block b) {
-    // Check if under construction
-    for (const auto& job : g_construction_queue) {
-        if (job.active && job.module_type == b) {
-            return ModuleStatus::Building;
-        }
-    }
-
-    // Check if we have resources
-    CraftCost cost = get_module_cost(b);
-    if (!can_afford(cost)) {
-        return ModuleStatus::Blocked;
-    }
-
-    return ModuleStatus::Available;
-}
-
-// NOTE: also unused anywhere in the codebase (pre-existing dead code) - stays static.
-static const char* status_string(ModuleStatus s) {
-    switch (s) {
-        case ModuleStatus::Available: return "DISPONIVEL";
-        case ModuleStatus::Blocked: return "BLOQUEADO";
-        case ModuleStatus::Building: return "CONSTRUINDO";
-        case ModuleStatus::Active: return "ATIVO";
-        case ModuleStatus::NoPower: return "SEM ENERGIA";
-        case ModuleStatus::Damaged: return "DANIFICADO";
-        default: return "???";
-    }
 }
 
 // Start construction of a module
@@ -578,206 +517,6 @@ bool start_construction(Block module_type, int slot_index) {
     }
     ui::avisar("Obra iniciada: " + std::string(ui::nome_do_modulo(module_type)) + ", " +
                std::to_string((int)std::ceil(stats.construction_time)) + " s" + onde);
-    return true;
-}
-
-// Upgrade de 1 nivel (tecla R, main.cpp) - ver comentario completo em modules_building.h.
-bool try_upgrade_module(int tx, int ty) {
-    for (Module& m : g_modules) {
-        if (m.x != tx || m.y != ty) continue;
-        if (m.upgraded) return false;
-
-        CraftCost cost = get_module_upgrade_cost(m.type);
-        if (!can_afford(cost)) {
-            ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
-            return false;
-        }
-
-        spend_cost(cost);
-        m.upgraded = true;
-        ModuleStats stats = get_module_stats(m.type);
-        ui::avisar(std::string(ui::nome_do_modulo(m.type)) + " aprimorado.");
-        if (g_world) {
-            spawn_block_particles(Block::Crystal, tile_center(tx), tile_center(ty), g_world->h);
-        }
-        return true;
-    }
-    return false;
-}
-
-// Refino de Liga (tecla G, main.cpp) - ver comentario completo em modules_building.h.
-// Cooldown fixo em vez de fila tipo start_construction(): uma fila exigiria
-// struct/save/UI de progresso novos so pra um recurso cujo unico consumidor hoje e o
-// objetivo de legado "Refinar um legado" (campaign/colony.cpp) - cooldown simples basta.
-static constexpr int kRefineBatchSize = 5;
-static constexpr float kRefineCooldownSeconds = 4.0f;
-static float g_refine_cooldown = 0.0f;
-SESSION_STATE(g_refine_cooldown);
-
-bool try_refine_at_workshop(int tx, int ty) {
-    if (g_refine_cooldown > 0.0f) {
-        ui::avisar("Oficina ocupada.", ui::TipoAviso::Aviso);
-        return false;
-    }
-    for (Module& m : g_modules) {
-        if (m.x != tx || m.y != ty || m.type != Block::Workshop) continue;
-        if (m.status == ModuleStatus::Damaged) {
-            ui::avisar("Oficina danificada. Repare antes.", ui::TipoAviso::Aviso);
-            return false;
-        }
-
-        CraftCost cost = get_refine_cost();
-        if (!can_afford(cost)) {
-            ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
-            return false;
-        }
-
-        spend_cost(cost);
-        g_inventory[(int)Block::RefinedAlloy] += kRefineBatchSize;
-        g_refine_cooldown = kRefineCooldownSeconds;
-        add_collect_popup(Block::RefinedAlloy, kRefineBatchSize);
-        if (g_world) {
-            spawn_block_particles(Block::Metal, tile_center(tx), tile_center(ty), g_world->h);
-        }
-        return true;
-    }
-    return false;
-}
-
-// ============= FABRICAR COMPONENTES NA OFICINA (tecla N) =============
-// Clone estrutural de try_refine_at_workshop logo acima: localizar a Oficina -> guarda de
-// cooldown -> guarda de danificada -> get_*_cost -> can_afford (alerta e RETURN, sem gastar) ->
-// spend_cost -> mutar inventario -> add_alert -> particulas.
-//
-// Existe porque Block::Components deixou de ser semeado pelo mundo (ver a nota em World::gen):
-// peca manufaturada nao e' minerio. Todo modulo pede componentes, entao a fonte tinha de existir
-// em algum lugar - e a Oficina e' onde ela faz sentido.
-//
-// Cooldown proprio, separado do refino: sao duas producoes distintas, e compartilhar o timer
-// faria fabricar componentes bloquear o refino sem nenhuma razao visivel pro jogador.
-static constexpr int kComponentsBatchSize = 8;
-static constexpr float kComponentsCooldownSeconds = 4.0f;
-static float g_components_cooldown = 0.0f;
-SESSION_STATE(g_components_cooldown);
-
-bool try_fabricate_components(int tx, int ty) {
-    if (g_components_cooldown > 0.0f) {
-        ui::avisar("Oficina ocupada.", ui::TipoAviso::Aviso);
-        return false;
-    }
-    for (Module& m : g_modules) {
-        if (m.x != tx || m.y != ty || m.type != Block::Workshop) continue;
-        if (m.status == ModuleStatus::Damaged) {
-            ui::avisar("Oficina danificada. Repare antes.", ui::TipoAviso::Aviso);
-            return false;
-        }
-
-        CraftCost cost = get_components_cost();
-        if (!can_afford(cost)) {
-            ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
-            return false;
-        }
-
-        spend_cost(cost);
-        g_inventory[(int)Block::Components] += kComponentsBatchSize;
-        g_unlocks.total_components += kComponentsBatchSize;
-        check_unlocks();
-        g_components_cooldown = kComponentsCooldownSeconds;
-        add_collect_popup(Block::Components, kComponentsBatchSize);
-        if (g_world) {
-            spawn_block_particles(Block::Components, tile_center(tx), tile_center(ty), g_world->h);
-        }
-        return true;
-    }
-    return false;
-}
-
-// ============= UPGRADE DA PISTOLA DE LASER (tecla U) =============
-// Espelha try_upgrade_module/try_refine_at_workshop: localizar -> guarda de "ja no maximo" ->
-// get_*_cost -> can_afford (alerta + return, SEM gastar) -> spend_cost -> mutar -> add_alert ->
-// particulas.
-//
-// Por que aceita DUAS vias de encontrar a Oficina em vez de so' o alvo mirado: com a pistola
-// equipada, update_mining_and_placement (building_interaction.cpp) retorna no ramo de disparo ANTES
-// de rodar o raycast, e g_has_target acabou de ser limpo no topo da funcao. Ou seja, um handler
-// "if (u_pressed && g_has_target && ...)" seria SEMPRE FALSO com a arma na mao - e o jogador
-// naturalmente vai querer melhorar a arma justamente estando com ela equipada. Entao: usa o alvo
-// mirado quando ele e' uma Oficina (arma desequipada, comportamento identico ao R/G), e senao cai
-// para a Oficina nao-danificada mais proxima dentro de kWeaponUpgradeRange do jogador.
-static constexpr float kWeaponUpgradeRange = 6.0f;
-
-bool try_upgrade_weapon(int aim_x, int aim_y, bool has_aim) {
-    if (g_inventory[(int)Block::LaserPistol] <= 0) {
-        ui::avisar("Você não tem a pistola.", ui::TipoAviso::Aviso);
-        return false;
-    }
-    if (weapon_level() >= kWeaponMaxLevel) {
-        ui::avisar("A pistola já está no Mk III.");
-        return false;
-    }
-
-    Module* shop = nullptr;
-    if (has_aim) {
-        for (Module& m : g_modules) {
-            if (m.x == aim_x && m.y == aim_y && m.type == Block::Workshop) { shop = &m; break; }
-        }
-    }
-    if (!shop) {
-        float best2 = kWeaponUpgradeRange * kWeaponUpgradeRange;
-        for (Module& m : g_modules) {
-            if (m.type != Block::Workshop) continue;
-            float dx = tile_center(m.x) - g_player.pos.x;
-            float dy = tile_center(m.y) - g_player.pos.y;
-            float d2 = dx * dx + dy * dy;
-            if (d2 <= best2) { best2 = d2; shop = &m; }
-        }
-    }
-    if (!shop) {
-        ui::avisar("Chegue perto de uma Oficina.", ui::TipoAviso::Aviso);
-        return false;
-    }
-    if (shop->status == ModuleStatus::Damaged) {
-        ui::avisar("Oficina danificada. Repare antes.", ui::TipoAviso::Aviso);
-        return false;
-    }
-
-    int to_level = weapon_level() + 1;
-    CraftCost cost = get_weapon_upgrade_cost(to_level);
-    if (!can_afford(cost)) {
-        ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
-        return false;
-    }
-
-    spend_cost(cost);
-    if (!weapon_level_up()) return false;   // nao deveria acontecer (guarda acima), mas nao gasta em vao
-    ui::avisar(std::string("Pistola aprimorada: ") + weapon_level_name() + ".");
-    if (g_world) spawn_block_particles(Block::Crystal, tile_center(shop->x), tile_center(shop->y), g_world->h);
-    return true;
-}
-
-// Fabricacao "de campo" da Pistola de Laser (tecla P, main.cpp, funciona em qualquer lugar -
-// pedido do jogador: a versao original exigia mirar uma Oficina construida, mas isso
-// virava um tech avancado de meio-jogo pra uma ameaca que devia ser leve/opcional desde
-// cedo). E uma posse (0 ou 1), nao um lote que soma - fabricar de novo com uma ja em maos
-// e bloqueado antes de gastar recurso a toa.
-bool try_craft_laser_pistol() {
-    if (g_inventory[(int)Block::LaserPistol] > 0) {
-        ui::avisar("Você já tem a pistola.");
-        return false;
-    }
-
-    CraftCost cost = get_weapon_cost();
-    if (!can_afford(cost)) {
-        ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
-        return false;
-    }
-
-    spend_cost(cost);
-    g_inventory[(int)Block::LaserPistol] = 1;
-    ui::avisar("Pistola de laser pronta.");
-    if (g_world) {
-        spawn_block_particles(Block::Metal, g_player.pos.x, g_player.pos.y, g_world->h);
-    }
     return true;
 }
 
@@ -877,26 +616,15 @@ void check_unlocks() {
     }
 }
 
-std::string unlock_progress_string(Block b) {
-    UnlockRequirement r = get_unlock_requirement(b);
-    std::string s;
-    auto add = [&](const char* name, int have, int need) {
-        if (need <= 0) return;
-        if (!s.empty()) s += " ";
-        s += name;
-        s += std::to_string(have) + "/" + std::to_string(need);
-    };
-    add("St", g_unlocks.total_stone, r.stone);
-    add("Fe", g_unlocks.total_iron, r.iron);
-    add("C", g_unlocks.total_coal, r.coal);
-    add("Cu", g_unlocks.total_copper, r.copper);
-    add("W", g_unlocks.total_wood, r.wood);
-    add("Gl", g_unlocks.total_ice, r.ice);
-    add("Cr", g_unlocks.total_crystal, r.crystal);
-    add("Mt", g_unlocks.total_metal, r.metal);
-    add("Or", g_unlocks.total_organic, r.organic);
-    add("Cp", g_unlocks.total_components, r.components);
-    return s;
+// O que a obra pronta muda na colonia, com o mesmo numero do menu de construcao.
+static std::string gain_of(const ModuleStats& s) {
+    const auto each = [](float amount, int places, const char* what) { return "+" + ui::milhar(amount, places) + what; };
+    if (s.energy_production > 0.0f) return each(s.energy_production, 0, " de energia/min");
+    if (s.oxygen_production > 0.0f) return each(s.oxygen_production, 1, " de oxigênio/min");
+    if (s.water_production > 0.0f) return each(s.water_production, 1, " de água/min");
+    if (s.food_production > 0.0f) return each(s.food_production, 1, " de comida/min");
+    if (s.integrity_bonus > 0.0f) return each(s.integrity_bonus, 0, " de reparo/min");
+    return "acelera a terraformação";
 }
 
 void update_modules(World& world, float dt) {
@@ -941,19 +669,8 @@ void update_modules(World& world, float dt) {
                     campaign::on_module_built(job.module_type);
                 }
 
-                ModuleStats stats = get_module_stats(job.module_type);
-                // FEEDBACK DO GANHO. Antes era so' "Construido: X" - o jogador nao tinha como saber
-                // o que aquilo mudou na colonia. Agora a mensagem diz a producao concreta, que e'
-                // exatamente o numero que passa a aparecer no BALANCO do menu de construcao.
-                std::string gain;
-                char g1[48];
-                if (stats.energy_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.0f de energia/min", stats.energy_production); gain = g1; }
-                else if (stats.oxygen_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.1f de oxigênio/min", stats.oxygen_production); gain = g1; }
-                else if (stats.water_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.1f de água/min", stats.water_production); gain = g1; }
-                else if (stats.food_production > 0.0f) { snprintf(g1, sizeof(g1), "+%.1f de comida/min", stats.food_production); gain = g1; }
-                else if (stats.integrity_bonus > 0.0f) { snprintf(g1, sizeof(g1), "+%.0f de reparo/min", stats.integrity_bonus); gain = g1; }
-                else gain = "acelera a terraformação";
-                ui::avisar(std::string(ui::nome_do_modulo(job.module_type)) + " funcionando. " + gain + ".");
+                ui::avisar(std::string(ui::nome_do_modulo(job.module_type)) + " funcionando. " +
+                           gain_of(get_module_stats(job.module_type)) + ".");
                 // A obra terminou: tira o marcador que o menu de construcao deixou no mapa, senao o
                 // minimapa acumularia um waypoint por modulo construido.
                 if (job.slot_index >= 0 && job.slot_index < (int)g_build_slots.size()) {
@@ -1138,12 +855,6 @@ void update_modules(World& world, float dt) {
             ui::avisar("Oficina parada: falta energia.", ui::TipoAviso::Aviso);
         }
     }
-
-    // Cooldown do refino (tecla G, try_refine_at_workshop) - independente de ter Workshop
-    // ou nao (so relevante quando o jogador aciona a acao, mas decrementa sempre por
-    // simplicidade, mesmo padrao de outros timers deste arquivo).
-    if (g_refine_cooldown > 0.0f) g_refine_cooldown = std::max(0.0f, g_refine_cooldown - dt);
-    if (g_components_cooldown > 0.0f) g_components_cooldown = std::max(0.0f, g_components_cooldown - dt);
 
     // ========== CO2 FACTORIES ==========
     // Release CO2 to warm the planet (costs -2 energy/min)
@@ -1392,16 +1103,6 @@ const Buildable kBuildables[] = {
 };
 const int kBuildableCount = (int)(sizeof(kBuildables) / sizeof(kBuildables[0]));
 
-const char* build_category_name(BuildCategory c) {
-    switch (c) {
-        case BuildCategory::Energy:         return "ENERGIA";
-        case BuildCategory::LifeSupport:    return "SUPORTE VITAL";
-        case BuildCategory::Infrastructure: return "INFRAESTRUTURA";
-        case BuildCategory::Terraforming:   return "TERRAFORMACAO";
-    }
-    return "?";
-}
-
 // Ver comentario da declaracao. Le a MESMA get_unlock_requirement que check_unlocks() usa, entao
 // nao existe uma segunda tabela de requisitos pra divergir.
 int module_unlock_breakdown(Block module_type, ResourceReq* out, int max_out) {
@@ -1424,7 +1125,6 @@ int module_unlock_breakdown(Block module_type, ResourceReq* out, int max_out) {
         if (n >= max_out) break;
         if (row.need <= 0) continue;
         out[n].block = row.b;
-        out[n].name = block_name(row.b);
         out[n].have = row.have;
         out[n].need = row.need;
         ++n;
