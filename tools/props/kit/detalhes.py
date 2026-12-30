@@ -96,10 +96,11 @@ def vigia(k: Peca, raio, mat=GRAFITE, n=16, parafusos=6, prof=0.09, luz=JANELA, 
     aro_de_parafusos(k, raio * 1.31, parafusos, saida * 0.5, max(0.014, raio * 0.045))
 
 
-def janela(k: Peca, w, h, mat=GRAFITE, luz=JANELA, raio=0.08, borda=0.07, prof=0.08, saida=0.05, montantes=0, parafusos=False):
-    """Janela retangular de cantos redondos, com o vidro recuado."""
+def janela(k: Peca, w, h, mat=GRAFITE, luz=JANELA, raio=0.08, borda=0.07, prof=0.08, saida=0.05, montantes=0, parafusos=False, raiz=None):
+    """Janela retangular de cantos redondos, com o vidro recuado. Em parede curva o vidro (saida - prof) fica por
+    fora da chapa, e `raiz` leva a moldura até a parede."""
     fora, dentro = retangulo(w + 2 * borda, h + 2 * borda, raio + borda * 0.7, 1), retangulo(w, h, raio, 1)
-    k.moldura(fora, dentro, saida - prof - 0.01, saida, mat, ch=0.012)
+    k.moldura(fora, dentro, saida - prof - 0.01 if raiz is None else raiz, saida, mat, ch=0.012)
     k.placa(dentro, saida - prof, luz)
     for i in range(montantes):
         x = -w / 2 + w * (i + 1) / (montantes + 1)

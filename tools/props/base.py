@@ -173,7 +173,7 @@ def domo_central(k):
         with k.em(giro=("y", a)), k.em((0, 2.28, R + 0.02)):
             k.caixa((2.62, 1.46, 0.36), (0, 0, -0.10), GRAFITE, ch=0.05)
             with k.em((0, 0, 0.08)):
-                janela(k, 2.10, 0.96, CINZA, JANELA, 0.16, 0.10, 0.12, 0.06, 2)
+                janela(k, 2.10, 0.96, CINZA, JANELA, 0.16, 0.10, 0.08, 0.11, 2)
             k.caixa((2.5, 0.07, 0.30), (0, 0.76, 0.10), GRAFITE, ch=0.015)
     # Cúpula de observação no alto.
     topo = H + R * Z
@@ -246,7 +246,7 @@ def modulo(k, altura, razao, gomos=16, destaque=lambda i, j: None, corredor=180,
         gola(k, rc, raio + saida, yc)
     for a in janelas:
         with k.em(giro=("y", a)), k.em((0, altura * 0.56, raio - 0.01)):
-            vigia(k, 0.46, CINZA, 14, 0, 0.12, saida=0.12)
+            vigia(k, 0.46, CINZA, 14, 0, 0.10, saida=0.16)
     if sigla and corpo:
         P = cilindro_y(raio)
         for a in (68, 292):
@@ -279,7 +279,7 @@ def controle(k):
         if abs((a + 180) % 360 - 180) < 14:
             continue
         with k.em(giro=("y", a)), k.em((0, 4.95, R + 0.0)):
-            janela(k, 1.36, 0.92, CINZA, JANELA, 0.10, 0.09, 0.10, 0.09, 0, parafusos=False)
+            janela(k, 1.36, 0.92, CINZA, JANELA, 0.10, 0.09, 0.08, 0.13, raiz=-0.08)
     k.torno([(R + 0.02, 5.62), (R + 0.46, 5.66), (R + 0.46, 5.74), (R + 0.02, 5.94)], lados=32, mat=GRAFITE, ch=0.02)
     for a in range(0, 360, 45):
         nervura(k, R, H, Z, a + 22.5 - 11.25, 70, 0.11, 0.10)
@@ -364,7 +364,7 @@ def dormitorio(k):
     for a in range(0, 360, 60):
         nervura(k, R, H, Z, a + 30, 70, 0.12, 0.11)
     y = tampa_do_domo(k, R, H, Z, 1.0)
-    vigia_alta = [(0, y - 0.02, 0)]
+    vigia_alta = [(0, y + 0.02, 0)]
     for p in vigia_alta:
         with k.em(p, ("x", -90)):
             vigia(k, 0.55, CINZA, 16, 6, 0.12, saida=0.12)
@@ -506,7 +506,7 @@ def corredor(k, comp, raio, eixo_y, janelas):
     for s in (-1, 1):
         for z in janelas:
             with parede(k, (s * (raio * 0.965), eixo_y + 0.45, z), (s, 0.24, 0)):
-                janela(k, 0.86, 0.44, GRAFITE, JANELA, 0.12, 0.08, 0.08, 0.06)
+                janela(k, 0.86, 0.44, GRAFITE, JANELA, 0.12, 0.08, 0.05, 0.09, raiz=-0.04)
         k.tubo([(s * (raio + 0.10), eixo_y - 0.42, -comp / 2 + 0.2), (s * (raio + 0.10), eixo_y - 0.42, comp / 2 - 0.2)], 0.05, ACO if s > 0 else COBRE, 8)
         k.tubo([(s * (raio + 0.06), eixo_y - 0.62, -comp / 2 + 0.2), (s * (raio + 0.06), eixo_y - 0.62, comp / 2 - 0.2)], 0.034, BORRACHA_PRETA, 6)
     # Calha de cabos em cima.
@@ -521,7 +521,7 @@ def corredor(k, comp, raio, eixo_y, janelas):
 
 @modelo("base_corridor", (2200, 1400), 0.75, POEIRA, fino=FINO)
 def corredor_principal(k):
-    corredor(k, 12.0, 1.9, 2.6 * 0.55, (-3.6, 0.0, 3.6))
+    corredor(k, 12.0, 1.9, 2.6 * 0.55, (-4.8, 0.0, 4.8))
 
 
 @modelo("base_corridor_side", (2200, 1400), 0.75, POEIRA, fino=FINO)
