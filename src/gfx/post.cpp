@@ -17,7 +17,7 @@ constexpr float kOcclusion = 0.9f;
 
 Shader s_ssao{}, s_ssao_blur{}, s_bloom_down{}, s_bloom_up{}, s_composite{}, s_present{};
 int s_threshold_loc = -1, s_amount_loc = -1;
-int s_brightness_loc = -1;
+int s_brightness_loc = -1, s_enlarge_loc = -1;
 unsigned s_empty_vao = 0, s_depth = 0;
 Target s_scene, s_image, s_ao, s_ao_blurred, s_bloom[kBloomLevels];
 
@@ -98,6 +98,7 @@ bool load() {
     s_threshold_loc = glGetUniformLocation(s_bloom_down.id, "uThreshold");
     s_amount_loc = glGetUniformLocation(s_composite.id, "uAmount");
     s_brightness_loc = glGetUniformLocation(s_composite.id, "uBrightness");
+    s_enlarge_loc = glGetUniformLocation(s_present.id, "uEnlarge");
     glGenVertexArrays(1, &s_empty_vao);
     return true;
 }
@@ -166,6 +167,8 @@ void run(int window_width, int window_height, float bloom, float vignette, float
     fill(s_composite, s_image);
 
     bind(0, s_image.texture);
+    glUseProgram(s_present.id);
+    glUniform1f(s_enlarge_loc, s_image.width < window_width ? 1.0f : 0.0f);
     fill(s_present, 0, window_width, window_height);
 
     for (int unit = 3; unit >= 0; --unit) bind(unit, 0);

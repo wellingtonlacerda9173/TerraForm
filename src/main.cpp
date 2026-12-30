@@ -22,7 +22,7 @@
 #include "aim_camera.h"
 #include "player_visual.h"
 #include "lighting.h"            // Light2D/g_lighting/lighting_environment (lighting extraction stage)
-#include "sky.h"                 // SkyPalette/compute_sky_palette/render_alien_sky/update_shooting_stars (sky extraction stage)
+#include "sky.h"
 #include "ui_hud.h"              // render_hud (ui_hud extraction stage)
 #include "ui/hud.h"
 #include "ui_menu.h"             // render_menus/update_menu_input (ui_menu extraction stage)
@@ -47,6 +47,7 @@
 #include "loose_objects.h"
 #include "physics/physics.h"
 #include "vehicle/rover.h"
+#include "weather.h"
 
 // ===========================
 // TERRAFORMA - o nome e a versao vivem em src/version.h (gerado do project() do CMake).
@@ -727,15 +728,6 @@ static constexpr float kBaseIntegrityDecayRate = 0.5f;  // Per minute without wo
 // extraction stage) - render_cube_3d_tex below stays here for now (not part of that stage's
 // list) and keeps calling render_cube_outline_3d via render_primitives.h's declaration.
 
-// SkyPalette struct, compute_sky_palette()/render_sky_gradient_dome()/render_billboard_disc()/
-// render_lit_sphere()/render_star_layer()/render_nebula_layer()/render_cloud_layer()/
-// update_shooting_stars()/render_shooting_stars()/render_alien_sky() (and the hash01()
-// helper) moved to sky.h/.cpp (verbatim) - the sky extraction stage. sky.h (included at the
-// top of this file) supplies the three declarations still needed from outside that file:
-// SkyPalette/compute_sky_palette() (render_world() below builds its own SkyPalette for the
-// GL clear color) and render_alien_sky() (render_world()'s single call site, right after).
-// update_shooting_stars() is declared there too - modules_building.cpp's update_modules()
-// keeps calling it exactly as before. Everything else stays static inside sky.cpp.
 // render_plane_3d() moved to render_primitives.h/.cpp (lost "static" there) - creatures.cpp
 // needs it now for the laser-scorch ground decal (mesma tecnica ja usada aqui pra
 // chao/agua/poeira de pouso - render_cube_3d lia como "blocos flutuando", nao decal de chao,
@@ -858,17 +850,25 @@ static void draw_world(gfx::Pass pass) {
     selection_draw(pass);
     base_beacon_draw(pass);
     waypoint_beam_draw(pass);
+    weather_draw(pass);
     if (pass == gfx::Pass::Transparent && g_debug && DEBUG_DRAW_COLLISIONS) render_physics_debug_3d();
 }
 
-// Resolucao interna por nivel de qualidade grafica (GameSettings::graphics_quality).
+float g_capture_scale = 1.0f;       // resolucao da cena no modo de verificacao
+
+// Por nivel de qualidade grafica (GameSettings::graphics_quality): quantos milissegundos de placa o quadro
+// pode gastar antes de a cena baixar de resolucao, e ate' onde ela sobe.
 static gfx::Options render_options() {
-    constexpr float kScale[] = {0.70f, 0.85f, 1.0f};
+    constexpr float kGpuBudget[] = {13.0f, 14.0f, 20.0f}, kMaxScale[] = {0.80f, 1.0f, 1.0f};
+    const int quality = std::clamp(g_settings.graphics_quality, 0, 2);
     gfx::Options options;
     options.enabled = g_lighting.enabled;
     options.shadows = g_lighting.shadows_enabled;
-    options.scale = kScale[std::clamp(g_settings.graphics_quality, 0, 2)];
-    options.cascades = g_settings.graphics_quality <= 0 ? 1 : gfx::kCascades;
+    options.max_scale = kMaxScale[quality];
+    options.gpu_budget_ms = kGpuBudget[quality];
+    // Modo de verificacao: a mesma cena tem de sair igual em qualquer maquina.
+    if (game_clock_is_fixed()) options.fixed_scale = g_capture_scale;
+    options.cascades = quality == 0 ? 1 : gfx::kCascades;
     options.brightness = g_settings.brightness;
     options.bloom = g_lighting.bloom_intensity;
     options.vignette = g_lighting.vignette_intensity;
@@ -880,6 +880,7 @@ static gfx::Options render_options() {
 // this file: win32_platform.cpp's WinMain() (the win32_platform extraction stage) calls it
 // from another translation unit now, via its own forward declaration.
 void render_world(int win_w, int win_h) {
+    if (win_w <= 0 || win_h <= 0) return;   // minimizada: sem proporcao de tela, a projecao viraria NaN
     if (g_state == GameState::Menu) {
         ClearBackground(Color{8, 16, 29, 255});
         render_menus(win_w, win_h);
@@ -932,8 +933,6 @@ void render_world(int win_w, int win_h) {
     g_frame_terrain_horizon = terrain::kHorizon;
 
     float day_phase = std::fmod(g_day_time, kDayLength) / kDayLength;
-    float atmos_factor = clamp01(g_atmosphere / 100.0f);
-    SkyPalette sky_palette = compute_sky_palette(day_phase, atmos_factor);
 
     gfx::View view;
     view.width = win_w;
@@ -943,7 +942,9 @@ void render_world(int win_w, int win_h) {
     view.near_plane = kNearPlane;
     view.far_plane = kFarPlane;
     player_visual_update();
-    gfx::begin_frame(view, lighting_environment(sky_palette, terrain::kHorizon), render_options());
+    gfx::Environment environment = lighting_environment(sky_now(day_phase, clamp01(g_atmosphere / 100.0f)), terrain::kHorizon);
+    weather_light(environment);
+    gfx::begin_frame(view, environment, render_options());
     // Do planeta congelado ao terraformado: o solo muda aos poucos, e nao de uma vez quando o bloco troca.
     const float thaw = 0.5f * smoothstep01(-40.0f, 15.0f, g_temperature) + 0.5f * clamp01(g_atmosphere / 70.0f);
     terrain::update(*g_world, view.eye, {g_settings.graphics_quality, thaw});
@@ -952,13 +953,9 @@ void render_world(int win_w, int win_h) {
     for (int cascade = 0; cascade < gfx::kCascades; ++cascade)
         if (gfx::begin_shadow(cascade)) draw_world(gfx::Pass::Shadow);
     gfx::begin_scene();
-
-    // === RENDERIZAR ELEMENTOS DO CEU (sol, luas, estrelas, anel) ===
-    render_alien_sky(g_camera.position.x, g_camera.position.y, g_camera.position.z, day_phase, atmos_factor);
-
     gfx::begin_pass(gfx::Pass::Opaque);
-
     draw_world(gfx::Pass::Opaque);
+    gfx::draw_sky();
     gfx::begin_pass(gfx::Pass::Transparent);
     draw_world(gfx::Pass::Transparent);
 
@@ -974,8 +971,8 @@ void render_world(int win_w, int win_h) {
     // amarelo de debug por cima de um plano de areia de instrumentacao esquecida.
     if (g_debug) {
         const terrain::Stats& ground = terrain::stats();
-        DrawText(TextFormat("[DEBUG] FPS:%d  quality:%.2f  solo: %d blocos, %d mil triangulos, %d na fila",
-                             game_fps(), g_render_quality, ground.drawn, ground.triangles / 1000, ground.waiting),
+        DrawText(TextFormat("[DEBUG] FPS:%d  quality:%.2f  cena:%d%%  solo: %d blocos, %d mil triangulos, %d na fila",
+                             game_fps(), g_render_quality, (int)std::lround(100.0f * gfx::scene_scale()), ground.drawn, ground.triangles / 1000, ground.waiting),
                  10, win_h - 26, 18, YELLOW);
     }
 
@@ -1270,6 +1267,7 @@ void update_game(float dt) {
     // update_menu_input() above.
     if (update_build_menu_input()) return;
 
+    animation_clock_advance(dt);         // antes: na cena o dia para, a agua nao
     if (campaign::update(dt)) return;
 
     // Return to base with H
@@ -1302,6 +1300,7 @@ void update_game(float dt) {
 
     // Update modules (energy/water/oxygen production, terraforming)
     update_modules(*g_world, dt);
+    weather_update(dt);
 
     // Hotbar: teclas 1-6 selecionam os 6 slots VISIVEIS da barra de elementos. A lista de
     // elementos era duplicada aqui e em ui_hud.cpp; agora vem de kElementSlots (ui_hud.h), fonte

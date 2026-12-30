@@ -14,5 +14,5 @@ void main()
     vec4 c = texture(texture0, fragTexCoord)*colDiffuse*fragColor;
     // A correção de tom leva 0,0033 a preto: sem descontar, a borda transparente do halo apareceria.
     vec3 light = max(from_display(min(c.rgb*c.a, 1.0)) - 0.0033, 0.0)/uExposure;
-    finalColor = vec4(light*(1.0 - fog_amount(uCameraPos + fragOffset)), 1.0);
+    finalColor = vec4(light*air_clear(uCameraPos + fragOffset), 1.0);
 }

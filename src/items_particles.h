@@ -38,7 +38,6 @@ struct ShootingStar {
     float life = 0.0f;
     float max_life = 0.0f;
     float length = 0.0f;
-    float r = 1.0f, g = 1.0f, b = 1.0f;
 };
 
 // Drops coletaveis (estilo Minicraft/Minecraft)

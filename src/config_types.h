@@ -24,44 +24,19 @@ struct TerrainConfig {
     float ore_coverage = 0.005f;     // fracao das colunas com minerio
 };
 
+// O que da' para ajustar no ceu. Tamanhos em graus (raio do disco); as cores ficam em sky.cpp.
 struct SkyConfig {
-    float stars_density = 1650.0f;
-    float stars_parallax = 0.008f;
-    float nebula_alpha = 0.22f;
-    float nebula_parallax = 0.016f;
-    float cloud_alpha = 0.20f;
-    float cloud_parallax = 0.050f;
+    float stars_density = 1650.0f;      // estrelas visiveis a olho nu
+    float milky_way = 0.5f;             // 0 apaga a faixa da Via Lactea
 
-    float planet_radius = 300.0f;
-    float planet_distance = 1150.0f;
-    float planet_orbit_speed = 0.060f;
-    float planet_parallax = 0.028f;
-
-    float sun_radius = 52.0f;
-    float sun_distance = 820.0f;
-    float sun_halo_size = 2.25f;
-    float bloom_intensity = 0.45f;
-
-    float moon_radius = 36.0f;
-    float moon_distance = 940.0f;
+    float sun_size_deg = 0.62f;
+    float moon_size_deg = 1.35f;
+    float moon2_size_deg = 0.80f;
     float moon_orbit_speed = 0.48f;
-    float moon_parallax = 0.040f;
-
-    float moon2_radius = 22.0f;
-    float moon2_distance = 1010.0f;
     float moon2_orbit_speed = 0.98f;
-    float moon2_parallax = 0.050f;
 
-    float atmosphere_horizon_boost = 0.45f;
-    float atmosphere_zenith_boost = 0.24f;
-    float horizon_fade = 0.28f;
-
-    float fog_start_factor = 0.34f;
-    float fog_end_factor = 0.80f;
-    float fog_distance_bonus = 15.0f;
-
-    float eclipse_frequency_days = 8.0f;
-    float eclipse_strength = 0.50f;
+    float planet_size_deg = 4.4f;
+    float planet_orbit_speed = 0.060f;
 };
 
 struct CameraConfig {

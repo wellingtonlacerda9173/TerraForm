@@ -14,6 +14,8 @@ const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0
 
 vec3 view_pos(vec2 at)
 {
+    // Meio do texel lido: em meia resolução `at` cai na divisa de dois, e o arredondamento saía em listras.
+    at = (floor(at*uResolution + 0.01) + 0.5)/uResolution;
     float z = uLens.z*uLens.w/(uLens.w - textureLod(depthMap, at, 0.0).r*(uLens.w - uLens.z));
     return vec3((at*2.0 - 1.0)*uLens.xy*z, z);
 }

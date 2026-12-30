@@ -8,13 +8,12 @@
 #include "terrain/terrain.h"
 #include "terrain_surface.h"
 #include "textures.h"
+#include "game_clock.h"
 #include "world.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-
-extern float g_day_time;
 
 namespace {
 
@@ -49,7 +48,7 @@ bool drawn_here(Block b) { return b != Block::Air && !is_invisible_collider(b) &
 BlockTex textures_of(Block block) {
     BlockTex tex = block_tex(block);
     if (tex.is_water) {
-        const int frame = (int)std::floor(g_day_time * 4.0f) & 3;
+        const int frame = (int)animation_cycle(4.0, 4.0);
         tex.top = tex.side = tex.bottom = (Tile)((int)Tile::Water0 + frame);
     }
     return tex;
@@ -82,7 +81,7 @@ void draw_object(const ObjectTile& o, gfx::Pass pass, float occluder) {
     if (o.object == Block::Leaves) {
         render_plane_3d_tex(x, o.ground + 0.60f, z, 1.0f, tex.top, t.r, t.g, t.b, a);
     } else if (o.object == Block::Water) {
-        const float wave = 0.05f*std::sin(g_day_time*2.0f + x*0.5f + z*0.3f);
+        const float wave = 0.05f*std::sin(animation_cycle(2.0) + x*0.5f + z*0.3f);
         render_plane_3d_tex(x, o.ground - 0.18f + wave, z, 1.0f, tex.top, t.r, t.g, t.b, a);
     } else if (scrap_mesh_supported(o.object)) {
         scrap_mesh_queue(o.object, o.tx, o.tz, o.ground, t.r, t.g, t.b, a);

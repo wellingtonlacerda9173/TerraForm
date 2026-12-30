@@ -17,9 +17,11 @@ vec4 water_surface(vec3 world, vec2 p, float depth, float dist)
     float nv = clamp(dot(n, v), 0.02, 1.0);
     float mirror = 0.02 + 0.98*pow(1.0 - nv, 5.0);
     vec3 r = reflect(-v, n);
-    vec3 sky = mix(uFogColor, uSkyAmbient*vec3(0.62, 0.72, 0.85), sqrt(clamp(r.y, 0.0, 1.0)));
+    vec3 sky = sky_color(vec3(r.x, max(r.y, 0.0), r.z));
+    // Céu de areia espelhado inteiro faria o lago parecer areia: a água puxa o reflexo para o azul.
+    sky = mix(sky, dot(sky, vec3(0.30, 0.59, 0.11))*vec3(0.42, 0.62, 0.78), 0.70);
 
-    float sun = max(uSunDir.y, 0.0), lit = sun > 0.0 ? sun_shadow(world, vec3(0.0, 1.0, 0.0)) : 0.0;
+    float sun = max(uSunDir.y, 0.0), lit = sun > 0.0 ? sun_shadow(world, vec3(0.0, 1.0, 0.0))*cloud_shadow(world) : 0.0;
     vec3 light = uSkyAmbient + uSunColor*sun*lit;
     // Raso é verde-azulado e deixa ver o leito; fundo escurece.
     vec3 body = mix(vec3(0.050, 0.120, 0.115), vec3(0.012, 0.050, 0.072), smoothstep(0.4, 3.2, depth))*light;
@@ -31,10 +33,10 @@ vec4 water_surface(vec3 world, vec2 p, float depth, float dist)
     float spark = pow(max(dot(n, h), 0.0), 180.0);
     c += uSunColor*lit*min(spark*1.4, 0.9)/max(cover, 0.25);
 
-    // Espuma leve na margem, que avança e recua devagar.
-    float edge = depth + 0.05*sin(uTime*0.9 + 9.0*w0.z) + 0.16*w1.z;
+    // Espuma leve na margem, que avança e recua devagar: 716 vezes por volta do relógio.
+    float edge = depth + 0.05*sin(uTime*0.8997521 + 9.0*w0.z) + 0.16*w1.z;
     float foam = (1.0 - smoothstep(0.02, 0.13, edge))*0.42*calm;
     c = mix(c, light*0.55, foam);
     cover = max(cover, foam)*smoothstep(0.0, 0.035, depth);
-    return vec4(mix(c, uFogColor, fog_amount(world)), cover);
+    return vec4(through_air(c, world), cover);
 }

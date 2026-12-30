@@ -2,6 +2,7 @@
 
 #include "raylib_platform.h"
 #include "math_core.h"          // Vec3, kPi, clamp01, kHeightScale
+#include "game_clock.h"
 #include "noise.h"              // lerp
 #include "blocks.h"
 #include "world.h"              // World, g_world
@@ -12,8 +13,6 @@
 
 #include <algorithm>
 #include <cmath>
-
-extern float g_day_time;
 
 // Indices em kInteriors - a ordem da tabela em interiors.cpp.
 enum : int {
@@ -684,7 +683,7 @@ void draw_glows(Vec2 rp, int ox, int oz, float fy) {
         for (int i = 0; i < bubbles; ++i) {
             const float bx = gmx + (hash01(i, 47.0f) * 2.0f - 1.0f) * (float)(gh.x1 - gh.x0) * 0.5f;
             const float bz = gmz + (hash01(i, 53.0f) * 2.0f - 1.0f) * (float)(gh.z1 - gh.z0) * 0.5f;
-            const float t = std::fmod(g_day_time * 0.30f + hash01(i, 11.0f), 1.0f);
+            const float t = std::fmod(animation_cycle(0.30, 1.0) + hash01(i, 11.0f), 1.0f);
             render_glow_disc_3d({bx, fy + 0.6f + t * (gh.ceiling - 1.4f), bz}, 0.12f + hash01(i, 67.0f) * 0.10f,
                                 0.62f, 0.92f, 1.00f, (1.0f - t) * 0.40f, 8);
         }
@@ -888,7 +887,7 @@ void base_interior_draw(gfx::Pass pass) {
                     0.32f, 0.88f, 0.34f, 0.98f, false, true);
                 box(px - 2.16f, py + 0.84f, f2 + 0.02f, px - 2.16f + 4.32f * bar_o2, py + 1.16f, f2 + 0.02f,
                     0.36f, 0.86f, 0.96f, 0.98f, false, true);
-                float blink = 0.65f + 0.35f * std::sin(g_day_time * 2.6f);
+                float blink = 0.65f + 0.35f * std::sin(animation_cycle(2.6));
                 box(px + 1.85f, py + 2.05f, f2 + 0.02f, px + 2.20f, py + 2.40f, f2 + 0.02f,
                     producing ? 0.26f : 0.90f, producing ? 0.92f : 0.22f, producing ? 0.34f : 0.18f,
                     blink, false, true);

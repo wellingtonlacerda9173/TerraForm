@@ -11,6 +11,7 @@
 #include "render_primitives.h"  // g_frame_terrain_horizon, render_porthole_3d, render_glow_disc_3d
 #include "sky.h"                // compute_night_alpha (vigias acesas de noite)
 #include "interiors.h"          // kInteriors (as escotilhas ficam onde as portas estao)
+#include "game_clock.h"
 #include "game_state.h"         // kDayLength
 #include "campaign/campaign.h"  // base as escuras
 
@@ -450,7 +451,7 @@ void base_exterior_draw(gfx::Pass pass) {
     if (pass == gfx::Pass::Transparent) {
         // Luzes de baliza vermelhas no topo dos mastros.
         gfx::begin_glow();
-        const float blink = 0.45f + 0.55f * std::fabs(std::sin(g_day_time * 1.7f));
+        const float blink = 0.45f + 0.55f * std::fabs(std::sin(animation_cycle(1.7)));
         for (int i = 0; i < kExteriorCount; ++i) {
             const ExtPiece& p = kExterior[i];
             if (p.shape != ExtShape::Mast) continue;

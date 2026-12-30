@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iterator>
 #include <regex>
+#include <sstream>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -105,6 +106,39 @@ TEST(fontes, relogio_so_pelo_game_clock) {
          "session_state.cpp",     // srand() com semente fixa
          "user_paths.cpp"});      // carimbo de hora do log
     CHECK_EQ(join(found), std::string());
+}
+
+// O dia para, freia e acelera na campanha: serve ao sol, 'as luas e 'a hora, nunca a uma animacao.
+TEST(fontes, animacao_nao_usa_o_relogio_do_dia) {
+    const auto found = find_in_sources(std::regex(R"(\b(sin|cos|floor)\s*\([^;]*\bg_day_time\b)"), {});
+    CHECK_EQ(join(found), std::string());
+}
+
+// Global de src/creatures que atravessa partidas mudaria a cena conforme a ordem em que ela roda. Ficam de
+// fora os que nao dependem da partida: modelos na placa e a forma da base.
+TEST(fontes, estado_das_criaturas_registrado) {
+    const std::vector<std::string> allowed = {"s_models", "s_base"};
+    const std::regex name(R"(\b([sg]_\w+)\s*(?=[={,;\[]))"), registered(R"(SESSION_STATE\((\w+)\))");
+    int declared = 0;
+    std::vector<std::string> missing;
+    for (const auto& entry : fs::directory_iterator(fs::path(TERRAFORMA_SOURCE_DIR) / "src" / "creatures")) {
+        if (entry.path().extension() != ".cpp") continue;
+        const std::string code = strip_comments_and_strings(read_text(entry.path()));
+        std::vector<std::string> known = allowed;
+        for (std::sregex_iterator it(code.begin(), code.end(), registered), end; it != end; ++it) known.push_back((*it)[1]);
+        std::istringstream lines(code);
+        for (std::string line; std::getline(lines, line);) {
+            // Sem recuo, com tipo antes do nome: declaracao de global.
+            if (!std::regex_search(line, std::regex(R"(^[A-Za-z][\w:<>, *]*\s[sg]_\w+\s*[={,;\[])"))) continue;
+            if (line.rfind("extern", 0) == 0 || line.rfind("const", 0) == 0) continue;
+            for (std::sregex_iterator it(line.begin(), line.end(), name), end; it != end; ++it) {
+                ++declared;
+                if (std::find(known.begin(), known.end(), (*it)[1].str()) == known.end()) missing.push_back(entry.path().filename().string() + ": " + (*it)[1].str());
+            }
+        }
+    }
+    CHECK_GE(declared, 25);
+    CHECK_EQ(join(missing), std::string());
 }
 
 // Leitura direta do teclado ou do mouse escapa da entrada simulada e traz o mouse do dono da maquina

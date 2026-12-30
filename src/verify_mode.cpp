@@ -43,6 +43,7 @@ static constexpr unsigned kGlVersion = 0x1F02;
 
 extern int g_mouse_x;
 extern int g_mouse_y;
+extern float g_capture_scale;       // main.cpp
 
 namespace {
 
@@ -276,6 +277,7 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
     file << "{\n"
          << "  \"jogo\": " << json_string(std::string(kGameName) + " " + kGameVersion) << ",\n"
          << "  \"resolucao\": \"" << options.width << "x" << options.height << "\",\n"
+         << "  \"escala_da_cena\": " << options.scale_percent << ",\n"
          << "  \"gpu\": " << json_string((const char*)glGetString(kGlRenderer)) << ",\n"
          << "  \"opengl\": " << json_string((const char*)glGetString(kGlVersion)) << ",\n";
     if (source.generated) {
@@ -383,6 +385,7 @@ int run_verify_mode(const AppOptions& requested) {
     if (!open_hidden_window(options)) return 1;
     block_saving();
     g_hide_hud = options.no_hud;
+    g_capture_scale = (float)options.scale_percent / 100.0f;
     load_game_systems(false);
     session_state_capture();
 

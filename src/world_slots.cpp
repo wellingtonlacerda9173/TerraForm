@@ -18,6 +18,7 @@
 #include "game_clock.h"
 #include "loose_objects.h"
 #include "vehicle/rover.h"
+#include "weather.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -89,6 +90,9 @@ void reset_transient_session_state() {
 
     // Criaturas, projeteis, abates, claroes de impacto e marcas de queimado.
     reset_creature_state();
+
+    // Tempestade, chuva e chao molhado.
+    weather_reset();
 
     // Latch de descoberta de POI + cooldown do scanner.
     reset_poi_discovery();

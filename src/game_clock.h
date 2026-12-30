@@ -23,3 +23,11 @@ int    game_fps();          // quadros por segundo
 void game_clock_use_fixed_step(float step_seconds);
 bool game_clock_is_fixed();
 void game_clock_advance();
+
+// ============= Relogio das animacoes =============
+// Ondas, cintilacao, gotas, areia, nuvens, luz piscando. Anda no ritmo do jogo enquanto o mundo anda e para
+// com ele (pausa, mapa, menu de construcao). NAO usar g_day_time para isso: a campanha para, freia e
+// acelera o dia. Nao da' a volta aqui; quem usa pede o ciclo de que precisa, e a emenda nunca aparece.
+void animation_clock_advance(float dt);
+// Quanto andou a `speed` por segundo, dando a volta em `cycle` (o padrao serve a seno e cosseno).
+float animation_cycle(double speed, double cycle = 6.283185307179586);

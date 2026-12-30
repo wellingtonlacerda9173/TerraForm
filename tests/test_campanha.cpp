@@ -28,6 +28,9 @@
 #include "win32_platform.h"
 #include "world.h"
 #include "world_slots.h"
+#include "lighting.h"
+#include "sky.h"
+#include "weather.h"
 
 #include <algorithm>
 #include <chrono>
@@ -287,18 +290,29 @@ public:
     void play_until(int mission, int step, float limit = 700.0f) {
         const float end = played + limit;
         int seen = -1;
+        float entered = played;
+        std::string spent;              // na falha diz onde o tempo foi embora
+        auto close_step = [&](const char* note) {
+            if (seen >= 0) spent += " " + std::to_string(seen / 100 + 1) + "." + std::to_string(seen % 100 + 1) + "=" + std::to_string((int)std::lround(played - entered)) + "s" + note;
+            entered = played;
+        };
         while (story() && (progress().mission < mission || (progress().mission == mission && (progress().step < step || !current_step())))) {
             const int now = progress().mission * 100 + progress().step;
             if (now != seen && std::getenv("CAMPANHA_DIARIO"))
                 std::printf("      %6.1f s  missao %d etapa %d  hp %d  o2 %.0f  hora %.3f\n", played, progress().mission + 1,
                             progress().step + 1, g_player.hp, g_player_oxygen, std::fmod(g_day_time, kDayLength) / kDayLength);
-            if (now != seen) release();
+            if (now != seen) {
+                release();
+                close_step("");
+            }
             seen = now;
             play_one_frame();
             if (played <= end) continue;
+            close_step(" (travada)");
             CASE("travou na missao " << progress().mission + 1 << " etapa " << progress().step + 1 << ", jogador em "
                  << g_player.pos.x << "," << g_player.pos.y << " base " << g_base_x << "," << g_base_y << " alvo "
-                 << (int)objective_site() << " a " << distance_to(site(objective_site())) << " m");
+                 << (int)objective_site() << " a " << distance_to(site(objective_site())) << " m; tempo por etapa (missao.etapa):" << spent
+                 << "; mortes " << deaths);
             print_surroundings();
             REQUIRE(played <= end);
         }
@@ -532,6 +546,166 @@ TEST(campanha, criatura_da_missao_que_some_volta) {
     for (int i = 0; i < 600 && g_creatures.empty(); ++i) robot.frame();
     CHECK_EQ((int)g_creatures.size(), 1);
     CHECK_EQ(progress().step, 3);
+}
+
+// No centro da base, ou voando alto, o leque de sempre nao acha chao: a onda nasce no anel de fora.
+TEST(campanha, onda_nasce_com_o_jogador_no_centro_da_base_ou_no_alto) {
+    for (const bool flying : {false, true}) {
+        CASE((flying ? "voando alto" : "no centro da base"));
+        begin(42);
+        jump_to(3, 2);
+        REQUIRE(current_step()->kind == StepKind::Defend);
+        const Vec2 at = flying ? Vec2{(float)g_base_x + 70.0f, (float)g_base_y} : Vec2{(float)g_base_x, (float)g_base_y};
+        Robot robot;
+        for (int i = 0; i < 60 * 25 && g_creatures.empty(); ++i) {
+            g_player.pos = at;
+            if (flying) g_player.pos_y = terrain_surface_y(*g_world, at.x, at.y) + 60.0f;
+            g_player.vel = {};
+            g_player.hp = 100;
+            robot.frame();
+        }
+        REQUIRE(!g_creatures.empty());
+        for (const Creature& c : g_creatures) {
+            CHECK(c.mission);
+            CHECK_GE(std::hypot(c.x - (float)g_base_x, c.z - (float)g_base_y), 40.0f);
+            CHECK_LE(std::hypot(c.x - g_player.pos.x, c.z - g_player.pos.y), 150.0f);
+        }
+    }
+}
+
+TEST(campanha, criatura_da_missao_presa_e_trocada_por_outra) {
+    begin(42);
+    jump_to(0, 3);
+    Robot robot;
+    while (g_creatures.empty()) robot.frame();
+    const Vec2 stand = g_player.pos;
+    const uint32_t trapped = g_creatures.front().id;
+    const int cx = world_to_tile(g_creatures.front().x), cz = world_to_tile(g_creatures.front().z);
+    for (int dz = -9; dz <= 9; ++dz)
+        for (int dx = -9; dx <= 9; ++dx)
+            if (std::max(std::abs(dx), std::abs(dz)) > 5) g_world->set_height(cx + dx, cz + dz, (int16_t)(g_world->height_at(cx + dx, cz + dz) + 80));
+    auto other_came = [&] { return std::any_of(g_creatures.begin(), g_creatures.end(), [&](const Creature& c) { return c.mission && c.id != trapped; }); };
+    for (int i = 0; i < 60 * 75 && !other_came(); ++i) {
+        g_player.pos = stand;
+        g_player.hp = 100;
+        robot.frame();
+    }
+    CHECK(other_came());
+    CHECK(std::none_of(g_creatures.begin(), g_creatures.end(), [&](const Creature& c) { return c.id == trapped; }));
+    CHECK_EQ(progress().step, 3);
+    CHECK_EQ(kills_in_wave(), 0);
+}
+
+// O Guardiao aparece em qualquer planeta, mesmo que nada em volta da Sementeira sirva.
+TEST(campanha, guardiao_sempre_tem_lugar) {
+    int boss_step = -1;
+    for (int i = 0; i < (int)missions()[12].steps.size(); ++i)
+        if (missions()[12].steps[(size_t)i].kind == StepKind::Boss) boss_step = i;
+    REQUIRE(boss_step >= 0);
+    auto try_seed = [&](unsigned seed, int rough) {
+        // Funil ingreme: em volta de qualquer ponto dele ha' parede, o corpo nao cabe.
+        CASE("semente " << seed << ", funil de " << rough << " m");
+        begin(seed);
+        jump_to(12, boss_step);
+        const SitePos door = site(Site::Seeder);
+        REQUIRE(door.valid());
+        const int floor = g_world->height_at(door.x, door.z);
+        for (int dz = -rough; dz <= rough; ++dz)
+            for (int dx = -rough; dx <= rough; ++dx)
+                if (rough > 0 && dx * dx + dz * dz <= rough * rough && g_world->in_bounds(door.x + dx, door.z + dz))
+                    g_world->set_height(door.x + dx, door.z + dz, (int16_t)(floor + std::lround(14.0f * std::hypot((float)dx, (float)dz))));
+        teleport_player_to(door.x + 18, door.z);
+        Robot robot;
+        for (int i = 0; i < 60 * 3 && boss_state().stage == BossStage::None; ++i) {
+            g_player.hp = 100;
+            robot.frame();
+        }
+        const BossStatus boss = boss_state();
+        CHECK(boss.stage != BossStage::None);
+        std::printf("      semente %u, funil %d: a %.0f m da Sementeira\n", seed, rough, std::hypot(boss.x - door.x, boss.z - door.z));
+    };
+    for (const unsigned seed : {42u, 7u, 1337u, 100u, 137u, 174u}) try_seed(seed, 0);
+    try_seed(42, 52);
+    try_seed(42, 110);
+}
+
+// Acabado o prazo de proteger, quem sobrou vai embora em vez de segurar o ponto de controle.
+TEST(campanha, fim_da_etapa_de_luta_solta_as_criaturas) {
+    begin(42);
+    jump_to(8, 1);
+    REQUIRE(current_step()->kind == StepKind::Protect);
+    const SitePos lake = site(Site::FrozenLake);
+    teleport_player_to(lake.x, lake.z);
+    Robot robot;
+    robot.frame();
+    spawn_mission_creature(EnemyType::Brute)->hunting = true;
+    for (int i = 0; i < 30; ++i) robot.frame();
+    REQUIRE(std::any_of(g_creatures.begin(), g_creatures.end(), [](const Creature& c) { return c.mission && c.state == Creature::State::Chasing; }));
+    g_progress.timer = current_step()->seconds;
+    robot.frame();
+    REQUIRE(progress().step == 2);
+    robot.frame();
+    CHECK(!g_creatures.empty());
+    for (int i = 0; i < 60 * 5; ++i) {
+        g_player.hp = 100;
+        robot.frame();
+        for (const Creature& c : g_creatures) CHECK(!c.mission && c.state != Creature::State::Chasing);
+    }
+}
+
+TEST(campanha, clima_nao_passa_de_uma_partida_para_outra) {
+    auto storm = [] {
+        weather_request(Weather::DustStorm, 600.0f);
+        for (int i = 0; i < 45 * 30; ++i) weather_update(1.0f / 30.0f);
+        weather_request(Weather::Rain, 600.0f);
+        for (int i = 0; i < 5 * 30; ++i) weather_update(1.0f / 30.0f);
+        REQUIRE(weather_now().storm > 0.1f && weather_now().wet > 0.1f);
+    };
+    auto check_calm = [] {
+        CHECK(weather_now().kind == Weather::Calm);
+        CHECK_EQ(weather_now().storm, 0.0f);
+        CHECK_EQ(weather_now().rain, 0.0f);
+        CHECK_EQ(weather_now().wet, 0.0f);
+    };
+    begin(42);
+    storm();
+    reopen("clima");
+    check_calm();
+    storm();
+    begin(42);
+    check_calm();
+}
+
+// Ondas, gotas e luzes andam no ritmo do jogo quando a campanha para, freia ou acelera o dia.
+TEST(campanha, animacoes_nao_seguem_o_relogio_do_dia) {
+    auto shown = [] { return lighting_environment(sky_now(0.3f, 0.5f), 1000.0f); };
+    begin(42);
+    jump_to(0, 0);
+    REQUIRE(current_step()->kind == StepKind::Scene);
+    Robot robot;
+    float day = g_day_time;
+    float before = shown().time;
+    for (int i = 0; i < 30; ++i) robot.frame();
+    CHECK_EQ(g_day_time, day);                      // na cena o dia para
+    CHECK_NEAR(shown().time - before, 0.5f, 0.01f);
+    // Na pausa o mundo inteiro congela.
+    g_state = GameState::Paused;
+    before = shown().time;
+    for (int i = 0; i < 30; ++i) robot.frame();
+    CHECK_EQ(shown().time, before);
+    g_state = GameState::Playing;
+    // Salto do dia: nada se mexe na agua nem nas nuvens.
+    const gfx::Environment now = shown();
+    g_day_time += 5.0f * kDayLength;
+    const gfx::Environment later = shown();
+    CHECK_EQ(later.time, now.time);
+    CHECK_EQ(later.sky.cloud_drift.x, now.sky.cloud_drift.x);
+    // Horas depois o valor continua pequeno, e anda igual.
+    for (int i = 0; i < 60 * 60 * 10; ++i) animation_clock_advance(1.0f);
+    before = shown().time;
+    CHECK(before >= 0.0f && before < gfx::kTimeLoop);
+    animation_clock_advance(0.25f);
+    CHECK_NEAR(shown().time - before, 0.25f, 0.001f);
 }
 
 TEST(campanha, alvo_destruido_volta_na_etapa_de_proteger) {

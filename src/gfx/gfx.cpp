@@ -2,6 +2,7 @@
 
 #include "gfx/gl.h"
 #include "gfx/internal.h"
+#include "gfx/scale.h"
 #include "raymath.h"
 #include "user_paths.h"
 
@@ -21,15 +22,23 @@ struct FrameBlock {
     Vector3 sun_color;      float shadows;
     Vector3 sky_ambient;    float fog_density;
     Vector3 ground_ambient; float fog_height;
-    Vector3 fog_color;      float fog_falloff;
+    Vector3 haze_tint;      float fog_falloff;
     Vector4 lens;
     Vector2 resolution, shadow_texel;
     float horizon;
     int light_count;
-    float unused[2];
+    float wet, unused;
+    Vector3 sky_sun;        float sky_haze;
+    Vector3 sky_zenith;     float sky_halo_width;
+    Vector3 sky_horizon;    float sky_clouds;
+    Vector3 sky_glow;       float sky_unused0;
+    Vector3 sky_halo;       float sky_unused1;
+    Vector2 cloud_drift, sky_unused2;
+    Vector3 storm_color;    float storm_density;
+    Vector2 storm_dir;      float storm_gap, storm_top;
     Vector4 light_pos[kMaxLights], light_color[kMaxLights];
 };
-static_assert(sizeof(FrameBlock) == 4*64 + 6*16 + 3*16 + 2*16*kMaxLights, "FrameBlock fora do formato std140");
+static_assert(sizeof(FrameBlock) == 4*64 + 6*16 + 3*16 + 8*16 + 2*16*kMaxLights, "FrameBlock fora do formato std140");
 
 constexpr int kShadowSize = 2048;
 // Raio coberto por cascata, em metros: a primeira dá 1,8 cm por texel aos pés do jogador.
@@ -75,6 +84,8 @@ public:
         collect();
         return m_samples.take_median();
     }
+    double last() const { return m_last; }
+    int frames() const { return m_tail; }       // quantos já foram medidos
     void shutdown() {
         if (m_queries[0]) glDeleteQueries(kSlots, m_queries);
         *this = {};
@@ -89,18 +100,20 @@ private:
             if (!ready) return;
             GLuint64 ns = 0;
             glGetQueryObjectui64v(m_queries[m_tail % kSlots], GL_QUERY_RESULT, &ns);
-            m_samples.add((double)ns / 1e6);
+            m_last = (double)ns / 1e6;
+            m_samples.add(m_last);
         }
     }
     unsigned m_queries[kSlots] = {};
     int m_head = 0, m_tail = 0;
+    double m_last = 0.0;
     Samples m_samples;
     bool m_running = false;
 };
 
 // Recursos da placa: criados no primeiro quadro, valem até shutdown().
 bool s_attempted = false, s_loaded = false;
-Shader s_sky{}, s_lit{}, s_glow{}, s_mesh{}, s_shadow{};
+Shader s_lit{}, s_glow{}, s_mesh{}, s_shadow{};
 unsigned s_frame_buffer = 0, s_shadow_map = 0, s_shadow_fbo[kCascades] = {};
 
 // O quadro em andamento.
@@ -108,13 +121,22 @@ bool s_active = false, s_shadows = false;
 Pass s_pass = Pass::Opaque;
 View s_view;
 Options s_options;
-Vector3 s_backdrop;                 // atrás de tudo: névoa, para nunca abrir um vão preto no horizonte
+Sky s_sky;
 Matrix s_camera_view, s_camera_projection, s_light_view, s_light_projection[kCascades];
 Vector4 s_planes[6];
 
 GpuTimer s_shadow_timer, s_scene_timer, s_post_timer;
+DynamicScale s_dynamic;
+int s_scaled_frames = 0;
+float s_scale = 1.0f;
 Clock::time_point s_shadow_start;
 Samples s_shadow_cpu;
+
+// O lote da raylib tem um buffer só: cada envio escreve por cima do que a placa ainda está lendo, e o driver
+// espera ela acabar. Com vários em rodízio ninguém espera. São muitos porque a raylib passa ao próximo até
+// em descarga vazia, umas 27 por quadro: o rodízio tem de cobrir os quadros que a placa ainda não terminou.
+constexpr int kBatchBuffers = 160, kBatchQuads = 1024;
+rlRenderBatch s_batch{};
 
 // Lote só para gravar sombras: descarregar um lote apaga o que ele tinha, então cada gravação tem de
 // caber inteira.
@@ -144,13 +166,12 @@ void create_shadow_map() {
 }
 
 bool load() {
-    s_sky = load_shader("batch.vs", "sky.fs");
     s_lit = load_shader("batch.vs", "lit.fs");
     s_glow = load_shader("batch.vs", "glow.fs");
     s_mesh = load_shader("mesh.vs", "lit.fs");
     s_shadow = load_shader("shadow.vs", "shadow.fs");
     const bool post_ok = post::load();
-    if (!post_ok || !s_sky.id || !s_lit.id || !s_glow.id || !s_mesh.id || !s_shadow.id) {
+    if (!post_ok || !s_lit.id || !s_glow.id || !s_mesh.id || !s_shadow.id) {
         log_line("motor de desenho desligado: o jogo segue no caminho simples");
         return false;
     }
@@ -159,7 +180,26 @@ bool load() {
     glBufferData(GL_UNIFORM_BUFFER, sizeof(FrameBlock), nullptr, GL_DYNAMIC_DRAW);
     glBindBuffer(GL_UNIFORM_BUFFER, 0);
     create_shadow_map();
+    sky::load();
+    // O shader padrão não tem normal e a raylib liga esse canal só no lote dela; a interface desenha as
+    // formas redondas por ele.
+    int* locations = rlGetShaderLocsDefault();
+    locations[SHADER_LOC_VERTEX_NORMAL] = RL_DEFAULT_SHADER_ATTRIB_LOCATION_NORMAL;
+    s_batch = rlLoadRenderBatch(kBatchBuffers, kBatchQuads);
+    locations[SHADER_LOC_VERTEX_NORMAL] = -1;
+    rlSetRenderBatchActive(&s_batch);
     return true;
+}
+
+// O pós é o último do quadro: quando a medida dele chega, as outras duas já chegaram.
+float choose_scale(const Options& options) {
+    if (options.fixed_scale > 0.0f) return options.fixed_scale;
+    if (s_post_timer.frames() != s_scaled_frames) {
+        s_scaled_frames = s_post_timer.frames();
+        const double cost = (s_shadows ? s_shadow_timer.last() : 0.0) + s_scene_timer.last() + s_post_timer.last();
+        s_dynamic.add((float)cost, options.gpu_budget_ms, options.max_scale);
+    }
+    return s_dynamic.scale(options.max_scale);
 }
 
 // Planos de recorte de uma matriz mundo -> tela (Gribb e Hartmann), com a normal para dentro.
@@ -219,14 +259,15 @@ void begin_frame(const View& view, const Environment& environment, const Options
     }
     s_view = view;
     s_options = options;
-    s_backdrop = environment.fog_color;
+    s_sky = environment.sky;
     s_camera_view = rlGetMatrixModelview();
     s_camera_projection = rlGetMatrixProjection();
     const Matrix view_proj = MatrixMultiply(s_camera_view, s_camera_projection);
     set_planes(view_proj);
 
-    const int width = std::max(1, (int)std::lround((float)view.width*options.scale));
-    const int height = std::max(1, (int)std::lround((float)view.height*options.scale));
+    s_scale = choose_scale(options);
+    const int width = std::max(1, (int)std::lround((float)view.width*s_scale));
+    const int height = std::max(1, (int)std::lround((float)view.height*s_scale));
     s_active = s_loaded && options.enabled && view.width > 0 && view.height > 0 && post::resize(width, height);
     s_shadows = false;
     if (!s_active) return;
@@ -256,13 +297,28 @@ void begin_frame(const View& view, const Environment& environment, const Options
     block.fog_density = environment.fog_density;
     block.ground_ambient = environment.ground_ambient;
     block.fog_height = environment.fog_height;
-    block.fog_color = environment.fog_color;
+    block.haze_tint = s_sky.haze_tint;
     block.fog_falloff = environment.fog_falloff;
     block.lens = {1.0f/s_camera_projection.m0, 1.0f/s_camera_projection.m5, view.near_plane, view.far_plane};
     block.resolution = {(float)width, (float)height};
     block.shadow_texel = {2.0f*kCascadeRadius[0]/kShadowSize, 2.0f*kCascadeRadius[1]/kShadowSize};
     block.horizon = environment.horizon;
     block.light_count = (int)std::min(environment.lights.size(), (size_t)kMaxLights);
+    block.sky_sun = Vector3Normalize(s_sky.sun_dir);
+    block.sky_haze = s_sky.haze;
+    block.sky_zenith = s_sky.zenith;
+    block.sky_halo_width = s_sky.halo_width;
+    block.sky_horizon = s_sky.horizon;
+    block.sky_clouds = s_sky.clouds;
+    block.sky_glow = s_sky.glow;
+    block.sky_halo = s_sky.halo;
+    block.cloud_drift = s_sky.cloud_drift;
+    block.wet = environment.wet;
+    block.storm_color = environment.storm.color;
+    block.storm_density = environment.storm.density;
+    block.storm_dir = environment.storm.heading;
+    block.storm_gap = environment.storm.gap;
+    block.storm_top = environment.storm.top;
     for (int i = 0; i < block.light_count; ++i) {
         const PointLight& l = environment.lights[i];
         block.light_pos[i] = {l.position.x, l.position.y, l.position.z, 1.0f/(l.radius*l.radius)};
@@ -275,6 +331,7 @@ void begin_frame(const View& view, const Environment& environment, const Options
     glActiveTexture(GL_TEXTURE0 + kShadowUnit);
     glBindTexture(GL_TEXTURE_2D_ARRAY, s_shadow_map);
     glActiveTexture(GL_TEXTURE0);
+    sky::bind_map();
 }
 
 bool begin_shadow(int cascade) {
@@ -317,17 +374,22 @@ void begin_scene() {
     if (s_active) {
         s_scene_timer.begin();
         glBindFramebuffer(GL_FRAMEBUFFER, post::scene_target());
-        glViewport(0, 0, (int)std::lround((float)s_view.width*s_options.scale),
-                   (int)std::lround((float)s_view.height*s_options.scale));
+        glViewport(0, 0, (int)std::lround((float)s_view.width*s_scale), (int)std::lround((float)s_view.height*s_scale));
     } else {
         glViewport(0, 0, s_view.width, s_view.height);
     }
     glDepthMask(GL_TRUE);
-    glClearColor(s_backdrop.x, s_backdrop.y, s_backdrop.z, 1.0f);
+    // O horizonte liso atrás de tudo: no caminho simples, já como cor de tela.
+    auto shown = [](float v) { return s_active ? v : std::pow(v/(0.6f + v), 1.0f/2.2f); };
+    glClearColor(shown(s_sky.horizon.x), shown(s_sky.horizon.y), shown(s_sky.horizon.z), 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     rlDisableBackfaceCulling();
-    use_batch_shader(s_sky);
     reset_batch_state();
+}
+
+void draw_sky() {
+    rlDrawRenderBatchActive();
+    if (s_active) sky::draw(s_sky, s_camera_view, {1.0f/s_camera_projection.m0, 1.0f/s_camera_projection.m5, 0.0f, 0.0f});
 }
 
 void begin_pass(Pass pass) {
@@ -339,6 +401,11 @@ void begin_pass(Pass pass) {
     rlSetBlendMode(RL_BLEND_ALPHA);
     use_batch_shader(s_lit);
     reset_batch_state();
+}
+
+void draw_drops(const Drops& drops) {
+    rlDrawRenderBatchActive();
+    if (s_active && drops.count > 0 && drops.alpha > 0.0f) sky::draw_drops(drops, MatrixMultiply(s_camera_view, s_camera_projection));
 }
 
 void end_frame() {
@@ -355,9 +422,12 @@ void end_frame() {
     reset_batch_state();
 }
 
+float scene_scale() { return s_scale; }
+
 void shutdown() {
     post::unload();
-    for (Shader* shader : {&s_sky, &s_lit, &s_glow, &s_mesh, &s_shadow}) {
+    sky::unload();
+    for (Shader* shader : {&s_lit, &s_glow, &s_mesh, &s_shadow}) {
         if (shader->id) UnloadShader(*shader);
         *shader = {};
     }
@@ -368,7 +438,11 @@ void shutdown() {
     }
     for (GpuTimer* timer : {&s_shadow_timer, &s_scene_timer, &s_post_timer}) timer->shutdown();
     if (s_record.vertexBuffer) rlUnloadRenderBatch(s_record);
-    s_record = {};
+    if (s_batch.vertexBuffer) {
+        rlSetRenderBatchActive(nullptr);
+        rlUnloadRenderBatch(s_batch);
+    }
+    s_record = s_batch = {};
     s_frame_buffer = s_shadow_map = 0;
     s_attempted = s_loaded = s_active = false;
 }
@@ -412,7 +486,7 @@ void ShadowCache::record(const std::function<void()>& emit) {
         vertex += call.vertexCount + call.vertexAlignment;
     }
     glEnable(GL_RASTERIZER_DISCARD);        // trocar de lote descarrega o antigo, e este não é para desenhar
-    rlSetRenderBatchActive(nullptr);
+    rlSetRenderBatchActive(s_batch.vertexBuffer ? &s_batch : nullptr);
     glDisable(GL_RASTERIZER_DISCARD);
 
     m_vertices = (int)triangles.size();

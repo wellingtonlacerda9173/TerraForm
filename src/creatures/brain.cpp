@@ -6,6 +6,7 @@
 #include "player_physics.h"
 #include "raymath.h"
 #include "session_state.h"
+#include "weather.h"
 
 extern GameSettings g_settings;
 
@@ -24,6 +25,8 @@ struct Noise { float x, z, radius; };
 std::vector<Noise> s_noises;
 float s_grace = 0.0f, s_time = 0.0f;
 bool s_player_sheltered = false;
+SESSION_STATE(s_noises);
+SESSION_STATE(s_player_sheltered);
 SESSION_STATE(s_grace);
 SESSION_STATE(s_time);
 
@@ -43,6 +46,10 @@ void set_mood(Creature& c, Mood mood) {
 void perceive(Creature& c, float dt) {
     Mind& mind = c.mind;
     const EnemyArchetype& a = enemy_archetype(c.type);
+    if (mind.leaving) {
+        mind.sees = false;
+        return;
+    }
     const bool fighting = mind.mood == Mood::Hunt || mind.mood == Mood::Flee;
     if (player_hidden()) {
         mind.sees = false;
@@ -51,7 +58,9 @@ void perceive(Creature& c, float dt) {
         if (mind.mood != Mood::Roam) set_mood(c, Mood::Roam);
         return;
     }
-    const float d = player_distance(c), detect = a.detect_range*(fighting ? 1.4f : 1.0f);
+    // Na tempestade de poeira ela tambem enxerga pouco.
+    const float sight = weather_sight(a.detect_range, weather_now().storm);
+    const float d = player_distance(c), detect = sight*(fighting ? 1.4f : 1.0f);
     mind.look_wait -= dt;
     if (mind.look_wait <= 0.0f) {
         mind.look_wait = fighting ? 0.15f : 0.22f;
@@ -61,7 +70,7 @@ void perceive(Creature& c, float dt) {
     bool aware = mind.sees;
     if (mind.sees) {
         // De perto percebe na hora; no limite da vista, demora um pouco.
-        mind.notice += dt/(0.12f + 0.95f*d/a.detect_range);
+        mind.notice += dt/(0.12f + 0.95f*d/sight);
     } else {
         mind.notice = std::max(0.0f, mind.notice - 0.35f*dt);
         for (const Noise& noise : s_noises) {
@@ -181,6 +190,15 @@ void flee(Creature& c, float dt) {
     }
     const bool running = mind.has_goal && walk_to(c, mind.goal_x, mind.goal_z, a.chase_speed, dt);
     if (!mind.has_goal) stand(c, dt);
+    if (mind.leaving) {
+        // Chegou ou empacou: outro ponto, mais longe ainda.
+        if (!running || mind.stuck > 0.6f) {
+            mind.has_goal = false;
+            mind.stuck = 0.0f;
+            mind.side = -mind.side;
+        }
+        return;
+    }
     if (!running || mind.mood_time > 3.2f || mind.stuck > 0.6f) set_mood(c, Mood::Hunt);
 }
 
@@ -383,6 +401,41 @@ void alert_creature(Creature& c) {
     mind.known_z = g_player.pos.y;
 }
 
+void send_away(Creature& c) {
+    if (c.mind.leaving) return;
+    cancel_attack(c);
+    c.mission = c.hunting = false;
+    c.mind.leaving = true;
+    c.mind.sees = false;
+    set_mood(c, Mood::Flee);
+    c.mind.has_goal = false;
+    c.mind.mood_time = 0.0f;
+}
+
+bool watch_trapped(Creature& c, float dt) {
+    constexpr float kPatience = 20.0f, kBudged = 4.0f;
+    Mind& mind = c.mind;
+    if (mind.mood == Mood::Flee) return false;
+    if (mind.mood != Mood::Hunt || mind.sees || s_player_sheltered) {
+        mind.trapped = 0.0f;
+        return false;
+    }
+    if (mind.trapped <= 0.0f) {
+        mind.trap_x = c.x;
+        mind.trap_z = c.z;
+    }
+    mind.trapped += dt;
+    if (mind.trapped < kPatience) return false;
+    // Quem deu a volta num paredao andou bastante e tem por onde chegar: ganha outro prazo.
+    if (distance_to(c, mind.trap_x, mind.trap_z) > kBudged && CreatureReach(c.type, g_player.pos.x, g_player.pos.y).from(c.x, c.z)) {
+        mind.trapped = 0.0f;
+        return false;
+    }
+    if (!player_sees(c)) return true;
+    mind.trapped = kPatience - 0.5f;        // o jogador esta' olhando: espera ele virar
+    return false;
+}
+
 void think(Creature& c, float dt) {
     Mind& mind = c.mind;
     if (!mind.settled) {
@@ -392,7 +445,7 @@ void think(Creature& c, float dt) {
     }
     mind.mood_time += dt;
     perceive(c, dt);
-    const bool fighting = mind.mood == Mood::Hunt || mind.mood == Mood::Flee;
+    const bool fighting = !mind.leaving && (mind.mood == Mood::Hunt || mind.mood == Mood::Flee);
     c.state = fighting ? Creature::State::Chasing : Creature::State::Wandering;
     if (c.stun > 0.0f) {
         c.stun -= dt;

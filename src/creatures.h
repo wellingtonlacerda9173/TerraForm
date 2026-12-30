@@ -126,6 +126,8 @@ struct Mind {
     float pause = 0.0f;                     // sem passagem: espera um pouco antes de tentar de novo
     bool line_open = true;
     float hazard = 0.0f;                    // segundos em lava ou agua funda
+    bool leaving = false;                   // vai embora de vez: nao luta mais e some longe da vista
+    float trapped = 0.0f, trap_x = 0.0f, trap_z = 0.0f;     // segundos cacando sem ver o jogador, e desde onde
 };
 
 // Golpe em curso: preparar (o aviso), bater e recompor.
@@ -229,7 +231,20 @@ int creatures_add_to_group(int group, EnemyType type, int count, float x, float 
 bool creatures_can_appear(EnemyType type, float x, float z, bool unseen);
 int creatures_alive(int group);                                 // criaturas e ninhos do grupo
 void creatures_remove_group(int group);                         // some sem contar como abate
+void creatures_dismiss_mission();                               // as da missao fogem e somem, sem contar como abate
 void creatures_set_wild_spawns(bool enabled);                   // a fauna nasce sozinha? (ligado por padrao)
+
+// De onde este tipo chega andando a (x, z). Custa alguns milissegundos: montar uma vez e perguntar muitas.
+class CreatureReach {
+public:
+    CreatureReach(EnemyType type, float x, float z);
+    bool from(float x, float z) const;      // longe demais para saber conta como sim
+
+private:
+    static constexpr int kHalf = 48, kSize = 2*kHalf + 1;
+    int m_left, m_top, m_count = 0;
+    std::vector<uint8_t> m_reached;
+};
 
 struct CreatureKilled { EnemyType type; int group; bool mission; bool nest; float x, y, z; };
 using CreatureKilledListener = void (*)(const CreatureKilled&);
@@ -254,7 +269,9 @@ struct BossStatus {
     float x = 0.0f, z = 0.0f;   // centro da arena
     float arena_radius = 0.0f;
 };
-bool boss_spawn(float x, float z);  // false se ja' houver um ou o lugar nao servir
+// Falso se ja' houver um ou o lugar nao servir. `squeeze`: aceita lugar apertado, desde que se pise nele.
+bool boss_spawn(float x, float z, bool squeeze = false);
+int boss_crowding(float x, float z);        // pontos do corpo dele que nao caberiam aqui; -1 = nem se pisa
 BossStatus boss_state();
 void boss_reset();                  // tira o Guardiao e o que ele chamou (morte do jogador, fim da missao)
 

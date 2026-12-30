@@ -1,5 +1,6 @@
 #include "world_parts.h"
 
+#include "game_clock.h"
 #include "math_core.h"
 #include "config_types.h"       // MapWaypoint, MiniMapRuntime
 #include "player_physics.h"     // g_player
@@ -11,7 +12,6 @@
 #include <cmath>
 
 extern MiniMapRuntime g_minimap;
-extern float g_day_time;
 
 // A seta do HUD diz a direcao do marcador; este facho diz o LUGAR, na aproximacao final. Ao contrario
 // do farol da base, ele e' mais alto (aparece acima do relevo) e some quando o jogador CHEGA: um pilar
@@ -26,7 +26,7 @@ void waypoint_beam_draw(gfx::Pass pass) {
     const float near_fade = std::clamp((distance - 3.0f) / 6.0f, 0.0f, 1.0f);
     if (distance > 400.0f || near_fade <= 0.01f) return;
 
-    const float pulse = 0.55f + 0.45f * std::sin(g_day_time * 2.2f);
+    const float pulse = 0.55f + 0.45f * std::sin(animation_cycle(2.2));
     float ground = terrain_surface_y(*g_world, (float)active->x, (float)active->y), water = 0.0f;
     if (terrain_water_level(*g_world, (float)active->x, (float)active->y, water)) ground = std::max(ground, water);
     gfx::begin_glow();

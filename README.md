@@ -51,6 +51,7 @@ build\TerraForma.exe --verify lago,base_dia --out C:\temp\depois --size 1920x108
 |---|---|
 | `--verify all` ou `--verify cena1,cena2` | cenas a fotografar; `--list` mostra quais existem |
 | `--out PASTA` | onde ficam as imagens e o `report.json` |
+| `--scale N` | resolução da cena em % da janela; de 60 a 100 (padrão 100); no jogo ela varia sozinha |
 | `--no-hud` | sem painéis, para comparar só o mundo |
 | `--size LxA` | tamanho da janela e da imagem (padrão 1280x720) |
 | `--seed N` | semente do mundo |

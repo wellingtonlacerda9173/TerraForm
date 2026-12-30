@@ -19,6 +19,7 @@ float occlusion()
     float d = texelFetch(depthMap, ivec2(gl_FragCoord.xy), 0).r;
     if (d >= 1.0) return 1.0;
     float z = uLens.z*uLens.w/(uLens.w - d*(uLens.w - uLens.z));
+    if (z > 80.0) return 1.0;       // o alcance de ssao.fs
     ivec2 last = textureSize(aoMap, 0) - 1;
     vec2 at = uv*vec2(last + 1) - 0.5, f = fract(at);
     float sum = 0.0, weight = 0.0;
@@ -47,5 +48,7 @@ void main()
     vec2 p = uv*2.0 - 1.0;
     c *= 1.0 - uAmount.z*smoothstep(0.45, 1.9, dot(p, p));
     c = to_srgb(aces(c));
-    finalColor = vec4(c, luminance(c));
+    // Ruído de um degrau antes de virar 8 bits: sem ele o céu liso sai em faixas.
+    float grain = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    finalColor = vec4(c + (grain - 0.5)/255.0, luminance(c));
 }

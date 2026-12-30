@@ -28,6 +28,7 @@ const gfx::Model& model_of(EnemyType type);     // draw.cpp
 namespace {
 
 constexpr float kArena = 28.0f;
+constexpr float kFightReach = kArena + 14.0f;             // do centro da arena; alem disso ele nao ataca
 constexpr float kEnterSeconds = 4.6f, kRiseSeconds = 2.8f, kChangeSeconds = 3.0f;
 constexpr float kPhase2 = 0.68f, kPhase3 = 0.36f;       // vida em que cada fase comeca
 constexpr int kPlateHp = 150;
@@ -43,7 +44,7 @@ const Move kBeam{Act::Beam, {3.60f, 3.60f, 3.00f}, {2.80f, 2.80f, 2.40f}, {1.80f
 const Move kLunge{Act::Rush, {0.95f, 0.95f, 0.95f}, {1.30f, 1.30f, 1.30f}, {1.25f, 1.25f, 1.25f}, 26};
 constexpr int kWaveDamage = 12;
 
-struct Wave { float x, z, radius; bool spent; };
+struct Wave { float x, z, radius; bool spent; float dust = 0.0f; };
 struct Plate {
     int index;
     anim::Joint joint;
@@ -61,7 +62,7 @@ struct Boss {
     float attack_wait = 0.0f, beam_wait = 0.0f, call_wait = 0.0f, beam_tick = 0.0f, stagger = 0.0f;
     int charge_damage = 0;
     float beam_x = 0.0f, beam_z = 0.0f;
-    bool beaming = false, roared = false;
+    bool beaming = false, roared = false, calling = false;
     float open = 0.0f;
     std::vector<Wave> waves;
     std::vector<Plate> plates;
@@ -69,6 +70,7 @@ struct Boss {
 Boss s_boss;
 SESSION_STATE(s_boss);
 
+bool player_outside() { return std::hypot(g_player.pos.x - s_boss.x, g_player.pos.y - s_boss.z) > kFightReach; }
 bool fighting_stage() { return s_boss.stage == BossStage::Fighting; }
 int phase_index() { return std::clamp(s_boss.phase, 1, 3) - 1; }
 Creature* guardian() {
@@ -288,9 +290,9 @@ void fight(Creature& c, float dt) {
     }
     if (s_boss.phase >= 2 && s_boss.call_wait <= 0.0f) {
         s_boss.call_wait = 24.0f;
-        call_crawlers();
+        s_boss.calling = true;              // nascem em boss_update(): aqui a lista cresceria debaixo de `c`
     }
-    const bool outside = std::hypot(g_player.pos.x - s_boss.x, g_player.pos.y - s_boss.z) > kArena + 14.0f;
+    const bool outside = player_outside();
     if (s_boss.attack_wait <= 0.0f && !player_hidden() && !outside) {
         choose_attack(c);
         if (c.attack.act != Act::None) return;
@@ -393,6 +395,12 @@ float boss_damage(Creature& c, Part part, int bone, float raw, bool& weak) {
         weak = false;
         return 1.0f;
     }
+    // De onde ele nao alcanca, tambem nao se fere: senao dava para mata-lo sem risco nenhum.
+    if (player_outside()) {
+        weak = false;
+        ui::avisar("Longe demais para ferir o Guardião. Chegue mais perto.", ui::TipoAviso::Aviso);
+        return 1.0f;
+    }
     if (weak) {
         const float dealt = 1.75f*raw;
         if (c.attack.act == Act::Beam && c.attack.stage == Attack::Stage::Wind) s_boss.charge_damage += (int)dealt;
@@ -416,18 +424,15 @@ void boss_died(const Creature& c) {
     enter(BossStage::Dying);
     s_boss.waves.clear();
     s_boss.open = 1.0f;
-    for (Creature& other : g_creatures) {
-        if (other.group != s_boss.group) continue;
-        other.hunting = false;                  // sem o chefe, os que ele chamou fogem
-        other.mind.mood = Mind::Mood::Flee;
-        other.mind.has_goal = false;
-        other.mind.mood_time = 0.0f;
-    }
+    for (Creature& other : g_creatures)
+        if (other.group == s_boss.group) send_away(other);      // sem o chefe, os que ele chamou fogem de vez
     fx_shake(0.8f, {c.x, c.y, c.z});
     ui::avisar(std::string(enemy_archetype(c.type).name) + " caiu.");
 }
 
 void boss_update(float dt) {
+    if (s_boss.calling && fighting_stage()) call_crawlers();
+    s_boss.calling = false;
     for (size_t i = 0; i < s_boss.waves.size();) {
         Wave& wave = s_boss.waves[i];
         const float before = wave.radius;
@@ -440,7 +445,7 @@ void boss_update(float dt) {
             hurt_player(kWaveDamage, wave.x, wave.z, enemy_archetype(EnemyType::Guardian).name, 6.0f);
             if (s_boss.waves.size() <= i) return;       // a morte do jogador pode ter encerrado a luta
         }
-        for (int k = 0; k < 4; ++k) {
+        for (wave.dust += 240.0f*dt; wave.dust >= 1.0f; wave.dust -= 1.0f) {
             const float a = random_between(0.0f, 2.0f*PI), x = wave.x + wave.radius*std::cos(a), z = wave.z + wave.radius*std::sin(a);
             fx_dust({x, ground_height(x, z), z}, 0.45f, 1, 0.8f);
         }
@@ -567,8 +572,11 @@ void boss_clear() {
 
 using namespace creatures;
 
-bool boss_spawn(float x, float z) {
-    if (!g_world || guardian() || !place_free(EnemyType::Guardian, x, z)) return false;
+int boss_crowding(float x, float z) { return g_world ? crowding(EnemyType::Guardian, x, z) : -1; }
+
+bool boss_spawn(float x, float z, bool squeeze) {
+    const int crowded = boss_crowding(x, z);
+    if (guardian() || crowded < 0 || (crowded > 0 && !squeeze)) return false;
     boss_clear();
     s_boss.group = creatures_new_group();
     s_boss.x = x;

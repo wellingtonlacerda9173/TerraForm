@@ -55,6 +55,7 @@ bool in_base_zone(float x, float z);        // base, anexos e interiores: nenhum
 bool tile_open(EnemyType type, int tx, int tz);
 bool can_step(EnemyType type, int from_x, int from_z, int to_x, int to_z);
 bool place_free(EnemyType type, float x, float z);              // o corpo inteiro cabe
+int crowding(EnemyType type, float x, float z);                 // pontos do corpo que nao cabem; -1 = nem se pisa
 bool path_clear(EnemyType type, float x0, float z0, float x1, float z1);    // da' para ir reto
 bool sight_clear(Vector3 from, Vector3 to);                     // nada entre os dois pontos
 // Leva a criatura na direcao de (x, z) a `speed` m/s, contornando o que houver. Falso = chegou.
@@ -70,6 +71,8 @@ void nav_reset();
 void make_noise(float x, float z, float radius);
 void alert_creature(Creature& c);           // descobre o jogador ja'
 void think(Creature& c, float dt);
+void send_away(Creature& c);                // para de lutar e vai embora de vez
+bool watch_trapped(Creature& c, float dt);  // verdadeiro = sem passagem ate' o jogador ha' tempo demais
 void feed_body(Creature& c, float dt);
 void brain_begin_frame(float dt);           // o que o jogador esta' fazendo de barulho
 void brain_end_frame();
@@ -111,6 +114,7 @@ void draw_projectiles(bool glow);
 void wild_spawns_update(float dt);
 bool find_spawn_place(EnemyType type, float x, float z, float near_radius, float far_radius, bool hidden, float& out_x, float& out_z);
 bool player_could_see(float x, float z, float height);
+bool player_sees(const Creature& c);
 void report_kill(const Creature& c);
 void nests_update(float dt);
 bool nest_ray(Vector3 origin, Vector3 way, float reach, float& distance, size_t& index);

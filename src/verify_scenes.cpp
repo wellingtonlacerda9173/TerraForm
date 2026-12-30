@@ -14,6 +14,7 @@
 #include "campaign/colony.h"
 #include "campaign/death.h"
 #include "player_physics.h"
+#include "sky.h"
 #include "ui/hud.h"
 #include "ui/ui_theme.h"
 #include "ui_menu.h"
@@ -25,6 +26,7 @@
 #include "verify_creatures.h"
 #include "verify_places.h"
 #include "verify_rover.h"
+#include "weather.h"
 #include "world.h"
 
 #include <algorithm>
@@ -177,7 +179,7 @@ void prepare_mountain_day() {
     set_time_of_day(0.5f);
 }
 
-// O sol se poe no oeste (-x) e um pouco ao norte: render_alien_sky(), sky.cpp.
+// O sol se poe no oeste (-x) e um pouco ao norte: sky_sun_direction(), sky.cpp.
 constexpr float kSunsetHeading = -97.0f;
 
 void prepare_mountain_sunset() {
@@ -252,6 +254,58 @@ void prepare_lake_shore() {
     }
     set_time_of_day(0.45f);
 }
+
+// ============= Ceu =============
+
+// Rumo (Viewpoint::heading) de um azimute do ceu: 0 = +x, a volta para +z.
+float heading_of(float azimuth) { return 90.0f - azimuth * (180.0f / kPi); }
+
+// Campo aberto com a camera baixa: dois tercos da imagem sao ceu.
+void look_at_sky(float phase, float heading, float atmosphere = 0.0f) {
+    stage(nearest_open_ground(south_of_base(60), 6), heading, -9.0f, 6.0f);
+    set_time_of_day(phase);
+    g_atmosphere = atmosphere;
+}
+
+void prepare_sky_morning() { look_at_sky(0.285f, 118.0f); }
+void prepare_sky_noon() { look_at_sky(0.5f, 40.0f); }
+void prepare_sky_sunset() { look_at_sky(0.738f, kSunsetHeading + 16.0f); }
+void prepare_sky_sunset_earth() { look_at_sky(0.735f, kSunsetHeading + 16.0f, 100.0f); }
+void prepare_sky_moons() { look_at_sky(1.0f, heading_of(0.5f * (sky_moon_state().az1 + sky_moon_state().az2))); }
+void prepare_sky_stars() { look_at_sky(1.02f, kNorth); }
+void prepare_sky_planet() { look_at_sky(0.80f, heading_of(0.60f)); }
+void prepare_sky_atmosphere_0() { look_at_sky(0.40f, 60.0f, 0.0f); }
+void prepare_sky_atmosphere_35() { look_at_sky(0.40f, 60.0f, 35.0f); }
+void prepare_sky_atmosphere_70() { look_at_sky(0.40f, 60.0f, 70.0f); }
+void prepare_sky_atmosphere_100() { look_at_sky(0.40f, 60.0f, 100.0f); }
+
+void prepare_sky_flight() {
+    look_at_sky(0.42f, -40.0f);
+    g_player.pos_y += 110.0f;
+    g_player.on_ground = false;
+    g_camera.pitch = 10.0f;
+    reset_player_physics_runtime(true);
+}
+
+// ============= Clima =============
+
+// O tempo ate' o instante da foto corre sem o resto do jogo: a parede leva meio minuto para chegar.
+void weather_at(Weather kind, float seconds, float phase, float heading, float atmosphere) {
+    look_at_sky(phase, heading, atmosphere);
+    g_camera.pitch = 4.0f;
+    weather_request(kind, 600.0f);
+    for (float t = 0.0f; t < seconds; t += 0.1f) weather_update(0.1f);
+}
+
+// O vento sopra para +x: a tempestade vem do oeste.
+constexpr float kStormHeading = -90.0f;
+
+void prepare_wind() { weather_at(Weather::Wind, 8.0f, 0.42f, 30.0f, 20.0f); }
+void prepare_storm_coming() { weather_at(Weather::DustStorm, 6.0f, 0.42f, kStormHeading, 40.0f); }
+void prepare_storm_near() { weather_at(Weather::DustStorm, 27.0f, 0.42f, kStormHeading, 40.0f); }
+void prepare_storm_inside() { weather_at(Weather::DustStorm, 40.0f, 0.42f, kStormHeading, 40.0f); }
+void prepare_storm_night() { weather_at(Weather::DustStorm, 40.0f, 1.0f, kStormHeading, 40.0f); }
+void prepare_rain() { weather_at(Weather::Rain, 25.0f, 0.42f, 60.0f, 100.0f); }
 
 // ============= Percursos =============
 // O jogador e' levado em linha reta, a passo constante, para o quadro so' mudar pelo movimento.
@@ -699,6 +753,24 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"cratera",                    "cratera inteira, vista da borda",                       prepare_crater},
         {"buraco_cavado",              "poco e vala abertos na planicie",                       prepare_dug_hole},
         {"margem_do_lago",             "a linha d'agua, de perto",                              prepare_lake_shore},
+        {"ceu_manha",                  "ceu: sol baixo da manha, com a poeira em volta",        prepare_sky_morning},
+        {"ceu_meio_dia",               "ceu: areia clara, mais escuro no alto",                 prepare_sky_noon},
+        {"ceu_por_do_sol",             "ceu: por do sol marciano, azulado em volta do sol",     prepare_sky_sunset},
+        {"ceu_por_do_sol_terra",       "ceu: por do sol laranja com a atmosfera completa",      prepare_sky_sunset_earth},
+        {"ceu_noite_luas",             "ceu: as duas luas e as estrelas",                       prepare_sky_moons},
+        {"ceu_noite_estrelas",         "ceu: noite do lado sem luas, Via Lactea",               prepare_sky_stars},
+        {"ceu_planeta",                "ceu: o planeta anelado depois do por do sol",           prepare_sky_planet},
+        {"ceu_atmosfera_0",            "ceu: atmosfera 0%",                                     prepare_sky_atmosphere_0},
+        {"ceu_atmosfera_35",           "ceu: atmosfera 35%",                                    prepare_sky_atmosphere_35},
+        {"ceu_atmosfera_70",           "ceu: atmosfera 70%, primeiras nuvens",                  prepare_sky_atmosphere_70},
+        {"ceu_atmosfera_100",          "ceu: atmosfera 100%, cumulos",                          prepare_sky_atmosphere_100},
+        {"ceu_voo_alto",               "ceu: a 110 m de altura, montanhas sumindo na bruma",    prepare_sky_flight, hold_jetpack},
+        {"clima_vento",                "clima: areia correndo rente ao chao",                   prepare_wind},
+        {"clima_tempestade_chegando",  "clima: a parede de poeira no horizonte",                prepare_storm_coming},
+        {"clima_tempestade_perto",     "clima: a parede a segundos do jogador",                 prepare_storm_near},
+        {"clima_tempestade_dentro",    "clima: dentro da poeira, uns 25 m de visao",            prepare_storm_inside},
+        {"clima_tempestade_noite",     "clima: dentro da poeira, de noite",                     prepare_storm_night},
+        {"clima_chuva",                "clima: chuva no planeta terraformado, chao molhado",    prepare_rain},
         {"percurso_a_pe",              "200 m em linha reta pelo chao",                         prepare_walk_far, travel_on_foot, nullptr, 75, true, kTravelFrames},
         {"percurso_voando",            "200 m em linha reta a 40 m de altura",                  prepare_fly_far, travel_flying, nullptr, 75, true, kTravelFrames},
         {"mostrador_critico",          "mostrador com oxigenio critico",                        prepare_dial_critical, nullptr, nullptr, 3},
