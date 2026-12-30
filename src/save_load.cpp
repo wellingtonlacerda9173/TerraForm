@@ -296,6 +296,7 @@ static void apply_save(SaveData& data) {
     apply_map(data);
     apply_progress(data);
     reset_player_physics_runtime(true);
+    rover::restore(data.rover);
     g_surface_dirty = true;
     g_show_build_menu = false;
 }

@@ -4,6 +4,7 @@
 #include "campaign/campaign.h"
 #include "campaign/death.h"
 #include "input.h"
+#include "loose_objects.h"
 #include "game_state.h"
 #include "inventory_crafting.h"
 #include "player_physics.h"
@@ -13,6 +14,7 @@
 #include "terrain_surface.h"
 #include "ui/hud.h"
 #include "ui_hud.h"
+#include "vehicle/rover.h"
 #include "world.h"
 
 float g_laser_hit_timer = 0.0f;
@@ -292,6 +294,11 @@ bool player_in_reach(const Creature& c, float reach, float cone) {
 // O unico lugar em que uma criatura tira vida do jogador.
 void hurt_player(int damage, float from_x, float from_z, const char* who, float push) {
     if (player_hidden() || g_player.hp <= 0) return;
+    if (rover::driving()) {                 // a gaiola leva o golpe
+        rover::damage(0.8f*(float)damage);
+        play_creature_attack_hit_sound(0.7f);
+        return;
+    }
     const int dealt = campaign::scaled_damage(damage);
     const float dx = from_x - g_player.pos.x, dz = from_z - g_player.pos.y, d = std::max(std::hypot(dx, dz), 0.01f);
     g_player.hp -= dealt;
@@ -544,17 +551,28 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
             break;
         }
     }
+    // Caixa ou pedra solta na frente: leva o tiro e sai do lugar.
+    const bool at_object = loose::shoot(ray_o, ray_d, reach, 14.0f + 6.0f*(float)weapon_level());
+    if (at_object) {
+        at_ground = false;
+        target = -1;
+    }
     // O traco sai do cano, nao do olho da camera (pedido do jogador).
     s_trace_a = get_weapon_muzzle_pos();
     s_trace_b = vec3_add(ray_o, vec3_scale(ray_d, reach));
     s_trace_time = w.trace;
     play_laser_fire_sound();
     make_noise(g_player.pos.x, g_player.pos.y, kHearShot);
-    if (target < 0 && !at_ground && !at_nest) return;
+    if (target < 0 && !at_ground && !at_nest && !at_object) return;
 
     const Vector3 at = v3(s_trace_b), back = Vector3Scale(way, -1.0f);
     play_laser_impact_sound();
     fx_flash(at, 0.16f + 0.05f*(float)weapon_level(), w.core, 0.10f);
+    if (at_object) {
+        fx_sparks(at, back, 8, 3.6f, {1.0f, 0.72f, 0.36f});
+        fx_chips(at, back, 3, 0.02f, {0.34f, 0.29f, 0.25f});
+        return;
+    }
     if (at_ground) {
         const Vector3 normal = v3(terrain_surface_normal(*g_world, at.x, at.z));
         fx_sparks(at, Vector3Scale(normal, 0.9f), 6, 3.2f, {1.0f, 0.72f, 0.36f});

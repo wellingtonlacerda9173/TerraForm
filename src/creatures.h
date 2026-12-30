@@ -177,6 +177,10 @@ extern std::vector<Creature> g_creatures;
 // Criatura pronta para entrar em g_creatures, pousada no terreno de (x, z), com a vida do arquetipo.
 Creature make_creature(EnemyType type, float x, float z);
 
+// O rover em movimento: fere quem estiver sob a lataria (retangulo girado `heading` graus, na convencao de
+// Player::rotation) e joga para longe. Devolve o peso somado dos atingidos, em quilos; 0 = ninguem.
+float creatures_struck(float x, float z, float heading, float half_width, float half_length, float vel_x, float vel_z, int damage);
+
 // Uma vez na abertura e no fim do programa: modelos na placa de video.
 void creatures_load();
 void creatures_unload();

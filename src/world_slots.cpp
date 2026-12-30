@@ -16,6 +16,8 @@
 #include "user_paths.h"
 #include "config_io.h"
 #include "game_clock.h"
+#include "loose_objects.h"
+#include "vehicle/rover.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -91,6 +93,10 @@ void reset_transient_session_state() {
     // Latch de descoberta de POI + cooldown do scanner.
     reset_poi_discovery();
 
+    // Corpos da fisica, rover e objetos soltos sao do mundo que acabou.
+    rover::reset();
+    loose::reset();
+
     // Onboarding: as dicas de primeiro contato tem que voltar a aparecer num mundo novo.
     g_onboarding = OnboardingState();
 }
@@ -122,6 +128,7 @@ static void enter_fresh_world() {
 }
 
 void start_new_world(unsigned seed) {
+    rover::reset();         // antes da geracao, que avisa a fisica a cada coluna que muda
     delete g_world;
     // A geracao e' sincrona (World::gen() roda dentro do construtor) e o mapa e' grande, entao um
     // frame com a mensagem antes da chamada bloqueante - senao parece que o jogo travou.

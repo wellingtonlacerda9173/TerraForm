@@ -1,5 +1,6 @@
 #pragma once
 
+#include "anim/skeleton.h"
 #include "gfx/gfx.h"
 #include "math_core.h"
 
@@ -10,6 +11,7 @@ void player_visual_unload();
 
 void player_visual_update();            // uma vez por quadro desenhado, antes da luz
 void player_visual_draw(gfx::Pass pass);
+void player_visual_draw_seated(gfx::Pass pass, const anim::Joint& seat);     // ao volante; `seat`: em cima do assento
 
 struct PlayerLights {
     Vector3 headlamp{};                 // um passo à frente do rosto

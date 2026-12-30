@@ -24,6 +24,7 @@
 #include "raylib_platform.h"     // GetScreenWidth/GetScreenHeight, codigos de tecla
 #include "verify_creatures.h"
 #include "verify_places.h"
+#include "verify_rover.h"
 #include "world.h"
 
 #include <algorithm>
@@ -732,6 +733,7 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"hud_rover",                  "HUD: painel do rover",                                  prepare_hud_rover},
         };
         add_creature_scenes(all);
+        add_rover_scenes(all);
         return all;
     }();
     return scenes;

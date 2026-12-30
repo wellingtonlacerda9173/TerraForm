@@ -9,6 +9,8 @@
 #include "world.h"        // World, g_world, world_to_tile, object_block_at, get_block_height
 #include "session_state.h"
 #include "terrain_surface.h"
+#include "game_clock.h"
+#include "vehicle/rover.h"
 
 // Globais de estado de jogo ainda definidas em main.cpp (extracao completa para
 // config_io/game_state/player_physics e uma fase posterior ou paralela do plano de
@@ -445,6 +447,10 @@ void update_camera_for_frame() {
     Vec2 rpos = get_player_render_pos();
     float ry = get_player_render_y();
     float frame_dt = std::max(1.0f / 240.0f, g_physics_cfg.fixed_timestep);
+    if (rover::camera_apply(game_frame_time())) {
+        update_camera_occluder_fade({}, frame_dt);
+        return;
+    }
 
     // Suaviza so a altura vertical do foco - o X/Z e o proprio personagem continuam seguindo
     // a fisica direto. Pulo, pouso e barranco escalado nao viram solavanco na camera.

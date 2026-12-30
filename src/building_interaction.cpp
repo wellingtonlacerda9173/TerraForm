@@ -13,6 +13,7 @@
 #include "session_state.h"
 #include "player_physics.h"
 #include "items_particles.h"
+#include "vehicle/rover.h"
 #include "ui_hud.h"             // g_hud_pointer_over_button
 #include "ui/hud.h"
 #include "modules_building.h"
@@ -218,6 +219,14 @@ static bool placeable_tile_for_place(Block b) {
 // the mining action (progress/hits/particles/block breaking/drops), item pickup, the
 // placement action (RMB), and the particle simulation step.
 void update_mining_and_placement(float dt) {
+    // Ao volante nao ha' ferramenta nem mira; o que estiver no chao ainda e' recolhido.
+    if (rover::driving()) {
+        g_has_target = g_target_in_range = g_has_place_target = g_place_in_range = g_place_is_stack = false;
+        g_target_drop = -1;
+        update_item_drops(dt);
+        return;
+    }
+
     // Mouse targeting (raylib: mouse position is already client-area-relative, no HWND needed)
     Vec2 cursor = mouse_position();
 

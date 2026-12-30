@@ -10,6 +10,7 @@
 #include "world.h"
 #include "player_physics.h"
 #include "player_visual.h"
+#include "vehicle/rover.h"
 #include "game_state.h"
 #include "config_types.h"
 #include "config_io.h"
@@ -193,6 +194,7 @@ void unload_game_systems() {
 
     creatures_unload();       // antes: player_visual_unload() fecha tambem os shaders dos modelos
     terrain::shutdown();
+    rover::unload();
     player_visual_unload();
     ui::descarregar_fundo();
     ui::mapa_textura_descarregar();

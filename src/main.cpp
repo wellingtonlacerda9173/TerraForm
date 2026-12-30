@@ -44,6 +44,9 @@
 #include "world_parts.h"           // objects_draw e as outras partes do mundo
 #include "session_state.h"
 #include "terrain_surface.h"
+#include "loose_objects.h"
+#include "physics/physics.h"
+#include "vehicle/rover.h"
 
 // ===========================
 // TERRAFORMA - o nome e a versao vivem em src/version.h (gerado do project() do CMake).
@@ -844,6 +847,8 @@ static void draw_world(gfx::Pass pass) {
     base_exterior_draw(pass);
     modules_draw(pass);
     campaign_props_draw(pass);
+    rover::draw(pass);
+    loose::draw(pass);
     base_interior_draw(pass);
     creatures_draw(pass);
     player_visual_draw(pass);
@@ -1075,6 +1080,7 @@ static void update_meteors(float dt) {
         it->t += dt;
         if (it->t >= it->duration) {
             carve_meteor_crater(*g_world, world_to_tile(it->x), world_to_tile(it->z));
+            physics::explosion({it->x, it->target_y, it->z}, 16.0f, 2500.0f);
             g_surface_dirty = true;
 
             // FERRO, nao cristal (pedido do jogador: "o meteorito deveria deixar ferro"). Faz sentido
@@ -1272,7 +1278,9 @@ void update_game(float dt) {
             ui::avisar(refusal, ui::TipoAviso::Aviso);
             return;
         }
+        const bool with_rover = rover::driving();
         spawn_player_at_base();
+        if (with_rover) rover::bring_home();
         ui::avisar("Você voltou à base.");
         return;
     }
@@ -1312,7 +1320,7 @@ void update_game(float dt) {
         }
     }
     
-    aim_camera_update(dt);
+    if (!rover::driving()) aim_camera_update(dt);
 
     // ============= MOVIMENTO 3D (TIMESTEP FIXO) =============
     float cam_yaw_rad = g_camera.yaw * (kPi / 180.0f);
@@ -1351,7 +1359,11 @@ void update_game(float dt) {
     physics_input.jump_held = jump_held;
     physics_input.jump_released = jump_released;
     physics_input.descend_held = descend_held;
-    step_player_physics(physics_input, dt);
+    if (!rover::driving()) step_player_physics(physics_input, dt);
+    if (rover::update(*g_world, dt, v_pressed)) v_pressed = false;
+    loose::update(*g_world, dt);
+    // Ao volante, estas teclas sao do rover ou precisam das maos.
+    if (rover::driving()) has_input = r_pressed = f_pressed = g_pressed = n_pressed = p_pressed = u_pressed = false;
 
     // Poeira da rajada de pouso (ver g_physics.landing_dust_timer, player_physics.h) -
     // contagem regressiva por frame; render_world() desenha enquanto > 0.
@@ -1407,7 +1419,7 @@ void update_game(float dt) {
     // So sobe reparando na hora (tecla F, mais abaixo apos update_mining_and_placement) - ver
     // comentario completo em g_suit_integrity (topo do arquivo).
     const float kSuitDecayPerMin = 2.5f;
-    if (!near_base_shelter) {
+    if (!near_base_shelter && !rover::driving()) {
         g_suit_integrity = std::max(0.0f, g_suit_integrity - kSuitDecayPerMin / 60.0f * dt);
     }
 
@@ -1434,7 +1446,7 @@ void update_game(float dt) {
             standing_in_lava = (g_player.pos_y <= lava_surface + 1.2f);
         }
 
-        if (standing_in_lava) {
+        if (standing_in_lava && !rover::takes_heat(dt)) {
             // ~12 HP/s: da pra atravessar um riacho estreito correndo e sobreviver, mas ficar
             // parado dentro de um lago de lava mata em ~8s. Tambem consome o traje rapido.
             lava_burn_accum += 12.0f * dt;

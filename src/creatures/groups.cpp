@@ -5,6 +5,7 @@
 #include "campaign/campaign.h"
 #include "game_state.h"
 #include "interiors.h"
+#include "physics/physics.h"
 #include "player_physics.h"
 #include "raymath.h"
 #include "render_primitives.h"
@@ -256,8 +257,29 @@ void creatures_spawn_nest(int group, float x, float z, int hp) {
     if (g_world) g_creature_nests.push_back({x, ground_height(x, z), z, hp, hp, group, 0.0f, 0.0f});
 }
 
+float creatures_struck(float x, float z, float heading, float half_width, float half_length, float vel_x, float vel_z, int damage) {
+    // Rastejador, Espreitador, Bruto, Alfa, Guardiao.
+    constexpr float kWeight[kAllEnemyTypes] = {25.0f, 90.0f, 700.0f, 1100.0f, 20000.0f};
+    const float s = std::sin(heading*DEG2RAD), co = std::cos(heading*DEG2RAD), fast = std::max(std::hypot(vel_x, vel_z), 0.01f);
+    float weight = 0.0f;
+    for (size_t i = g_creatures.size(); i-- > 0;) {
+        const Creature& c = g_creatures[i];
+        const float dx = c.x - x, dz = c.z - z, side = std::fabs(dx*co - dz*s), front = std::fabs(dx*s + dz*co);
+        const float away = std::hypot(std::max(0.0f, side - half_width), std::max(0.0f, front - half_length));
+        if (c.gone || away > habits_of(c.type).radius || dx*vel_x + dz*vel_z <= 0.0f) continue;
+        weight += kWeight[(int)c.type];
+        const Vector3 at{c.x, c.y + 0.4f*enemy_archetype(c.type).scale, c.z}, way{vel_x/fast, 0.25f, vel_z/fast};
+        fx_dust({c.x, c.y, c.z}, 0.35f, 8, 0.3f*fast);
+        sound_at(play_creature_stomp_sound, 1.2f, c.x, c.z);
+        wound(i, damage, at, way, 0.9f*fast, Part::Body, -1);
+    }
+    if (weight > 0.0f) make_noise(x, z, 30.0f);
+    return weight;
+}
+
 void creatures_explosion(float x, float y, float z, float radius, int damage) {
     const Vector3 at{x, y, z};
+    physics::explosion({x, y, z}, 1.6f*radius, 90.0f*radius);
     fx_flash(at, 0.5f*radius, {1.0f, 0.70f, 0.35f}, 0.22f);
     fx_sparks(at, {0.0f, 0.8f, 0.0f}, 30, 9.0f, {1.0f, 0.65f, 0.28f});
     fx_dust({x, ground_height(x, z), z}, 0.3f*radius, 16, 0.9f*radius);

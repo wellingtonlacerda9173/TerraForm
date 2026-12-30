@@ -15,6 +15,7 @@
 #include "campaign/campaign.h"
 #include "interiors.h"
 #include "session_state.h"
+#include "vehicle/rover.h"
 #include "raymath.h"
 
 #include <algorithm>
@@ -149,6 +150,7 @@ void collect_lights(Vec2 pos, float pos_y, bool indoors) {
         return;
     }
     creatures_collect_lights(g_lights);
+    rover::collect_lights(g_lights);
     for (const Module& mod : g_modules) {
         if (mod.status != ModuleStatus::Active) continue;
         Light2D light = module_light(mod);

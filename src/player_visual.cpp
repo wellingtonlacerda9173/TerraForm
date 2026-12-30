@@ -15,6 +15,7 @@
 #include "render_primitives.h"
 #include "session_state.h"
 #include "terrain_surface.h"
+#include "vehicle/rover.h"
 #include "world.h"
 
 extern PlayerVisualConfig g_player_visual_cfg;
@@ -209,7 +210,25 @@ void player_visual_update() {
     s_visual.drill_angle = std::fmod(s_visual.drill_angle + s_visual.drill_speed*dt, 360.0f);
 }
 
+void player_visual_draw_seated(gfx::Pass pass, const anim::Joint& seat) {
+    if (!s_model.ready() || pass == gfx::Pass::Transparent) return;
+    const anim::Skeleton& bones = s_model.skeleton();
+    const anim::Pose pose = anim::make_pose(bones, {
+        {"spine", {-6, 0, 0}}, {"head", {4, 0, 0}},
+        {"thigh_l", {84, 0, 0}}, {"thigh_r", {84, 0, 0}}, {"shin_l", {-68, 0, 0}}, {"shin_r", {-68, 0, 0}},
+        {"upperarm_l", {42, 0, 0}}, {"upperarm_r", {42, 0, 0}}, {"forearm_l", {46, 0, 0}}, {"forearm_r", {46, 0, 0}}});
+    anim::Joint world[anim::kMaxBones];
+    anim::to_model(bones, pose, world);
+    // A bacia encosta no assento, com meia coxa de folga.
+    const int pelvis = bones.bone("pelvis");
+    const Vector3 hips = pelvis >= 0 ? world[pelvis].position : Vector3{0.0f, 0.95f, 0.0f};
+    const anim::Joint place{seat.rotation, Vector3RotateByQuaternion({-hips.x, 0.13f - hips.y, -hips.z}, seat.rotation)};
+    for (int i = 0; i < bones.count(); ++i) world[i] = place*world[i];
+    s_model.draw(pass, seat.position, world, s_visual.look, pass == gfx::Pass::Opaque ? 0 : 1);
+}
+
 void player_visual_draw(gfx::Pass pass) {
+    if (rover::driving()) return;           // quem desenha o motorista e' o rover
     rlSetTexture(rlGetTextureIdDefault());
     draw_body(pass);
     if (!s_model.ready()) return;
@@ -253,7 +272,7 @@ PlayerLights player_visual_lights() {
     const float yaw = (s_model.ready() ? s_visual.body.yaw() : g_physics.render_rotation)*DEG2RAD;
     const Vector3 front{std::sin(yaw), 0.0f, std::cos(yaw)};
     lights.jet_on = g_player.jetpack_active;
-    if (!s_model.ready()) {
+    if (rover::driving() || !s_model.ready()) {
         lights.headlamp = Vector3Add(body, {0.7f*front.x, 1.7f, 0.7f*front.z});
         lights.jet = Vector3Add(body, {-0.3f*front.x, 0.7f, -0.3f*front.z});
         return lights;

@@ -366,6 +366,7 @@ constexpr SaveBlock kBlocks[] = {
     {"APRI", write_upgrades, read_upgrades},
     {"DANO", write_damage, read_damage},
     {"OBRA", write_jobs, read_jobs},
+    {"ROVR", rover::write, [](SaveReader& in, SaveData& data) { data.rover = rover::read(in); }},
 };
 
 }  // namespace

@@ -11,6 +11,7 @@
 #include "modules_building.h"
 #include "player_physics.h"
 #include "terrain_surface.h"
+#include "vehicle/rover.h"
 #include "world.h"
 
 #include <algorithm>
@@ -171,7 +172,13 @@ void desenhar_interacao() {
         capsula_de_teclas(x, y, {{"E", std::string(p->progress > 0.0f ? "" : "Segure: ") + p->action}}, kOsso, true);
         return;
     }
-    // Porta tem prioridade sobre modulo.
+    if (rover::driving()) return;
+    // Rover tem prioridade sobre porta, e porta sobre modulo.
+    if (const char* acao = rover::prompt()) {
+        if (!projetar({g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y}, x, y)) return;
+        capsula_de_teclas(x + 40, y - 30, {{"V", acao}}, kOsso, false);
+        return;
+    }
     if (const char* porta = interior_prompt()) {
         const bool tecla_v = porta[0] == 'V' && porta[1] == ' ';
         if (!projetar({g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y}, x, y)) return;

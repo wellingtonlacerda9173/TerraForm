@@ -9,6 +9,7 @@
 #include "math_core.h"      // Vec2
 #include "modules_building.h"   // ConstructionJob
 #include "save_format.h"
+#include "vehicle/rover.h"
 #include "world.h"
 
 #include <array>
@@ -75,6 +76,7 @@ struct SaveData {
     std::vector<std::pair<int, int>> upgraded;
     std::vector<SavedHealth> damaged;
     std::vector<SavedJob> jobs;
+    rover::Saved rover;              // save sem o bloco: ele aparece na vaga quando for a hora
 };
 
 void write_blocks(SaveWriter& out);                        // save_blocks.cpp
