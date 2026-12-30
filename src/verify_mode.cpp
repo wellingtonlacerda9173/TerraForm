@@ -110,7 +110,7 @@ void enter_world(const WorldSource& source) {
 
     // Avisos de abertura e dicas de primeiro contato tampariam a cena que interessa.
     ui::hud_reiniciar();
-    g_onboarding = OnboardingState{true, true, true, true, true, true, true, true, true};
+    g_onboarding = OnboardingState{true, true, true, true, true, true, true, true, true, true};
 }
 
 void simulate_step(const VerifyScene& scene) {

@@ -1276,6 +1276,11 @@ void update_game(float dt) {
             ui::avisar(refusal, ui::TipoAviso::Aviso);
             return;
         }
+        constexpr float kHunted = 40.0f;        // m
+        if (creatures_hunting_player(kHunted)) {
+            ui::avisar("Uma criatura está caçando você. Afaste-se para voltar à base.", ui::TipoAviso::Aviso);
+            return;
+        }
         const bool with_rover = rover::driving();
         spawn_player_at_base();
         if (with_rover) rover::bring_home();
@@ -1418,7 +1423,7 @@ void update_game(float dt) {
     // So sobe reparando na hora (tecla F, mais abaixo apos update_mining_and_placement) - ver
     // comentario completo em g_suit_integrity (topo do arquivo).
     const float kSuitDecayPerMin = 2.5f;
-    if (!near_base_shelter && !rover::driving()) {
+    if (!near_base_shelter && !rover::has_air()) {
         g_suit_integrity = std::max(0.0f, g_suit_integrity - kSuitDecayPerMin / 60.0f * dt);
     }
 
@@ -1481,7 +1486,7 @@ void update_game(float dt) {
         dehydration_timer = 0.0f; // Reset when water is available
     }
 
-    if (g_oxygen <= 0.0f) {
+    if (g_oxygen <= 0.0f && !rover::has_air()) {
         suffocation_timer += dt;
     } else {
         suffocation_timer = 0.0f; // Reset when oxygen is available
@@ -1519,17 +1524,19 @@ void update_game(float dt) {
     if (warn_timer >= 5.0f) {
         warn_timer = 0.0f;
 
-        if (g_suit_integrity <= 30.0f) {
+        // Ao volante, F conserta o casco.
+        if (g_suit_integrity <= 30.0f && !rover::driving()) {
             ui::avisar("Traje danificado. Aperte F para reparar.", ui::TipoAviso::Aviso);
         }
 
-        if (g_oxygen <= 0.0f && suffocation_timer < kDamageDelay) {
+        const bool refilling = rover::has_air();
+        if (g_oxygen <= 0.0f && !refilling && suffocation_timer < kDamageDelay) {
             int seconds_left = (int)(kDamageDelay - suffocation_timer);
             ui::avisar("Sem oxigênio! Dano em " + std::to_string(seconds_left) + " s.", ui::TipoAviso::Critico);
         } else if (g_water_res <= 0.0f && dehydration_timer < kDamageDelay) {
             int seconds_left = (int)(kDamageDelay - dehydration_timer);
             ui::avisar("Sem água! Dano em " + std::to_string(seconds_left) + " s.", ui::TipoAviso::Critico);
-        } else if (g_oxygen < 15.0f && g_oxygen > 0.0f) {
+        } else if (g_oxygen < 15.0f && g_oxygen > 0.0f && !refilling) {
             ui::avisar("Oxigênio acabando. A base está a " +
                        std::to_string((int)std::hypot(tile_center(g_base_x) - g_player.pos.x, tile_center(g_base_y) - g_player.pos.y)) +
                        " m.", ui::TipoAviso::Critico);

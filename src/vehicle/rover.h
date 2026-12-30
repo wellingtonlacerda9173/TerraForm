@@ -16,7 +16,8 @@ class SaveWriter;
 // Seis rodas, dois lugares. Fica na vaga ao lado da base e e' liberado depois da missao 3 (no modo livre,
 // sempre). V entra e sai; dentro: W/S acelera e freia, A/D vira, Espaco freia de mao, L liga o farol, R
 // desvira ou solta, F repara o casco com metal, H volta com ele para a base. Nenhuma missao depende dele, e
-// ele nunca prende o jogador: sem bateria ou sem casco ainda anda, devagar.
+// ele nunca prende o jogador: sem bateria ou sem casco ainda anda, devagar. Mas sem bateria acaba o ar da
+// cabine, e sem casco os golpes chegam ao jogador.
 namespace rover {
 
 // Vai inteiro para o bloco ROVR do save.
@@ -33,6 +34,8 @@ void reset();                               // outro mundo: nem rover, nem corpo
 
 bool available();
 bool driving();
+bool has_air();                             // ao volante e com bateria: o traje nao gasta oxigenio
+constexpr float kAirRefill = 0.5f;          // % de oxigenio do traje por segundo, com o ar ligado
 const Saved& state();
 float speed();                              // m/s para a frente; negativo de re'
 float heading();                            // graus, na convencao de Player::rotation

@@ -4,7 +4,7 @@
 
 #include "campaign/campaign.h"
 #include "campaign/campaign_state.h"
-#include "creatures.h"
+#include "creatures/internal.h"
 #include "game_clock.h"
 #include "game_state.h"
 #include "input.h"
@@ -17,6 +17,7 @@
 #include "save_format.h"
 #include "save_load.h"
 #include "terrain_surface.h"
+#include "ui/hud_interno.h"
 #include "vehicle/rover.h"
 #include "vehicle/rover_internal.h"
 #include "win32_platform.h"
@@ -34,7 +35,7 @@
 #include <vector>
 
 extern int g_base_x, g_base_y;
-extern float g_player_oxygen, g_base_energy;
+extern float g_player_oxygen, g_base_energy, g_suit_integrity;
 
 namespace {
 
@@ -77,6 +78,20 @@ void board(float x, float z, float heading) {
     rover::place_at(x, z, heading);
     beside_rover();
     REQUIRE(rover::enter());
+}
+
+// Quanto o ponto esta' fora da lataria; 0 = dentro.
+float off_hull(Vec2 p) {
+    const Vec3 at = rover::state().pose.position;
+    const float yaw = rover::heading() * kPi / 180.0f, dx = p.x - at.x, dz = p.y - at.z;
+    const float side = std::fabs(dx * std::cos(yaw) - dz * std::sin(yaw)), front = std::fabs(dx * std::sin(yaw) + dz * std::cos(yaw));
+    return std::hypot(std::max(0.0f, side - rover::kHalfWidth), std::max(0.0f, front - rover::kHalfLength));
+}
+
+// O jogador foi avisado disto ha' pouco?
+bool announced(const std::string& part) {
+    const auto& recent = ui::g_hud.avisos.recentes;
+    return std::any_of(recent.begin(), recent.end(), [&](const auto& entry) { return entry.first.find(part) != std::string::npos; });
 }
 
 float up_y() { return physics::rotate(rover::state().pose.rotation, {0.0f, 1.0f, 0.0f}).y; }
@@ -362,7 +377,8 @@ TEST(rover, V_entra_e_sai_e_o_oxigenio_nao_cai_la_dentro) {
     press(KEY_V);
     REQUIRE(rover::driving());
     frames(20.0f);
-    CHECK_NEAR(g_player_oxygen, 60.0f, 0.01f);
+    CHECK_NEAR(g_player_oxygen, 60.0f + 20.0f * rover::kAirRefill, 0.2f);
+    g_player_oxygen = 60.0f;
     press(KEY_V);
     CHECK(!rover::driving());
     const Vec3 at = rover::state().pose.position;
@@ -440,6 +456,16 @@ TEST(rover, base_e_modulo_barram_o_rover) {
     release();
     const float nose = rover::state().pose.position.x + rover::kHalfLength;
     CHECK(nose > wall - 1.5f && nose < wall + 0.35f);
+
+    rover::leave();
+    g_world->set(420, 300, Block::Habitat);
+    REQUIRE(terrain_support_y(*g_world, 420.0f, 300.0f) > 0.25f * kPlainUnits + 0.9f);
+    board(420.0f, 286.0f, 0.0f);
+    simulate_key(KEY_W, true);
+    frames(5.0f);
+    release();
+    const float front = rover::state().pose.position.z + rover::kHalfLength;
+    CHECK(front > 298.0f && front < 299.5f + 0.35f);
 }
 
 TEST(rover, liberado_depois_da_missao_3) {
@@ -486,6 +512,8 @@ TEST(rover, salvar_e_carregar_dirigindo_ou_a_pe) {
     frames(2.0f);
     CHECK_LE(vec3_length(vec3_sub(rover::state().pose.position, before.pose.position)), 0.10f);
     CHECK_EQ(rover::state().hull, before.hull);             // pousar de novo nao machuca
+    CHECK_GE(off_hull(g_player.pos), 0.3f);                 // salvou ao volante, acorda ao lado
+    CHECK_LE(off_hull(g_player.pos), 3.0f);
 
     // Save v13 de antes do rover: sem o bloco, ele aparece novo na vaga.
     std::ifstream in(path, std::ios::binary);
@@ -538,7 +566,7 @@ TEST(rover, custo_por_quadro) {
         loose::spawn((loose::Kind)(i % 3), {408.0f + 0.62f * (float)(i % 40), 0.25f * kPlainUnits, 345.0f + 2.2f * (float)(i % 7)}, 0.24f, (float)i);
     simulate_key(KEY_W, true);
     std::vector<double> samples;
-    int most_awake = 0;
+    int most_awake = 0, most_built = 0;
     for (int i = 0; i < 480; ++i) {
         if (i % 60 == 30) physics::explosion({420.0f, 0.25f * kPlainUnits, 351.0f}, 14.0f, 300.0f);      // ninguem dorme
         const auto start = std::chrono::steady_clock::now();
@@ -546,6 +574,7 @@ TEST(rover, custo_por_quadro) {
         loose::update(*g_world, kDt);
         samples.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
         most_awake = std::max(most_awake, physics::stats().bodies_awake);
+        if (i >= 60) most_built = std::max(most_built, physics::stats().blocks_built);
     }
     release();
     std::sort(samples.begin(), samples.end());
@@ -553,4 +582,376 @@ TEST(rover, custo_por_quadro) {
                 samples.back());
     CHECK_GE(most_awake, 20);
     CHECK_LE(samples[240], 2.0);
+    // O pior quadro e' o que monta relevo: contar blocos nao depende da carga da maquina.
+    CHECK_LE(most_built, 1);
+}
+
+// ---- casco, ar e bateria ----
+
+TEST(rover, sem_casco_o_golpe_chega_ao_jogador) {
+    start_plain();
+    board(420.0f, 200.0f, 0.0f);
+    frames(1.0f);
+    const auto blow = [] { creatures::hurt_player(20, g_player.pos.x, g_player.pos.y + 2.0f, "Bruto", 4.0f); };
+    blow();
+    CHECK_EQ(g_player.hp, 100);
+    CHECK_LE(rover::state().hull, 90.0f);
+    CHECK(!announced("sem casco"));
+    rover::damage(1000.0f);
+    CHECK(announced("sem casco"));
+    blow();
+    CHECK_LE(g_player.hp, 95);
+    CHECK_EQ(rover::state().hull, 0.0f);
+
+    // Anda devagar e passa pela criatura sem ferir.
+    g_creatures.clear();
+    g_creatures.push_back(make_creature(EnemyType::Crawler, 420.0f, 206.0f));
+    g_creatures.back().stun = 60.0f;
+    const int full = g_creatures.back().hp;
+    simulate_key(KEY_W, true);
+    frames(6.0f);
+    const float kmh = 3.6f * rover::speed();
+    release();
+    CHECK_GE(rover::state().pose.position.z, 210.0f);
+    CHECK(kmh > 3.0f && kmh < 22.0f);
+    REQUIRE(!g_creatures.empty());
+    CHECK_EQ(g_creatures.front().hp, full);
+    g_creatures.clear();
+
+    // Remendado, volta a proteger.
+    g_inventory.fill(99);
+    press(KEY_F);
+    CHECK_GE(rover::state().hull, 20.0f);
+    const int hp = g_player.hp;
+    blow();
+    CHECK_EQ(g_player.hp, hp);
+}
+
+TEST(rover, atropelo_nao_e_cobrado_de_novo_como_batida) {
+    start_plain();
+    board(420.0f, 100.0f, 0.0f);
+    simulate_key(KEY_W, true);
+    frames(7.0f);
+    REQUIRE(rover::speed() > 9.0f);
+    const float ahead = rover::state().pose.position.z + 5.0f;
+    g_creatures.clear();
+    for (const float side : {-0.6f, 0.0f, 0.6f}) {
+        g_creatures.push_back(make_creature(EnemyType::Alpha, 420.0f + side, ahead));
+        g_creatures.back().stun = 60.0f;
+    }
+    const float before = rover::speed();
+    float after = before;
+    for (int i = 0; i < 120 && rover::state().hull >= 100.0f; ++i) frame();
+    for (int i = 0; i < 6; ++i) {
+        frame();
+        after = std::min(after, rover::speed());
+    }
+    release();
+    CHECK_LE(after, 0.7f * before);
+    CHECK_LE(rover::state().hull, 99.0f);
+    CHECK_GE(rover::state().hull, 100.0f - 12.0f * campaign::difficulty().damage - 0.01f);
+}
+
+TEST(rover, ar_da_cabine_depende_da_bateria) {
+    start_plain();
+    board(420.0f, 330.0f, 0.0f);
+    g_player_oxygen = 0.0f;                 // entrou sufocando
+    g_suit_integrity = 80.0f;
+    frames(20.0f);
+    CHECK_NEAR(g_player_oxygen, 20.0f * rover::kAirRefill, 0.2f);
+    CHECK_EQ(g_player.hp, 100);
+    CHECK_EQ(g_suit_integrity, 80.0f);
+    CHECK(!announced("Sem oxigênio"));
+    CHECK(!announced("sem bateria"));
+
+    rover::set_battery(0.0f);
+    frames(1.0f);
+    CHECK(announced("sem bateria"));
+    g_player_oxygen = 50.0f;
+    frames(10.0f);                          // de dia: o sol pinga carga, e isso nao pode ligar o ar
+    CHECK_LE(g_player_oxygen, 49.5f);
+    CHECK_LE(g_suit_integrity, 79.9f);
+    g_player_oxygen = 0.0f;
+    frames(18.0f);
+    CHECK_LE(g_player.hp, 95);
+
+    rover::set_battery(50.0f);
+    g_player_oxygen = 50.0f;
+    frames(2.0f);
+    CHECK_GE(g_player_oxygen, 50.5f);
+}
+
+// ---- relevo por quadro ----
+
+TEST(rover, relevo_montado_um_bloco_por_quadro) {
+    start_plain();
+    board(460.0f, 60.0f, -20.0f);
+    frames(1.0f);
+    simulate_key(KEY_W, true);
+    int most = 0, total = 0;
+    float lowest = 9.0f, fastest = 0.0f;
+    for (int i = 0; i < 1500; ++i) {
+        if (i % 20 == 0) {                  // escavacao na emenda dos blocos ao lado
+            const Vec3 at = rover::state().pose.position;
+            const int tx = 16 * (int)std::lround(at.x / 16.0f) + 5, tz = 16 * (int)std::lround(at.z / 16.0f);
+            if (std::fabs((float)tx - at.x) > 4.0f) g_world->set_height(tx, tz, (int16_t)(g_world->height_at(tx, tz) - 1));
+        }
+        g_player.hp = 100;
+        frame();
+        const Vec3 at = rover::state().pose.position;
+        most = std::max(most, physics::stats().blocks_built);
+        total += physics::stats().blocks_built;
+        lowest = std::min(lowest, at.y - terrain_surface_y(*g_world, at.x, at.z));
+        fastest = std::max(fastest, rover::speed());
+    }
+    release();
+    CHECK_GE(fastest, 9.0f);
+    CHECK_GE(total, 30);
+    CHECK_LE(most, 1);
+    CHECK_GE(lowest, 0.4f);
+}
+
+TEST(rover, quadros_de_duracao_variavel) {
+    start_plain();
+    board(460.0f, 60.0f, -20.0f);
+    frames(1.0f);
+    simulate_key(KEY_W, true);
+    constexpr float kLengths[] = {1.0f / 144.0f, 1.0f / 30.0f, 1.0f / 60.0f, 1.0f / 12.0f, 1.0f / 240.0f, 1.0f / 20.0f};
+    float seconds = 0.0f, lowest = 9.0f, fastest = 0.0f;
+    int most = 0;
+    for (int i = 0; seconds < 15.0f; ++i) {
+        const float dt = kLengths[i % 6];
+        game_clock_advance();
+        update_game(dt);
+        seconds += dt;
+        const Vec3 at = rover::state().pose.position;
+        lowest = std::min(lowest, at.y - terrain_surface_y(*g_world, at.x, at.z));
+        fastest = std::max(fastest, rover::speed());
+        most = std::max(most, physics::stats().blocks_built);
+    }
+    release();
+    CHECK(rover::driving());
+    CHECK(fastest > 9.0f && fastest < 16.0f);
+    CHECK_GE(lowest, 0.4f);
+    CHECK_LE(most, 1);
+    CHECK_NEAR(rover::state().hull, 100.0f, 0.01f);
+}
+
+// ---- save estragado ----
+
+TEST(rover, bloco_estragado_do_save_nao_poe_o_rover_num_lugar_impossivel) {
+    start_plain();
+    rover::place_at(420.0f, 200.0f, 30.0f);
+    frames(1.0f);
+    const rover::Saved good = rover::state();
+    const auto bytes_of = [](const rover::Saved& s) {
+        SaveWriter out;
+        out.put((uint8_t)s.placed);
+        for (const float v : {s.pose.position.x, s.pose.position.y, s.pose.position.z, s.pose.rotation.x, s.pose.rotation.y, s.pose.rotation.z,
+                              s.pose.rotation.w, s.battery, s.hull}) out.put(v);
+        out.put((uint8_t)s.lights);
+        return out.bytes;
+    };
+    const auto accepts = [](const std::string& bytes) {
+        SaveReader in(bytes.data(), bytes.size());
+        rover::reset();
+        rover::restore(rover::read(in));
+        return rover::state().placed;
+    };
+    CHECK(accepts(bytes_of(good)));
+    CHECK_EQ(rover::state().pose.position.x, good.pose.position.x);
+    CHECK(accepts(bytes_of(good) + std::string(24, '\x7F')));       // de uma versao com mais campos
+    CHECK_EQ(rover::state().hull, good.hull);
+
+    const std::string whole = bytes_of(good);
+    for (const size_t size : {(size_t)0, (size_t)1, (size_t)13, whole.size() - 1}) {
+        CASE("cortado em " << size);
+        CHECK(!accepts(whole.substr(0, size)));
+    }
+    const float nan = std::nanf("");
+    struct Bad { const char* what; float x, y, z, turn_scale; };
+    const float y = good.pose.position.y;
+    for (const Bad& bad : {Bad{"x NaN", nan, y, 200.0f, 1.0f}, {"y NaN", 420.0f, nan, 200.0f, 1.0f}, {"a oeste do mapa", -40.0f, y, 200.0f, 1.0f},
+                           {"ao sul do mapa", 420.0f, y, 700.0f, 1.0f}, {"no ceu", 420.0f, 5000.0f, 200.0f, 1.0f}, {"no fundo", 420.0f, -900.0f, 200.0f, 1.0f},
+                           {"rotacao grande", 420.0f, y, 200.0f, 3.0f}, {"rotacao pequena", 420.0f, y, 200.0f, 0.9f}, {"rotacao NaN", 420.0f, y, 200.0f, nan}}) {
+        CASE(bad.what);
+        rover::Saved s = good;
+        s.pose.position = {bad.x, bad.y, bad.z};
+        for (float* part : {&s.pose.rotation.x, &s.pose.rotation.y, &s.pose.rotation.z, &s.pose.rotation.w}) *part *= bad.turn_scale;
+        CHECK(!accepts(bytes_of(s)));
+        frames(0.5f);
+        CHECK(rover::state().placed);       // novo, na vaga
+        CHECK_LE(std::hypot(rover::state().pose.position.x - (float)g_base_x, rover::state().pose.position.z - (float)g_base_y), 100.0f);
+    }
+}
+
+// ---- sair, desvirar, obra em cima ----
+
+TEST(rover, sai_longe_do_degrau_da_agua_e_dos_objetos) {
+    start_plain();
+    constexpr float kFloor = 0.25f * kPlainUnits;
+    const auto step_out_at = [](float x, float z) {
+        board(x, z, 0.0f);
+        frames(1.0f);
+        rover::leave();
+        frame();
+        CHECK(!rover::driving());
+        CHECK_GE(off_hull(g_player.pos), 0.3f);
+    };
+    for (int z = 180; z <= 220; ++z)
+        for (int x = 422; x <= 432; ++x) g_world->set_height(x, z, (int16_t)(kPlainUnits - 4));
+    step_out_at(420.0f, 200.0f);
+    CHECK_NEAR(g_player.pos_y, kFloor, 0.6f);
+
+    for (int z = 280; z <= 320; ++z)
+        for (int x = 421; x <= 432; ++x) g_world->set_ground(x, z, Block::Water);
+    step_out_at(420.0f, 300.0f);
+    float level = 0.0f;
+    const bool wet = terrain_water_level(*g_world, g_player.pos.x, g_player.pos.y, level);
+    CHECK(!wet || level - terrain_surface_y(*g_world, g_player.pos.x, g_player.pos.y) < 0.36f);
+
+    campaign::start_new_game();
+    campaign::jump_to(4, 0);
+    const campaign::SitePos cargo = campaign::site(campaign::Site::Cargo);
+    REQUIRE(cargo.valid());
+    step_out_at((float)cargo.x - 2.6f, (float)cargo.z);
+    CHECK_GE(std::hypot(g_player.pos.x - (float)cargo.x, g_player.pos.y - (float)cargo.z), 1.4f);
+}
+
+TEST(rover, R_nao_atravessa_parede_nem_sobe_plato) {
+    for (const bool wall : {true, false}) {
+        CASE((wall ? "parede" : "plato"));
+        start_plain();
+        // A oeste nao ha' onde caber; a leste sim, do outro lado.
+        for (int z = 150; z <= 250; ++z)
+            for (int x = 370; x <= 460; ++x) {
+                if (x == 422 && wall) g_world->stack_push(x, z, Block::Stone), g_world->stack_push(x, z, Block::Stone);
+                else if (x >= 422 && !wall) g_world->set_height(x, z, (int16_t)(kPlainUnits + 16));
+                else if (x < 422 && x % 2 == 0 && z % 2 == 0 && std::hypot((float)(x - 419), (float)(z - 200)) > 2.6f) g_world->stack_push(x, z, Block::Stone);
+            }
+        board(419.0f, 200.0f, 0.0f);
+        frames(1.0f);
+        g_world->stack_push(419, 203, Block::Stone);        // e aqui tambem deixa de caber
+        g_world->stack_push(419, 197, Block::Stone);
+        g_world->stack_push(417, 200, Block::Stone);
+        g_world->stack_push(418, 201, Block::Stone);
+        frames(1.0f);
+        press(KEY_R);
+        frames(1.0f);
+        CHECK_LE(rover::state().pose.position.x, 421.5f);
+        CHECK_LE(rover::state().pose.position.y, 0.25f * kPlainUnits + 2.5f);
+        CHECK(announced("Aperte H"));
+    }
+}
+
+TEST(rover, R_tira_o_rover_da_agua_funda) {
+    start_plain();
+    for (int z = 190; z <= 210; ++z)
+        for (int x = 410; x <= 430; ++x) g_world->set_ground(x, z, Block::Water);
+    board(420.0f, 200.0f, 0.0f);
+    frames(1.0f);
+    press(KEY_R);
+    frames(1.0f);
+    const Vec3 at = rover::state().pose.position;
+    float level = 0.0f;
+    CHECK(!terrain_water_level(*g_world, at.x, at.z, level) || level - terrain_surface_y(*g_world, at.x, at.z) < 0.4f);
+    CHECK(rover::driving());
+}
+
+TEST(rover, obra_que_termina_em_cima_dele_o_poe_de_lado) {
+    start_plain();
+    REQUIRE(!g_build_slots.empty());
+    const BuildSlotInfo slot = g_build_slots.front();
+    rover::place_at((float)slot.x, (float)slot.y, 0.0f);
+    frames(2.0f);
+    const float hull = rover::state().hull;
+    g_base_energy = 100.0f;
+    g_construction_queue.push_back({Block::Habitat, 0, 0.02f, 10.0f, true});
+    float fastest = 0.0f;
+    for (int i = 0; i < 180; ++i) {
+        const Vec3 last = rover::state().pose.position;
+        frame();
+        if (i > 10) fastest = std::max(fastest, vec3_length(vec3_sub(rover::state().pose.position, last)) / kDt);
+    }
+    REQUIRE(object_block_at(*g_world, slot.x, slot.y) == Block::Habitat);
+    CHECK_GE(off_hull({(float)slot.x, (float)slot.y}), 0.3f);
+    CHECK_GE(up_y(), 0.95f);
+    CHECK_LE(fastest, 1.5f);
+    CHECK_NEAR(rover::state().hull, hull, 0.01f);
+}
+
+// ---- H, morte e troca de mundo ----
+
+TEST(rover, H_recusado_com_criatura_cacando_por_perto) {
+    for (const bool at_wheel : {false, true}) {
+        CASE((at_wheel ? "ao volante" : "a pe'"));
+        start_plain();
+        board(420.0f, 100.0f, 0.0f);
+        frames(1.0f);
+        if (!at_wheel) press(KEY_V);
+        const auto hunter = [](float away) {
+            g_creatures.clear();
+            g_creatures.push_back(make_creature(EnemyType::Crawler, g_player.pos.x, g_player.pos.y + away));
+            g_creatures.back().stun = 60.0f;
+            g_creatures.back().hunting = true;
+            frame();
+        };
+        const auto at_base = [] {
+            int x = 0, z = 0;
+            base_spawn_tile(x, z);
+            return std::hypot(g_player.pos.x - (float)x, g_player.pos.y - (float)z) < 3.0f;
+        };
+        hunter(30.0f);
+        press(KEY_H);
+        CHECK(!at_base());
+        CHECK_EQ(rover::driving(), at_wheel);
+        CHECK(announced("caçando"));
+        hunter(45.0f);
+        press(KEY_H);
+        CHECK(at_base());
+        CHECK(!rover::driving());
+        CHECK_GE(off_hull(g_player.pos), 0.3f);
+        const Vec3 at = rover::state().pose.position;
+        CHECK_EQ(std::hypot(at.x - (float)g_base_x, at.z - (float)g_base_y) < 100.0f, at_wheel);      // so' vem junto quem estava dirigindo
+    }
+}
+
+TEST(rover, morrer_ao_volante_deixa_o_rover_la) {
+    start_plain();
+    board(420.0f, 100.0f, 0.0f);
+    frames(1.0f);
+    rover::damage(1000.0f);
+    g_player.hp = 1;
+    creatures::hurt_player(30, 420.0f, 104.0f, "Bruto", 4.0f);
+    REQUIRE(g_state == GameState::Dead);
+    respawn_player_at_base("resgate");
+    g_state = GameState::Playing;
+    frames(1.0f);
+    CHECK(!rover::driving());
+    CHECK(!ui::g_hud.rover.has_value());
+    CHECK_NEAR(rover::state().pose.position.z, 100.0f, 2.0f);
+    int x = 0, z = 0;
+    base_spawn_tile(x, z);
+    CHECK_LE(std::hypot(g_player.pos.x - (float)x, g_player.pos.y - (float)z), 3.0f);
+    CHECK(g_player.hp > 0);
+}
+
+TEST(rover, trocar_de_mundo_ao_volante) {
+    start_plain();
+    board(420.0f, 100.0f, 0.0f);
+    simulate_key(KEY_W, true);
+    frames(4.0f);
+    release();
+    start_plain();
+    CHECK(!rover::driving());
+    CHECK(!rover::state().placed);
+    const Vec2 born = g_player.pos;
+    frames(1.0f);
+    CHECK(!rover::driving());
+    CHECK(rover::state().placed);
+    CHECK_LE(std::hypot(rover::state().pose.position.x - (float)g_base_x, rover::state().pose.position.z - (float)g_base_y), 100.0f);
+    CHECK_LE(vec2_length(vec2_sub(g_player.pos, born)), 0.1f);
+    beside_rover();
+    press(KEY_V);
+    CHECK(rover::driving());
 }
