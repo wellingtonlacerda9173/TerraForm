@@ -63,26 +63,30 @@ float crack_reach() {
     return 34.0f * std::pow(std::clamp(g_progress.timer / step->seconds, 0.0f, 1.0f), 0.8f);
 }
 
-void draw_cracks() {
-    const float reach = crack_reach();
-    if (reach <= 0.0f || g_progress.thaw > kThawSeconds) return;
-    const float y = lake_height() + 0.035f;
-    rlSetTexture(rlGetTextureIdDefault());
-    rlNormal3f(0.0f, 1.0f, 0.0f);
-    rlBegin(RL_QUADS);
+// Uma camada das rachaduras: `spread` larguras de cada uma, `lift` acima do gelo.
+void crack_layer(float reach, float spread, float lift, Rgb c, float alpha) {
+    const float y = lake_height() + lift, open = has(kLakeThawed) ? 1.8f : 1.1f;
     for (const Crack& crack : lake_cracks()) {
         const float grown = std::clamp((reach - crack.away) / 2.6f, 0.0f, 1.0f);
         const float x1 = Lerp(crack.x0, crack.x1, grown), z1 = Lerp(crack.z0, crack.z1, grown);
         if (grown <= 0.0f || !near_eye(crack.x0, crack.z0, 75.0f) || !lake_solid(crack.x0, crack.z0) || !lake_solid(x1, z1)) continue;
-        // Borda clara de gelo moido e o fundo escuro da agua no meio.
-        const float far = std::hypot(crack.x0 - g_camera.position.x, crack.z0 - g_camera.position.z);      // de longe engorda: linha fina some
-        const float width = crack.width * (has(kLakeThawed) ? 2.4f : 1.5f) * (1.0f + 0.022f * far);
-        const float clear = 1.0f - smoothstep01(28.0f, 72.0f, far), lift = y + 0.0025f * far;     // o deslocamento cresce com a distancia: sem isso pisca com o gelo
-        rlColor4f(0.90f, 0.97f, 1.0f, 0.50f * clear);
-        flat_strip(crack.x0, crack.z0, x1, z1, lift, 2.6f * width);
-        rlColor4f(0.03f, 0.12f, 0.17f, 0.92f * clear);
-        flat_strip(crack.x0, crack.z0, x1, z1, lift + 0.012f + 0.001f * far, width);
+        // De longe engorda e sobe: linha fina some e, rente ao gelo, pisca.
+        const float far = std::hypot(crack.x0 - g_camera.position.x, crack.z0 - g_camera.position.z);
+        const float width = crack.width * open * (1.0f + 0.018f * far), over = 0.35f * width / 2.6f;
+        rlColor4f(c.r, c.g, c.b, alpha * (1.0f - smoothstep01(28.0f, 72.0f, far)));
+        flat_strip(crack.x0, crack.z0, x1 + (x1 - crack.x0) * over, z1 + (z1 - crack.z0) * over, y + 0.0035f * far, spread * width);
     }
+}
+
+void draw_cracks() {
+    const float reach = crack_reach();
+    if (reach <= 0.0f || g_progress.thaw > kThawSeconds) return;
+    rlSetTexture(rlGetTextureIdDefault());
+    rlNormal3f(0.0f, 1.0f, 0.0f);
+    rlBegin(RL_QUADS);
+    // Todo o gelo moido antes de toda a fenda: trecho a trecho, a borda de um cobria o fundo do outro.
+    crack_layer(reach, 1.9f, 0.035f, {0.90f, 0.97f, 1.0f}, 0.35f);
+    crack_layer(reach, 1.0f, 0.045f, {0.03f, 0.12f, 0.17f}, 0.90f);
     rlEnd();
 }
 
