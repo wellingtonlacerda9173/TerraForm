@@ -298,6 +298,11 @@ void update_world_events(float dt) {
     helena_update(dt);
 }
 
+void world_events_unload() {
+    if (s_puff.id) UnloadTexture(s_puff);
+    s_puff = {};
+}
+
 void draw_world_events(gfx::Pass pass) {
     helena_draw(pass);
     if (pass == gfx::Pass::Transparent) draw_plumes();

@@ -360,6 +360,7 @@ std::vector<Obstacle> obstacles() {
 }
 
 void keep_out_of_props() {
+    if (g_run.in_vehicle) return;       // o corpo dele e' a lataria, e dela cuida a fisica
     for (const Obstacle& o : obstacles()) push_out(o);
 }
 

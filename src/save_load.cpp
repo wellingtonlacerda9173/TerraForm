@@ -295,6 +295,9 @@ static void apply_save(SaveData& data) {
     apply_jobs(data);
     apply_map(data);
     apply_progress(data);
+    // A campanha pode ter aplainado o chao de um save antigo: a altura sai de novo.
+    stand_player_at(*g_world, data.pos.x, data.pos.y);
+    g_player.vel = data.vel;
     reset_player_physics_runtime(true);
     rover::restore(data.rover);
     g_surface_dirty = true;

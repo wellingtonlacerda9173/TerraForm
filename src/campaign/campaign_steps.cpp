@@ -426,6 +426,12 @@ bool update_interactions(float dt) {
         g_run.hold_site = Site::None;
         return false;
     }
+    if (g_run.in_vehicle) {          // as maos estao no volante
+        g_run.hold = 0.0f;
+        g_run.hold_site = Site::None;
+        g_run.prompt = Prompt{(float)site(best_site).x, (float)site(best_site).z, "Sair do rover", 0.0f, "V"};
+        return false;
+    }
     if (best_site != g_run.hold_site) g_run.hold = 0.0f;
     g_run.hold_site = best_site;
     const float seconds = refill ? 0.9f : mission.steps[(size_t)best_step].seconds;

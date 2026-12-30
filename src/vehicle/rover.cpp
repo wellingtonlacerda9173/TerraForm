@@ -59,7 +59,7 @@ struct Rover {
     int modules_seen = -1;
     uint32_t obstacles = 0;
     uint32_t obstacles_world = 0;
-    std::vector<physics::Pillar> pillars;
+    std::vector<physics::Pillar> pillars, new_pillars;      // os novos ainda nao foram conferidos com a lataria
     bool parking_known = false;
     Vec2 parking{};
     float parking_heading = 0.0f;
@@ -72,12 +72,21 @@ SESSION_STATE(s_rover);
 Vec3 v_forward(const Quat& q) { return physics::rotate(q, {0.0f, 0.0f, 1.0f}); }
 Quat yaw_only(float degrees) { return physics::turn({0.0f, 1.0f, 0.0f}, degrees*kPi/180.0f); }
 
-// Do ponto ate' a lataria, no plano dela; 0 = dentro.
-float distance_to_hull(Vec2 from) {
-    const Vec3 at = s_rover.saved.pose.position;
-    const float yaw = heading()*kPi/180.0f, dx = from.x - at.x, dz = from.y - at.z;
+// Do ponto ate' a lataria de um rover posto em `at`, no plano dela; 0 = dentro.
+float distance_to_hull(Vec2 from, Vec2 at, float degrees) {
+    const float yaw = degrees*kPi/180.0f, dx = from.x - at.x, dz = from.y - at.y;
     const float side = std::fabs(dx*std::cos(yaw) - dz*std::sin(yaw)), front = std::fabs(dx*std::sin(yaw) + dz*std::cos(yaw));
     return std::hypot(std::max(0.0f, side - kHalfWidth), std::max(0.0f, front - kHalfLength));
+}
+float distance_to_hull(Vec2 from) {
+    const Vec3 at = s_rover.saved.pose.position;
+    return distance_to_hull(from, {at.x, at.z}, heading());
+}
+
+bool touches(const std::vector<physics::Pillar>& pillars, Vec2 at, float degrees, float margin) {
+    return std::any_of(pillars.begin(), pillars.end(), [&](const physics::Pillar& pillar) {
+        return distance_to_hull({pillar.foot.x, pillar.foot.z}, at, degrees) < pillar.radius + margin;
+    });
 }
 
 float water_depth(const World& world, float x, float z) {
@@ -85,7 +94,8 @@ float water_depth(const World& world, float x, float z) {
     return terrain_water_level(world, x, z, level) ? level - terrain_surface_y(world, x, z) : 0.0f;
 }
 
-// Em linha reta, do meio do rover ate' o ponto: parede, modulo ou rocha no caminho, ou solo que passa de `highest`.
+// Em linha reta, do meio do rover ate' o ponto: parede, modulo, rocha ou objeto da campanha no caminho, ou solo que
+// passa de `highest`.
 bool way_barred(const World& world, Vec2 from, Vec2 to, float highest) {
     constexpr float kInside = 1.2f, kStride = 0.4f, kWall = 0.6f;       // o que esta' debaixo dele nao barra
     const Vec2 way = vec2_sub(to, from);
@@ -96,7 +106,12 @@ bool way_barred(const World& world, Vec2 from, Vec2 to, float highest) {
         if (!world.in_bounds(tx, tz) || get_block_height(object_block_at(world, tx, tz)) + (float)world.stack_height_at(tx, tz) > kWall) return true;
         if (terrain_surface_y(world, p.x, p.y) > highest) return true;
     }
-    return false;
+    return std::any_of(s_rover.pillars.begin(), s_rover.pillars.end(), [&](const physics::Pillar& pillar) {
+        const Vec2 foot = vec2_sub({pillar.foot.x, pillar.foot.z}, from);
+        const float along = std::clamp((foot.x*way.x + foot.y*way.y)/std::max(length*length, 1e-4f), 0.0f, 1.0f);
+        // Quem ja' esta' dentro dele precisa poder sair.
+        return vec2_length(foot) >= pillar.radius && vec2_length(vec2_sub(foot, vec2_scale(way, along))) < pillar.radius;
+    });
 }
 
 // Pela porta do motorista; se nao houver lugar, por qualquer lado, e por fim mais longe.
@@ -137,6 +152,7 @@ void step_out() {
 bool fits(const World& world, float x, float z, float degrees, float roughest, physics::Pose& out) {
     const float yaw = degrees*kPi/180.0f, s = std::sin(yaw), c = std::cos(yaw);
     const float margin = 0.35f, across = kHalfWidth + margin, along = kHalfLength + margin;
+    if (touches(s_rover.pillars, {x, z}, degrees, margin)) return false;
     const auto point = [&](float side, float front) { return Vec2{x + side*c + front*s, z - side*s + front*c}; };
     for (float front = -along; front <= along + 0.01f; front += along/4.0f) {
         for (float side = -across; side <= across + 0.01f; side += across/3.0f) {
@@ -297,7 +313,12 @@ void place_campaign_obstacles(const World& world) {
     s_rover.obstacles = key;
     s_rover.obstacles_world = physics::generation();
     std::vector<physics::Pillar> pillars;
-    for (const campaign::Obstacle& o : solids) pillars.push_back({{o.x, terrain_surface_y(world, o.x, o.z), o.z}, o.radius, 2.6f});
+    for (const campaign::Obstacle& o : solids) {
+        pillars.push_back({{o.x, terrain_surface_y(world, o.x, o.z), o.z}, o.radius, 2.6f});
+        const bool known = std::any_of(s_rover.pillars.begin(), s_rover.pillars.end(),
+                                       [&](const physics::Pillar& old) { return old.foot.x == o.x && old.foot.z == o.z && old.radius == o.radius; });
+        if (!known) s_rover.new_pillars.push_back(pillars.back());
+    }
     physics::set_pillars(pillars);
     s_rover.pillars = std::move(pillars);
 }
@@ -476,7 +497,28 @@ void repair() {
     ui::avisar("Casco reparado (+25%).");
 }
 
-// Obra que terminou em cima dele: sai para o lado.
+// Algo nasceu onde ele esta': vai para o lugar livre mais perto, sem cair em cima de quem esta' a pe'.
+void move_aside(const World& world) {
+    const Vec3 at = s_rover.saved.pose.position;
+    constexpr float kRoom = 2.5f;
+    const auto free = [&](float x, float z) { return s_rover.driving || std::hypot(g_player.pos.x - x, g_player.pos.y - z) > kRoom; };
+    physics::Pose pose;
+    for (const float roughest : {0.30f, 0.60f}) {
+        if (!nearest_fit(world, {at.x, at.z}, 1.0f, 20.0f, heading(), roughest, pose, free)) continue;
+        put(pose);
+        return;
+    }
+}
+
+// Objeto da campanha que surgiu em cima dele, ou jogo gravado antes de haver objeto ali.
+void clear_new_pillars(const World& world) {
+    const std::vector<physics::Pillar> fresh = std::move(s_rover.new_pillars);
+    s_rover.new_pillars.clear();
+    const Vec3 at = s_rover.saved.pose.position;
+    if (touches(fresh, {at.x, at.z}, heading(), 0.0f)) move_aside(world);
+}
+
+// Obra que terminou em cima dele.
 void clear_new_module(const World& world) {
     Rover& r = s_rover;
     const int seen = r.modules_seen;
@@ -485,14 +527,8 @@ void clear_new_module(const World& world) {
     constexpr float kHalfTile = 0.5f;
     for (size_t i = (size_t)seen; i < g_modules.size(); ++i) {
         if (distance_to_hull({(float)g_modules[i].x, (float)g_modules[i].y}) > kHalfTile) continue;
-        const Vec3 at = r.saved.pose.position;
-        physics::Pose pose;
-        const auto anywhere = [](float, float) { return true; };
-        for (const float roughest : {0.30f, 0.60f}) {
-            if (!nearest_fit(world, {at.x, at.z}, 1.0f, 20.0f, heading(), roughest, pose, anywhere)) continue;
-            put(pose);
-            return;
-        }
+        move_aside(world);
+        return;
     }
 }
 
@@ -578,8 +614,12 @@ void restore(const Saved& saved) {
     const Vec3 at = saved.pose.position;
     constexpr float kEdge = 2.0f, kFarFromGround = 60.0f;
     if (!(at.x > kEdge && at.z > kEdge && at.x < (float)g_world->w - kEdge && at.z < (float)g_world->h - kEdge)) return;
-    if (!(std::fabs(at.y - terrain_support_y(*g_world, at.x, at.z)) < kFarFromGround)) return;
+    const float above = at.y - terrain_support_y(*g_world, at.x, at.z);
+    if (!(std::fabs(above) < kFarFromGround)) return;
     s_rover.saved = saved;
+    // A campanha aplainou o chao deste save antigo: nem enterrado, nem caindo do morro que havia.
+    constexpr float kHighest = 3.0f;
+    if (above < 0.0f || above > kHighest) s_rover.saved.pose = seated_at(*g_world, at.x, at.z, heading());
 }
 
 constexpr int kFirstMissionWithRover = 3;       // indice: a missao 3 (Caixa-preta) ja' foi cumprida
@@ -700,6 +740,7 @@ void bring_home() {
     if (!g_world || !s_rover.saved.placed) return;
     s_rover.parking_known = false;                      // pode haver obra nova na vaga antiga
     if (!ensure_body(*g_world)) return;
+    place_campaign_obstacles(*g_world);
     find_parking(*g_world);
     put(seated_at(*g_world, s_rover.parking.x, s_rover.parking.y, s_rover.parking_heading));
 }
@@ -714,6 +755,7 @@ bool update(World& world, float dt, bool use_pressed) {
     if (exists) {
         find_parking(world);
         clear_new_module(world);
+        clear_new_pillars(world);
     }
     // Morte, H ou uma cena levaram o jogador: ele nao esta' mais aqui dentro.
     if (r.driving && std::hypot(g_player.pos.x - r.player.x, g_player.pos.y - r.player.y) > 0.5f) leave();

@@ -169,7 +169,8 @@ void desenhar_interacao() {
             segurando.cor = kLume;
             instrumento(x, y - 58, 30, "interagir", segurando);
         }
-        capsula_de_teclas(x, y, {{"E", std::string(p->progress > 0.0f ? "" : "Segure: ") + p->action}}, kOsso, true);
+        const bool segurar = p->key[0] == 'E' && p->progress <= 0.0f;
+        capsula_de_teclas(x, y, {{p->key, std::string(segurar ? "Segure: " : "") + p->action}}, kOsso, true);
         return;
     }
     if (rover::driving()) return;

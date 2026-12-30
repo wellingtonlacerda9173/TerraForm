@@ -93,7 +93,7 @@ int choice_of(int mission);                   // -1 = nao escolheu
 bool post_lit(int index);                     // 0..2
 SitePos site(Site s);
 
-struct Prompt { float x, z; const char* action; float progress; };
+struct Prompt { float x, z; const char* action; float progress; const char* key = "E"; };
 const Prompt* prompt();                       // lugar ao alcance da mao
 bool interact_in_reach();                     // a tecla E e' da missao
 
@@ -105,6 +105,7 @@ bool reserved_ground(int x, int z);           // lugar de missao por perto: mete
 bool wild_creatures();                        // a fauna nasce sozinha? na historia, so' a da missao
 const char* recall_refusal();                 // por que a tecla H nao responde agora (nullptr = responde)
 void collect_lights(std::vector<Light2D>& out);
+void world_events_unload();
 
 float countdown();                            // segundos ate' o fim do prazo da etapa; -1 = sem prazo
 float alarm();                                // 1 = alarme do modulo tocando
@@ -113,7 +114,7 @@ bool scanner_answer();                        // tecla T: a etapa procura algo e
 
 // Objetos da campanha que barram o corpo e o rover: discos em pe'.
 struct Obstacle { float x, z, radius; };
-std::vector<Obstacle> obstacles();
+std::vector<Obstacle> obstacles();            // monta a lista a cada chamada
 
 // ---- Dificuldade (configuracoes) ----
 struct Difficulty { float damage, survival, time; int squad; };
