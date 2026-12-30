@@ -31,9 +31,17 @@ struct State {
     std::set<Place> used;                       // ja' nasceu aqui, e a celula ainda esta' por perto
     uint32_t generation = 0;
     int scan_x = 1 << 20, scan_z = 1 << 20;
+    bool scanning = false;                      // ainda falta criar gente nesta volta
 };
 State s_state;
 SESSION_STATE(s_state);
+
+// Os corpos anotados podem ser de outro mundo, e o numero deles ja' pertence a outro corpo.
+void forget_other_world() {
+    if (s_state.generation == physics::generation()) return;
+    s_state = State{};
+    s_state.generation = physics::generation();
+}
 
 // Sorteio preso ao lugar: nao depende da ordem em que as celulas aparecem.
 uint32_t hash(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
@@ -62,9 +70,10 @@ float near_site(campaign::Site site, float x, float z) {
     return at.valid() ? std::hypot((float)at.x - x, (float)at.z - z) : 1e9f;
 }
 
-void populate(const World& world, int cx, int cz, int slot) {
+// Verdadeiro = criou um corpo.
+bool populate(const World& world, int cx, int cz, int slot) {
     const Place place{cx, cz, slot};
-    if (s_state.used.count(place)) return;
+    if (s_state.used.count(place)) return false;
     s_state.used.insert(place);
     const uint32_t h = hash(world.seed, (uint32_t)cx, (uint32_t)cz, (uint32_t)slot), g = hash(h, 77u, 3u, 9u);
     const float x = ((float)cx + unit(h, 0))*(float)kCell, z = ((float)cz + unit(h, 1))*(float)kCell;
@@ -83,17 +92,18 @@ void populate(const World& world, int cx, int cz, int slot) {
     }
     // Fora da porta da base e do lugar exato das missoes, para nada barrar o caminho a pe'.
     constexpr float kDoorway = 5.0f;
-    if (unit(h, 2) > chance || wreck < 6.0f || lander < 5.0f) return;
-    if (std::fabs(x - (float)g_base_x) < kDoorway && z > (float)g_base_y && base < 46.0f) return;
-    if (rover::state().placed && std::hypot(rover::state().pose.position.x - x, rover::state().pose.position.z - z) < 3.0f) return;
-    if (interior_at(x, z) >= 0 || !free_ground(world, x, z)) return;
+    if (unit(h, 2) > chance || wreck < 6.0f || lander < 5.0f) return false;
+    if (std::fabs(x - (float)g_base_x) < kDoorway && z > (float)g_base_y && base < 46.0f) return false;
+    if (rover::state().placed && std::hypot(rover::state().pose.position.x - x, rover::state().pose.position.z - z) < 3.0f) return false;
+    if (interior_at(x, z) >= 0 || !free_ground(world, x, z)) return false;
     const physics::Body body = spawn(kind, {x, terrain_surface_y(world, x, z), z}, size, 2.0f*kPi*unit(h, 3));
-    if (body == physics::kNone) return;
+    if (body == physics::kNone) return false;
     Object& made = s_state.objects.back();
     made.look = g;
     made.cell_x = cx;
     made.cell_z = cz;
     made.slot = slot;
+    return true;
 }
 
 }  // namespace
@@ -116,9 +126,10 @@ const std::vector<Vec3>& rock_points(uint32_t look) {
 }
 
 physics::Body spawn(Kind kind, const Vec3& at, float size, float turn) {
-    if (!g_world || (int)s_state.objects.size() >= kMost) return physics::kNone;
+    if (!g_world) return physics::kNone;
     physics::prepare(*g_world);
-    s_state.generation = physics::generation();
+    forget_other_world();
+    if ((int)s_state.objects.size() >= kMost) return physics::kNone;
     Object made;
     made.kind = kind;
     made.look = hash((uint32_t)std::lround(at.x*8.0f), (uint32_t)std::lround(at.z*8.0f), (uint32_t)kind, 1u);
@@ -153,6 +164,7 @@ physics::Body spawn(Kind kind, const Vec3& at, float size, float turn) {
 void reset() { s_state = State{}; }
 
 void clear_around(float x, float z, float radius) {
+    forget_other_world();
     for (size_t i = s_state.objects.size(); i-- > 0;) {
         const Vec3 at = physics::pose(s_state.objects[i].body).position;
         if (std::hypot(at.x - x, at.z - z) >= radius) continue;
@@ -164,10 +176,7 @@ int count() { return (int)s_state.objects.size(); }
 const std::vector<Object>& objects() { return s_state.objects; }
 
 void update(World& world, float) {
-    if (s_state.generation != physics::generation()) {
-        s_state = State{};
-        s_state.generation = physics::generation();
-    }
+    forget_other_world();
     const Vec2 middle = g_player.pos;
     std::vector<Object>& all = s_state.objects;
     for (size_t i = all.size(); i-- > 0;) {
@@ -177,21 +186,28 @@ void update(World& world, float) {
         all.erase(all.begin() + (std::ptrdiff_t)i);
     }
     const int cx = (int)std::floor(middle.x/(float)kCell), cz = (int)std::floor(middle.y/(float)kCell);
-    if (cx == s_state.scan_x && cz == s_state.scan_z) return;
-    s_state.scan_x = cx;
-    s_state.scan_z = cz;
     const int reach = (int)(kAppear/(float)kCell);
-    // Celula que ficou para tras pode encher de novo quando o jogador voltar.
-    for (auto it = s_state.used.begin(); it != s_state.used.end();) {
-        const bool far = std::abs(std::get<0>(*it) - cx) > reach + 2 || std::abs(std::get<1>(*it) - cz) > reach + 2;
-        it = far ? s_state.used.erase(it) : std::next(it);
+    if (cx != s_state.scan_x || cz != s_state.scan_z) {
+        s_state.scan_x = cx;
+        s_state.scan_z = cz;
+        s_state.scanning = true;
+        // Celula que ficou para tras pode encher de novo quando o jogador voltar.
+        for (auto it = s_state.used.begin(); it != s_state.used.end();) {
+            const bool far = std::abs(std::get<0>(*it) - cx) > reach + 2 || std::abs(std::get<1>(*it) - cz) > reach + 2;
+            it = far ? s_state.used.erase(it) : std::next(it);
+        }
     }
+    if (!s_state.scanning) return;
+    int left = kMostBirths;
     for (int z = cz - reach; z <= cz + reach; ++z)
         for (int x = cx - reach; x <= cx + reach; ++x)
-            for (int slot = 0; slot < kSlots; ++slot) populate(world, x, z, slot);
+            for (int slot = 0; slot < kSlots; ++slot)
+                if (populate(world, x, z, slot) && --left == 0) return;     // o resto, nos proximos quadros
+    s_state.scanning = false;
 }
 
 bool shoot(const Vec3& from, const Vec3& way, float& reach, float push) {
+    forget_other_world();
     if (s_state.objects.empty()) return false;
     physics::RayHit hit;
     if (!physics::raycast(from, vec3_add(from, vec3_scale(way, reach)), hit)) return false;

@@ -108,6 +108,42 @@ TEST(corpos, chao_muda_quando_se_cava_e_quando_se_empilha) {
     CHECK_NEAR(ray_down((float)kMid + 20.0f, (float)kMid), terrain_support_y(*g_world, (float)kMid + 20.0f, (float)kMid), 0.02f);
 }
 
+TEST(corpos, escavacao_espalhada_pelos_quadros_nao_derruba_ninguem) {
+    make_plain();
+    g_player.pos = {100.0f, 100.0f};
+    std::vector<Body> boxes;                // em volta da emenda de quatro blocos de relevo
+    for (int i = 0; i < 4; ++i) boxes.push_back(crate((float)kMid + (i % 2 ? 1.5f : -1.5f), kFloor + 0.41f, (float)kMid + (i / 2 ? 1.5f : -1.5f)));
+    run(3.0f);
+    int most = 0;
+    for (int depth = 1; depth <= 12; ++depth) {
+        fill(kMid - 5, kMid - 5, kMid + 5, kMid + 5, Block::Dirt, kFloorUnits - depth);
+        for (int i = 0; i < 12; ++i) {
+            update(*g_world, kStep);
+            most = std::max(most, stats().blocks_built);
+            for (const Body box : boxes) {
+                const Vec3 at = pose(box).position;
+                CHECK_GE(at.y, terrain_surface_y(*g_world, at.x, at.z) + 0.2f);
+            }
+        }
+    }
+    CHECK_LE(most, 1);
+    run(2.0f);
+    for (const Body box : boxes) CHECK_NEAR(pose(box).position.y, kFloor - 3.0f + 0.4f, 0.05f);
+}
+
+TEST(corpos, bloco_que_muda_sempre_nao_segura_a_fila) {
+    make_plain();
+    require_ground(*g_world, {(float)kMid, 0.0f, (float)kMid}, 60.0f);
+    g_world->set_height(100, 100, (int16_t)(kFloorUnits - 3));
+    int waited = 0;
+    while (std::fabs(ray_down(100.0f, 100.0f) - terrain_support_y(*g_world, 100.0f, 100.0f)) > 0.02f && waited < 300) {
+        g_world->set_height(5, 5, (int16_t)(kFloorUnits - waited % 2));     // agua correndo longe dali
+        update(*g_world, kStep);
+        ++waited;
+    }
+    CHECK_LE(waited, 30);
+}
+
 TEST(corpos, mesma_entrada_mesmo_resultado) {
     std::vector<Pose> first;
     for (int time = 0; time < 2; ++time) {
@@ -146,6 +182,34 @@ TEST(corpos, trocar_de_mundo_nao_deixa_corpo_para_tras) {
     CHECK_LE(stats().bodies_awake, 0);
 }
 
+// O numero de um corpo se repete no mundo seguinte: o objeto solto do mundo velho nao pode apagar o novo.
+TEST(corpos, objeto_solto_do_mundo_velho_nao_mexe_no_novo) {
+    make_plain();
+    const Body stone = loose::spawn(loose::Kind::Rock, {(float)kMid, kFloor, (float)kMid}, 0.2f, 0.0f);
+    REQUIRE(stone != kNone);
+    make_plain();
+    const Body box = crate((float)kMid, kFloor + 0.4f, (float)kMid);
+    REQUIRE(box == stone);
+    loose::clear_around((float)kMid, (float)kMid, 3.0f);
+    CHECK(alive(box));
+    make_plain();
+    crate((float)kMid, kFloor + 0.4f, (float)kMid);
+    CHECK(loose::spawn(loose::Kind::Rock, {(float)kMid + 6.0f, kFloor, (float)kMid}, 0.2f, 0.0f) != kNone);
+    CHECK_EQ(loose::count(), 1);
+}
+
+TEST(corpos, objetos_soltos_nascem_aos_poucos) {
+    make_plain();
+    int before = 0, most = 0;
+    for (int i = 0; i < 60; ++i) {
+        loose::update(*g_world, kStep);
+        most = std::max(most, loose::count() - before);
+        before = loose::count();
+    }
+    CHECK(most > 0 && most <= loose::kMostBirths);
+    CHECK_GE(before, 8);
+}
+
 TEST(corpos, nada_atravessa_o_chao_numa_pancada) {
     make_hills();
     std::vector<Body> all;
@@ -165,7 +229,7 @@ TEST(corpos, objetos_soltos_dormem_reagem_e_tem_limite) {
     make_plain();
     using namespace loose;
     // Sem o sorteio do mundo: so' o que este teste poe.
-    loose::update(*g_world, kStep);
+    for (int i = 0; i < kMost; ++i) loose::update(*g_world, kStep);
     const int natural = count();
     std::vector<Body> mine;
     for (int i = 0; i < 3 * kMost; ++i) {
@@ -207,17 +271,18 @@ TEST(corpos, jogador_chuta_pedra_e_nao_atravessa_caixa_pesada) {
     const Body heavy = crate((float)kMid + 10.0f, kFloor + 0.61f, (float)kMid + 2.0f, 0.6f, 900.0f);
     run(0.5f);
     const Vec3 before = pose(stone).position;
-    const auto walk = [](float x) {
+    float nearest = 9.0f;                   // do jogador ao meio da caixa, no eixo em que ele esta' mais longe
+    const auto walk = [&](float x) {
         g_player.pos = {x, (float)kMid};
         for (int i = 0; i < 100; ++i) {
             g_player.pos.y += 3.0f * kStep;
             update(*g_world, kStep);
+            const Vec3 box = pose(heavy).position;
+            nearest = std::min(nearest, std::max(std::fabs(g_player.pos.x - box.x), std::fabs(g_player.pos.y - box.z)));
         }
     };
     walk((float)kMid);
     CHECK_GE(pose(stone).position.z, before.z + 0.5f);
     walk((float)kMid + 10.0f);
-    const Vec3 box = pose(heavy).position;
-    const float dx = std::fabs(g_player.pos.x - box.x), dz = std::fabs(g_player.pos.y - box.z);
-    CHECK(dx > 0.8f || dz > 0.8f);
+    CHECK_GE(nearest, 0.8f);
 }
