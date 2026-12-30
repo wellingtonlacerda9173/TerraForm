@@ -275,7 +275,7 @@ float creatures_struck(float x, float z, float heading, float half_width, float 
     const float s = std::sin(heading*DEG2RAD), co = std::cos(heading*DEG2RAD), fast = std::max(std::hypot(vel_x, vel_z), 0.01f);
     float weight = 0.0f;
     for (size_t i = g_creatures.size(); i-- > 0;) {
-        const Creature& c = g_creatures[i];
+        Creature& c = g_creatures[i];
         const float dx = c.x - x, dz = c.z - z, side = std::fabs(dx*co - dz*s), front = std::fabs(dx*s + dz*co);
         const float away = std::hypot(std::max(0.0f, side - half_width), std::max(0.0f, front - half_length));
         if (c.gone || away > habits_of(c.type).radius || dx*vel_x + dz*vel_z <= 0.0f) continue;
@@ -283,7 +283,10 @@ float creatures_struck(float x, float z, float heading, float half_width, float 
         const Vector3 at{c.x, c.y + 0.4f*enemy_archetype(c.type).scale, c.z}, way{vel_x/fast, 0.25f, vel_z/fast};
         fx_dust({c.x, c.y, c.z}, 0.35f, 8, 0.3f*fast);
         sound_at(play_creature_stomp_sound, 1.2f, c.x, c.z);
-        wound(i, damage, at, way, 0.9f*fast, Part::Body, -1);
+        float dealt = (float)damage;
+        bool weak = false;
+        if (c.type == EnemyType::Guardian) dealt = boss_damage(c, Part::Body, -1, dealt, weak);
+        wound(i, std::max(1, (int)std::lround(dealt)), at, way, 0.9f*fast, Part::Body, -1);
     }
     if (weight > 0.0f) make_noise(x, z, 30.0f);
     return weight;
