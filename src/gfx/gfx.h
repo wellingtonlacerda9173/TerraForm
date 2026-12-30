@@ -130,6 +130,7 @@ struct Drops {
 void draw_drops(const Drops& drops);
 void end_frame();
 float scene_scale();                        // resolução da cena sobre a da janela, neste quadro
+void restart_scale();                       // esquece a resolução escolhida até aqui: recomeça do máximo
 void shutdown();
 
 // Esfera que aparece no passe atual (câmera ou cascata de sombra).

@@ -424,6 +424,8 @@ void end_frame() {
 
 float scene_scale() { return s_scale; }
 
+void restart_scale() { s_dynamic = {}; }
+
 void shutdown() {
     post::unload();
     sky::unload();

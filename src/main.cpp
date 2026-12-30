@@ -817,7 +817,7 @@ static void draw_world(gfx::Pass pass) {
     if (pass == gfx::Pass::Transparent && g_debug && DEBUG_DRAW_COLLISIONS) render_physics_debug_3d();
 }
 
-float g_capture_scale = 1.0f;       // resolucao da cena no modo de verificacao
+float g_capture_scale = 0.0f;       // resolucao da cena pedida por --scale; 0 = a do jogo
 
 // Por nivel de qualidade grafica (GameSettings::graphics_quality): quantos milissegundos de placa o quadro
 // pode gastar antes de a cena baixar de resolucao, e ate' onde ela sobe.
@@ -830,7 +830,7 @@ static gfx::Options render_options() {
     options.max_scale = kMaxScale[quality];
     options.gpu_budget_ms = kGpuBudget[quality];
     // Modo de verificacao: a mesma cena tem de sair igual em qualquer maquina.
-    if (game_clock_is_fixed()) options.fixed_scale = g_capture_scale;
+    options.fixed_scale = game_clock_is_fixed() && g_capture_scale <= 0.0f ? 1.0f : g_capture_scale;
     options.cascades = quality == 0 ? 1 : gfx::kCascades;
     options.brightness = g_settings.brightness;
     options.bloom = g_lighting.bloom_intensity;
