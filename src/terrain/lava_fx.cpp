@@ -17,6 +17,8 @@ float column_hash(const LavaPoint& p) {
     return h - std::floor(h);
 }
 
+}  // namespace
+
 // Tufo de fumaça: bolas macias somadas, com a beira irregular.
 Texture2D make_puff() {
     constexpr int kSize = 128;
@@ -46,10 +48,6 @@ Texture2D make_puff() {
     SetTextureFilter(texture, TEXTURE_FILTER_BILINEAR);
     return texture;
 }
-
-struct Puff { Vector3 at; float size, turn, grey, alpha, depth; };
-
-}  // namespace
 
 Smoking smoking_share(const LavaBlocks& whole_world) {
     int crater = 0, tip = 0;
@@ -101,26 +99,34 @@ void LavaFx::draw(const LavaBlocks& visible, const Smoking& smoking, Vector3 eye
                 puff.turn = hash*6.28f + (float)i*1.7f + 0.5f*t;
                 puff.grey = 0.20f + 0.20f*t;
                 puff.alpha = 0.50f*smoothstep01(0.0f, 0.12f, t)*(1.0f - smoothstep01(0.35f, 1.0f, t));
-                puff.depth = Vector3DistanceSqr(puff.at, eye);
                 puffs.push_back(puff);
             }
         }
     }
     rlEnd();
     gfx::end_glow();
+    draw_puffs(m_puff, puffs, eye);
+}
 
+void draw_puffs(Texture2D texture, std::vector<Puff>& puffs, Vector3 eye) {
+    const Matrix view = rlGetMatrixModelview();
+    const Vector3 right{view.m0, view.m4, view.m8}, up{view.m1, view.m5, view.m9};
+    for (Puff& puff : puffs) puff.depth = Vector3DistanceSqr(puff.at, eye);
     std::sort(puffs.begin(), puffs.end(), [](const Puff& a, const Puff& b) { return a.depth > b.depth; });
-    rlSetTexture(m_puff.id);
+    rlSetTexture(texture.id);
     rlBegin(RL_QUADS);
     rlNormal3f(0.0f, 1.0f, 0.0f);
     for (const Puff& puff : puffs) {
         const float c = std::cos(puff.turn)*puff.size, s = std::sin(puff.turn)*puff.size;
         const Vector3 x = Vector3Add(Vector3Scale(right, c), Vector3Scale(up, s)), y = Vector3Add(Vector3Scale(right, -s), Vector3Scale(up, c));
-        rlColor4f(puff.grey, puff.grey*0.95f, puff.grey*0.92f, puff.alpha);
+        // A coordenada passada de 4 diz ao lit.fs quanto o quadro brilha sozinho.
+        const float lit = puff.fire > 0.0f ? 4.0f*(1.0f + std::round(2.0f*std::min(puff.fire, 1.0f))) : 0.0f;
+        if (puff.fire > 0.0f) rlColor4f(1.0f, 0.24f + 0.32f*puff.fire, 0.03f + 0.10f*puff.fire, puff.alpha);
+        else rlColor4f(puff.grey, puff.grey*0.95f, puff.grey*0.92f, puff.alpha);
         const float corners[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
         for (const auto& k : corners) {
             const Vector3 v = Vector3Add(puff.at, Vector3Add(Vector3Scale(x, k[0]), Vector3Scale(y, k[1])));
-            rlTexCoord2f(0.5f + 0.5f*k[0], 0.5f - 0.5f*k[1]);
+            rlTexCoord2f(lit + 0.5f + 0.5f*k[0], 0.5f - 0.5f*k[1]);
             rlVertex3f(v.x, v.y, v.z);
         }
     }

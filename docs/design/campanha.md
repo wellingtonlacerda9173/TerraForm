@@ -43,6 +43,24 @@ de dados do código.
 | 13 | IV | **O Guardião** | Chefe em 3 fases na entrada da Sementeira | Usina ligada |
 | 14 | IV | **Primeira chuva** | Sai da base sob chuva, vê as cápsulas da Aurora descendo | Fim, créditos, jogo livre continua |
 
+### Estado
+
+Jogáveis: Atos I e II (missões 1 a 8). Da 9 em diante a tabela existe com `ready = false` e o motivo em `needs`; quem
+termina a 8 segue em jogo livre e retoma sozinho quando a próxima ficar pronta.
+
+O que o Ato II fixou:
+
+- **Lugares**: obeliscos e bancada do posto entraram no fim de `Site`. Save antigo guarda os seus lugares e ganha os novos
+  em volta deles. O chão da antena, do posto e das ruínas é aplainado uma vez por mundo (`prepare_ground`).
+- **A pé**: `can_step` mede a inclinação inteira do chão, não só a do passo. Sem isso o pico podia cair onde ninguém sobe.
+- **Helena** anda pelo rastro do jogador, embarca se estiver perto do rover e reaparece ao lado de quem se afastar demais.
+  Criatura não a ataca: ela nunca é motivo de derrota. O lugar dela sai dos sinais da campanha, não do save.
+- **Céu novo**: 60 s de mudança a partir da detonação, gravados no save (`Progress::burst`). Depois disso o clima muda
+  sozinho. Até a missão 9 a atmosfera e o CO₂ têm teto, para a fábrica não derreter o gelo que o Ato III usa.
+- **Obeliscos**: a ordem muda por mundo e está na parede atrás do altar. Errar apaga só a sequência; na segunda vez LIA
+  diz onde olhar.
+- **Scanner (T)**: na etapa das ruínas ele responde sempre, sem espera, e o marcador fica 25 s.
+
 ## Atividades secundárias
 
 - **Registros da Aurora**: 8 gravações, uma em cada destroço do mapa. Contam a queda pelo lado de quem

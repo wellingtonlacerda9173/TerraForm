@@ -1311,7 +1311,11 @@ void update_modules(World& world, float dt) {
     // sem matar o jogador direto so por deixar o traje se degradar.
     if (g_suit_integrity <= 0.0f) suit_use_mult *= 1.75f;
     float suit_o2_use = 0.12f * suit_use_mult * campaign::oxygen_use() * dt;
-    if (rover::driving()) suit_o2_use = 0.0f;       // o rover tem ar proprio
+    // Com bateria, o rover tem ar proprio e ainda repoe o do traje, devagar.
+    if (rover::has_air()) {
+        suit_o2_use = 0.0f;
+        g_player_oxygen = std::min(100.0f, g_player_oxygen + rover::kAirRefill * dt);
+    }
     suit_use_mult *= campaign::difficulty().survival;
     float suit_water_use = 0.06f * suit_use_mult * dt;
     float suit_food_use = 0.03f * suit_use_mult * dt;

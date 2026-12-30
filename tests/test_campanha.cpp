@@ -1,369 +1,7 @@
 // A campanha jogada de verdade: um robo anda, segura E, constroi e atira pelos mesmos caminhos do
 // jogador, com o quadro inteiro do jogo (update_game) e o relogio do teste.
 
-#include "test_framework.h"
-
-#include "camera.h"
-#include "campaign/campaign.h"
-#include "campaign/campaign_state.h"
-#include "campaign/colony.h"
-#include "campaign/death.h"
-#include "creatures.h"
-#include "game_clock.h"
-#include "game_state.h"
-#include "input.h"
-#include "inventory_crafting.h"
-#include "items_particles.h"
-#include "math_core.h"
-#include "modules_building.h"
-#include "player_physics.h"
-#include "raylib_platform.h"
-#include "save_format.h"
-#include "save_load.h"
-#include "terrain_surface.h"
-#include "ui/hud.h"
-#include "ui/map_screen.h"
-#include "ui/menu_data.h"
-#include "ui_menu.h"
-#include "win32_platform.h"
-#include "world.h"
-#include "world_slots.h"
-#include "lighting.h"
-#include "sky.h"
-#include "weather.h"
-
-#include <algorithm>
-#include <chrono>
-#include <cmath>
-#include <cstdlib>
-#include <filesystem>
-#include <memory>
-
-extern int g_base_x, g_base_y;
-extern float g_day_time, g_base_oxygen, g_player_oxygen, g_terraform;
-extern GameSettings g_settings;
-extern bool g_show_build_menu;
-extern int g_build_menu_selection;
-
-using namespace campaign;
-
-namespace {
-
-constexpr float kDt = 1.0f / 60.0f;
-
-// Gerar o planeta e' o caro; a mesma semente serve a varios testes.
-const World& planet(unsigned seed) {
-    static std::vector<std::unique_ptr<World>> made;
-    for (const auto& world : made)
-        if (world->seed == seed) return *world;
-    made.push_back(std::make_unique<World>(kWorldWidth, kWorldHeight, seed));
-    if (made.size() > 3) made.erase(made.begin());
-    return *made.back();
-}
-
-void begin(unsigned seed) {
-    start_world_from_copy(planet(seed));
-    start_new_game();
-}
-
-float distance_to(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
-
-class Robot {
-public:
-    float played = 0.0f;       // segundos de jogo
-    int deaths = 0;
-    float lowest_oxygen = 100.0f;
-
-    void frame() {
-        game_clock_advance();
-        update_game(kDt);
-        played += kDt;
-        lowest_oxygen = std::min(lowest_oxygen, g_player_oxygen);
-        if (g_state == GameState::Dead) come_back();
-    }
-
-    void press(int key) {
-        simulate_key(key, true);
-        frame();
-        simulate_key(key, false);
-        frame();
-    }
-
-    void release() {
-        for (const int key : {KEY_W, KEY_E, KEY_SPACE, KEY_ONE, KEY_TWO, KEY_LEFT_SHIFT, KEY_B, KEY_S, KEY_ENTER}) simulate_key(key, false);
-        simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
-    }
-
-    // O menu de morte: um segundo de guarda e Enter em "Voltar ao ultimo ponto".
-    void come_back() {
-        ++deaths;
-        if (std::getenv("CAMPANHA_DIARIO")) std::printf("      %6.1f s  morreu: %s\n", played, death_text(0).c_str());
-        release();
-        REQUIRE(deaths < 12);
-        for (int i = 0; i < 300 && g_state == GameState::Dead; ++i) {
-            simulate_key(KEY_ENTER, i > 90 && i % 20 < 5);
-            game_clock_advance();
-            update_game(kDt);
-        }
-        simulate_key(KEY_ENTER, false);
-        REQUIRE(g_state == GameState::Playing);
-        m_path_to = {};
-    }
-
-    void look_toward(float x, float z) {
-        const float dx = x - g_player.pos.x, dz = z - g_player.pos.y;
-        g_camera.yaw = std::atan2(-dx, -dz) * (180.0f / kPi);
-    }
-
-    // Um quadro andando pelo caminho a pe' ate' (x, z).
-    void walk(SitePos to) {
-        if (to.x != m_path_to.x || to.z != m_path_to.z) {
-            m_field = walk_from(*g_world, to.x, to.z);
-            m_path_to = to;
-            m_stuck = 0.0f;
-        }
-        int x = world_to_tile(g_player.pos.x), z = world_to_tile(g_player.pos.y);
-        // Fora do campo (em cima de pedra): a vizinha que serve.
-        for (int r = 0; r < 6 && m_field.at(x, z) == WalkField::kFar; ++r)
-            for (int dz = -r; dz <= r; ++dz)
-                for (int dx = -r; dx <= r; ++dx)
-                    if (m_field.at(world_to_tile(g_player.pos.x) + dx, world_to_tile(g_player.pos.y) + dz) != WalkField::kFar) {
-                        x = world_to_tile(g_player.pos.x) + dx;
-                        z = world_to_tile(g_player.pos.y) + dz;
-                    }
-        for (int ahead = 0; ahead < 4; ++ahead) {
-            int best_x = x, best_z = z;
-            for (int dz = -1; dz <= 1; ++dz)
-                for (int dx = -1; dx <= 1; ++dx)
-                    if (m_field.at(x + dx, z + dz) < m_field.at(best_x, best_z)) {
-                        best_x = x + dx;
-                        best_z = z + dz;
-                    }
-            if (ahead > 0 && !clear_line((float)best_x, (float)best_z)) break;   // nao corta caminho por dentro da pedra
-            x = best_x;
-            z = best_z;
-        }
-        look_toward((float)x, (float)z);
-        const Vec2 before = g_player.pos;
-        simulate_key(KEY_W, true);
-        m_stuck = std::hypot(g_player.pos.x - m_last.x, g_player.pos.y - m_last.y) < 0.6f ? m_stuck + kDt : 0.0f;
-        if (m_stuck == 0.0f) m_last = before;
-        // Um meteoro pode ter mudado o relevo no caminho: procura outro.
-        if (m_stuck > 5.0f) {
-            m_path_to = {};
-            m_last = {};
-        }
-        // Pulo no degrau; preso entre pedras numa ladeira, a mochila a jato, como o jogador faria.
-        const bool hop = m_stuck > 0.8f && std::fmod(m_stuck, 1.0f) < 0.2f, jet = m_stuck > 2.5f && std::fmod(m_stuck, 4.0f) > 2.5f;
-        simulate_key(KEY_SPACE, hop || jet);
-        frame();
-    }
-
-    void stop() {
-        simulate_key(KEY_W, false);
-        simulate_key(KEY_SPACE, false);
-    }
-
-    void shoot(const Creature& target) {
-        g_selected = Block::LaserPistol;
-        look_toward(target.x, target.z);
-        const Vec3 eye = {g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y};
-        const Vec3 to = vec3_sub({target.x, target.y + 0.45f, target.z}, eye);
-        // Sem janela nao ha tamanho de tela para o raio do mouse: o tiro sai do olho, pela mesma funcao.
-        simulate_mouse_button(MOUSE_BUTTON_LEFT, true);
-        try_fire_laser_pistol(eye, vec3_scale(to, 1.0f / std::sqrt(vec3_dot(to, to))), kDt);
-        simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
-    }
-
-    void fight() {
-        const Creature* target = nearest_target();
-        if (!target) {
-            stop();
-            frame();
-            return;
-        }
-        const float away = std::hypot(target->x - g_player.pos.x, target->z - g_player.pos.y);
-        shoot(*target);
-        // Recua de quem chega perto, como qualquer jogador.
-        if (away < 9.0f) {
-            g_camera.yaw += 180.0f;
-            simulate_key(KEY_W, true);
-        } else if (away > 28.0f) {
-            simulate_key(KEY_W, true);
-        } else {
-            stop();
-        }
-        frame();
-    }
-
-    void build() {
-        const Block module = current_step()->block;
-        if (g_construction_queue.empty()) {
-            stop();
-            if (crate_needed()) return use(Site::Supplies);
-            press(KEY_B);
-            REQUIRE(g_show_build_menu);
-            auto chosen = [&] { return kBuildables[g_build_menu_selection].type == module; };
-            for (int category = 0; category < 6 && !chosen(); ++category) {
-                for (int i = 0; i < 6 && !chosen(); ++i) press(KEY_S);
-                if (!chosen()) press(KEY_D);
-            }
-            REQUIRE(chosen());
-            press(KEY_ENTER);
-            if (g_show_build_menu) press(KEY_ESCAPE);
-        }
-        frame();
-    }
-
-    void use(Site where) {
-        const SitePos at = site(where);
-        if (distance_to(at) > 2.6f) {
-            simulate_key(KEY_E, false);
-            walk(at);
-            return;
-        }
-        stop();
-        look_toward(at.x, at.z);
-        simulate_key(KEY_E, true);
-        frame();
-    }
-
-    // Quebra o gelo mais perto do jogador; o bloco cai no chao e e' recolhido como sempre.
-    void gather(const Step& step) {
-        const SitePos at = site(step.site);
-        if (distance_to(at) > 5.0f && !m_mining) return walk(at);
-        m_mining = true;
-        const int px = world_to_tile(g_player.pos.x), pz = world_to_tile(g_player.pos.y);
-        int best_x = -1, best_z = -1, best = 1 << 20;
-        for (int dz = -9; dz <= 9; ++dz)
-            for (int dx = -9; dx <= 9; ++dx) {
-                const Block ground = g_world->get_ground(px + dx, pz + dz);
-                if ((ground != Block::Ice && ground != Block::Snow) || dx * dx + dz * dz >= best || !walkable(*g_world, px + dx, pz + dz)) continue;
-                best = dx * dx + dz * dz;
-                best_x = px + dx;
-                best_z = pz + dz;
-            }
-        REQUIRE(best_x >= 0);
-        if (best > 2) return walk({(int16_t)best_x, (int16_t)best_z});
-        stop();
-        g_world->set_ground(best_x, best_z, Block::Dirt);
-        spawn_item_drop(Block::Ice, (float)best_x, (float)best_z, terrain_rest_y(*g_world, (float)best_x, (float)best_z) + 0.3f);
-        for (int i = 0; i < 50; ++i) frame();
-    }
-
-    void play_one_frame() {
-        const Step* step = current_step();
-        if (!step) {
-            release();
-            frame();
-            return;
-        }
-        if (step->kind != StepKind::Collect) m_mining = false;
-        // Traje no fim: volta para a base, como o jogo ensina.
-        if (g_player_oxygen < 25.0f && base_powered() && step->kind != StepKind::Kill) m_refilling = true;
-        if (g_player_oxygen > 90.0f || step->kind == StepKind::Kill) m_refilling = false;
-        if (m_refilling) return walk(site(Site::Base));
-        switch (step->kind) {
-            case StepKind::Scene:
-                simulate_key(KEY_SPACE, true);
-                frame();
-                simulate_key(KEY_SPACE, current_step() == step);
-                break;
-            case StepKind::Interact: use(objective_site()); break;
-            case StepKind::GoTo:
-            case StepKind::Drive: walk(site(step->site)); break;
-            case StepKind::Collect: gather(*step); break;
-            case StepKind::Build: build(); break;
-            case StepKind::Choose:
-                stop();
-                simulate_key(choice ? KEY_TWO : KEY_ONE, true);
-                frame();
-                if (current_step() != step) release();
-                break;
-            default: fight(); break;
-        }
-    }
-
-    int choice = 0;
-
-    // Joga ate' chegar a esta missao e etapa (ou ao jogo livre). Falha se levar mais que o limite.
-    void play_until(int mission, int step, float limit = 700.0f) {
-        const float end = played + limit;
-        int seen = -1;
-        float entered = played;
-        std::string spent;              // na falha diz onde o tempo foi embora
-        auto close_step = [&](const char* note) {
-            if (seen >= 0) spent += " " + std::to_string(seen / 100 + 1) + "." + std::to_string(seen % 100 + 1) + "=" + std::to_string((int)std::lround(played - entered)) + "s" + note;
-            entered = played;
-        };
-        while (story() && (progress().mission < mission || (progress().mission == mission && (progress().step < step || !current_step())))) {
-            const int now = progress().mission * 100 + progress().step;
-            if (now != seen && std::getenv("CAMPANHA_DIARIO"))
-                std::printf("      %6.1f s  missao %d etapa %d  hp %d  o2 %.0f  hora %.3f\n", played, progress().mission + 1,
-                            progress().step + 1, g_player.hp, g_player_oxygen, std::fmod(g_day_time, kDayLength) / kDayLength);
-            if (now != seen) {
-                release();
-                close_step("");
-            }
-            seen = now;
-            play_one_frame();
-            if (played <= end) continue;
-            close_step(" (travada)");
-            CASE("travou na missao " << progress().mission + 1 << " etapa " << progress().step + 1 << ", jogador em "
-                 << g_player.pos.x << "," << g_player.pos.y << " base " << g_base_x << "," << g_base_y << " alvo "
-                 << (int)objective_site() << " a " << distance_to(site(objective_site())) << " m; tempo por etapa (missao.etapa):" << spent
-                 << "; mortes " << deaths);
-            print_surroundings();
-            REQUIRE(played <= end);
-        }
-        release();
-    }
-
-    bool clear_line(float x, float z) const {
-        const float dx = x - g_player.pos.x, dz = z - g_player.pos.y, length = std::hypot(dx, dz);
-        for (float t = 0.0f; t < length; t += 0.25f)
-            for (const float side : {-0.35f, 0.35f}) {
-                const float px = g_player.pos.x + (dx * t - dz * side) / length, pz = g_player.pos.y + (dz * t + dx * side) / length;
-                if (m_field.at(world_to_tile(px), world_to_tile(pz)) == WalkField::kFar) return false;
-            }
-        return true;
-    }
-
-    // Relevo e distancia ao alvo em volta do robo parado, para achar o que o prendeu.
-    void print_surroundings() const {
-        const int px = world_to_tile(g_player.pos.x), pz = world_to_tile(g_player.pos.y);
-        for (int dz = -4; dz <= 4; ++dz) {
-            for (int dx = -4; dx <= 4; ++dx) {
-                const bool solid = get_block_height(object_block_at(*g_world, px + dx, pz + dz)) > 0.0f;
-                std::printf(" %4d%c%-5d", (int)g_world->height_at(px + dx, pz + dz), solid ? '#' : ' ', (int)m_field.at(px + dx, pz + dz));
-            }
-            std::printf("\n");
-        }
-        std::printf("altura %.2f no chao %d arma %d hp %d criaturas %d\n", g_player.pos_y, g_player.on_ground, (int)g_selected, g_player.hp, (int)g_creatures.size());
-    }
-
-private:
-    WalkField m_field;
-    SitePos m_path_to;
-    Vec2 m_last{};
-    float m_stuck = 0.0f;
-    bool m_mining = false, m_refilling = false;
-};
-
-void reopen(const char* name) {
-    const std::string path = test_data_dir() + name + ".tf3d";
-    REQUIRE(save_game(path.c_str()));
-    REQUIRE(load_game(path.c_str()));
-}
-
-Creature* spawn_mission_creature(EnemyType type) {
-    Creature c = make_creature(type, g_player.pos.x + 10.0f, g_player.pos.y);
-    c.mission = true;
-    g_creatures.push_back(c);
-    return &g_creatures.back();
-}
-
-}  // namespace
+#include "robo_campanha.h"
 
 // ============================================================================ tabela
 
@@ -372,7 +10,7 @@ TEST(campanha, a_tabela_esta_completa_e_sem_numero_alto_de_coleta) {
     for (size_t m = 0; m < missions().size(); ++m) {
         const Mission& mission = missions()[m];
         CASE("missao " << m + 1 << " " << mission.title);
-        CHECK_EQ(mission.ready, m < 4);
+        CHECK_EQ(mission.ready, m < 8);
         CHECK_EQ(mission.needs[0] == '\0', mission.ready);   // quem nao esta' pronta diz do que precisa
         CHECK(!mission.steps.empty());
         CHECK(!mission.rewards.empty() && mission.rewards.size() <= 2u);
@@ -445,14 +83,13 @@ void play_act_one(unsigned seed, int level) {
     }
     std::printf("      semente %u nivel %d: Impacto %.0f s, Folego %.0f s, Caixa-preta %.0f s, Noite %.0f s; mortes %d, menor O2 %.0f\n",
                 seed, level, ends[0], ends[1] - ends[0], ends[2] - ends[1], ends[3] - ends[2], robot.deaths, robot.lowest_oxygen);
-    CHECK(!story());                           // segue em jogo livre
+    CHECK(story());                            // o Ato II vem em seguida
     CHECK_EQ(progress().mission, 4);
     CHECK_EQ(weapon_level(), 2);
     CHECK(base_powered());
     CHECK(colony::ever_built(Block::OxygenGenerator));
     CHECK_LE(g_day_time - day_before, kDayLength * 1.2f);   // o Ato I cabe num dia de Marte
     CHECK_LE(robot.deaths, level == 2 ? 6 : 3);
-    CHECK(ui::objetivo_atual().ativo);         // e o jogo livre tem o que fazer
 }
 }  // namespace
 
@@ -462,9 +99,9 @@ TEST(campanha, ato_1_do_comeco_ao_fim_semente_1337) { for (int level = 0; level 
 
 // ============================================================================ salvar, morrer, perder
 
-TEST(campanha, cada_etapa_do_ato_1_sobrevive_a_salvar_e_carregar) {
+TEST(campanha, cada_etapa_pronta_sobrevive_a_salvar_e_carregar) {
     begin(42);
-    for (int mission = 0; mission < 4; ++mission) {
+    for (int mission = 0; mission < 8; ++mission) {
         for (int step = 0; step < (int)missions()[(size_t)mission].steps.size(); ++step) {
             CASE("missao " << mission + 1 << " etapa " << step + 1);
             g_inventory.fill(0);
@@ -837,7 +474,7 @@ TEST(campanha, historia_continua_quando_a_proxima_missao_fica_pronta) {
     CHECK(story());
     CHECK_EQ(progress().mission, 3);
     CHECK_EQ(progress().step, 0);
-    waiting.mission = 4;                    // esta ainda nao: jogo livre
+    waiting.mission = 8;                    // esta ainda nao: jogo livre
     restore(waiting);
     CHECK(!story());
 }

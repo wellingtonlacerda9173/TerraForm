@@ -17,9 +17,11 @@ enum class Site : uint8_t {
     Lander, Weapon, Ice, Cargo, Aurora, AuroraCrate, Post1, Post2, Post3,
     Peak, Vesper, Fissure1, Fissure2, Fissure3, Ruins, FrozenLake, Nest, Volcano,
     Lighthouse1, Lighthouse2, Lighthouse3, Seeder,
+    Obelisk1, Obelisk2, Obelisk3, VesperLab,
     Count
 };
 constexpr int kSiteCount = (int)Site::Count;
+static_assert(kSiteCount <= 32);             // Progress::used guarda um bit por lugar
 
 enum class StepKind : uint8_t {
     GoTo, Interact, Collect, Build, Kill, Defend, Protect, Drive, Choose, Boss, Scene
@@ -35,7 +37,8 @@ struct Option { const char* label; const char* detail; };
 
 // O que o fim de uma etapa muda no jogo.
 enum class Effect : uint8_t {
-    None, GivePistol, LightBase, GiveIceKit, GiveBuildKit, FixSuit, TakeBlackBox, GivePostParts, LightPost, PistolMk2
+    None, GivePistol, LightBase, GiveIceKit, GiveBuildKit, FixSuit, TakeBlackBox, GivePostParts, LightPost, PistolMk2,
+    AlignAntenna, RevealRegion, MeetHelena, TakeLabData, HelenaHome, GiveComponents, Detonate, FindRuins, TakeSeed
 };
 
 // Relogio do ceu durante a etapa, em fracao do dia. O Ato I inteiro e' um dia so': a etapa diz entre que
@@ -64,6 +67,9 @@ struct Step {
     Site leave = Site::None;             // ir ate': tambem termina ao se afastar `leave_by` m deste lugar
     float leave_by = 0.0f;
     bool checkpoint = true;
+    int chosen = -1;                     // so' existe para quem escolheu esta opcao na missao
+    bool ordered = false;                // interagir na ordem certa; errar recomeca a sequencia
+    bool by_scanner = false;             // o marcador so' aparece quando o jogador usa o scanner
 
     // Encadeados na tabela.
     Step& say(Voice v, const char* t) { lines.push_back({v, t}); return *this; }
@@ -74,6 +80,9 @@ struct Step {
     Step& leaving(Site s, float by) { leave = s; leave_by = by; return *this; }
     Step& anytime() { early = true; return *this; }
     Step& unsaved() { checkpoint = false; return *this; }
+    Step& if_chose(int option) { chosen = option; return *this; }
+    Step& in_order() { ordered = true; return *this; }
+    Step& scanned() { by_scanner = true; return *this; }
 };
 
 struct Reward { const char* icon; const char* text; };
@@ -86,6 +95,7 @@ struct Mission {
     const char* needs;                   // o que falta para ficar pronta
     std::vector<Reward> rewards;
     std::vector<Step> steps;
+    Effect done = Effect::None;          // ao concluir, seja qual for a ultima etapa
 };
 
 const std::vector<Mission>& missions();

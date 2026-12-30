@@ -96,6 +96,11 @@ void give_missing(const std::vector<Block>& modules, bool ice) {
     }
 }
 
+void give(Block item, int count) {
+    g_inventory[(size_t)item] += count;
+    add_collect_popup(item, count);
+}
+
 std::vector<Block> modules_to_build() {
     std::vector<Block> modules;
     for (const Step& step : mission_at(g_progress.mission).steps)
@@ -123,6 +128,7 @@ void begin_mission() {
 
 void finish_mission() {
     announce_mission(mission_at(g_progress.mission), true);
+    apply(mission_at(g_progress.mission).done, Site::None);
     ask_checkpoint();
     ++g_progress.mission;
     g_progress.step = 0;
@@ -213,6 +219,7 @@ const Difficulty& difficulty() {
 int scaled_damage(int damage) { return std::max(1, (int)std::lround((float)damage * difficulty().damage)); }
 
 void collect_lights(std::vector<Light2D>& out) {
+    world_event_lights(out);
     if (!story()) {
         // As luzes que o jogador religou continuam dele no jogo livre.
         if (!(g_progress.flags & (kPostLit1 * 7u))) return;
@@ -316,12 +323,28 @@ void apply(Effect effect, Site where) {
             if (weapon_level() < 2) weapon_level_up();
             g_selected = Block::LaserPistol;
             break;
+        case Effect::AlignAntenna: g_progress.flags |= kAntennaAligned; break;
+        case Effect::RevealRegion:
+            g_progress.flags |= kRegionRevealed;
+            refresh_map();
+            break;
+        case Effect::MeetHelena: g_progress.flags |= kHelenaMet; break;
+        case Effect::TakeLabData:
+            g_progress.flags |= kLabData;
+            give(Block::Components, 4);
+            break;
+        case Effect::HelenaHome: g_progress.flags |= kHelenaMet | kHelenaHome; break;
+        case Effect::GiveComponents: give(Block::Components, 6); break;
+        case Effect::Detonate: detonate(); break;
+        case Effect::FindRuins: g_progress.flags |= kRuinsFound; break;
+        case Effect::TakeSeed: g_progress.flags |= kHasSeed; break;
     }
 }
 
 bool update(float dt) {
     g_run.lit += dt;
     keep_out_of_props();
+    update_world_events(dt);
     if (!story()) {
         g_run.day_speed = 1.0f;
         g_run.prompt.reset();
@@ -361,6 +384,7 @@ void start_new_game() {
     g_progress.mode = Mode::Story;
     g_progress.flags = kSuitLeak | kCrashSite;
     g_progress.sites = compute_sites(*g_world, g_base_x, g_base_y);
+    prepare_ground();
     g_progress.intro = 0.0f;
     g_run.saves = true;
 
@@ -406,6 +430,7 @@ void leave_story() {
 void jump_to(int mission, int step) {
     clear_panels();
     if (!g_progress.sites[(size_t)Site::Base].valid()) g_progress.sites = compute_sites(*g_world, g_base_x, g_base_y);
+    prepare_ground();
     g_progress.mode = Mode::Story;
     g_progress.mission = mission;
     g_progress.step = step;

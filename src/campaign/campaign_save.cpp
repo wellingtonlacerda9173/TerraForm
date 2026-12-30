@@ -32,6 +32,7 @@ void write(SaveWriter& out) {
     for (const int32_t killed : p.killed) out.put(killed);
     out.put((uint8_t)p.sites.size());
     for (const SitePos& at : p.sites) out.put(at);
+    out.put(p.burst);
 }
 
 std::optional<Progress> read(SaveReader& in) {
@@ -57,6 +58,7 @@ std::optional<Progress> read(SaveReader& in) {
         const SitePos at = in.read<SitePos>();
         if (i < kSiteCount) p.sites[(size_t)i] = at;
     }
+    if (in.left() >= sizeof(p.burst)) in.get(p.burst);
     if (!in.ok() || p.mission < 0 || p.mission > (int)missions().size() || p.step < 0) return std::nullopt;
     return p;
 }
@@ -75,10 +77,11 @@ void restore(const Progress& saved) {
     }
     // Uma versao com mais locais, ou um save cortado: os que faltam saem do mundo de agora.
     if (story() && std::any_of(g_progress.sites.begin() + 1, g_progress.sites.end(), [](const SitePos& s) { return !s.valid(); })) {
-        const Sites fresh = compute_sites(*g_world, g_base_x, g_base_y);
+        const Sites fresh = compute_sites(*g_world, g_base_x, g_base_y, &g_progress.sites);
         for (int i = 1; i < kSiteCount; ++i)
             if (!g_progress.sites[(size_t)i].valid()) g_progress.sites[(size_t)i] = fresh[(size_t)i];
     }
+    if (story()) prepare_ground();
     if (const Mission* mission = current_mission()) {
         g_progress.step = std::min(g_progress.step, (int)mission->steps.size() - 1);
         step_entered(*current_step());

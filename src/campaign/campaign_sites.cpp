@@ -22,9 +22,18 @@ bool walkable(const World& world, int x, int z) {
 
 // Mais folgado que o do gerador (4): 0,75 m por coluna nos dois eixos da' 47 graus na diagonal, e a
 // fisica escorrega a partir de 48. Com 4, o caminho subia ladeira que ninguem sobe andando.
+// Atravessar a encosta tambem escorrega: conta a inclinacao inteira do lugar, nao so' a do passo.
+static bool gentle(const World& world, int x, int z) {
+    constexpr float kMaxSlope = 4.2f;       // passos de 0,25 m por coluna: 46 graus
+    if (x < 1 || z < 1 || x >= world.w - 1 || z >= world.h - 1) return false;
+    const float across = (float)(world.height_at(x + 1, z) - world.height_at(x - 1, z)) * 0.5f;
+    const float along = (float)(world.height_at(x, z + 1) - world.height_at(x, z - 1)) * 0.5f;
+    return across * across + along * along <= kMaxSlope * kMaxSlope;
+}
+
 bool can_step(const World& world, int x, int z, int next_x, int next_z) {
     constexpr int kMaxRise = 3;
-    return walkable(world, next_x, next_z) &&
+    return walkable(world, next_x, next_z) && gentle(world, next_x, next_z) &&
            std::abs(world.height_at(next_x, next_z) - world.height_at(x, z)) <= kMaxRise;
 }
 
@@ -83,12 +92,19 @@ public:
         collect_candidates();
     }
 
-    Sites run() {
+    Sites run(const Sites* known) {
         near_base();
         const SitePos ice = place_ice();
         place_lander(ice);
         place_aurora();
         place_far();
+        if (known) {
+            for (int i = 1; i < kSiteCount; ++i)
+                if ((*known)[(size_t)i].valid()) m_sites[(size_t)i] = (*known)[(size_t)i];
+            m_taken.clear();
+            for (int i = 1; i <= (int)Site::Seeder; ++i) m_taken.push_back({m_sites[(size_t)i].x, m_sites[(size_t)i].z});
+        }
+        place_companions();
         return m_sites;
     }
 
@@ -361,7 +377,9 @@ private:
         const unsigned seed = m_world.seed;
 
         place(Site::Peak, 60.0f, [&](const Candidate& c) {
-            return from_volcano(c) < 320.0f || c.path < 150.0f ? -1.0f : (float)(kMaxTerrainUnits - c.height);
+            // O mais alto, mas da regiao: cada 100 m de caminhada alem de 700 valem 7 m de altura.
+            const float far = std::max(0.0f, c.path - 700.0f) * 0.28f;
+            return from_volcano(c) < 320.0f || c.path < 150.0f ? -1.0f : (float)(kMaxTerrainUnits - c.height) + far;
         });
         place(Site::Volcano, 60.0f, [&](const Candidate& c) {
             return volcano ? from_volcano(c) : (float)(kMaxTerrainUnits - c.height);
@@ -404,6 +422,26 @@ private:
         });
     }
 
+    // Ponto a (right, front) metros de um lugar cuja frente da' para a base.
+    std::pair<int, int> beside(SitePos at, float right, float front) const {
+        const float length = std::max(1.0f, distance(at.x, at.z, m_base_x, m_base_z));
+        const float s = (float)(m_base_x - at.x) / length, c = (float)(m_base_z - at.z) / length;
+        return {at.x + (int)std::lround(right * c + front * s), at.z + (int)std::lround(-right * s + front * c)};
+    }
+
+    // Os tres obeliscos em volta das ruinas (dos lados e atras: na frente fica a entrada) e a bancada do posto.
+    void place_companions() {
+        const SitePos ruins = m_sites[(int)Site::Ruins], post = m_sites[(int)Site::Vesper];
+        constexpr float kWay[3][2] = {{15.0f, -3.0f}, {-15.0f, -3.0f}, {2.0f, -17.0f}};
+        for (int i = 0; i < 3; ++i) {
+            const Site site = (Site)((int)Site::Obelisk1 + i);
+            const auto [x, z] = beside(ruins, kWay[i][0], kWay[i][1]);
+            if (!place_beside(site, ruins.x, ruins.z, 13.0f, 19.0f, x, z, 9.0f)) put(site, x, z);
+        }
+        const auto [x, z] = beside(post, -6.0f, 1.6f);
+        if (!place_beside(Site::VesperLab, x, z, 0.0f, 2.5f, x, z, 3.5f)) put(Site::VesperLab, x, z);
+    }
+
     const World& m_world;
     int m_base_x, m_base_z;
     WalkField m_walk;
@@ -416,6 +454,6 @@ private:
 
 }  // namespace
 
-Sites compute_sites(const World& world, int base_x, int base_z) { return SiteFinder(world, base_x, base_z).run(); }
+Sites compute_sites(const World& world, int base_x, int base_z, const Sites* known) { return SiteFinder(world, base_x, base_z).run(known); }
 
 }  // namespace campaign

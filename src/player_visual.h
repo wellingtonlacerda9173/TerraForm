@@ -2,6 +2,7 @@
 
 #include "anim/skeleton.h"
 #include "gfx/gfx.h"
+#include "gfx/model.h"
 #include "math_core.h"
 
 // O corpo do jogador: lê g_player, a física e a arma, monta a pose (anim::Biped) e desenha o astronauta
@@ -12,6 +13,7 @@ void player_visual_unload();
 void player_visual_update();            // uma vez por quadro desenhado, antes da luz
 void player_visual_draw(gfx::Pass pass);
 void player_visual_draw_seated(gfx::Pass pass, const anim::Joint& seat);     // ao volante; `seat`: em cima do assento
+void draw_seated_astronaut(gfx::Pass pass, const gfx::Model& model, const gfx::ModelLook& look, const anim::Joint& seat, bool at_wheel);
 
 struct PlayerLights {
     Vector3 headlamp{};                 // um passo à frente do rosto

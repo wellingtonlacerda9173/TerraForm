@@ -209,13 +209,16 @@ void player_visual_update() {
     s_visual.drill_angle = std::fmod(s_visual.drill_angle + s_visual.drill_speed*dt, 360.0f);
 }
 
-void player_visual_draw_seated(gfx::Pass pass, const anim::Joint& seat) {
-    if (!s_model.ready() || pass == gfx::Pass::Transparent) return;
-    const anim::Skeleton& bones = s_model.skeleton();
+void player_visual_draw_seated(gfx::Pass pass, const anim::Joint& seat) { draw_seated_astronaut(pass, s_model, s_visual.look, seat, true); }
+
+void draw_seated_astronaut(gfx::Pass pass, const gfx::Model& model, const gfx::ModelLook& look, const anim::Joint& seat, bool at_wheel) {
+    if (!model.ready() || pass == gfx::Pass::Transparent) return;
+    const anim::Skeleton& bones = model.skeleton();
+    const float arm = at_wheel ? 42.0f : 18.0f, elbow = at_wheel ? 46.0f : 58.0f;      // o passageiro descansa as mãos nas pernas
     const anim::Pose pose = anim::make_pose(bones, {
         {"spine", {-6, 0, 0}}, {"head", {4, 0, 0}},
         {"thigh_l", {84, 0, 0}}, {"thigh_r", {84, 0, 0}}, {"shin_l", {-68, 0, 0}}, {"shin_r", {-68, 0, 0}},
-        {"upperarm_l", {42, 0, 0}}, {"upperarm_r", {42, 0, 0}}, {"forearm_l", {46, 0, 0}}, {"forearm_r", {46, 0, 0}}});
+        {"upperarm_l", {arm, 0, 0}}, {"upperarm_r", {arm, 0, 0}}, {"forearm_l", {elbow, 0, 0}}, {"forearm_r", {elbow, 0, 0}}});
     anim::Joint world[anim::kMaxBones];
     anim::to_model(bones, pose, world);
     // A bacia encosta no assento, com meia coxa de folga.
@@ -223,7 +226,7 @@ void player_visual_draw_seated(gfx::Pass pass, const anim::Joint& seat) {
     const Vector3 hips = pelvis >= 0 ? world[pelvis].position : Vector3{0.0f, 0.95f, 0.0f};
     const anim::Joint place{seat.rotation, Vector3RotateByQuaternion({-hips.x, 0.13f - hips.y, -hips.z}, seat.rotation)};
     for (int i = 0; i < bones.count(); ++i) world[i] = place*world[i];
-    s_model.draw(pass, seat.position, world, s_visual.look, pass == gfx::Pass::Opaque ? 0 : 1);
+    model.draw(pass, seat.position, world, look, pass == gfx::Pass::Opaque ? 0 : 1);
 }
 
 void player_visual_draw(gfx::Pass pass) {

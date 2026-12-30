@@ -11,6 +11,7 @@ Leva cerca de 7 minutos na primeira vez. O resultado vai para `assets/models/cha
 ## Arquivos
 - `forja/`: biblioteca (formas `sdf`, malha, anéis de tecido, dizimação, oclusão, esqueleto, GLB, montagem).
 - `astronauta.py`: o jogador. `vistas/`: câmeras e poses de conferência do `tools/model_viewer`.
+- `helena.py`: recolore o GLB pronto do astronauta. Rode de novo sempre que ele mudar; leva um segundo.
 - `crawler.py`, `stalker.py`, `brute.py`, `alpha.py` e `guardian.py` (o chefe): as criaturas, 1 a 5 minutos cada.
   `forja/bicho.py` é o kit comum: paleta, varreduras (garra, corno, membro), placas de quitina e linha de comando.
   Com `--rascunho` sai só o `lod0`, com voxel grosso, em menos de um minuto: é assim que se acerta a forma.

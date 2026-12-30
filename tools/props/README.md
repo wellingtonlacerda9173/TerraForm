@@ -18,6 +18,8 @@ mesmo arquivo, byte a byte.
 | `modulos.py` | os 9 módulos e o andaime da obra |
 | `equipamento.py` | pistolas e ferramenta |
 | `campanha.py` | Aurora, caixa-preta, cápsulas, caixas, painel e poste |
+| `posto.py` | antena, Posto Vésper, bancada, carga, disparador e fenda |
+| `ruinas.py` | obelisco, parede dos símbolos, altar, Semente, pilares, arco e laje |
 | `rover.py` | o rover (só o modelo) |
 
 Convenções: metros, +Y para cima, +Z é a frente, origem no chão no centro da peça (na mão, a palma). Uma parte móvel é

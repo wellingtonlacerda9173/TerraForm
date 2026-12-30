@@ -31,6 +31,8 @@ Site objective_site() {
     const Step* step = current_step();
     if (!step) return Site::None;
     if (step->kind == StepKind::Build) return crate_needed() ? Site::Supplies : Site::None;
+    if (step->by_scanner) return g_run.scan_left > 0.0f ? step->site : Site::None;
+    if (step->ordered) return Site::Ruins;      // a ordem quem diz e' a parede, nao o marcador
     if (step->kind != StepKind::Interact) return step->site;
     Site best = Site::None;
     float best_distance = 1e9f;
@@ -108,6 +110,11 @@ void refresh_map() {
     if ((g_progress.mission > 2 || has(kBlackBox)) && target != Site::Aurora) add(Site::Aurora, false);
     for (int i = 0; i < 3; ++i)
         if (post_lit(i)) add((Site)((int)Site::Post1 + i), false);
+    if (has(kRegionRevealed)) {
+        for (const Site s : {Site::Peak, Site::Vesper, Site::Fissure1, Site::Fissure2, Site::Fissure3, Site::FrozenLake, Site::Volcano})
+            if (s != target) add(s, false);
+    }
+    if (has(kRuinsFound) && target != Site::Ruins) add(Site::Ruins, false);
 }
 
 }  // namespace campaign
