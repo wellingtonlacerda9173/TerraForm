@@ -162,3 +162,18 @@ TEST(fontes, jolt_so_dentro_de_physics) {
     }
     CHECK_EQ(join(found), std::string());
 }
+
+// A textura da fumaca e' de quem a pede: quem chama make_puff() tambem a devolve a' placa.
+TEST(fontes, quem_pede_a_textura_da_fumaca_a_descarrega) {
+    std::vector<std::string> leaking;
+    int owners = 0;
+    for (const auto& entry : fs::recursive_directory_iterator(fs::path(TERRAFORMA_SOURCE_DIR) / "src")) {
+        if (entry.path().extension() != ".cpp") continue;
+        const std::string code = strip_comments_and_strings(read_text(entry.path()));
+        if (!std::regex_search(code, std::regex(R"(=\s*(terrain::)?make_puff\(\))"))) continue;
+        ++owners;
+        if (code.find("UnloadTexture(") == std::string::npos) leaking.push_back(entry.path().filename().string());
+    }
+    CHECK_GE(owners, 2);
+    CHECK_EQ(join(leaking), std::string());
+}

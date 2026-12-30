@@ -22,6 +22,7 @@
 #include "ui/ui_canvas.h"
 #include "gfx/gfx.h"
 #include "camera.h"
+#include "campaign/campaign.h"
 #include "campaign/helena.h"
 #include "creatures.h"
 #include "version.h"
@@ -198,6 +199,7 @@ void unload_game_systems() {
 
     props_unload();
     campaign::helena_unload();
+    campaign::world_events_unload();
     creatures_unload();       // antes: player_visual_unload() fecha tambem os shaders dos modelos
     terrain::shutdown();
     rover::unload();

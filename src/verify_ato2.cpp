@@ -185,6 +185,14 @@ void prepare_home() {
 void prepare_charge() { act_two(kBreathe, 0, 0.42f); view(Site::Fissure1, 1.2f, 2.4f, 0.0f, 0.0f, 14.0f, 4.0f, -24.0f); }
 void place_charge() { hold_e(); }
 bool charge_placed() { return site_used(Site::Fissure1); }
+// O rover parado ao lado da fenda, com o jogador dentro.
+void prepare_at_wheel() {
+    act_two(kBreathe, 0, 0.42f);
+    const SitePos at = site(Site::Fissure1);
+    const float yaw = std::atan2((float)(g_base_x - at.x), (float)(g_base_y - at.z));
+    rover::place_at((float)at.x + 2.0f * std::sin(yaw), (float)at.z + 2.0f * std::cos(yaw), yaw * (180.0f / kPi) + 90.0f);
+    if (!rover::enter()) throw SceneError("o rover nao abriu a porta");
+}
 void prepare_detonator() { act_two(kBreathe, step_of(kBreathe, StepKind::Interact, 1), 0.45f); view(Site::Panel, -0.4f, -2.2f, -0.8f, 0.0f, 12.0f, 3.6f, 30.0f); }
 
 // Da eclusa, olhando para a fenda do meio, `t` segundos depois da detonacao.
@@ -282,6 +290,7 @@ void add_act_two_scenes(std::vector<VerifyScene>& scenes) {
         {"a2_a_pe",            "Helena acompanhando a pe'",                                         prepare_on_foot, walk_away, nullptr, 200},
         {"a2_helena_base",     "Helena vivendo na base",                                           prepare_home, nullptr, nullptr, 150},
         {"a2_carga",           "carga instalada na fenda",                                         prepare_charge, place_charge, charge_placed, 30},
+        {"a2_volante",         "ao volante na fenda: a dica manda sair do rover",                  prepare_at_wheel, nullptr, nullptr, 90},
         {"a2_detonador",       "o disparador ao lado do painel da eclusa",                         prepare_detonator, hold_e, half_held, 30},
         {"a2_explosao",        "a segunda explosao, vista da base",                                prepare_blast, nullptr, second_blast, 30},
         {"a2_colunas",         "as tres colunas subindo, vistas da base",                          prepare_columns},
