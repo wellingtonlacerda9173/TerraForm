@@ -340,7 +340,7 @@ Mission nest() {
             escape("Saia da cratera antes que o explosivo estoure", Site::None)
                 .at(0.570f, 0.640f),
             defend("Resista à revoada", Site::Nest, {{{Crawler, 6}}, {{Crawler, 3}, {Stalker, 2}}, {{Brute, 1}, {Stalker, 1}, {Crawler, 2}}}, 10.0f)
-                .at(0.600f, 0.680f)
+                .at(0.590f, 0.640f)
                 .say(Lia, "Ninhos destruídos. As donas estavam fora e não gostaram.")
                 .then(Helena, "Elas estavam protegendo a usina. A gente precisa que ela funcione, não que ela durma.")
                 .then(Lia, "Com o que sobrou do ninho dá para fazer uma Mk III. Use com carinho."),
@@ -353,14 +353,15 @@ Mission heart_of_fire() {
         {{"vulcao", "Núcleo térmico"}, {"traje", "Traje térmico"}},
         {
             go_to("Suba o vulcão até a borda da cratera", Site::Volcano, 20.0f)
-                .at(0.560f, 0.700f)
+                .at(0.540f, 0.620f)
                 .say(Helena, "O núcleo está na borda. Os antigos deixaram ali para carregar. Por muito tempo.")
                 .say(Lia, "O traje aguenta menos de um minuto na borda. Se esquentar demais, afaste-se e espere."),
             interact("Retire o núcleo antes que o traje superaqueça", "Retirar o núcleo", Site::Volcano, 4.0f)
-                .at(0.660f, 0.740f).gives(Effect::TakeCore)
+                .at(0.560f, 0.630f).gives(Effect::TakeCore)
                 .then(Lia, "Tremor. Isso não é aplauso. Corra."),
+            // Ainda dia: na fuga o jogador precisa ver onde pisa.
             escape("Fuja da erupção: desça o vulcão", Site::Panel, Site::Volcano, 200.0f)
-                .at(0.700f, 0.780f)
+                .at(0.580f, 0.640f)
                 .then(Lia, "Você superou uma nuvem de cinza a pé. Vou parar de duvidar em voz alta.")
                 .then(Helena, "O calor do núcleo cabe num forro. Refiz o seu traje com o que aprendi dele."),
         },
@@ -464,6 +465,18 @@ const char* site_icon(Site s) {
         case Site::FrozenLake:  return "gelo";
         case Site::Seeder:      return "semente";
         default:                return "ir_ate";
+    }
+}
+
+float site_top(Site s) {
+    switch (s) {
+        case Site::Panel: case Site::VesperLab: case Site::AuroraCrate: case Site::Aurora: case Site::Cargo: return 1.7f;
+        case Site::Supplies: case Site::Weapon: return 1.0f;
+        case Site::Ruins: case Site::Volcano: return 2.8f;
+        case Site::Lander: case Site::FrozenLake: return 3.5f;
+        case Site::Obelisk1: case Site::Obelisk2: case Site::Obelisk3: case Site::Post1: case Site::Post2: case Site::Post3: return 4.8f;
+        case Site::Peak: case Site::Vesper: return 6.2f;
+        default: return 0.0f;
     }
 }
 

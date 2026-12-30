@@ -104,5 +104,6 @@ const std::vector<Mission>& missions();
 
 const char* site_name(Site s);
 const char* site_icon(Site s);           // nome em assets/ui/icons.json
+float site_top(Site s);                  // altura do objeto que marca o lugar, em metros; 0 = so' o chao
 
 }  // namespace campaign

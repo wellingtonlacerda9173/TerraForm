@@ -171,11 +171,13 @@ void prepare_burnt() {
 
 // ============= 11. Coracao de fogo =============
 
-void prepare_core() { act_three(kFireMission, 1, 0.70f); g_run.heat = 0.35f; view(Site::Volcano, 2.4f, 4.6f, 0.0f, 0.0f, 8.0f, 4.6f, -14.0f); }
-void prepare_pulling() { act_three(kFireMission, 1, 0.70f); g_run.heat = 0.72f; view(Site::Volcano, 1.2f, 2.3f, 0.0f, 0.0f, 6.0f, 4.2f, -34.0f); }
+constexpr float kFireDay = 0.63f;          // a hora mais tarde a que esta missao chega
+
+void prepare_core() { act_three(kFireMission, 1, kFireDay); g_run.heat = 0.35f; view(Site::Volcano, 2.4f, 4.6f, 0.0f, 0.0f, 8.0f, 4.6f, -14.0f); }
+void prepare_pulling() { act_three(kFireMission, 1, kFireDay); g_run.heat = 0.72f; view(Site::Volcano, 1.2f, 2.3f, 0.0f, 0.0f, 6.0f, 4.2f, -34.0f); }
 // `turn` graus para o lado da cratera: na encosta, de frente para ela a camera bateria no morro.
 void eruption_at(float t, float away, float turn, float pitch) {
-    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), 0.72f);
+    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), kFireDay);
     g_progress.flags |= kHasCore;
     g_progress.eruption = t;
     float x = 0.0f, z = 0.0f;
@@ -195,7 +197,7 @@ bool in_front(float x, float z) {
 }
 bool bomb_falling() { return std::any_of(lava_bombs().begin(), lava_bombs().end(), [](const Bomb& b) { return b.time > 0.45f * kBombFlight && b.time < 0.95f * kBombFlight && in_front(b.x, b.z); }); }
 void prepare_column() {
-    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), 0.72f);
+    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), kFireDay);
     g_progress.flags |= kHasCore;
     g_progress.eruption = 45.0f;
     float x = 0.0f, z = 0.0f;
@@ -205,7 +207,7 @@ void prepare_column() {
     const float dx = (float)g_base_x - rim.x, dz = (float)g_base_y - rim.z, d = std::hypot(dx, dz);
     look(rim.x + dx / d * 192.0f, rim.z + dz / d * 192.0f, x, z, 2.0f, 6.0f);
 }
-void prepare_cooked() { act_three(kFireMission, 1, 0.70f); g_run.heat = 1.0f; view(Site::Volcano, 2.4f, 4.6f, 0.0f, 0.0f, 12.0f, 5.0f, 16.0f); }
+void prepare_cooked() { act_three(kFireMission, 1, kFireDay); g_run.heat = 1.0f; view(Site::Volcano, 2.4f, 4.6f, 0.0f, 0.0f, 12.0f, 5.0f, 16.0f); }
 
 }  // namespace
 

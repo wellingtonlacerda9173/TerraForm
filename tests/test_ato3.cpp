@@ -189,15 +189,13 @@ TEST(ato3, rio_nasce_desce_e_nao_isola_ninguem) {
         while (progress().thaw < kThawSeconds + 1.0f) update_thaw(kDt);
         std::printf("      semente %u: rio de %d m, desce %.1f m, tracado em %.0f ms, gelo que sobrou %d\n", seed, (int)river.size(),
                     0.25f * (float)(river.front().level - river.back().level), ms, count_ground(site(Site::FrozenLake), 100, Block::Ice));
-        // Agua no leito inteiro, e margem acima dela dos dois lados.
+        // Agua no leito inteiro; dos dois lados a praia no nivel dela e, atras, o barranco.
         int wet = 0, low_banks = 0;
+        const auto dry_below = [&](int x, int z, int level) { return g_world->get_ground(x, z) != Block::Water && !on_lake((float)x, (float)z) && g_world->height_at(x, z) < level; };
         for (const RiverNode& n : river) {
             wet += g_world->get_ground(n.x, n.z) == Block::Water;
             for (int dz = -1; dz <= 1; ++dz)
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const int x = n.x + 4 * dx, z = n.z + 4 * dz;
-                    low_banks += g_world->get_ground(x, z) != Block::Water && !on_lake((float)x, (float)z) && g_world->height_at(x, z) <= n.level;
-                }
+                for (int dx = -1; dx <= 1; ++dx) low_banks += dry_below(n.x + 4 * dx, n.z + 4 * dz, n.level) + dry_below(n.x + 6 * dx, n.z + 6 * dz, n.level + 1);
         }
         CHECK_GE(wet, (int)river.size() * 95 / 100);
         CHECK_LE(low_banks, (int)river.size() * 9 / 50);

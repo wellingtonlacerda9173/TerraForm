@@ -60,6 +60,7 @@ struct Objetivo {
     bool com_tempo = false;
     bool com_alvo = false;
     float alvo_x = 0.0f, alvo_z = 0.0f;
+    float alvo_topo = 0.0f;         // altura do objeto que esta' ali: o marcador paira acima dele. 0 = so' o chao
 };
 Objetivo objetivo_atual();
 

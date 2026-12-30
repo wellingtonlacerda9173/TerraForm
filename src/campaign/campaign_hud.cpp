@@ -166,6 +166,7 @@ Objetivo objetivo_atual() {
             o.com_alvo = true;
             o.alvo_x = site(where).x;
             o.alvo_z = site(where).z;
+            o.alvo_topo = site_top(where);
         }
         return o;
     }

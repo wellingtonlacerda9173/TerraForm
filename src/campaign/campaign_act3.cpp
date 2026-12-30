@@ -2,6 +2,7 @@
 
 #include "campaign/campaign_act3.h"
 
+#include "game_clock.h"
 #include "lighting.h"
 #include "math_core.h"
 #include "player_physics.h"
@@ -132,6 +133,13 @@ void act_three_lights(std::vector<Light2D>& out) {
         if (const NestSpot spot = nest_spot(i); !nest_down(i)) lamp(spot.x, spot.z, 0.9f, 7.0f, 0.55f, 1.0f, 0.50f, 0.20f);
     const float after = g_progress.fuse - kFuseSeconds;
     if (after > 0.0f && after < 5.0f) lamp((float)nest.x, (float)nest.z, 3.0f, 34.0f, 2.2f * std::exp(-0.9f * after), 1.0f, 0.62f, 0.28f);
+    // O clarao da erupcao na encosta. Luz de ponto so' vale perto do jogador: ela fica do lado da cratera, a' vista dele.
+    float cx = 0.0f, cz = 0.0f;
+    const float t = g_progress.eruption;
+    if (t <= 0.0f || t >= kEruptionSeconds || !crater_center(cx, cz)) return;
+    const float dx = cx - g_player.pos.x, dz = cz - g_player.pos.y, d = std::max(1.0f, std::hypot(dx, dz)), beside = std::min(d, 15.0f) / d;
+    const float level = smoothstep01(0.0f, 4.0f, t) * (1.0f - smoothstep01(0.75f * kEruptionSeconds, kEruptionSeconds, t)) * (1.0f - smoothstep01(220.0f, 420.0f, d));
+    lamp(g_player.pos.x + dx * beside, g_player.pos.y + dz * beside, 8.0f, 36.0f, level * (1.5f + 0.35f * std::sin(animation_cycle(7.0))), 1.0f, 0.52f, 0.22f);
 }
 
 }  // namespace campaign

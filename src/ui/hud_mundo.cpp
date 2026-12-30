@@ -67,13 +67,18 @@ void seta_borda(float alvo_x, float alvo_z, int dist, Color c) {
 }
 
 // Devolve false se o alvo nao esta' na tela.
-bool marcar_alvo(float alvo_x, float alvo_z, Color c, bool secundario, bool com_seta) {
+bool marcar_alvo(float alvo_x, float alvo_z, float topo, Color c, bool secundario, bool com_seta) {
     const float dx = alvo_x - g_player.pos.x, dz = alvo_z - g_player.pos.y;
     const float dist = std::sqrt(dx * dx + dz * dz);
     if (dist < 4) return true;
+    // Sobre um objeto, a plaqueta da distancia termina onde ele comeca. O muito alto, visto de perto, levaria o
+    // marcador para fora da tela: ai' ele para na altura que o olhar ainda alcanca.
+    constexpr float kPlaqueta = 58.0f;
+    const float altura = topo > 0.0f ? std::min(topo, 2.0f + 0.3f * dist) : 2.0f;
     float x = 0, y = 0;
-    const bool visivel = projetar({alvo_x, chao((int)alvo_x, (int)alvo_z) + 2.0f, alvo_z}, x, y) && x >= 40 &&
-                         y >= 40 && x <= vw() - 40 && y <= vh() - 60;
+    const bool na_frente = projetar({alvo_x, chao((int)alvo_x, (int)alvo_z) + altura, alvo_z}, x, y);
+    if (topo > 0.0f) y -= kPlaqueta;
+    const bool visivel = na_frente && x >= 40 && y >= 40 && x <= vw() - 40 && y <= vh() - 60;
     if (visivel) marcador(x, y, (int)dist, c, secundario);
     else if (com_seta) seta_borda(alvo_x, alvo_z, (int)dist, c);
     return visivel;
@@ -116,8 +121,8 @@ void desenhar_marcadores(const Objetivo& o) {
     }
     // Uma so' seta de borda: a missao; sem ela, o ultimo marcador.
     const bool missao = o.ativo && o.com_alvo;
-    if (missao) marcar_alvo(o.alvo_x, o.alvo_z, kLume, o.secundario, true);
-    if (ultimo) marcar_alvo((float)ultimo->x + 0.5f, (float)ultimo->y + 0.5f, kAmbar, true, !missao);
+    if (missao) marcar_alvo(o.alvo_x, o.alvo_z, o.alvo_topo, kLume, o.secundario, true);
+    if (ultimo) marcar_alvo((float)ultimo->x + 0.5f, (float)ultimo->y + 0.5f, 0.0f, kAmbar, true, !missao);
 }
 
 void desenhar_obras() {

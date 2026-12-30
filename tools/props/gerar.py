@@ -16,7 +16,7 @@ import kit  # noqa: E402,F401  (acha a forja dos personagens)
 from forja import prioridade_baixa  # noqa: E402
 from kit.saida import MODELOS, QUALIDADE, SAIDA, gravar  # noqa: E402
 
-for _roteiro in ("base", "modulos", "equipamento", "rover", "campanha", "ruinas", "posto", "ato3"):
+for _roteiro in ("base", "modulos", "equipamento", "rover", "campanha", "ruinas", "posto", "ato3", "ato4"):
     if (Path(__file__).resolve().parent / f"{_roteiro}.py").exists():
         __import__(_roteiro)
 
