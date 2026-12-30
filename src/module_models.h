@@ -10,7 +10,7 @@
 // elas dizem ser."
 //
 // Mesma solucao que o exterior da base ja usa (base_exterior.h): o BLOCO no mundo continua sendo
-// colisao/ancora, e a APARENCIA vem de geometria propria desenhada aqui. O laco de objetos passa a
+// colisao/ancora, e a APARENCIA vem de um modelo proprio (tools/props/modulos.py), animado aqui. O laco de objetos passa a
 // pular os cubos de modulo (como ja pula mobilia e casca da base).
 //
 // Fonte dos dados: g_modules (posicao, tipo, upgraded, status) e g_construction_queue (obra em
