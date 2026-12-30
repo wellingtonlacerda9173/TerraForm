@@ -20,7 +20,7 @@ out vec4 finalColor;
 // O que o vidro espelha: chão, faixa clara do horizonte e céu.
 vec3 mirror_world(vec3 d)
 {
-    vec3 sky = mix(max(uFogColor, uSkyAmbient*0.6), uSkyAmbient*0.8, pow(clamp(d.y, 0.0, 1.0), 0.6));
+    vec3 sky = max(sky_color(d), uSkyAmbient*0.6);
     vec3 land = uGroundAmbient*mix(1.0, 0.55, clamp(-d.y*2.0, 0.0, 1.0));
     return mix(land, sky, smoothstep(-0.02, 0.03, d.y));
 }
