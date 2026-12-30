@@ -128,7 +128,7 @@ void main()
 {
     vec3 world = uCameraPos + fragOffset;
     float dist = length(fragOffset);
-    if (fog_amount(world) > 0.996) { finalColor = vec4(through_air(vec3(0.0), world), 1.0); return; }
+    if (air_clear(world) < 0.004) { finalColor = vec4(through_air(vec3(0.0), world), 1.0); return; }
 
     vec2 p = fragMap, size = vec2(textureSize(surfaceMap, 0));
     vec4 grain = texture(noiseMap, p/23.0), broad = texture(noiseMap, p/190.0 + 0.21);

@@ -35,11 +35,12 @@ vec4 storm_wall(vec3 d, float len)
     else if (pace > 1e-3) leave = min(leave, -uStormGap/pace);
     if (enter >= leave) return vec4(0.0);
 
-    // Rolos de poeira: no ponto em que o raio entra, ou logo adiante para quem já está dentro.
-    vec3 at = d*max(enter, 22.0);
+    // Rolos de poeira no ponto em que o raio entra. Quem já está dentro não os distingue.
+    vec3 at = d*enter;
     vec2 face = vec2(dot(at.xz, vec2(-uStormDir.y, uStormDir.x)), at.y);
-    float slow = uTime*0.004, far = smoothstep(20.0, 160.0, enter);
-    float lump = textureLod(skyMap, face/2300.0 + vec2(slow*0.2, -slow*0.7), 0.0).b*0.45
+    float slow = uTime*0.004, far = smoothstep(20.0, 160.0, enter), lump = 0.5;
+    if (far > 0.0)
+        lump = textureLod(skyMap, face/2300.0 + vec2(slow*0.2, -slow*0.7), 0.0).b*0.45
                + textureLod(skyMap, face/900.0 + vec2(slow*0.6, -slow*2.0), 1.0).g*0.35
                + textureLod(skyMap, face/310.0 + vec2(slow*2.0, -slow*5.0), 1.0).g*0.20;
     float top = uStormTop*(0.62 + 0.62*mix(0.5, lump, far)) + uFogHeight - uCameraPos.y;
