@@ -423,7 +423,7 @@ void jump_to(int mission, int step) {
 void on_module_built(Block type) { colony::note_built(type); }
 
 void on_creature_killed(const Creature& dead) {
-    if (!story() || !dead.mission) return;
+    if (!story() || !dead.mission || (size_t)dead.type >= g_progress.killed.size()) return;    // o Guardiao nao vem em ondas
     ++g_progress.killed[(size_t)dead.type];
 }
 
