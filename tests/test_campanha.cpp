@@ -10,7 +10,7 @@ TEST(campanha, a_tabela_esta_completa_e_sem_numero_alto_de_coleta) {
     for (size_t m = 0; m < missions().size(); ++m) {
         const Mission& mission = missions()[m];
         CASE("missao " << m + 1 << " " << mission.title);
-        CHECK_EQ(mission.ready, m < 8);
+        CHECK_EQ(mission.ready, m < 11);
         CHECK_EQ(mission.needs[0] == '\0', mission.ready);   // quem nao esta' pronta diz do que precisa
         CHECK(!mission.steps.empty());
         CHECK(!mission.rewards.empty() && mission.rewards.size() <= 2u);
@@ -388,7 +388,8 @@ TEST(campanha, morte_diz_a_causa) {
     begin(42);
     const struct { DeathCause cause; const char* text; } cases[] = {
         {DeathCause::Oxygen, "O oxigênio acabou a 312 m da base."}, {DeathCause::Thirst, "A sede venceu a 312 m da base."},
-        {DeathCause::Lava, "A lava te alcançou."}, {DeathCause::Fall, "A queda foi grande demais."}, {DeathCause::Base, "A base desabou."}};
+        {DeathCause::Lava, "A lava te alcançou."}, {DeathCause::Fall, "A queda foi grande demais."}, {DeathCause::Base, "A base desabou."},
+        {DeathCause::Heat, "O calor do vulcão venceu o traje."}, {DeathCause::Blast, "Você ficou perto demais da explosão."}};
     for (const auto& c : cases) {
         CASE(c.text);
         g_state = GameState::Playing;

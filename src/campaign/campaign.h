@@ -40,7 +40,15 @@ enum Flag : uint32_t {
     kRuinsOpen = 1u << 15,    // os tres obeliscos acesos
     kHasSeed = 1u << 16,
     kGroundReady = 1u << 17,  // o chao do posto e das ruinas ja' foi aplainado
+    kAct3Ready = 1u << 18,    // a sonda tem lugar no gelo; ninho e borda do vulcao aplainados
+    kLakeThawed = 1u << 19,   // o gelo do lago comecou a ceder: dai' em diante nao volta
+    kNestsBlown = 1u << 20,   // o explosivo do ninho estourou
+    kHasCore = 1u << 21,
+    kThermalSuit = 1u << 22,
 };
+
+// Um metro de rio: por onde passa e a altura da agua, em degraus de 0,25 m.
+struct RiverNode { int16_t x = 0, z = 0, level = 0; };
 
 // Vai inteiro para o bloco CAMP do save. Campo novo entra no fim de write()/read().
 struct Progress {
@@ -57,6 +65,11 @@ struct Progress {
     uint32_t collectibles = 0;
     Sites sites{};
     float burst = 0.0f;                       // segundos desde a detonacao; para em kBurstSeconds
+    float thaw = 0.0f;                        // segundos desde que o gelo cedeu
+    float fuse = 0.0f;                        // segundos desde que o explosivo foi armado; 0 = nao armado
+    float eruption = 0.0f;                    // segundos desde que o nucleo saiu; 0 = vulcao quieto
+    uint32_t nests = 0;                       // um bit por ninho destruido
+    std::vector<RiverNode> river;
 };
 
 const Progress& progress();
@@ -103,6 +116,9 @@ bool base_powered();
 float base_light(float dx, float dz);         // 0..1; dx,dz a partir do centro da base
 bool reserved_ground(int x, int z);           // lugar de missao por perto: meteoro nao cai aqui
 bool wild_creatures();                        // a fauna nasce sozinha? na historia, so' a da missao
+float wild_share();                           // 1 = a fauna de sempre; menos depois que os ninhos caem
+bool nest_ground(float x, float z);           // cratera dos ninhos ja' destruidos: dali nao sai mais nada
+float lava_shield();                          // quanto da queimadura de lava passa pelo traje
 const char* recall_refusal();                 // por que a tecla H nao responde agora (nullptr = responde)
 void collect_lights(std::vector<Light2D>& out);
 

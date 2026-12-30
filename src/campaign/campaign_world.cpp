@@ -3,6 +3,7 @@
 
 #include "audio.h"
 #include "camera.h"
+#include "campaign/campaign_act3.h"
 #include "campaign/campaign_state.h"
 #include "campaign/helena.h"
 #include "creatures.h"
@@ -34,7 +35,6 @@ constexpr float kSkyFrom = 3.0f, kSkySeconds = 60.0f;       // regra do projeto:
 constexpr float kAirGain = 42.0f, kCo2Gain = 16.0f;         // pontos somados durante a mudanca
 constexpr float kAirGoal = 48.0f;
 // Ate' o Grande Degelo a historia precisa do gelo: a fabrica nao aquece o planeta alem disto.
-constexpr int kThawMission = 8;
 constexpr float kAirCap = 60.0f, kCo2Cap = 40.0f;
 constexpr float kScanSeconds = 25.0f;
 constexpr float kPlumeReach = 1700.0f;
@@ -42,6 +42,8 @@ constexpr float kPlumeReach = 1700.0f;
 Site fissure(int i) { return (Site)((int)Site::Fissure1 + i); }
 float distance_to(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
 float blast_time(int i) { return kFirstBlast + kBlastGap * (float)i; }
+
+}  // namespace
 
 // ============================================================================ chao
 
@@ -65,6 +67,8 @@ void level_ground(SitePos at, float behind, float flat, float reach) {
             if (d < flat + 1.0f && !is_module(world.get(x, z)) && get_block_height(world.get(x, z)) > 0.0f) world.set(x, z, Block::Air);
         }
 }
+
+namespace {
 
 // ============================================================================ detonacao
 
@@ -176,7 +180,6 @@ Texture2D s_puff{};                         // recurso da placa: nao e' estado d
 
 void draw_plumes() {
     if (!has(kChargesBlown)) return;
-    if (!s_puff.id) s_puff = terrain::make_puff();
     const Vector3 eye{g_camera.position.x, g_camera.position.y, g_camera.position.z};
     std::vector<terrain::Puff> puffs;
     for (int i = 0; i < 3; ++i) {
@@ -207,7 +210,7 @@ void draw_plumes() {
         }
         gfx::end_glow();
     }
-    terrain::draw_puffs(s_puff, puffs, eye);
+    terrain::draw_puffs(puff_texture(), puffs, eye);
 }
 
 // ============================================================================ tempestade, scanner, posto
@@ -243,6 +246,11 @@ constexpr int kOrders[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1
 uint32_t ruins_dice() { return ((g_world ? g_world->seed : 0u) * 2654435761u + 77u) >> 12; }
 
 }  // namespace
+
+Texture2D puff_texture() {
+    if (!s_puff.id) s_puff = terrain::make_puff();
+    return s_puff;
+}
 
 void prepare_ground() {
     if (has(kGroundReady) || !site(Site::Vesper).valid()) return;
@@ -300,6 +308,7 @@ void update_world_events(float dt) {
 
 void draw_world_events(gfx::Pass pass) {
     helena_draw(pass);
+    draw_act_three(pass);
     if (pass == gfx::Pass::Transparent) draw_plumes();
 }
 

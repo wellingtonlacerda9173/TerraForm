@@ -1455,8 +1455,9 @@ void update_game(float dt) {
         if (standing_in_lava && !rover::takes_heat(dt)) {
             // ~12 HP/s: da pra atravessar um riacho estreito correndo e sobreviver, mas ficar
             // parado dentro de um lago de lava mata em ~8s. Tambem consome o traje rapido.
-            lava_burn_accum += 12.0f * dt;
-            g_suit_integrity = std::max(0.0f, g_suit_integrity - 6.0f * dt);
+            const float through = campaign::lava_shield();      // o traje termico segura a maior parte
+            lava_burn_accum += 12.0f * through * dt;
+            g_suit_integrity = std::max(0.0f, g_suit_integrity - 6.0f * through * dt);
             int whole = (int)lava_burn_accum;
             if (whole > 0) {
                 lava_burn_accum -= (float)whole;

@@ -1,5 +1,6 @@
 #include "campaign/campaign_state.h"
 
+#include "campaign/campaign_act3.h"
 #include "campaign/colony.h"
 #include "camera.h"
 #include "creatures.h"
@@ -41,7 +42,7 @@ constexpr float kAutosaveSeconds = 170.0f;   // regra do projeto: a morte custa 
 constexpr float kFirstIntro = 1.0f, kBetweenMissions = 9.0f;
 
 bool calm() {
-    if (!g_player.on_ground || g_player.hp < 35 || g_player_oxygen < 12.0f) return false;
+    if (!g_player.on_ground || g_player.hp < 35 || g_player_oxygen < 12.0f || !act_three_calm()) return false;
     return std::none_of(g_creatures.begin(), g_creatures.end(), [](const Creature& c) {
         return c.state == Creature::State::Chasing && std::hypot(c.x - g_player.pos.x, c.z - g_player.pos.y) < 30.0f;
     });
@@ -189,7 +190,7 @@ const char* recall_refusal() {
     if (!has(kBaseLit)) return "A base está sem energia: o retorno não responde.";
     const Step* step = current_step();
     const bool fight = step && (step->kind == StepKind::Kill || step->kind == StepKind::Defend ||
-                                step->kind == StepKind::Protect || step->kind == StepKind::Boss);
+                                step->kind == StepKind::Protect || step->kind == StepKind::Boss || step->kind == StepKind::Escape);
     return fight ? "O retorno não responde durante um ataque." : nullptr;
 }
 
@@ -220,6 +221,7 @@ int scaled_damage(int damage) { return std::max(1, (int)std::lround((float)damag
 
 void collect_lights(std::vector<Light2D>& out) {
     world_event_lights(out);
+    act_three_lights(out);
     if (!story()) {
         // As luzes que o jogador religou continuam dele no jogo livre.
         if (!(g_progress.flags & (kPostLit1 * 7u))) return;
@@ -338,6 +340,15 @@ void apply(Effect effect, Site where) {
         case Effect::Detonate: detonate(); break;
         case Effect::FindRuins: g_progress.flags |= kRuinsFound; break;
         case Effect::TakeSeed: g_progress.flags |= kHasSeed; break;
+        case Effect::Thaw: start_thaw(); break;
+        case Effect::PlantCharge: plant_charge(); break;
+        case Effect::PistolMk3:
+            ensure_pistol();
+            while (weapon_level_up()) {}
+            g_selected = Block::LaserPistol;
+            break;
+        case Effect::TakeCore: take_core(); break;
+        case Effect::ThermalSuit: g_progress.flags |= kThermalSuit; break;
     }
 }
 
@@ -345,6 +356,8 @@ bool update(float dt) {
     g_run.lit += dt;
     keep_out_of_props();
     update_world_events(dt);
+    update_act_three(dt);
+    if (g_state == GameState::Dead) return false;       // o calor ou a explosao: a etapa fica como estava
     if (!story()) {
         g_run.day_speed = 1.0f;
         g_run.prompt.reset();
@@ -385,6 +398,7 @@ void start_new_game() {
     g_progress.flags = kSuitLeak | kCrashSite;
     g_progress.sites = compute_sites(*g_world, g_base_x, g_base_y);
     prepare_ground();
+    prepare_act_three();
     g_progress.intro = 0.0f;
     g_run.saves = true;
 
@@ -416,11 +430,13 @@ void start_free_game() {
     clear_panels();
     g_progress = {};
     g_run = {};
+    prepare_act_three();
     refresh_map();
 }
 
 void leave_story() {
     clear_panels();
+    creatures_clear_target();
     g_progress.mode = Mode::Free;
     g_progress.intro = 0.0f;
     g_run.prompt.reset();
@@ -431,6 +447,7 @@ void jump_to(int mission, int step) {
     clear_panels();
     if (!g_progress.sites[(size_t)Site::Base].valid()) g_progress.sites = compute_sites(*g_world, g_base_x, g_base_y);
     prepare_ground();
+    prepare_act_three();
     g_progress.mode = Mode::Story;
     g_progress.mission = mission;
     g_progress.step = step;

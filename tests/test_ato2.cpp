@@ -56,7 +56,7 @@ void play_act_two(unsigned seed, int level, int choice) {
     std::printf("      semente %u nivel %d escolha %d: Voz %.0f s, Vesper %.0f s, Respirar %.0f s, Areia %.0f s; mortes %d, menor O2 %.0f\n", seed, level,
                 choice + 1, ends[0], ends[1] - ends[0], ends[2] - ends[1], ends[3] - ends[2], robot.deaths, robot.lowest_oxygen);
     CHECK(!robot.wrong_first);                 // errou a ordem uma vez e a sequencia recomecou
-    CHECK(!story());                           // o Ato III ainda nao existe: jogo livre
+    CHECK(story());                            // segue para o Ato III
     CHECK_EQ(progress().mission, 8);
     CHECK(has(kAntennaAligned) && has(kRegionRevealed) && has(kChargesBlown) && has(kRuinsOpen) && has(kHasSeed));
     CHECK(colony::ever_built(Block::CO2Factory));
@@ -99,7 +99,7 @@ TEST(ato2, morrer_no_meio_de_cada_missao) {
         CHECK_EQ(progress().flags & kHelenaMet, flags & kHelenaMet);
         robot.play_until(mission + 1, 0, 1500.0f);          // e da' para terminar
     }
-    CHECK(!story());
+    CHECK_EQ(progress().mission, 8);
     CHECK(has(kHasSeed));
 }
 
