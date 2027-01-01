@@ -290,6 +290,8 @@ PlayerLights player_visual_lights() {
 }
 
 float player_visual_stride() { return s_visual.body.gait().phase(); }
+bool player_visual_planted(int foot) { return s_visual.body.gait().foot(foot).planted; }
+float player_visual_run() { return s_visual.body.gait().run(); }
 
 // Ponta do cano: é de onde sai o traço do tiro (creatures.cpp).
 Vec3 get_weapon_muzzle_pos() {

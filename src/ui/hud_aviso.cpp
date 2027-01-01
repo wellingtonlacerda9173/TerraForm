@@ -2,9 +2,14 @@
 
 #include "hud_interno.h"
 
+#include "audio.h"
+
 namespace ui {
 
-void avisar(const std::string& texto, TipoAviso tipo) { g_hud.avisos.empurrar(texto, tipo); }
+void avisar(const std::string& texto, TipoAviso tipo) {
+    if (tipo == TipoAviso::Critico) play_ui_sound(UiSound::Warning);
+    g_hud.avisos.empurrar(texto, tipo);
+}
 
 void desenhar_aviso() {
     if (g_hud.t_aviso.t <= 0) return;

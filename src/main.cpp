@@ -1184,7 +1184,10 @@ static void update_meteors(float dt) {
             // ferro e' o recurso mais exigido da campanha e o mais raro do mapa.
             spawn_item_drop(Block::Iron, it->x, it->z, it->target_y + 0.3f);
             spawn_block_particles(Block::Iron, it->x, it->z, g_world->h);
-            play_meteor_impact_sound();
+            {
+                const SoundFrom here(it->x, it->z);
+                play_meteor_impact_sound();
+            }
             constexpr float kFelt = 40.0f;      // o mesmo alcance do tremor da camera
             rumble(Rumble::Quake, 1.0f - std::hypot(it->x - g_player.pos.x, it->z - g_player.pos.y) / kFelt);
             // Onda de choque na hora do impacto: reaproveita o efeito de poeira do pouso de

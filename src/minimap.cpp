@@ -2,6 +2,7 @@
 #include "campaign/campaign.h"
 #include "minimap.h"
 
+#include "audio.h"
 #include "blocks.h"              // Block, is_base_structure
 #include "config_types.h"        // MapConfig, MiniMapRuntime, MapWaypoint
 #include "world.h"
@@ -145,6 +146,7 @@ bool scan_for_points_of_interest() {
     static constexpr float kScanCooldownSeconds = 35.0f;
 
     g_scan_cooldown = kScanCooldownSeconds;
+    play_ui_sound(UiSound::Scan);
 
     int px = (int)g_player.pos.x;
     int py = (int)g_player.pos.y;
