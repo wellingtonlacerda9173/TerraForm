@@ -53,8 +53,13 @@ void desenhar_barra() {
     const float inicio = xb - 46 + (esquerda - (xb - 46)) * k;
     capsula(inicio, y - 46, xb + 46 - inicio, 92, 0.74f);
     opacidade(k);
-    icone("seta_esq", x0 - 14, y, 22, kOsso, rol > 0 ? 1.0f : 0.3f);
-    icone("seta_dir", x1 + 14, y, 22, kOsso, rol < max_rol ? 1.0f : 0.3f);
+    if (dicas_de_controle()) {
+        tecla("{elemento_antes}", x0 - 20, y, kOsso, 26.0f);
+        tecla("{elemento_depois}", x1 + 16, y, kOsso, 26.0f);
+    } else {
+        icone("seta_esq", x0 - 14, y, 22, kOsso, rol > 0 ? 1.0f : 0.3f);
+        icone("seta_dir", x1 + 14, y, 22, kOsso, rol < max_rol ? 1.0f : 0.3f);
+    }
     if (g_q.clique && mouse_em(x0 - 30, y - 30, 32, 60)) hud_elements_scroll_by(-1);
     if (g_q.clique && mouse_em(x1 - 2, y - 30, 32, 60)) hud_elements_scroll_by(1);
 

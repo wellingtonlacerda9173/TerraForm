@@ -88,6 +88,7 @@ void target_ring(float x, float z, Color cor, float fill) {
         const float ground = terrain_surface_y(*g_world, px, pz);
         return Vec3{px, (terrain_water_level(*g_world, px, pz, level) ? std::max(level, ground) : ground) + kAbove, pz};
     };
+    const gfx::Emissive bright;
     for (int i = 0; i < kMarks; ++i) {
         const float angle = 2.0f * kPi * (float)i / kMarks;
         const bool major = i % 6 == 0, lit = (float)i < fill * kMarks;
@@ -108,6 +109,7 @@ void ghost_block(int tx, int tz, Color cor) {
     }
     face(high[0], high[1], high[2], high[3], cor, 0.22f);
     for (int i = 0; i < 4; ++i) face(low[i], low[(i + 1) % 4], high[(i + 1) % 4], high[i], cor, 0.08f);
+    const gfx::Emissive bright;         // so' as linhas: faces acesas tapariam o que esta' atras
     for (const auto& [ink, px, alpha] : {std::tuple{ui::kTinta, 5.0f, 0.45f}, std::tuple{cor, 2.4f, 1.0f}})
         for (int i = 0; i < 4; ++i) {
             stroke(low[i], low[(i + 1) % 4], px, ink, alpha);
@@ -117,7 +119,6 @@ void ghost_block(int tx, int tz, Color cor) {
 }
 
 void draw_pad_aim(const PadAim& aim) {
-    gfx::Emissive bright;
     if (aim.ghost) ghost_block(g_place_x, g_place_y, aim.refusal.empty() ? ui::kLume : ui::kAmbar);
     else if (aim.ring) target_ring(aim.x, aim.z, ui::cor_do_elemento(aim.prize), g_mine_progress > 0.0f ? g_mine_progress : 1.0f);
 }

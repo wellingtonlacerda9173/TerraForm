@@ -27,6 +27,7 @@
 #include "verify_places.h"
 #include "verify_ato2.h"
 #include "verify_ato3.h"
+#include "verify_controle.h"
 #include "verify_rover.h"
 #include "weather.h"
 #include "verify_plants.h"
@@ -538,7 +539,7 @@ void prepare_build_menu() {
     g_inventory[(int)Block::Copper] = 31;
     g_inventory[(int)Block::Ice] = 34;
     g_construction_queue.push_back({Block::WaterExtractor, 0, 14.0f, 25.0f, true});
-    g_build_slots.push_back({g_base_x + 38, g_base_y, Block::Air, "Slot"});
+    g_build_slots.push_back({g_base_x + 38, g_base_y, Block::Air});
 }
 
 void prepare_pause() {
@@ -574,7 +575,7 @@ void prepare_loading() {
 void prepare_settings_game() { prepare_settings(); menu_preview_settings(0, 1); }
 void prepare_settings_video() { prepare_settings(); menu_preview_settings(1, 4); }
 void prepare_settings_audio() { prepare_settings(); menu_preview_settings(2, 1); }
-void prepare_settings_controls() { prepare_settings(); menu_preview_settings(3, 0); }
+void prepare_settings_controls() { prepare_settings(); menu_preview_settings(5, 0); }
 
 void prepare_death() {
     prepare_base_day();
@@ -803,6 +804,7 @@ const std::vector<VerifyScene>& verify_scenes() {
         add_plant_scenes(all);
         add_act_two_scenes(all);
         add_act_three_scenes(all);
+        add_pad_scenes(all);
         return all;
     }();
     return scenes;

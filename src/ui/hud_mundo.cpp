@@ -3,6 +3,7 @@
 #include "hud_interno.h"
 
 #include "action_text.h"
+#include "building_interaction.h"
 #include "campaign/campaign.h"
 #include "camera.h"
 #include "config_types.h"
@@ -203,7 +204,7 @@ void desenhar_interacao() {
     }
     if (!g_has_target || !g_target_in_range || !g_world->in_bounds(g_target_x, g_target_y)) return;
     const Block b = g_world->get(g_target_x, g_target_y);
-    if (!is_module(b)) return;
+    if (!is_module(b) || pad_aim().ghost) return;       // colocando um bloco, a capsula dele e' que fala
     if (!projetar({tile_center(g_target_x), chao(g_target_x, g_target_y) + 2.0f, tile_center(g_target_y)}, x, y)) return;
     // Na Oficina ha' varias acoes: com controle, uma capsula so' leva 'a roda.
     if (b == Block::Workshop && dicas_de_controle()) {

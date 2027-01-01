@@ -285,6 +285,7 @@ void roda_desenhar() {
     const Opcao apontada = setor >= 0 ? opcao(setor) : Opcao{};
     const Color cor = setor < 0 ? kOsso : apontada.motivo.empty() ? kLume : kAmbar;
 
+    disco(cx, cy, kRaio * 0.9f, kTinta, 0.42f);
     anel_suave(cx, cy, kRaio * 0.9f, kRaio * 2.1f, 0, 360, kTinta, 0.42f, 0.0f);
     disco(cx, cy, kRaio + 12, kTinta, 0.70f);
     anel(cx, cy, kRaio + 10.6f, kRaio + 12, 0, 360, kOsso, 0.20f);
@@ -300,7 +301,8 @@ void roda_desenhar() {
         ponteiro(cx, cy, setor, cor);
         desenhar_centro(apontada, cx, cy);
     }
-    capsula_de_teclas(cx, vh() - 74, {{"{olhar}", "Escolher"}, {"{roda}", "Solte para fazer"}, {"{voltar}", "Cancelar"}}, kOsso, true);
+    const char* soltar = setor < 0 ? "soltar para fechar" : apontada.motivo.empty() ? "soltar para fazer" : "soltar fecha, sem gastar nada";
+    capsula_de_teclas(cx, vh() - 74, {{"{olhar}", "escolher"}, {"{roda}", soltar}, {"{voltar}", "cancelar"}}, kOsso, true);
 }
 
 }  // namespace ui

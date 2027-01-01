@@ -66,6 +66,8 @@ constexpr Marcador kMarcadores[] = {
     {"limpar", Act::MapClear},
     {"zoom", Act::Count, "roda", "#mouse_roda", kLT, kRT},
     {"pontos", Act::Count, "", nullptr, kLB, kRB},
+    {"elemento_antes", Act::PrevElement},
+    {"elemento_depois", Act::NextElement},
 };
 
 const Marcador* achar(const std::string& nome) {
