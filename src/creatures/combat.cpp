@@ -202,9 +202,8 @@ void die(size_t index, Vector3 way) {
 }  // namespace
 
 void sound_at(void (*play)(float, float), float pitch, float x, float z) {
-    const float d = std::hypot(x - g_player.pos.x, z - g_player.pos.y);
-    const float volume = std::clamp(1.0f - (d - 6.0f)/48.0f, 0.0f, 1.0f);
-    if (volume > 0.02f) play(pitch, volume*volume);
+    const SoundFrom here(x, z);
+    play(pitch, 1.0f);
 }
 
 void start_attack(Creature& c, Act act, float wind, float hit, float rest) {
@@ -313,7 +312,7 @@ void hurt_player(int damage, float from_x, float from_z, const char* who, float 
     if (player_hidden() || g_player.hp <= 0) return;
     if (rover::driving() && rover::state().hull > 0.0f) {       // enquanto houver casco, ele leva o golpe
         rover::damage(0.8f*(float)damage);
-        play_creature_attack_hit_sound(0.7f);
+        play_world_sound(WorldSound::MetalHit);
         return;
     }
     const int dealt = campaign::scaled_damage(damage);

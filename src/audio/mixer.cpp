@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <xmmintrin.h>
 
 namespace audio {
 
@@ -186,36 +187,61 @@ void Mixer::mix_voice(Voice& v, float (*mix)[kBlock*2], float* room) {
         return;
     }
 
-    const float a = pole(v.now.cutoff), inv = 1.0f/(float)kBlock;
-    const float dl = (v.now.left - from.left)*inv, dr = (v.now.right - from.right)*inv;
-    float gl = from.left, gr = from.right, sl = 0.0f, sr = 0.0f;
-    auto index = [&](int i) { return v.loop ? (i + clip.frames) % clip.frames : std::clamp(i, 0, last); };
+    // Copias locais: escrever na mistura nao pode obrigar a reler o estado da voz a cada amostra.
+    const float a = pole(v.now.cutoff), inv = 1.0f/(float)kBlock, send = 0.5f*v.now.room;
+    const float dl = (v.now.left - from.left)*inv, dr = (v.now.right - from.right)*inv, fade_by = v.fade_step;
+    float gl = from.left, gr = from.right, sl = 0.0f, sr = 0.0f, fade = v.fade;
+    float low0 = v.low[0], low1 = v.low[1], low2 = v.low[2], low3 = v.low[3];
+    double place = v.at;
+    // Longe das pontas do clipe, os quatro vizinhos sao lidos direto.
+    const bool inside = place >= 1.0 && place + step*kBlock + 3.0 < (double)clip.frames;
+    const auto index = [&](int i) { return !v.loop ? std::clamp(i, 0, last) : i < 0 ? i + clip.frames : i > last ? i - clip.frames : i; };
+    // No tom original (todo laco de ambiente) a amostra e' a propria gravacao, sem curva nenhuma.
+    const bool straight = step == 1.0 && place == std::floor(place);
     for (int i = 0; i < kBlock; ++i) {
-        const int at = (int)v.at;
-        const float t = (float)(v.at - at);
-        const int p0 = index(at - 1), p1 = at, p2 = index(at + 1), p3 = index(at + 2);
-        float l = curve(data[p0*channels], data[p1*channels], data[p2*channels], data[p3*channels], t)*(1.0f/32768.0f);
-        float r = channels == 1 ? l : curve(data[p0*2 + 1], data[p1*2 + 1], data[p2*2 + 1], data[p3*2 + 1], t)*(1.0f/32768.0f);
-        v.low[0] += (l - v.low[0])*a;
-        v.low[1] += (r - v.low[1])*a;
-        v.low[2] += (v.low[0] - v.low[2])*a;
-        v.low[3] += (v.low[1] - v.low[3])*a;
+        const int at = (int)place;
+        float l, r;
+        if (straight) {
+            l = (float)data[at*channels]*(1.0f/32768.0f);
+            r = (float)data[at*channels + channels - 1]*(1.0f/32768.0f);
+        } else {
+            const float t = (float)(place - at);
+            int16_t edge[8];
+            const int16_t* near_by = edge;
+            if (inside) near_by = data + (at - 1)*channels;
+            else
+                for (int k = 0; k < 4; ++k)
+                    for (int s = 0; s < channels; ++s) edge[k*channels + s] = data[index(at - 1 + k)*channels + s];
+            l = curve(near_by[0], near_by[channels], near_by[2*channels], near_by[3*channels], t)*(1.0f/32768.0f);
+            r = channels == 1 ? l : curve(near_by[1], near_by[3], near_by[5], near_by[7], t)*(1.0f/32768.0f);
+        }
+        low0 += (l - low0)*a;
+        low1 += (r - low1)*a;
+        low2 += (low0 - low2)*a;
+        low3 += (low1 - low3)*a;
         gl += dl;
         gr += dr;
-        v.fade = std::clamp(v.fade + v.fade_step, 0.0f, 1.0f);
-        sl = v.low[2]*gl*v.fade;
-        sr = v.low[3]*gr*v.fade;
+        if (fade_by != 0.0f) fade = std::clamp(fade + fade_by, 0.0f, 1.0f);
+        sl = low2*gl*fade;
+        sr = low3*gr*fade;
         out[2*i] += sl;
         out[2*i + 1] += sr;
-        room[i] += 0.5f*(sl + sr)*v.now.room;
+        room[i] += (sl + sr)*send;
 
-        v.at += step;
-        if (v.at >= clip.frames) {
+        place += step;
+        if (place >= clip.frames) {
             if (!v.loop) { v.clip = nullptr; break; }
-            v.at = std::fmod(v.at, (double)clip.frames);
+            place = std::fmod(place, (double)clip.frames);
         }
-        if (v.fade <= 0.0f && v.fade_step < 0.0f) { v.clip = nullptr; break; }
+        if (fade <= 0.0f && fade_by < 0.0f) { v.clip = nullptr; break; }
     }
+    v.at = place;
+    v.fade = fade;
+    if (fade >= 1.0f && fade_by > 0.0f) v.fade_step = 0.0f;
+    v.low[0] = low0;
+    v.low[1] = low1;
+    v.low[2] = low2;
+    v.low[3] = low3;
     v.last[0] = v.clip ? sl : 0.0f;
     v.last[1] = v.clip ? sr : 0.0f;
 }
@@ -265,6 +291,15 @@ void Mixer::mix_block(float* stereo) {
         c.cutoff *= std::pow(c.wanted_cutoff/c.cutoff, 0.03f);
         const float a = pole(c.cutoff), slope = (c.gain - before)/(float)kBlock;
         float gain = before;
+        if (a >= 1.0f) {                        // sem filtro, que e' quase sempre
+            for (int i = 0; i < kBlock; ++i) {
+                gain += slope;
+                stereo[2*i] += mix[b][2*i]*gain;
+                stereo[2*i + 1] += mix[b][2*i + 1]*gain;
+            }
+            for (int s = 0; s < 2; ++s) c.low[s] = c.low[2 + s] = mix[b][2*kBlock - 2 + s];
+            continue;
+        }
         for (int i = 0; i < kBlock; ++i) {
             gain += slope;
             for (int s = 0; s < 2; ++s) {
@@ -304,6 +339,10 @@ void Mixer::render(float* stereo, int frames) {
     m_orders.clear();
     m_obeyed = batch;
 
+    // Caudas que somem viram numeros minusculos, dezenas de vezes mais caros de somar: aqui dentro eles valem zero.
+    const unsigned int float_mode = _mm_getcsr();
+    _mm_setcsr(float_mode | 0x8040);
+
     for (int done = 0; done < frames;) {
         if (m_ready_at == kBlock) next_block();
         const int n = std::min(kBlock - m_ready_at, frames - done);
@@ -311,6 +350,7 @@ void Mixer::render(float* stereo, int frames) {
         m_ready_at += n;
         done += n;
     }
+    _mm_setcsr(float_mode);
 }
 
 }  // namespace audio

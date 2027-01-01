@@ -1,6 +1,7 @@
 #include "ui_menu.h"
 
 #include "actions.h"
+#include "audio.h"
 #include "campaign/campaign.h"
 #include "ui/hud.h"             // avisar
 #include "ui/menu_state.h"
@@ -235,6 +236,7 @@ void abrir_mundos(bool novo) {
 }
 
 void executar(Acao acao) {
+    play_ui_sound(UiSound::Confirm);
     switch (acao) {
         case Acao::Continuar:
             if (g_state == GameState::Paused) g_state = GameState::Playing;
@@ -275,6 +277,7 @@ void confirmar_mundo() {
     const int i = g_menu.foco_mundo;
     if (i < 0 || i >= (int)g_menu.mundos.size()) return;
     const bool existe = g_menu.mundos[i].existe;
+    play_ui_sound(existe == g_menu.mundos_novo ? UiSound::Denied : UiSound::Confirm);
     if (g_menu.mundos_novo) {
         if (existe) return;   // novo mundo so' ocupa espaco vazio
         g_menu.mundos_aberto = false;
@@ -301,6 +304,7 @@ void apagar_mundo(int i) {
 }
 
 void aplicar() {
+    play_ui_sound(UiSound::Focus);
     apply_game_settings();
     save_game_settings();
 }
@@ -347,12 +351,14 @@ int linhas_da_tela(Tela t) {
 void mover_foco(Tela t, int novo) {
     int& foco = foco_da_tela(t);
     if (novo == foco) return;
+    play_ui_sound(UiSound::Focus);
     foco = novo;
     g_menu.confirmar = -1;
     g_menu.segurando_apagar = 0.0f;
 }
 
 void voltar(Tela t) {
+    play_ui_sound(UiSound::Back);
     if (t == Tela::Configuracoes) {
         if (g_menu.config_no_titulo) g_menu.config_no_titulo = false;
         else g_state = GameState::Paused;

@@ -23,6 +23,7 @@ System::~System() {
 void System::start(bool wait) {
     m_wait = wait;
     m_gain.fill(-1.0f);
+    m_scene.title = true;
     if (wait) m_bank.load();
     else m_bank.load_in_background();
 }
@@ -39,10 +40,20 @@ void System::set_bus(Bus bus, float gain) {
     m_mixer.bus(bus, gain);
 }
 
+void System::notice(const Scene& before, const Scene& now) {
+    const bool playing = !(before.title || before.paused || before.dead || now.title || now.paused || now.dead);
+    if (!playing) return;                       // entre dois mundos, a diferenca nao e' acontecimento
+    if (now.in_base != before.in_base) play(Sfx::Airlock);
+    if (now.panel != before.panel) play(now.panel ? Sfx::UiConfirm : Sfx::UiBack, 0.6f);
+    if (now.beacons == before.beacons + 1) cue(MusicCue::Beacon);
+}
+
 void System::update(float dt, const Scene& scene) {
+    const Scene before = m_scene;
     m_scene = scene;
     m_speech = std::max(0.0f, m_speech - dt);
     m_voices.update(dt);
+    notice(before, scene);
 
     const bool silent_world = scene.paused || scene.dead;
     if (silent_world && !m_silent_world) m_voices.stop_all(0.35f);
@@ -98,6 +109,8 @@ void System::speech(float seconds, bool radio) {
 }
 
 // ============= Escolhas =============
+float throat(float pitch) { return std::pow(std::max(pitch, 0.05f), 0.6f); }
+
 Pick howl_of(float pitch) { return pitch < 0.6f ? Pick{Sfx::GuardianRoar, pitch/0.45f} : Pick{Sfx::CreatureHowl, pitch}; }
 
 Pick stomp_of(float pitch) { return pitch < 1.5f ? Pick{Sfx::GuardianStep, 0.7f + 0.3f*pitch} : Pick{Sfx::CreatureStep, pitch/1.8f}; }

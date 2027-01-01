@@ -1,6 +1,7 @@
 #include "modules_building.h"
 #include "ui/hud.h"
 
+#include "audio.h"
 #include "inventory_crafting.h" // CraftCost, get_module_cost, can_afford, spend_cost
 #include "world.h"              // World, g_world, object_block_at, surface_block_at, terraform_step, melt_ice_around, update_phase
 #include "config_types.h"       // BaseConfig (type of the extern global below)
@@ -667,6 +668,8 @@ void update_modules(World& world, float dt) {
                     mod.t = 0.0f;
                     g_modules.push_back(mod);
                     campaign::on_module_built(job.module_type);
+                    const SoundFrom here((float)slot.x, (float)slot.y);
+                    play_world_sound(WorldSound::BuildDone);
                 }
 
                 ui::avisar(std::string(ui::nome_do_modulo(job.module_type)) + " funcionando. " +

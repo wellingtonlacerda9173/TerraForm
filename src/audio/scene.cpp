@@ -20,6 +20,9 @@
 #include <algorithm>
 #include <cmath>
 
+extern bool g_show_build_menu;
+extern MiniMapRuntime g_minimap;
+
 namespace audio {
 
 namespace {
@@ -36,6 +39,8 @@ struct Nearby {
 struct Search {
     int next = 0;
     Nearby water, lava;
+    int wet = 0;                                        // pontos com agua nesta volta
+    float flow = 0.0f;
 };
 Search s_search;
 SESSION_STATE(s_search);
@@ -52,10 +57,16 @@ void look_around(const World& world, const Ear& ear) {
         const float part = ((float)s_search.next + 0.5f)/(float)kProbes, turn = 2.39996323f*(float)s_search.next;
         const float away = kProbeRange*std::sqrt(part), x = ear.x + away*std::cos(turn), z = ear.z + away*std::sin(turn);
         const Block block = surface_block_at(world, world_to_tile(x), world_to_tile(z));
-        if (block == Block::Water) consider(s_search.water, ear, x, terrain_surface_y(world, x, z), z);
+        if (block == Block::Water) {
+            consider(s_search.water, ear, x, terrain_surface_y(world, x, z), z);
+            ++s_search.wet;
+        }
         if (block == Block::Lava) consider(s_search.lava, ear, x, terrain_surface_y(world, x, z), z);
         if (++s_search.next < kProbes) continue;
         s_search.next = 0;
+        // Um rio e' um risco na paisagem; quem esta' na beira de um lago tem agua em metade da volta.
+        s_search.flow = std::clamp((0.34f - (float)s_search.wet/(float)kProbes)/0.16f, 0.0f, 1.0f);
+        s_search.wet = 0;
         for (Nearby* kind : {&s_search.water, &s_search.lava}) *kind = {kind->turn, {}, 1e9f};
     }
 }
@@ -114,6 +125,11 @@ Scene read_scene() {
     const vegetation::Growth& growth = vegetation::growth();
     s.life = growth.any() ? std::clamp(vegetation::growth_at(growth, at.x, at.y), 0.0f, 1.0f) : 0.0f;
     s.alive = growth.any() || campaign::has(campaign::kLakeThawed);
+    for (int i = 0; i < 3; ++i) {
+        s.beacons += campaign::post_lit(i);
+        s.beacons += campaign::site_used((campaign::Site)((int)campaign::Site::Lighthouse1 + i));
+    }
+    s.panel = g_show_build_menu || g_minimap.world_map_open;
 
     const WeatherNow& weather = weather_now();
     s.wind = weather.wind;
@@ -151,6 +167,7 @@ Scene read_scene() {
     look_around(world, s.ear);
     s.water = s_search.water.best;
     s.lava = s_search.lava.best;
+    s.flow = s_search.flow;
     if (!s.in_base) s.machine = nearest_machine(s.ear);
     if (campaign::progress().eruption > 0.0f) {
         const campaign::SitePos peak = campaign::site(campaign::Site::Volcano);

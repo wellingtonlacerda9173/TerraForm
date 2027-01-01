@@ -10,6 +10,7 @@
 #include "camera.h"
 #include "actions.h"
 #include "aim_camera.h"
+#include "audio.h"
 #include "anim/spring.h"
 #include "game_state.h"
 #include "rumble.h"
@@ -778,7 +779,7 @@ void update_mining_and_placement(float dt) {
     }
 
     // Placing
-    const bool place_input = wants_to_place(showing, dt);
+    const bool place_input = wants_to_place(showing, dt), place_ready = g_place_cd <= 0.0f;
     if (place_input && !s_pad_aim.refusal.empty()) {
         rumble(Rumble::Denied);                 // o motivo esta' escrito ao lado do bloco
     } else if (place_input && g_has_place_target && g_place_in_range && g_place_cd <= 0.0f) {
@@ -874,6 +875,10 @@ void update_mining_and_placement(float dt) {
                 g_place_cd = 0.12f;
             }
         }
+    }
+    if (place_ready && g_place_cd > 0.0f) {     // so' o que foi posto de verdade arma o intervalo
+        const SoundFrom here((float)g_place_x, (float)g_place_y);
+        play_world_sound(WorldSound::Build);
     }
 
     // Atualizar drops e coletar por proximidade

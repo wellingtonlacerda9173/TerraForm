@@ -837,6 +837,7 @@ void update_water_flow(World& world, float dt) {
                         spawn_water_fx((float)reach_x[k], sy, (float)reach_z[k], true);
                     }
                     g_surface_dirty = true;
+                    const SoundFrom here((float)c.x, (float)c.z);
                     play_steam_hiss_sound();
                     quenched++;
                     continue;
@@ -868,6 +869,7 @@ void update_water_flow(World& world, float dt) {
 
                 float wy = fx_height(world, c.x, c.z);
                 spawn_water_fx((float)c.x, wy, (float)c.z, true);
+                const SoundFrom here((float)c.x, (float)c.z);
                 play_steam_hiss_sound();
 
                 // A crosta nova E' reoferecida a simulacao de agua. A versao anterior NAO fazia isso

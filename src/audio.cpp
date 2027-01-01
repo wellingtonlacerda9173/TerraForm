@@ -98,7 +98,7 @@ void play_feel_sound(Rumble event, float strength) {
 
 void play_world_sound(WorldSound sound, float strength) {
     using audio::Sfx;
-    constexpr Sfx kSounds[] = {Sfx::Explosion, Sfx::Rumble, Sfx::RockBreak, Sfx::RockFall, Sfx::IceCrack, Sfx::MetalHit, Sfx::MetalBreak, Sfx::Steam, Sfx::Spark, Sfx::Splash, Sfx::Build, Sfx::BuildDone, Sfx::Airlock};
+    constexpr Sfx kSounds[] = {Sfx::Explosion, Sfx::Rumble, Sfx::RockBreak, Sfx::RockFall, Sfx::IceCrack, Sfx::MetalHit, Sfx::MetalBreak, Sfx::Steam, Sfx::Spark, Sfx::Splash, Sfx::Build, Sfx::BuildDone, Sfx::Airlock, Sfx::Gust, Sfx::Thunder, Sfx::FuseBeep};
     static_assert(std::size(kSounds) == (size_t)WorldSound::Count);
     play(kSounds[(size_t)sound], strength);
 }
@@ -109,11 +109,19 @@ void play_meteor_impact_sound() { play(audio::Sfx::Explosion); }
 void play_steam_hiss_sound() { play(audio::Sfx::Steam); }
 
 // ============= Criaturas =============
-void play_creature_hit_light_sound(float pitch, float volume) { play(audio::Sfx::CreatureHitSoft, volume, pitch); }
-void play_creature_hit_armored_sound(float pitch, float volume) { play(audio::Sfx::CreatureHitHard, volume, pitch); }
-void play_creature_hit_weak_sound(float pitch, float volume) { play(audio::Sfx::CreatureHitWeak, volume, pitch); }
-void play_creature_death_sound(float pitch, float volume) { play(audio::Sfx::CreatureDeath, volume, pitch); }
-void play_creature_windup_sound(float pitch, float volume) { play(audio::Sfx::CreatureAlert, volume, pitch); }
-void play_creature_attack_hit_sound(float pitch, float volume) { play(s_from ? audio::Sfx::CreatureAttack : audio::Sfx::Hurt, volume, pitch); }
+// Criatura sempre tem lugar (sound_at). Sem lugar, quem pede e' a campanha, que tomou estes sons emprestados quando nao
+// havia outros: o golpe no ponto fraco e' o gelo que racha, o aviso e' o bipe da carga, o acerto e' o jogador ferido.
+void play_creature_hit_light_sound(float pitch, float volume) { play(audio::Sfx::CreatureHitSoft, volume, audio::throat(pitch)); }
+void play_creature_hit_armored_sound(float pitch, float volume) { play(audio::Sfx::CreatureHitHard, volume, audio::throat(pitch)); }
+void play_creature_hit_weak_sound(float pitch, float volume) {
+    if (s_from) play(audio::Sfx::CreatureHitWeak, volume, audio::throat(pitch));
+    else play(audio::Sfx::IceCrack, volume, 0.45f + pitch);
+}
+void play_creature_death_sound(float pitch, float volume) { play(audio::Sfx::CreatureDeath, volume, audio::throat(pitch)); }
+void play_creature_windup_sound(float pitch, float volume) {
+    if (s_from) play(audio::Sfx::CreatureAlert, volume, audio::throat(pitch));
+    else play(audio::Sfx::FuseBeep, volume);
+}
+void play_creature_attack_hit_sound(float pitch, float volume) { play(s_from ? audio::Sfx::CreatureAttack : audio::Sfx::Hurt, volume, audio::throat(pitch)); }
 void play_creature_howl_sound(float pitch, float volume) { play(audio::howl_of(pitch), volume); }
 void play_creature_stomp_sound(float pitch, float volume) { play(audio::stomp_of(pitch), volume); }

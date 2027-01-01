@@ -52,6 +52,8 @@ enum class WorldSound : uint8_t {
     Steam, Spark, Splash,
     Build, BuildDone,   // peca posta; modulo que entra em servico
     Airlock,
+    Gust, Thunder,
+    FuseBeep,           // um bipe da contagem de um explosivo
     Count
 };
 void play_world_sound(WorldSound sound, float strength = 1.0f);

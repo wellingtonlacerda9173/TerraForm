@@ -38,6 +38,7 @@ public:
     float bus_gain(Bus bus) const { return m_gain[(size_t)bus]; }
 
 private:
+    void notice(const Scene& before, const Scene& now);     // o que se ouve por ter mudado
     void follow(const MusicOrder& order);
     void set_bus(Bus bus, float gain);
 
@@ -59,6 +60,7 @@ private:
 
 // Que gravacao atende cada pedido antigo de criatura, e em que tom: pura, para os testes.
 struct Pick { Sfx sound; float pitch; };
+float throat(float pitch);                      // EnemyArchetype::sound_pitch -> tom da gravacao, que nao aguenta extremos
 Pick howl_of(float pitch);                      // abaixo de 0,6 quem ruge e' o Guardiao
 Pick stomp_of(float pitch);                     // de 1,5 em diante e' so' a pata de um bicho andando
 Pick laser_of(int weapon_level);

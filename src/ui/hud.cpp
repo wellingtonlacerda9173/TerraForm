@@ -4,6 +4,7 @@
 
 #include "action_wheel.h"
 #include "actions.h"
+#include "audio.h"
 #include "building_interaction.h"       // pad_aim
 #include "config_types.h"
 #include "creatures.h"
@@ -123,12 +124,15 @@ void atualizar(float dt, const Objetivo& objetivo) {
     if (g_hud.radios.size() && g_hud.radio_tempo <= 0 && !g_hud.escolha) {
         g_hud.radio_visto = g_hud.radios.front();
     }
+    if (g_hud.cinema) audio_speech(0.5f, false);
     bool falando = false;
     if (g_hud.radios.size() && !g_hud.escolha) {
         int letras = 0;
         for (char c : g_hud.radio_visto.fala) letras += (c & 0xC0) != 0x80;
+        const float dura = 1.5f + 0.06f * letras;
+        if (g_hud.radio_tempo <= 0) audio_speech(dura, true);
         g_hud.radio_tempo += dt;
-        falando = g_hud.radio_tempo < 1.5f + 0.06f * letras;
+        falando = g_hud.radio_tempo < dura;
         if (!falando) {
             g_hud.radios.pop_front();
             g_hud.radio_tempo = 0;
@@ -139,6 +143,8 @@ void atualizar(float dt, const Objetivo& objetivo) {
         g_hud.anuncio_visto = g_hud.anuncios.front();
         g_hud.anuncio_tempo = g_hud.anuncio_visto.fim ? 5.0f : 4.0f;
         g_hud.anuncios.pop_front();
+        play_ui_sound(g_hud.anuncio_visto.fim ? UiSound::MissionDone : UiSound::MissionNew);
+        if (g_hud.anuncio_visto.fim) play_music_cue(MusicCue::MissionDone);
     }
 
     Pedidos p;

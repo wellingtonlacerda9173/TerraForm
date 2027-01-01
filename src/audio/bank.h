@@ -19,7 +19,7 @@ enum class Sfx : uint8_t {
     CreatureStep, CreatureAlert, CreatureAttack, CreatureHitSoft, CreatureHitHard, CreatureHitWeak, CreatureDeath,
     CreatureHowl, GuardianRoar, GuardianStep, Hurt,
     RoverStart, RoverStop, RoverBrake, RoverCrash, RoverLow,
-    Explosion, Rumble, Thunder, Steam, Spark, Splash, Gust,
+    Explosion, Rumble, Thunder, Steam, Spark, Splash, Gust, FuseBeep,
     UiFocus, UiConfirm, UiBack, UiDenied, UiWarning, UiMissionNew, UiMissionDone, UiCheckpoint, UiScan, Radio,
     Count
 };
@@ -40,7 +40,7 @@ const SfxInfo& info(Sfx sound);
 
 enum class Loop : uint8_t {
     WindLow, WindHigh, Storm, RainSoft, RainHard, Water, River, Lava, Volcano,
-    BaseHum, Machine, Night, Alive, Birds,
+    BaseHum, Machine, Night, Alive,
     Jet, Drill, Suit,
     RoverIdle, RoverRun, RoverRoll,
     Count

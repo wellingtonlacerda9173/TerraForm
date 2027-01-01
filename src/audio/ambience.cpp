@@ -7,10 +7,11 @@ namespace audio {
 
 namespace {
 
-constexpr Loop kBeds[] = {Loop::WindLow, Loop::WindHigh, Loop::Storm, Loop::RainSoft, Loop::RainHard, Loop::BaseHum, Loop::Night, Loop::Alive, Loop::Birds};
+constexpr Loop kBeds[] = {Loop::WindLow, Loop::WindHigh, Loop::Storm, Loop::RainSoft, Loop::RainHard, Loop::BaseHum, Loop::Night, Loop::Alive};
 struct Place { Loop loop; Source Scene::* source; Reach reach; };
 constexpr Place kPlaces[] = {
     {Loop::Water, &Scene::water, {3.0f, 26.0f}},
+    {Loop::River, &Scene::water, {4.0f, 30.0f}},
     {Loop::Lava, &Scene::lava, {4.0f, 30.0f}},
     {Loop::Volcano, &Scene::volcano, {40.0f, 420.0f}},
     {Loop::Machine, &Scene::machine, {2.0f, 16.0f}},
@@ -43,11 +44,15 @@ Levels ambience_levels(const Scene& s) {
     const float calm_air = 1.0f - std::max({0.8f*s.wind, s.storm, 0.8f*s.rain});
     at(Loop::Night) = s.night && !s.alive ? 0.5f*calm_air : 0.0f;
     at(Loop::Alive) = s.life*calm_air;
-    at(Loop::Birds) = s.night ? 0.0f : soft(0.4f, 1.0f, s.life)*calm_air;
+    at(Loop::Water) = s.water.on ? 1.0f - 0.9f*s.flow : 0.0f;
+    at(Loop::River) = s.water.on ? s.flow : 0.0f;
+    at(Loop::Lava) = s.lava.on ? 1.0f : 0.0f;
+    at(Loop::Volcano) = s.volcano.on ? 1.0f : 0.0f;
+    at(Loop::Machine) = s.machine.on ? 1.0f : 0.0f;
 
     if (s.in_base) {
         at(Loop::BaseHum) = 1.0f;
-        at(Loop::Night) = at(Loop::Alive) = at(Loop::Birds) = 0.0f;
+        at(Loop::Night) = at(Loop::Alive) = 0.0f;
     }
     return out;
 }
@@ -78,8 +83,7 @@ void Ambience::update(float dt, const Scene& scene, Voices& voices) {
     for (const Place& place : kPlaces) {
         const Source& from = scene.*place.source;
         float& now = m_now[(size_t)place.loop];
-        const bool heard = from.on && !scene.title && !scene.paused;
-        now += ((heard ? 1.0f : 0.0f) - now)*std::min(1.0f, dt/0.8f);
+        now += (wanted[(size_t)place.loop] - now)*std::min(1.0f, dt/0.8f);
         const bool outside = place.loop != Loop::Machine || !scene.in_base;
         voices.loop(place.loop, from.on ? hear(scene.ear, from.x, from.y, from.z, place.reach, outside, now, 1.0f) : hear_self(scene.ear, 0.0f, 1.0f), 0.1f);
     }

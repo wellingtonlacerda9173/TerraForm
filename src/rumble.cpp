@@ -1,6 +1,7 @@
 #include "rumble.h"
 
 #include "actions.h"
+#include "audio.h"
 #include "game_state.h"
 #include "input.h"
 #include "session_state.h"
@@ -138,6 +139,7 @@ void send_all() {
 }  // namespace
 
 void rumble(Rumble event, float strength, int player) {
+    play_feel_sound(event, strength);
     if (uses_pad(player) && strength > 0.0f)
         s_hands[(size_t)player][(size_t)event] = {std::clamp(strength, 0.0f, 1.0f), kFeel[(size_t)event].seconds};
 }
