@@ -960,10 +960,10 @@ TEST(rover, ninho_derrubado_nao_barra_no_ar) {
         return near;
     };
     const float standing = closest();
-    CHECK_GE(standing, 1.6f);
+    CHECK_GE(standing, 1.4f);                  // raio 1,8 menos a folga do contato
     campaign::g_progress.nests = 1u;
     frames(0.5f);
-    CHECK_LE(closest(), 1.45f);
+    CHECK_LE(closest(), standing - 0.4f);      // o raio cai para 1,2
 }
 
 // Jogo gravado quando ali ainda nao havia objeto nem chao aplainado.

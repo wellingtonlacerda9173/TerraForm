@@ -151,11 +151,13 @@ void PlantDraw::clear(int block) {
 std::vector<double> sprout_times(const std::vector<PlantSpot>& old, const std::vector<double>& old_since,
                                  const std::vector<PlantSpot>& spots, double now) {
     std::vector<double> since(spots.size(), -1e9);
+    // Na água a folha sai do centro da coluna (menos de meio metro): o que identifica o bloco é a coluna.
+    const auto column = [](const PlantSpot& s) { return std::pair{std::lround(s.z), std::lround(s.x)}; };
     for (size_t i = 0, k = 0; i < spots.size(); ++i) {
         const PlantSpot& spot = spots[i];
         // As duas listas seguem a mesma ordem, coluna a coluna.
-        while (k < old.size() && (old[k].z < spot.z || (old[k].z == spot.z && old[k].x < spot.x))) ++k;
-        const bool had = k < old.size() && old[k].z == spot.z && old[k].x == spot.x;
+        while (k < old.size() && column(old[k]) < column(spot)) ++k;
+        const bool had = k < old.size() && column(old[k]) == column(spot);
         since[i] = had ? old_since[k] : spot.plant == Plant::Log ? -1e9 : now;
     }
     return since;
