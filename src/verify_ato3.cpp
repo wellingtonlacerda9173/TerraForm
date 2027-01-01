@@ -67,12 +67,6 @@ void look(float x, float z, float aim_x, float aim_z, float pitch, float distanc
     g_camera.distance = distance;
 }
 
-// A (right, front) metros do lugar, com a frente dele para a base.
-Vec2 beside(Site where, float right, float front) {
-    const SitePos at = site(where);
-    const float yaw = std::atan2((float)(g_base_x - at.x), (float)(g_base_y - at.z)), s = std::sin(yaw), c = std::cos(yaw);
-    return {at.x + right * c + front * s, at.z - right * s + front * c};
-}
 void view(Site where, float right, float front, float aim_right, float aim_front, float pitch, float distance, float orbit = 0.0f) {
     const Vec2 stand = beside(where, right, front), aim = beside(where, aim_right, aim_front);
     look(stand.x, stand.y, aim.x, aim.y, pitch, distance, orbit);

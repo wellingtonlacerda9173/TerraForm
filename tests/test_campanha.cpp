@@ -10,7 +10,7 @@ TEST(campanha, a_tabela_esta_completa_e_sem_numero_alto_de_coleta) {
     for (size_t m = 0; m < missions().size(); ++m) {
         const Mission& mission = missions()[m];
         CASE("missao " << m + 1 << " " << mission.title);
-        CHECK_EQ(mission.ready, m < 11);
+        CHECK(mission.ready);
         CHECK_EQ(mission.needs[0] == '\0', mission.ready);   // quem nao esta' pronta diz do que precisa
         CHECK(!mission.steps.empty());
         CHECK(!mission.rewards.empty() && mission.rewards.size() <= 2u);

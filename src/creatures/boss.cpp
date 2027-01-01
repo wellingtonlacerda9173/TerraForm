@@ -175,6 +175,25 @@ void run_sweep(Creature& c) {
         hurt_player(kSweep.damage, c.x, c.z, enemy_archetype(c.type).name, 11.0f);
 }
 
+// Onde o feixe para: no chao ou, com uma petala da arena no caminho, na pedra.
+struct BeamEnd { Vector3 at; bool covered; };
+BeamEnd beam_end(const Creature& c) {
+    const Vec3 floor{s_boss.beam_x, ground_height(s_boss.beam_x, s_boss.beam_z), s_boss.beam_z};
+    const Vec3 core = c.body.ready() ? v3(c.body.at(c.body.rig()->core).position) : Vec3{c.x, c.y + 5.0f, c.z};
+    Vec3 end = floor;
+    const bool covered = campaign::petal_stops(core, floor, end);
+    return {v3(end), covered};
+}
+
+// Ele nao desvia das petalas: a que encosta nele vem abaixo.
+void knock_petals(const Creature& c) {
+    Vec3 at{};
+    if (!campaign::petal_falls(c.x, c.z, 3.4f, at)) return;
+    fx_dust({at.x, at.y + 0.5f, at.z}, 1.8f, 26, 5.5f);
+    fx_shake(0.8f, v3(at));
+    sound_at(play_creature_stomp_sound, 0.6f, at.x, at.z);
+}
+
 void run_beam(Creature& c, float dt) {
     Attack& attack = c.attack;
     const float turn = enemy_archetype(c.type).turn_rate;
@@ -210,14 +229,14 @@ void run_beam(Creature& c, float dt) {
     }
     turn_to(c, std::atan2(s_boss.beam_z - c.z, s_boss.beam_x - c.x), turn, dt);
     s_boss.beam_tick -= dt;
-    const Vector3 at{s_boss.beam_x, ground_height(s_boss.beam_x, s_boss.beam_z), s_boss.beam_z};
     if (s_boss.beam_tick > 0.0f) return;
     s_boss.beam_tick = 0.30f;
+    const auto [at, covered] = beam_end(c);
     fx_sparks(at, {0.0f, 1.0f, 0.0f}, 7, 5.0f, {1.0f, 0.62f, 0.25f});
     fx_smoke(at, {0.0f, 1.0f, 0.0f}, 0.4f, 1.4f, 0.28f);
-    fx_scorch(at, 0.8f);
+    if (!covered) fx_scorch(at, 0.8f);
     fx_shake(0.15f, at);
-    if (d < 1.3f && g_player.pos_y - at.y < 2.0f) hurt_player(kBeam.damage, at.x, at.z, enemy_archetype(c.type).name, 2.0f);
+    if (!covered && d < 1.3f && g_player.pos_y - at.y < 2.0f) hurt_player(kBeam.damage, at.x, at.z, enemy_archetype(c.type).name, 2.0f);
 }
 
 void run_lunge(Creature& c, float dt) {
@@ -370,6 +389,7 @@ void boss_think(Creature& c, float dt) {
         }
     } else if (fighting_stage()) {
         fight(c, dt);
+        knock_petals(c);
     }
     // As petalas: abertas na carga, enquanto cambaleia e na fase final.
     const bool charging = c.attack.act == Act::Beam && (c.attack.stage != Attack::Stage::Rest || c.attack.time < 0.55f*c.attack.rest);
@@ -539,7 +559,8 @@ void boss_draw(gfx::Pass pass) {
         if (s_boss.open > 0.05f) soft_disc(core, 1.0f + 1.5f*charge, {1.0f, 0.55f, 0.20f}, 0.30f*s_boss.open + 0.40f*charge);
         if (winding) ground_ring(s_boss.beam_x, s_boss.beam_z, 1.3f, 0.5f, {1.0f, 0.45f, 0.15f}, 0.45f*charge, 0.06f);
         if (s_boss.beaming) {
-            const Vec3 to{s_boss.beam_x, ground_height(s_boss.beam_x, s_boss.beam_z) + 0.05f, s_boss.beam_z};
+            const BeamEnd end = beam_end(*c);
+            const Vec3 to{end.at.x, end.at.y + 0.05f, end.at.z};
             const float flutter = 1.0f + 0.12f*std::sin(47.0f*c->attack.time);
             // Varias fitas, da larga e fraca a' fina e forte: a borda se dissolve.
             for (int i = 0; i < 6; ++i) {
@@ -548,7 +569,7 @@ void boss_draw(gfx::Pass pass) {
             }
             soft_disc(core, 1.5f, {1.0f, 0.75f, 0.40f}, 0.8f);
             // Onde bate, o chao arde: o clarao cobre a ponta do feixe.
-            ground_disc({to.x, to.y + 0.03f, to.z}, 2.6f*flutter, {1.0f, 0.50f, 0.18f}, 0.85f);
+            if (!end.covered) ground_disc({to.x, to.y + 0.03f, to.z}, 2.6f*flutter, {1.0f, 0.50f, 0.18f}, 0.85f);
             soft_disc({to.x, to.y + 0.45f, to.z}, 1.9f*flutter, {1.0f, 0.62f, 0.28f}, 0.95f);
         }
     }
@@ -560,7 +581,9 @@ void boss_collect_lights(std::vector<Light2D>& lights) {
     if (!c || !c->body.ready()) return;
     const Vector3 core = c->body.at(c->body.rig()->core).position;
     if (s_boss.open > 0.1f) lights.push_back({core.x + 1.4f*std::cos(c->yaw), core.z + 1.4f*std::sin(c->yaw), core.y, 15.0f, 0.9f*s_boss.open, 1.0f, 0.55f, 0.20f, true, 7.0f});
-    if (s_boss.beaming) lights.push_back({s_boss.beam_x, s_boss.beam_z, ground_height(s_boss.beam_x, s_boss.beam_z) + 1.0f, 11.0f, 1.5f, 1.0f, 0.55f, 0.20f, true, 24.0f});
+    if (!s_boss.beaming) return;
+    const Vector3 end = beam_end(*c).at;
+    lights.push_back({end.x, end.z, end.y + 1.0f, 11.0f, 1.5f, 1.0f, 0.55f, 0.20f, true, 24.0f});
 }
 
 void boss_clear() {

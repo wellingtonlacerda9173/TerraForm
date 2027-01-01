@@ -45,8 +45,9 @@ de dados do código.
 
 ### Estado
 
-Jogáveis: Atos I, II e III (missões 1 a 11). Da 12 em diante a tabela existe com `ready = false` e o motivo em `needs`; quem
-termina a 11 segue em jogo livre e retoma sozinho quando a próxima ficar pronta.
+Jogável inteira: Atos I a IV (missões 1 a 14), até os créditos; depois deles o jogo segue livre no planeta verde. Quem tinha
+parado no fim do Ato III, em jogo livre, retoma sozinho na missão 12. Uma missão futura entra na tabela com `ready = false` e
+o motivo em `needs`.
 
 O que o Ato II fixou:
 
@@ -76,6 +77,23 @@ O que o Ato III fixou:
 - **Calor**: enche em cerca de 55 s na borda da cratera e esvazia em 16 s longe dela; só fere quando está cheio. O rover corta
   o calor pela metade e o traje térmico, para um quarto; o traje também segura dois terços da queimadura de lava.
 - **Erupção**: 100 s. As pedras marcam o chão 2,6 s antes de cair. A lava sobe dentro do poço, sem alcançar a borda.
+
+O que o Ato IV fixou:
+
+- **Triângulo**: uma vez por mundo (`kAct4Ready`) a Sementeira e os três faróis mudam para um lugar com arena plana e os
+  faróis em volta dela, a 180 a 320 m, longe do rio, da lava e dos outros lugares. O rio do Ato III também desvia da arena.
+- **Faróis**: `Progress::beacon` guarda há quantos segundos cada um está aceso; zero é apagado. Luz, vegetação, nuvens, ar do
+  traje e mapa saem daí, em qualquer modo de jogo. Os dois primeiros atraem uma visita curta; o terceiro é defendido em ondas.
+  Farol que apaga na defesa recomeça a onda, nunca a missão.
+- **Arena**: fica 38 m à frente da porta. Quatro pétalas de pedra param o feixe do Guardião e caem quando ele encosta nelas
+  (`campaign::petal_stops` e `petal_falls`). Morrer ou recarregar recomeça a luta com todas de pé. A porta só abre quando ele cai.
+- **Usina**: 60 s de mudança (`Progress::plant`) até atmosfera 94, CO₂ 72 e 26 °C, com o verde correndo 320 m a partir dela.
+  Depois disso ela segura o clima, e o traje não gasta mais oxigênio do lado de fora.
+- **Cápsulas**: as 312 não guardam estado; a posição de cada uma sai de `Progress::landing` e de um sorteio fixo. Pousadas,
+  viram luzes no vale, para sempre.
+- **Créditos**: etapa `StepKind::Credits`, sobre a cena viva. Pulam como as cenas. A lista vem de `assets/CREDITS.md`: asset
+  novo de terceiro entra nos dois lugares.
+- **Save**: o que é do Ato IV mora no bloco `ATO4`, separado do `CAMP`. Save sem ele abre com tudo apagado.
 
 ## Atividades secundárias
 

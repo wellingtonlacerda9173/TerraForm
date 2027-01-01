@@ -3,6 +3,7 @@
 #include "campaign/campaign_state.h"
 
 #include "campaign/campaign_act3.h"
+#include "campaign/campaign_act4.h"
 #include "campaign/colony.h"
 #include "modules_building.h"
 #include "save_format.h"
@@ -100,6 +101,7 @@ void restore(const Progress& saved) {
     }
     if (story()) prepare_ground();
     prepare_act_three();
+    prepare_act_four();
     if (const Mission* mission = current_mission()) {
         g_progress.step = std::min(g_progress.step, (int)mission->steps.size() - 1);
         step_entered(*current_step());

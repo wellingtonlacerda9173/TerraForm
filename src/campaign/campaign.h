@@ -6,6 +6,7 @@
 #include "blocks.h"
 #include "campaign/campaign_data.h"
 #include "campaign/campaign_sites.h"
+#include "math_core.h"
 
 #include <array>
 #include <cstdint>
@@ -45,12 +46,16 @@ enum Flag : uint32_t {
     kNestsBlown = 1u << 20,   // o explosivo do ninho estourou
     kHasCore = 1u << 21,
     kThermalSuit = 1u << 22,
+    kAct4Ready = 1u << 23,    // a Sementeira e os farois tem lugar, com o chao aplainado
+    kBeaconsTaken = 1u << 24, // os farois e o nucleo sairam da bancada
+    kPlantOn = 1u << 25,      // a Semente esta' no coracao da usina
+    kPodsCalled = 1u << 26,   // as capsulas da Aurora receberam o sinal: chove
 };
 
 // Um metro de rio: por onde passa e a altura da agua, em degraus de 0,25 m.
 struct RiverNode { int16_t x = 0, z = 0, level = 0; };
 
-// Vai inteiro para o bloco CAMP do save. Campo novo entra no fim de write()/read().
+// Vai para o bloco CAMP do save; o Ato IV, para o ATO4. Campo novo entra no fim de write()/read() do seu bloco.
 struct Progress {
     Mode mode = Mode::Free;
     int32_t mission = 0, step = 0;
@@ -70,11 +75,18 @@ struct Progress {
     float eruption = 0.0f;                    // segundos desde que o nucleo saiu; 0 = vulcao quieto
     uint32_t nests = 0;                       // um bit por ninho destruido
     std::vector<RiverNode> river;
+    // Ato IV, no bloco ATO4.
+    std::array<float, 3> beacon{};            // segundos desde que cada farol acendeu; 0 = apagado
+    float plant = 0.0f;                       // segundos desde que a usina ligou; para em kPlantSeconds
+    float landing = 0.0f;                     // segundos desde que as capsulas apontaram no ceu; para em kLandingSeconds
+    uint32_t petals = 0;                      // um bit por petala da arena que o Guardiao derrubou
 };
 
 const Progress& progress();
 void write(SaveWriter& out);
 std::optional<Progress> read(SaveReader& in);
+void write_act_four(SaveWriter& out);
+void read_act_four(SaveReader& in, Progress& saved);
 void restore(const Progress& saved);
 void adopt_old_world();       // save sem campanha: entra na primeira missao ainda nao cumprida
 
@@ -129,8 +141,13 @@ bool crate_ready();                           // a caixa perto da eclusa tem o q
 bool scanner_answer();                        // tecla T: a etapa procura algo e o scanner respondeu
 
 // Objetos da campanha que barram o corpo e o rover: discos em pe'.
-struct Obstacle { float x, z, radius; };
+struct Obstacle { float x, z, radius, height = 3.0f; };
 std::vector<Obstacle> obstacles();            // monta a lista a cada chamada
+
+// ---- A arena do Guardiao: petalas de pedra que param o feixe e caem quando ele encosta ----
+bool petal_stops(const Vec3& from, const Vec3& to, Vec3& hit);
+bool petal_falls(float x, float z, float radius, Vec3& at);
+std::vector<Vec2> arena_stones();             // o pe' de cada uma; vazia antes de a arena existir
 
 // ---- Dificuldade (configuracoes) ----
 struct Difficulty { float damage, survival, time; int squad; };

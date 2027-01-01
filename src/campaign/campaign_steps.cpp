@@ -4,6 +4,7 @@
 
 #include "audio.h"
 #include "campaign/campaign_act3.h"
+#include "campaign/campaign_act4.h"
 #include "campaign/colony.h"
 #include "camera.h"
 #include "creatures.h"
@@ -228,11 +229,11 @@ bool update_waves(const Step& step, float dt) {
 bool is_guardian(const Step& step) { return step.kind == StepKind::Boss && step.site == Site::Seeder; }
 
 // true = ele caiu.
-bool update_guardian(const Step& step, float dt) {
+bool update_guardian(float dt) {
     const BossStage stage = boss_state().stage;
     if (stage != BossStage::None) return stage == BossStage::Dead;
-    // Sobe da areia diante da Sementeira, no primeiro lugar em que cabe.
-    const SitePos door = site(step.site);
+    // Sobe da areia no meio da arena, diante da Sementeira, ou no primeiro lugar em que cabe.
+    const Vec2 middle = arena_center();
     // Se nao couber em nenhum, o menos apertado: a etapa nunca fica sem chefe.
     g_run.pause -= dt;
     if (g_run.pause > 0.0f) return false;
@@ -242,7 +243,7 @@ bool update_guardian(const Step& step, float dt) {
     for (float out = 0.0f; out <= 88.0f; out += 4.0f) {
         const int ways = out <= 40.0f ? 12 : 24;
         for (int i = 0; i < ways; ++i) {
-            const float a = (float)i * 2.0f * kPi / (float)ways, x = door.x + out * std::cos(a), z = door.z + out * std::sin(a);
+            const float a = (float)i * 2.0f * kPi / (float)ways, x = middle.x + out * std::cos(a), z = middle.y + out * std::sin(a);
             if (std::hypot(x - g_player.pos.x, z - g_player.pos.y) <= 14.0f) continue;
             const int crowded = boss_crowding(x, z);
             if (crowded == 0 && boss_spawn(x, z)) return false;
@@ -298,21 +299,40 @@ bool update_choice(const Step& step, float dt) {
     return true;
 }
 
-bool update_scene(const Step& step, float dt) {
+void hold_to_skip(float dt) {
     if (key_down(KEY_SPACE)) g_run.skip += dt / kSkipSeconds;
     else g_run.skip = std::max(0.0f, g_run.skip - dt / kReleaseSeconds);
+}
+
+bool update_scene(const Step& step, float dt) {
+    hold_to_skip(dt);
     g_run.line_time += dt;
     const std::string line = step.lines[(size_t)std::min(g_run.line, (int)step.lines.size() - 1)].text;
-    if (g_run.line_time >= 1.6f + 0.05f * (float)line.size()) {
+    // Com duracao propria, as falas se espalham por ela: ha' o que olhar entre uma e outra.
+    const float reading = 1.6f + 0.05f * (float)line.size();
+    if (g_run.line_time >= std::max(reading, step.seconds / (float)step.lines.size())) {
         g_run.line_time = 0.0f;
         ++g_run.line;
     }
-    // A camera comeca no visor e recua ate' a distancia normal.
-    const float total = (float)step.lines.size() * 6.0f;
-    g_camera.distance = 2.4f + 3.2f * smoothstep01(0.0f, total, g_progress.timer);
-    update_camera_for_frame();
+    if (g_progress.mission == kRainMission) {
+        watch_the_sky(g_progress.timer, dt);
+    } else {
+        // A camera comeca no visor e recua ate' a distancia normal.
+        const float total = (float)step.lines.size() * 6.0f;
+        g_camera.distance = 2.4f + 3.2f * smoothstep01(0.0f, total, g_progress.timer);
+        update_camera_for_frame();
+    }
     if (g_run.line >= (int)step.lines.size() || g_run.skip >= 1.0f) return true;
     show_scene(step);
+    return false;
+}
+
+bool update_credits(float dt) {
+    hold_to_skip(dt);
+    watch_the_sky(100.0f, dt);             // a cena anterior ja' ergueu o olhar: ele fica la'
+    if (g_progress.timer >= ui::kSegundosDoFinal || g_run.skip >= 1.0f) return true;
+    const ui::TelaFinal credits{g_progress.timer, std::min(1.0f, g_run.skip)};
+    ui::campanha_final(&credits);
     return false;
 }
 
@@ -397,7 +417,10 @@ void step_entered(const Step& step) {
         bool shown = false;
         show_tip("botão esquerdo", "Segure para quebrar o gelo", shown);
     }
-    if (is_guardian(step)) boss_reset();
+    if (is_guardian(step)) {
+        boss_reset();
+        raise_petals();
+    }
     if (is_fight(step.kind)) g_selected = Block::LaserPistol;
     if (step.kind == StepKind::Build) {
         bool shown = false;
@@ -492,7 +515,8 @@ bool update_step(const Step& step, float dt) {
         case StepKind::Kill:
         case StepKind::Defend:
         case StepKind::Boss: {
-            if (is_guardian(step)) return update_guardian(step, dt);     // ele mesmo cuida da barra
+            if (is_guardian(step)) return update_guardian(dt);           // ele mesmo cuida da barra
+            if (defending_beacon()) guard_beacon(dt);
             const bool won = update_waves(step, dt);
             show_fight(step);
             return won;
@@ -505,6 +529,7 @@ bool update_step(const Step& step, float dt) {
         case StepKind::Escape: return escaped(step);
         case StepKind::Choose: return update_choice(step, dt);
         case StepKind::Scene:  return update_scene(step, dt);
+        case StepKind::Credits: return update_credits(dt);
         case StepKind::Interact:
             // Quem termina e' update_interactions(); aqui so' o prazo, que nunca prende o jogador.
             if (countdown() != 0.0f) return false;

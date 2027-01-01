@@ -160,6 +160,7 @@ std::vector<terrain::KeepClear> keep_clear() {
         const float clear = site_clearing((campaign::Site)i);
         if (at.valid() && clear > 0.0f) zones.push_back({(float)at.x, (float)at.z, (float)at.x, (float)at.z, clear});
     }
+    for (const Vec2& petal : campaign::arena_stones()) zones.push_back({petal.x, petal.y, petal.x, petal.y, 3.2f});
     return zones;
 }
 

@@ -4,6 +4,7 @@
 #include "audio.h"
 #include "camera.h"
 #include "campaign/campaign_act3.h"
+#include "campaign/campaign_act4.h"
 #include "campaign/campaign_state.h"
 #include "campaign/helena.h"
 #include "creatures.h"
@@ -237,15 +238,20 @@ void update_scan(const Step* step, float dt) {
 // Os tanques do posto enchem o traje: a viagem de volta nunca comeca sem ar.
 void breathe_at_post(float dt) {
     if (g_progress.mission < 5 && story()) return;
-    if (distance_to(site(Site::Vesper)) > 11.0f || g_player_oxygen >= 100.0f || g_player_oxygen <= 0.0f) return;
-    if (g_player_oxygen < 80.0f && g_player_oxygen + 10.0f * dt >= 80.0f) ui::avisar("Os tanques do posto enchem o seu traje.");
-    g_player_oxygen = g_oxygen = std::min(100.0f, g_player_oxygen + 10.0f * dt);
+    if (distance_to(site(Site::Vesper)) <= 11.0f) fill_suit(dt, "Os tanques do posto enchem o seu traje.");
 }
 
 constexpr int kOrders[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}};
 uint32_t ruins_dice() { return ((g_world ? g_world->seed : 0u) * 2654435761u + 77u) >> 12; }
 
 }  // namespace
+
+void fill_suit(float dt, const char* notice) {
+    constexpr float kPerSecond = 10.0f, kTell = 80.0f;
+    if (g_player_oxygen >= 100.0f || g_player_oxygen <= 0.0f) return;
+    if (g_player_oxygen < kTell && g_player_oxygen + kPerSecond * dt >= kTell) ui::avisar(notice);
+    g_player_oxygen = g_oxygen = std::min(100.0f, g_player_oxygen + kPerSecond * dt);
+}
 
 Texture2D puff_texture() {
     if (!s_puff.id) s_puff = terrain::make_puff();
@@ -314,6 +320,7 @@ void world_events_unload() {
 void draw_world_events(gfx::Pass pass) {
     helena_draw(pass);
     draw_act_three(pass);
+    draw_act_four(pass);
     if (pass == gfx::Pass::Transparent) draw_plumes();
 }
 

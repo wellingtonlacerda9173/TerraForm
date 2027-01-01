@@ -5,6 +5,7 @@
 
 #include "audio.h"
 #include "camera.h"
+#include "campaign/campaign_act4.h"
 #include "math_core.h"
 #include "modules_building.h"
 #include "player_physics.h"
@@ -309,6 +310,7 @@ private:
             const SitePos at = site((Site)i);
             if ((Site)i != Site::FrozenLake && at.valid() && std::hypot((float)(x - at.x), (float)(z - at.z)) < 30.0f) return false;
         }
+        if (has(kAct4Ready) && std::hypot((float)x - m_arena.x, (float)z - m_arena.y) < kArenaFlat + 15.0f) return false;
         for (int dz = -8; dz <= 8; dz += 4)
             for (int dx = -8; dx <= 8; dx += 4) {
                 const int px = x + dx, pz = z + dz;
@@ -411,6 +413,7 @@ private:
     }
 
     const World* m_world;
+    Vec2 m_arena = arena_center();         // o campo da luta do Ato IV, longe do pe' da Sementeira
     SitePos m_probe;
     std::vector<Node> m_nodes;
     using Entry = std::pair<float, int>;

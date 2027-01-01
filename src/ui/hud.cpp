@@ -192,9 +192,10 @@ void hud_desenhar(int largura, int altura) {
     const bool clicou = g_q.clique;
     atualizar(g_q.dt, objetivo);
 
-    if (g_hud.cinema) {
+    if (g_hud.cinema || g_hud.final) {
         g_hud_pointer_over_button = g_hud_pointer_over_elements = false;
-        desenhar_cinema();
+        if (g_hud.final) desenhar_final();
+        else desenhar_cinema();
         terminar();
         return;
     }

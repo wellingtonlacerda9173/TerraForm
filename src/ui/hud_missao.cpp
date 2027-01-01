@@ -16,6 +16,7 @@ void campanha_radio(const Radio& fala) { g_hud.radios.push_back(fala); }
 void campanha_anuncio(const Anuncio& a) { g_hud.anuncios.push_back(a); }
 void campanha_escolha(const Escolha* e) { g_hud.escolha = e ? std::optional<Escolha>(*e) : std::nullopt; }
 void campanha_cinema(const Cinema* c) { g_hud.cinema = c ? std::optional<Cinema>(*c) : std::nullopt; }
+void campanha_final(const TelaFinal* f) { g_hud.final = f ? std::optional<TelaFinal>(*f) : std::nullopt; }
 bool campanha_escolhendo() { return g_hud.escolha.has_value(); }
 
 namespace {
@@ -125,13 +126,15 @@ void desenhar_cinema() {
             txt(linhas[i], vw() / 2, vh() - h / 2 + 10 + (i - (linhas.size() - 1) / 2.0f) * 34, {kTxCorpo + 4, kOsso, 0.5f});
         }
     }
-    if (c.pular < 0) return;
-    const float x = vw() - kMargemHud - 24, y = vh() - h / 2;
+    if (c.pular >= 0) desenhar_pular(vw() - kMargemHud - 24, vh() - h / 2, c.pular);
+}
+
+void desenhar_pular(float x, float y, float segurado) {
     const std::string s = "Segure para pular";
     tecla("Espaço", x - medir(s, kTxApoio) - 66, y);
     txt(s, x - 16, y + 7, {kTxApoio, kOsso2, 1});
     anel(x + 8, y, 10, 13, 0, 360, kOsso, 0.3f);
-    anel(x + 8, y, 10, 13, 0, 360 * c.pular, kLume);
+    anel(x + 8, y, 10, 13, 0, 360 * segurado, kLume);
 }
 
 }  // namespace ui

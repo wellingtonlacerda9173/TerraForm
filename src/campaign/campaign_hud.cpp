@@ -3,6 +3,7 @@
 #include "campaign/campaign_state.h"
 
 #include "campaign/campaign_act3.h"
+#include "campaign/campaign_act4.h"
 #include "campaign/colony.h"
 #include "creatures.h"
 #include "player_physics.h"
@@ -34,6 +35,7 @@ Site objective_site() {
     if (step->kind == StepKind::Build) return crate_needed() ? Site::Supplies : Site::None;
     if (step->by_scanner) return g_run.scan_left > 0.0f ? step->site : Site::None;
     if (step->ordered) return Site::Ruins;      // a ordem quem diz e' a parede, nao o marcador
+    if (defending_beacon()) return last_beacon();
     if (step->kind != StepKind::Interact) return step->site;
     Site best = Site::None;
     float best_distance = 1e9f;
@@ -59,6 +61,7 @@ void announce_mission(const Mission& mission, bool finished) {
 
 void clear_panels() {
     ui::campanha_cinema(nullptr);
+    ui::campanha_final(nullptr);
     ui::campanha_escolha(nullptr);
     ui::campanha_ondas(nullptr);
     ui::campanha_chefe(nullptr);
@@ -118,6 +121,9 @@ void refresh_map() {
             if (s != target) add(s, false);
     }
     if (has(kRuinsFound) && target != Site::Ruins) add(Site::Ruins, false);
+    for (int i = 0; i < kBeacons; ++i)
+        if (beacon_lit(i) && target != beacon_site(i)) add(beacon_site(i), false);
+    if (has(kBeaconsTaken) && target != Site::Seeder) add(Site::Seeder, false);
 }
 
 }  // namespace campaign
@@ -128,7 +134,7 @@ Objetivo objetivo_atual() {
     using namespace campaign;
     Objetivo o;
     if (const Step* step = current_step()) {
-        if (step->kind == StepKind::Scene || step->kind == StepKind::Choose) return o;
+        if (step->kind == StepKind::Scene || step->kind == StepKind::Choose || step->kind == StepKind::Credits) return o;
         o.ativo = true;
         o.titulo = current_mission()->title;
         o.texto = step->text;

@@ -36,6 +36,7 @@ struct HudEstado {
 
     std::optional<Escolha> escolha;
     std::optional<Cinema> cinema;
+    std::optional<TelaFinal> final;
     std::optional<Ondas> ondas;
     std::optional<Medidor> medidor;
     std::optional<Chefe> chefe;
@@ -121,6 +122,8 @@ void desenhar_radio();
 void desenhar_anuncio();
 void desenhar_escolha();
 void desenhar_cinema();
+void desenhar_final();
+void desenhar_pular(float x, float y, float segurado);      // "Segure para pular", com o anel a' direita
 void desenhar_ondas();
 void desenhar_medidor();
 void desenhar_chefe();

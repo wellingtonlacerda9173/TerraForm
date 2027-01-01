@@ -53,7 +53,7 @@ void play_act_three(unsigned seed, int level) {
     }
     std::printf("      semente %u nivel %d: Degelo %.0f s, Ninho %.0f s, Fogo %.0f s; mortes %d, menor O2 %.0f\n", seed, level, ends[0],
                 ends[1] - ends[0], ends[2] - ends[1], robot.deaths, robot.lowest_oxygen);
-    CHECK(!story());                           // o Ato IV ainda nao existe: jogo livre
+    CHECK(story());                            // segue para o Ato IV
     CHECK_EQ(progress().mission, 11);
     CHECK(has(kLakeThawed) && has(kNestsBlown) && has(kHasCore) && has(kThermalSuit));
     CHECK_EQ(weapon_level(), 3);
@@ -89,7 +89,7 @@ TEST(ato3, morrer_no_meio_de_cada_missao) {
         CHECK_GE(progress().step, step - 1);                // no maximo uma etapa perdida
     }
     robot.play_until(kFireMission + 1, 0, 1500.0f);
-    CHECK(!story());
+    CHECK(story());
     CHECK(has(kThermalSuit));
 }
 
@@ -114,7 +114,7 @@ TEST(ato3, salvar_e_carregar_em_cada_etapa) {
             CHECK_EQ(site(Site::FrozenLake).x, saved.sites[(size_t)Site::FrozenLake].x);
         }
     robot.play_until(kFireMission + 1, 0, 1500.0f);
-    CHECK(!story());
+    CHECK(story());
 }
 
 // ============================================================================ saves de antes do Ato III
@@ -194,8 +194,11 @@ TEST(ato3, rio_nasce_desce_e_nao_isola_ninguem) {
         const auto dry_below = [&](int x, int z, int level) { return g_world->get_ground(x, z) != Block::Water && !on_lake((float)x, (float)z) && g_world->height_at(x, z) < level; };
         for (const RiverNode& n : river) {
             wet += g_world->get_ground(n.x, n.z) == Block::Water;
-            for (int dz = -1; dz <= 1; ++dz)
-                for (int dx = -1; dx <= 1; ++dx) low_banks += dry_below(n.x + 4 * dx, n.z + 4 * dz, n.level) + dry_below(n.x + 6 * dx, n.z + 6 * dz, n.level + 1);
+            for (int i = 0; i < 8; ++i) {
+                const float c = std::cos((float)i * kPi / 4.0f), s = std::sin((float)i * kPi / 4.0f);
+                low_banks += dry_below(n.x + (int)std::lround(4.0f * c), n.z + (int)std::lround(4.0f * s), n.level);
+                low_banks += dry_below(n.x + (int)std::lround(6.0f * c), n.z + (int)std::lround(6.0f * s), n.level + 1);      // dentro do aterro de 3,5 m
+            }
         }
         CHECK_GE(wet, (int)river.size() * 95 / 100);
         CHECK_LE(low_banks, (int)river.size() * 9 / 50);
