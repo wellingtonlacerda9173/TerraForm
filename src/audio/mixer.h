@@ -17,6 +17,7 @@ enum class Bus : uint8_t { Music, Effects, Ambience, Interface, Count };
 constexpr int kOneShots = 24, kLoops = 24;      // vozes de um toque so' e lacos; os lacos vem depois nas casas
 constexpr int kVoices = kOneShots + kLoops;
 constexpr int kDecks = 2;                       // a faixa que entra e a que sai
+constexpr int kBlock = 64;                      // quadros de audio por vez: os ajustes andam de bloco em bloco
 
 // Como uma voz soa agora. Mudar nao estala: o mixer desliza ate' o valor novo.
 struct Shape {
@@ -75,9 +76,11 @@ private:
     struct Channel { float gain = 1.0f, wanted = 1.0f, cutoff = 20000.0f, wanted_cutoff = 20000.0f, low[4] = {}; };
     struct Retired { std::unique_ptr<Stream> stream; uint32_t batch; };
 
-    static constexpr int kBlock = 64;
     void obey(const Order& order);
     void mix_voice(Voice& voice, float (*mix)[kBlock*2], float* room);
+    void play_block(Voice& voice, const Shape& from, float* out, float* room);
+    void mix_deck(Deck& deck, float* out);
+    void mix_channel(Channel& channel, const float* in, float* out);
     void mix_block(float* stereo);
     void reverberate(const float* in, float* out);
     void next_block();

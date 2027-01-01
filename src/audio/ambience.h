@@ -12,7 +12,6 @@ Levels ambience_levels(const Scene& scene);     // 0..1 de cada laco de ambiente
 class Ambience {
 public:
     void update(float dt, const Scene& scene, Voices& voices);
-    float level(Loop loop) const { return m_now[(size_t)loop]; }
 
 private:
     Levels m_now{};

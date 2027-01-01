@@ -49,12 +49,17 @@ public:
     int playing() const { return m_track; }
     Mood mood() const { return m_mood; }
     bool fighting() const { return m_fighting; }
-    float quiet_left() const { return m_quiet; }
     float gain() const { return m_gain; }   // 1 = volume cheio; cai na fala e na pausa
 
 private:
+    void follow_gain(float dt, const Moment& now);
+    void follow_danger(float dt, const Moment& now);
+    void follow_place(float dt, const Moment& now);
+    MusicOrder fight(Mood mood);                        // mantem ou emenda a musica de luta
+    MusicOrder rest(float dt, const Moment& now);       // sem luta nem marco: o lugar e o silencio decidem
     MusicOrder start(Mood mood, int track, float fade_in, float fade_out);
     MusicOrder silence(float fade_out);
+    void calm_down();
     int pick(Mood mood);
 
     Dice m_dice{0x1A57BEEFu};

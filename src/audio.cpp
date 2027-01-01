@@ -11,8 +11,6 @@
 // Liga o som do jogo (src/audio/) 'a placa. O mixer entrega um sinal so'; a raylib so' o leva ate' o alto-falante.
 namespace {
 
-constexpr int kBufferFrames = 1024;             // 23 ms: curto para o tiro sair junto do clarao, longo para nao falhar
-
 struct Output {
     audio::System system;
     AudioStream stream{};
@@ -48,7 +46,6 @@ void init_game_audio() {
     s_output = std::make_unique<Output>();
     s_output->system.start(false);
     s_output->system.volumes(s_volumes.music, s_volumes.sfx);
-    SetAudioStreamBufferSizeDefault(kBufferFrames);
     s_output->stream = LoadAudioStream((unsigned)audio::kRate, 32, 2);
     SetAudioStreamCallback(s_output->stream, feed);
     PlayAudioStream(s_output->stream);

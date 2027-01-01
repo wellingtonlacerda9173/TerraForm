@@ -97,31 +97,16 @@ Source nearest_machine(const Ear& ear) {
     return best;
 }
 
-}  // namespace
-
-float threat_of(int enemy_type, float distance) {
-    constexpr float kWeight[] = {0.34f, 0.7f, 1.0f, 2.0f, 2.0f};
-    return kWeight[std::clamp(enemy_type, 0, 4)]*std::clamp((34.0f - distance)/12.0f, 0.0f, 1.0f);
-}
-
-Scene read_scene() {
-    Scene s;
-    s.title = g_state == GameState::Menu || !g_world;
-    s.dead = g_state == GameState::Dead;
-    s.paused = g_state == GameState::Paused || g_state == GameState::Settings;
-    if (s.title) return s;
-    const World& world = *g_world;
-
-    const Vec2 at = get_player_render_pos();
+// ============= Cada parte da cena =============
+void read_ear(Scene& s, Vec2 at) {
     const float yaw = g_camera.yaw*kDegrees;
-    s.ear = {at.x, get_player_render_y(), at.y, std::cos(yaw), -std::sin(yaw)};
     s.atmosphere = std::clamp(g_atmosphere/100.0f, 0.0f, 1.0f);
     s.in_base = interior_at(at.x, at.y) >= 0;
-    s.ear.indoors = s.in_base;
-    s.ear.underwater = s.submerged = g_physics.submerged;
-    s.ear.air = s.atmosphere;
-    s.night = sky_sun_height(g_day_time/kDayLength) < -0.05f;
+    s.submerged = g_physics.submerged;
+    s.ear = {at.x, get_player_render_y(), at.y, std::cos(yaw), -std::sin(yaw), s.in_base, s.submerged, s.atmosphere};
+}
 
+void read_story(Scene& s, Vec2 at) {
     const vegetation::Growth& growth = vegetation::growth();
     s.life = growth.any() ? std::clamp(vegetation::growth_at(growth, at.x, at.y), 0.0f, 1.0f) : 0.0f;
     s.alive = growth.any() || campaign::has(campaign::kLakeThawed);
@@ -129,14 +114,17 @@ Scene read_scene() {
         s.beacons += campaign::post_lit(i);
         s.beacons += campaign::site_used((campaign::Site)((int)campaign::Site::Lighthouse1 + i));
     }
-    s.panel = g_show_build_menu || g_minimap.world_map_open;
+}
 
+void read_weather(Scene& s) {
     const WeatherNow& weather = weather_now();
     s.wind = weather.wind;
     s.storm = weather.storm;
     s.rain = weather.rain;
     if (weather.kind == Weather::DustStorm && weather.gap > 0.0f) s.storm_near = std::clamp(1.0f - weather.gap/700.0f, 0.0f, 1.0f);
+}
 
+void read_body(Scene& s, const World& world, Vec2 at) {
     s.driving = rover::driving();
     s.on_foot = !s.driving;
     s.rover_speed = rover::speed();
@@ -151,7 +139,9 @@ Scene read_scene() {
     s.digging = g_player.is_mining;
     s.oxygen = std::clamp(g_player_oxygen/100.0f, 0.0f, 1.0f);
     s.health = std::clamp((float)g_player.hp/100.0f, 0.0f, 1.0f);
+}
 
+void read_fight(Scene& s, Vec2 at) {
     const BossStage stage = boss_state().stage;
     s.boss = stage == BossStage::Entering || stage == BossStage::Fighting || stage == BossStage::Changing;
     const campaign::Step* step = campaign::current_step();
@@ -163,16 +153,42 @@ Scene read_scene() {
         if (holding && c.mission) s.threat = std::max(s.threat, 1.0f);
         if (c.type == EnemyType::Alpha && c.mission && d < 45.0f) s.boss = true;    // o Alfa das ruinas
     }
+}
 
+void read_surroundings(Scene& s, const World& world) {
     look_around(world, s.ear);
     s.water = s_search.water.best;
     s.lava = s_search.lava.best;
     s.flow = s_search.flow;
     if (!s.in_base) s.machine = nearest_machine(s.ear);
-    if (campaign::progress().eruption > 0.0f) {
-        const campaign::SitePos peak = campaign::site(campaign::Site::Volcano);
-        s.volcano = {(float)peak.x, s.ear.y, (float)peak.z, peak.valid()};
-    }
+    if (campaign::progress().eruption <= 0.0f) return;
+    const campaign::SitePos peak = campaign::site(campaign::Site::Volcano);
+    s.volcano = {(float)peak.x, s.ear.y, (float)peak.z, peak.valid()};
+}
+
+}  // namespace
+
+float threat_of(int enemy_type, float distance) {
+    constexpr float kWeight[] = {0.34f, 0.7f, 1.0f, 2.0f, 2.0f};
+    return kWeight[std::clamp(enemy_type, 0, 4)]*std::clamp((34.0f - distance)/12.0f, 0.0f, 1.0f);
+}
+
+Scene read_scene() {
+    Scene s;
+    s.title = g_state == GameState::Menu || !g_world;
+    s.dead = g_state == GameState::Dead;
+    s.paused = g_state == GameState::Paused || g_state == GameState::Settings;
+    if (s.title) return s;
+
+    const Vec2 at = get_player_render_pos();
+    read_ear(s, at);
+    s.night = sky_sun_height(g_day_time/kDayLength) < -0.05f;
+    s.panel = g_show_build_menu || g_minimap.world_map_open;
+    read_story(s, at);
+    read_weather(s);
+    read_body(s, *g_world, at);
+    read_fight(s, at);
+    read_surroundings(s, *g_world);
     return s;
 }
 

@@ -32,7 +32,6 @@ public:
     Stream& operator=(const Stream&) = delete;
 
     int read(float* stereo, int frames);    // menos que o pedido = acabou
-    void rewind();
     float seconds() const { return m_seconds; }
 
     static int alive();                     // abertas agora, no programa inteiro

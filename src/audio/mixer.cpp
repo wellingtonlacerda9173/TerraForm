@@ -24,6 +24,79 @@ float curve(float a, float b, float c, float d, float t) {
     return ((k3*t + k2)*t + k1)*t + k0;
 }
 
+// Le a gravacao no tom pedido, um bloco por vez.
+class Reader {
+public:
+    Reader(const Clip& clip, bool loop, double place, double step)
+        : m_data(clip.samples.data()), m_channels(clip.channels), m_frames(clip.frames), m_loop(loop), m_place(place), m_step(step),
+          m_inside(place >= 1.0 && place + step*kBlock + 3.0 < (double)clip.frames), m_straight(step == 1.0 && place == std::floor(place)) {}
+
+    void read(float& left, float& right) const {
+        const int at = (int)m_place;
+        if (m_straight) {
+            left = (float)m_data[at*m_channels]*kUnit;
+            right = (float)m_data[at*m_channels + m_channels - 1]*kUnit;
+            return;
+        }
+        const float t = (float)(m_place - at);
+        int16_t edge[8];
+        const int16_t* four = m_data + (at - 1)*m_channels;
+        if (!m_inside) {
+            for (int k = 0; k < 4; ++k)
+                for (int s = 0; s < m_channels; ++s) edge[k*m_channels + s] = m_data[wrapped(at - 1 + k)*m_channels + s];
+            four = edge;
+        }
+        left = curve(four[0], four[m_channels], four[2*m_channels], four[3*m_channels], t)*kUnit;
+        right = m_channels == 1 ? left : curve(four[1], four[3], four[5], four[7], t)*kUnit;
+    }
+
+    // Falso: a gravacao acabou.
+    bool advance() {
+        m_place += m_step;
+        if (m_place < m_frames) return true;
+        if (m_loop) m_place = std::fmod(m_place, (double)m_frames);
+        return m_loop;
+    }
+    double place() const { return m_place; }
+
+private:
+    static constexpr float kUnit = 1.0f/32768.0f;
+
+    int wrapped(int i) const {
+        if (!m_loop) return std::clamp(i, 0, m_frames - 1);
+        if (i < 0) return i + m_frames;
+        return i < m_frames ? i : i - m_frames;
+    }
+
+    const int16_t* m_data;
+    int m_channels, m_frames;
+    bool m_loop;
+    double m_place, m_step;
+    bool m_inside;              // longe das pontas: os quatro vizinhos sao lidos direto
+    bool m_straight;            // no tom original (todo laco de ambiente) a amostra e' a propria gravacao, sem curva
+};
+
+// O resto de quem foi cortado, sumindo em vez de estalar.
+void mix_tail(float (&tail)[2], float* out) {
+    for (int i = 0; i < kBlock && (std::fabs(tail[0]) + std::fabs(tail[1])) > 1e-5f; ++i) {
+        for (int s = 0; s < 2; ++s) {
+            out[2*i + s] += tail[s];
+            tail[s] *= kDeclick;
+        }
+    }
+}
+
+void slide(Shape& now, const Shape& wanted) {
+    constexpr float kSlide = 0.09f;             // por bloco: chega ao valor novo em uns 30 ms
+    now.left += (wanted.left - now.left)*kSlide;
+    now.right += (wanted.right - now.right)*kSlide;
+    now.pitch += (wanted.pitch - now.pitch)*kSlide;
+    now.cutoff *= std::pow(wanted.cutoff/now.cutoff, kSlide);
+    now.room += (wanted.room - now.room)*kSlide;
+}
+
+double step_of(const Shape& shape) { return std::clamp((double)shape.pitch, 0.05, 8.0); }
+
 }  // namespace
 
 Mixer::Mixer() {
@@ -155,66 +228,32 @@ void Mixer::obey(const Order& o) {
 
 void Mixer::mix_voice(Voice& v, float (*mix)[kBlock*2], float* room) {
     float* out = mix[(size_t)v.bus];
-    for (int i = 0; i < kBlock && (std::fabs(v.tail[0]) + std::fabs(v.tail[1])) > 1e-5f; ++i) {
-        out[2*i] += v.tail[0];
-        out[2*i + 1] += v.tail[1];
-        v.tail[0] *= kDeclick;
-        v.tail[1] *= kDeclick;
-    }
+    mix_tail(v.tail, out);
     if (!v.clip || v.clip->frames < 4) return;
 
-    constexpr float kSlide = 0.09f;             // por bloco: chega ao valor novo em uns 30 ms
     const Shape from = v.now;
-    if (!v.fresh) {
-        v.now.left += (v.wanted.left - v.now.left)*kSlide;
-        v.now.right += (v.wanted.right - v.now.right)*kSlide;
-        v.now.pitch += (v.wanted.pitch - v.now.pitch)*kSlide;
-        v.now.cutoff *= std::pow(v.wanted.cutoff/v.now.cutoff, kSlide);
-        v.now.room += (v.wanted.room - v.now.room)*kSlide;
-    }
+    if (!v.fresh) slide(v.now, v.wanted);
     v.fresh = false;
-
-    const Clip& clip = *v.clip;
-    const int16_t* data = clip.samples.data();
-    const int last = clip.frames - 1, channels = clip.channels;
-    const double step = std::clamp((double)v.now.pitch, 0.05, 8.0);
-
-    // Mudo: anda sem gastar conta.
-    if (v.loop && v.fade_step >= 0.0f && from.left + from.right + v.now.left + v.now.right < 2e-4f) {
-        v.at = std::fmod(v.at + step*kBlock, (double)clip.frames);
-        v.fade = std::min(1.0f, v.fade + v.fade_step*(float)kBlock);
-        std::fill(std::begin(v.low), std::end(v.low), 0.0f);
+    if (!v.loop || v.fade_step < 0.0f || from.left + from.right + v.now.left + v.now.right >= 2e-4f) {
+        play_block(v, from, out, room);
         return;
     }
+    // Mudo: anda sem gastar conta.
+    v.at = std::fmod(v.at + step_of(v.now)*kBlock, (double)v.clip->frames);
+    v.fade = std::min(1.0f, v.fade + v.fade_step*(float)kBlock);
+    std::fill(std::begin(v.low), std::end(v.low), 0.0f);
+}
 
+void Mixer::play_block(Voice& v, const Shape& from, float* out, float* room) {
     // Copias locais: escrever na mistura nao pode obrigar a reler o estado da voz a cada amostra.
+    Reader reader(*v.clip, v.loop, v.at, step_of(v.now));
     const float a = pole(v.now.cutoff), inv = 1.0f/(float)kBlock, send = 0.5f*v.now.room;
     const float dl = (v.now.left - from.left)*inv, dr = (v.now.right - from.right)*inv, fade_by = v.fade_step;
     float gl = from.left, gr = from.right, sl = 0.0f, sr = 0.0f, fade = v.fade;
     float low0 = v.low[0], low1 = v.low[1], low2 = v.low[2], low3 = v.low[3];
-    double place = v.at;
-    // Longe das pontas do clipe, os quatro vizinhos sao lidos direto.
-    const bool inside = place >= 1.0 && place + step*kBlock + 3.0 < (double)clip.frames;
-    const auto index = [&](int i) { return !v.loop ? std::clamp(i, 0, last) : i < 0 ? i + clip.frames : i > last ? i - clip.frames : i; };
-    // No tom original (todo laco de ambiente) a amostra e' a propria gravacao, sem curva nenhuma.
-    const bool straight = step == 1.0 && place == std::floor(place);
-    for (int i = 0; i < kBlock; ++i) {
-        const int at = (int)place;
+    for (int i = 0; i < kBlock && v.clip; ++i) {
         float l, r;
-        if (straight) {
-            l = (float)data[at*channels]*(1.0f/32768.0f);
-            r = (float)data[at*channels + channels - 1]*(1.0f/32768.0f);
-        } else {
-            const float t = (float)(place - at);
-            int16_t edge[8];
-            const int16_t* near_by = edge;
-            if (inside) near_by = data + (at - 1)*channels;
-            else
-                for (int k = 0; k < 4; ++k)
-                    for (int s = 0; s < channels; ++s) edge[k*channels + s] = data[index(at - 1 + k)*channels + s];
-            l = curve(near_by[0], near_by[channels], near_by[2*channels], near_by[3*channels], t)*(1.0f/32768.0f);
-            r = channels == 1 ? l : curve(near_by[1], near_by[3], near_by[5], near_by[7], t)*(1.0f/32768.0f);
-        }
+        reader.read(l, r);
         low0 += (l - low0)*a;
         low1 += (r - low1)*a;
         low2 += (low0 - low2)*a;
@@ -227,15 +266,9 @@ void Mixer::mix_voice(Voice& v, float (*mix)[kBlock*2], float* room) {
         out[2*i] += sl;
         out[2*i + 1] += sr;
         room[i] += (sl + sr)*send;
-
-        place += step;
-        if (place >= clip.frames) {
-            if (!v.loop) { v.clip = nullptr; break; }
-            place = std::fmod(place, (double)clip.frames);
-        }
-        if (fade <= 0.0f && fade_by < 0.0f) { v.clip = nullptr; break; }
+        if (!reader.advance() || (fade <= 0.0f && fade_by < 0.0f)) v.clip = nullptr;
     }
-    v.at = place;
+    v.at = reader.place();
     v.fade = fade;
     if (fade >= 1.0f && fade_by > 0.0f) v.fade_step = 0.0f;
     v.low[0] = low0;
@@ -264,51 +297,51 @@ void Mixer::reverberate(const float* in, float* out) {
     }
 }
 
+void Mixer::mix_deck(Deck& d, float* out) {
+    if (!d.stream) return;
+    float piece[kBlock*2] = {};
+    const int got = d.stream->read(piece, kBlock);
+    for (int i = 0; i < got; ++i) {
+        d.fade = std::clamp(d.fade + d.fade_step, 0.0f, 1.0f);
+        out[2*i] += piece[2*i]*d.fade;
+        out[2*i + 1] += piece[2*i + 1]*d.fade;
+    }
+    if (got < kBlock || (d.fade <= 0.0f && d.fade_step < 0.0f)) d.stream = nullptr;
+}
+
+void Mixer::mix_channel(Channel& c, const float* in, float* out) {
+    const float before = c.gain;
+    c.gain += (c.wanted - c.gain)*0.03f;
+    c.cutoff *= std::pow(c.wanted_cutoff/c.cutoff, 0.03f);
+    const float a = pole(c.cutoff), slope = (c.gain - before)/(float)kBlock;
+    float gain = before;
+    if (a >= 1.0f) {                            // sem filtro, que e' quase sempre
+        for (int i = 0; i < kBlock; ++i) {
+            gain += slope;
+            out[2*i] += in[2*i]*gain;
+            out[2*i + 1] += in[2*i + 1]*gain;
+        }
+        for (int s = 0; s < 2; ++s) c.low[s] = c.low[2 + s] = in[2*kBlock - 2 + s];
+        return;
+    }
+    for (int i = 0; i < kBlock; ++i) {
+        gain += slope;
+        for (int s = 0; s < 2; ++s) {
+            c.low[s] += (in[2*i + s] - c.low[s])*a;
+            c.low[2 + s] += (c.low[s] - c.low[2 + s])*a;
+            out[2*i + s] += c.low[2 + s]*gain;
+        }
+    }
+}
+
 void Mixer::mix_block(float* stereo) {
     float mix[(size_t)Bus::Count][kBlock*2] = {};
     float room[kBlock] = {};
     for (Voice& v : m_voice) mix_voice(v, mix, room);
     if (m_room_gain > 0.0f) reverberate(room, mix[(size_t)Bus::Effects]);
-
-    for (Deck& d : m_deck) {
-        if (!d.stream) continue;
-        float piece[kBlock*2] = {};
-        const int got = d.stream->read(piece, kBlock);
-        float* out = mix[(size_t)Bus::Music];
-        for (int i = 0; i < got; ++i) {
-            d.fade = std::clamp(d.fade + d.fade_step, 0.0f, 1.0f);
-            out[2*i] += piece[2*i]*d.fade;
-            out[2*i + 1] += piece[2*i + 1]*d.fade;
-        }
-        if (got < kBlock || (d.fade <= 0.0f && d.fade_step < 0.0f)) d.stream = nullptr;
-    }
-
+    for (Deck& d : m_deck) mix_deck(d, mix[(size_t)Bus::Music]);
     std::fill_n(stereo, kBlock*2, 0.0f);
-    for (size_t b = 0; b < m_channel.size(); ++b) {
-        Channel& c = m_channel[b];
-        const float before = c.gain;
-        c.gain += (c.wanted - c.gain)*0.03f;
-        c.cutoff *= std::pow(c.wanted_cutoff/c.cutoff, 0.03f);
-        const float a = pole(c.cutoff), slope = (c.gain - before)/(float)kBlock;
-        float gain = before;
-        if (a >= 1.0f) {                        // sem filtro, que e' quase sempre
-            for (int i = 0; i < kBlock; ++i) {
-                gain += slope;
-                stereo[2*i] += mix[b][2*i]*gain;
-                stereo[2*i + 1] += mix[b][2*i + 1]*gain;
-            }
-            for (int s = 0; s < 2; ++s) c.low[s] = c.low[2 + s] = mix[b][2*kBlock - 2 + s];
-            continue;
-        }
-        for (int i = 0; i < kBlock; ++i) {
-            gain += slope;
-            for (int s = 0; s < 2; ++s) {
-                c.low[s] += (mix[b][2*i + s] - c.low[s])*a;
-                c.low[2 + s] += (c.low[s] - c.low[2 + s])*a;
-                stereo[2*i + s] += c.low[2 + s]*gain;
-            }
-        }
-    }
+    for (size_t b = 0; b < m_channel.size(); ++b) mix_channel(m_channel[b], mix[b], stereo);
 }
 
 // O bloco anterior sai agora, ja' descendo para caber no pico deste: o limitador nunca corta a onda.

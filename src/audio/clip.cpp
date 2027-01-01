@@ -58,8 +58,6 @@ int Stream::read(float* stereo, int frames) {
     return stb_vorbis_get_samples_float_interleaved(m_decoder, 2, stereo, frames*2);
 }
 
-void Stream::rewind() { stb_vorbis_seek_start(m_decoder); }
-
 int Stream::alive() { return s_streams; }
 
 }  // namespace audio

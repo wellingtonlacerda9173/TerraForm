@@ -34,7 +34,6 @@ public:
     const Bank& bank() const { return m_bank; }
     const Voices& voices() const { return m_voices; }
     const MusicDirector& music() const { return m_music; }
-    const Ambience& ambience() const { return m_ambience; }
     float bus_gain(Bus bus) const { return m_gain[(size_t)bus]; }
 
 private:
