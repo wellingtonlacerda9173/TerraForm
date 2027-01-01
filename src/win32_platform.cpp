@@ -129,8 +129,8 @@ static void process_input_events() {
 }
 
 // ============= A janela saiu da frente =============
-// Minimizada, a raylib fica presa dentro de PollInputEvents() e rumble_update() nao roda: a vibracao e' zerada
-// no proprio aviso da GLFW (que vem dentro da raylib), antes de o laco parar.
+// Minimizada, a raylib fica presa dentro de PollInputEvents() e o jogo nao roda: a vibracao e' zerada e a perda do
+// foco e' anotada no proprio aviso da GLFW (que vem dentro da raylib), antes de o laco parar.
 struct GLFWwindow;
 using GlfwWindowFlag = void (*)(GLFWwindow*, int);
 extern "C" GLFWwindow* glfwGetCurrentContext(void);
@@ -139,17 +139,22 @@ extern "C" GlfwWindowFlag glfwSetWindowIconifyCallback(GLFWwindow*, GlfwWindowFl
 
 static GlfwWindowFlag g_raylib_focus = nullptr, g_raylib_iconify = nullptr;
 
+static void window_left() {
+    input_focus_dropped();
+    rumble_stop();
+}
+
 static void on_window_focus(GLFWwindow* window, int focused) {
     if (g_raylib_focus) g_raylib_focus(window, focused);
-    if (!focused) rumble_stop();
+    if (!focused) window_left();
 }
 
 static void on_window_iconify(GLFWwindow* window, int iconified) {
     if (g_raylib_iconify) g_raylib_iconify(window, iconified);
-    if (iconified) rumble_stop();
+    if (iconified) window_left();
 }
 
-static void stop_rumble_when_away() {
+static void watch_window_away() {
     GLFWwindow* window = glfwGetCurrentContext();
     g_raylib_focus = glfwSetWindowFocusCallback(window, on_window_focus);
     g_raylib_iconify = glfwSetWindowIconifyCallback(window, on_window_iconify);
@@ -245,7 +250,7 @@ int run_game(const AppOptions& options) {
     // aparecer. Desliga esse atalho embutido - fechar o jogo agora so' acontece via g_quit
     // (botao "Sair" do menu principal).
     SetExitKey(KEY_NULL);
-    stop_rumble_when_away();
+    watch_window_away();
     load_game_systems(true);
 
     // Saves e settings agora vivem em %APPDATA%\TerraForm\ (ver user_paths.h). Antes ficavam no

@@ -43,6 +43,8 @@ static bool g_captured = false;         // a mira
 static bool g_view_captured = false;    // o giro da vista (botao do meio ou "girar sempre")
 static bool g_cursor_shown = true;
 static bool g_sim_focus = true;
+static bool g_focus_dropped = false;  // a janela saiu da frente desde a ultima foto dos controles
+static bool g_away = false;           // este quadro ainda conta como fora da frente
 
 CursorMode input_cursor_mode() {
     if (g_captured || g_view_captured) return CursorMode::Locked;
@@ -122,6 +124,8 @@ static std::array<Pad, kPadCount> g_pads;
 extern "C" int glfwJoystickIsGamepad(int pad);
 
 void input_poll_pads() {
+    g_away = g_focus_dropped;
+    g_focus_dropped = false;
     if (g_simulated) return;
     for (int i = 0; i < kPadCount; ++i) {
         Pad now;
@@ -140,19 +144,25 @@ void input_poll_pads() {
 }
 
 bool pad_connected(int pad) { return g_pads[(size_t)pad].connected; }
-// g_sim_focus so' muda na entrada simulada: em segundo plano o controle le zero, como o de verdade em input_poll_pads().
-bool pad_button_down(int pad, int button) { return g_sim_focus && (g_pads[(size_t)pad].buttons >> button & 1u); }
-float pad_axis(int pad, int axis) { return g_sim_focus ? g_pads[(size_t)pad].axes[(size_t)axis] : 0.0f; }
+// O controle de verdade ja' e' zerado na foto, em input_poll_pads(); o simulado, aqui na leitura.
+static bool sim_away() { return g_simulated && !input_has_focus(); }
+bool pad_button_down(int pad, int button) { return !sim_away() && (g_pads[(size_t)pad].buttons >> button & 1u); }
+float pad_axis(int pad, int axis) { return sim_away() ? 0.0f : g_pads[(size_t)pad].axes[(size_t)axis]; }
 const std::string& pad_name(int pad) { return g_pads[(size_t)pad].name; }
-bool input_has_focus() { return g_simulated ? g_sim_focus : IsWindowFocused(); }
+bool input_has_focus() { return !g_away && (g_simulated ? g_sim_focus : IsWindowFocused()); }
+void input_focus_dropped() { g_focus_dropped = true; }
 
 // ============= Entrada simulada =============
-void simulate_focus(bool focused) { g_sim_focus = focused; }
+void simulate_focus(bool focused) {
+    g_sim_focus = focused;
+    if (!focused) input_focus_dropped();
+}
 
 void input_simulation_start() {
     g_simulated = true;
     g_captured = g_view_captured = false;
     g_cursor_shown = g_sim_focus = true;
+    g_focus_dropped = g_away = false;
     g_sim_keys.clear();
     g_sim_buttons.clear();
     g_seen_mouse = g_sim_mouse;

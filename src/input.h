@@ -54,6 +54,9 @@ bool pad_button_down(int pad, int button);
 float pad_axis(int pad, int axis);          // analogico de -1 a 1 (para baixo e' positivo); gatilho de 0 a 1
 const std::string& pad_name(int pad);
 bool input_has_focus();                     // a janela do jogo esta' na frente
+// Minimizada, o laco para dentro da raylib e o jogo nunca ve o quadro sem foco: quem recebe o aviso da janela conta
+// aqui, e a proxima foto dos controles vale como um quadro fora da frente.
+void input_focus_dropped();
 
 // ============= Entrada simulada =============
 // Modo de verificacao e testes: teclado, mouse e controles reais passam a ser ignorados e tudo fica solto ate'
