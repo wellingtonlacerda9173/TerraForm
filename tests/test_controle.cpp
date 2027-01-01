@@ -33,6 +33,7 @@
 #include "ui/dial.h"
 #include "ui/hud_interno.h"
 #include "ui/menu_state.h"
+#include "ui_build_menu.h"
 #include "ui_menu.h"
 #include "user_paths.h"
 #include "vehicle/rover.h"
@@ -49,7 +50,7 @@
 
 extern GameSettings g_settings;
 extern MiniMapRuntime g_minimap;
-extern bool g_show_build_menu, g_quit, g_has_target, g_target_in_range;
+extern bool g_show_build_menu, g_quit, g_has_target, g_target_in_range, g_mouse_left_clicked;
 extern int g_build_menu_selection, g_target_x, g_target_y, g_base_x, g_base_y;
 extern float g_suit_integrity;
 extern UnlockProgress g_unlocks;
@@ -528,6 +529,16 @@ TEST(controle, roda_nao_faz_nada_quando_fecha_sem_soltar) {
     let_go();
     frames(0.1f);
     CHECK_LE(g_suit_integrity, 40.0f);
+
+    // Minimizada, a janela sai e volta sem o jogo rodar nenhum quadro; o LB foi solto nesse meio tempo.
+    point_at_repair();
+    simulate_focus(false);
+    simulate_focus(true);
+    hold(Act::Wheel, false);
+    frames(0.2f);
+    CHECK(!ui::roda_aberta());
+    CHECK_LE(g_suit_integrity, 40.0f);
+    let_go();
 }
 
 // ============================================================================ 1.14, item 4
@@ -996,6 +1007,26 @@ TEST(controle, mouse_escondido_nao_leva_o_foco_do_menu) {
     frame();
     REQUIRE(uses_pad());
     CHECK_EQ(ui::g_menu.foco_pausa, 0);
+}
+
+TEST(controle, mouse_escondido_nao_mexe_na_construcao) {
+    simulate_mouse_position(100.0f, 100.0f);
+    for (int i = 0; i < 60; ++i) actions_update(0, kDt);
+    plug();
+    start_field();
+    tap(Act::Build);
+    REQUIRE(g_show_build_menu);
+    frames(0.6f);
+    const int chosen = g_build_menu_selection;
+    simulate_mouse_position(283.0f, 500.0f);                // sobre a lista de categorias
+    for (float y = 150.0f; y < 900.0f; y += 40.0f) {
+        simulate_mouse_position(283.0f, y);
+        simulate_mouse_position(283.0f, y + 1.0f);
+        g_mouse_left_clicked = false;
+        update_build_menu_input();                          // sem passar por desk_used(): o controle continua mandando
+        CHECK_EQ(g_build_menu_selection, chosen);
+    }
+    g_show_build_menu = false;
 }
 
 TEST(controle, mudar_de_mundo_com_y_segurado_nao_apaga) {
