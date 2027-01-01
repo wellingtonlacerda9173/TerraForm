@@ -598,7 +598,8 @@ float dica(float x, float y, const std::string& tec, const std::string& s, Color
         anel(x + w * 0.5f, y, 19, 22.5f, 0, 360, kOsso, 0.28f);
         anel(x + w * 0.5f, y, 19, 22.5f, 0, 360 * segurando, kSinal);
     }
-    return w + 10.0f + txt(s, x + w + 10.0f, y + 7.0f, {kTxApoio, segurando > 0.0f ? kOsso : cor}) + 34.0f;
+    const float ate_o_texto = w + (segurando > 0.0f ? 17.0f : 10.0f);      // o anel passa da borda do botao
+    return ate_o_texto + txt(s, x + ate_o_texto, y + 7.0f, {kTxApoio, segurando > 0.0f ? kOsso : cor}) + 34.0f;
 }
 
 void rodape(const std::vector<Dica>& dicas) {

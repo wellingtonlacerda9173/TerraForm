@@ -111,7 +111,7 @@ void linha_de_mundo(int i, float y, bool foco) {
             txt("Sol " + std::to_string(m.sol), cx + 500, y + 7, {kTxApoio, kOsso2});
             txt(m.data, cx + 620, y + 7, {kTxApoio, kOsso2});
         }
-        if (foco && g_menu.segurando_apagar > 0.0f) {
+        if (foco && g_menu.segurando_apagar > 0.0f && !dicas_de_controle()) {   // no controle o anel enche no botao
             anel(cx, y, 44, 48, 0, 360 * g_menu.segurando_apagar / kSegurarApagar, kSinal);
         }
         return;
@@ -143,8 +143,8 @@ void tela_mundos(bool em_jogo) {
         rodape({{"{escolher}", "escolher"}, {"{ajustar}", "dificuldade"}, {"{confirmar}", "começar"}, {"{voltar}", "voltar"}});
     } else {
         const float apagando = dicas_de_controle() ? g_menu.segurando_apagar / kSegurarApagar : 0.0f;
-        rodape({{"{escolher}", "escolher"}, {"{confirmar}", "carregar"}, {"{apagar}", "segure para apagar", apagando},
-                {"{voltar}", "voltar"}});
+        const std::string apagar = apagando > 0.0f ? "apagando Mundo " + std::to_string(g_menu.foco_mundo + 1) : "segure para apagar";
+        rodape({{"{escolher}", "escolher"}, {"{confirmar}", "carregar"}, {"{apagar}", apagar.c_str(), apagando}, {"{voltar}", "voltar"}});
     }
 }
 

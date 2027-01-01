@@ -10,7 +10,6 @@
 #include "modules_building.h"
 #include "player_physics.h"
 #include "raylib_platform.h"
-#include "save_load.h"
 #include "session_state.h"
 #include "ui/action_wheel.h"
 #include "ui/menu_state.h"
@@ -18,7 +17,6 @@
 #include "vehicle/rover.h"
 #include "verify_places.h"
 #include "world.h"
-#include "world_slots.h"
 
 #include <cmath>
 #include <cstring>
@@ -99,8 +97,13 @@ bool on_screen() {
 }
 void hold_left() { if (on_screen()) simulate_pad_button(0, act_button(Act::OptionOne), true); }
 void prepare_erase() {
-    if (!save_game(world_slot_path(1).c_str())) throw SceneError("nao deu para salvar o mundo que a cena apaga");
     with_pad("menu_mundos");
+    ui::Mundo& world = ui::g_menu.mundos.at(0);     // so' na lista: a verificacao nao grava mundo nenhum
+    world.existe = true;
+    world.terraformacao = 37;
+    world.sol = 42;
+    world.missao = 4;
+    world.data = "12/03/2026 21:40";
 }
 void hold_y() { if (on_screen()) simulate_pad_button(0, act_button(Act::Erase), true); }
 void hold_x() { if (on_screen()) simulate_pad_button(0, act_button(Act::Interact), true); }
@@ -203,7 +206,8 @@ void add_pad_scenes(std::vector<VerifyScene>& scenes) {
     const VerifyScene added[] = {
         {"ctl_titulo",          "titulo com os botoes do controle no rodape",                       [] { with_pad("menu_titulo"); }, nullptr, nullptr, 75, false},
         {"ctl_mundos",          "lista de mundos, foco e rodape do controle",                       [] { with_pad("menu_mundos"); }, nullptr, nullptr, 75, false},
-        {"ctl_mundos_novo",     "novo mundo pelo controle",                                         [] { with_pad("menu_novo_mundo"); }, nullptr, nullptr, 75, false},
+        {"ctl_mundos_apagar",   "Y segurado: o anel de apagar enchendo",                            prepare_erase, hold_y, nullptr, 55, false},
+        {"ctl_mundos_novo",    "novo mundo pelo controle",                                         [] { with_pad("menu_novo_mundo"); }, nullptr, nullptr, 75, false},
         {"ctl_pausa",           "pausa com o controle",                                             [] { with_pad("pausa"); }},
         {"ctl_pausa_confirmar", "pausa esperando confirmar a saida, com o botao A",                 [] { with_pad("pausa_confirmar"); }},
         {"ctl_morte",           "morte com o controle",                                             [] { with_pad("morte"); }, nullptr, nullptr, 90},
@@ -233,8 +237,6 @@ void add_pad_scenes(std::vector<VerifyScene>& scenes) {
         {"ctl_roda_rover",      "roda ao volante",                                                  prepare_rover, wheel_rover, wheel_open, 60},
         {"ctl_rover",           "painel do rover com os botoes",                                    prepare_first_drive, drive, nullptr, 120},
         {"ctl_rover_porta",     "dica de entrar no rover",                                          prepare_rover_door},
-        // Por ultimo: o mundo salvo que ela apaga faria "Continuar" aparecer no titulo das outras.
-        {"ctl_mundos_apagar",   "Y segurado: o anel de apagar enchendo",                            prepare_erase, hold_y, nullptr, 55, false},
     };
     scenes.insert(scenes.end(), std::begin(added), std::end(added));
 }
