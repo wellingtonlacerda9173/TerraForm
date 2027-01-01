@@ -5,6 +5,7 @@
 
 #include "audio.h"
 #include "camera.h"
+#include "campaign/campaign_act4.h"
 #include "math_core.h"
 #include "modules_building.h"
 #include "player_physics.h"
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <queue>
 
 extern int g_base_x, g_base_y;
@@ -29,12 +31,15 @@ constexpr float kProbeLife = 150.0f;
 constexpr float kBatch = 0.5f;             // cada lote refaz as malhas da frente de degelo
 
 struct Melting { int16_t x, z; float at; };
+struct Shore { int16_t x, z; int ice; float edge; };       // coluna seca a `edge` metros de cells[ice]
+enum Zone : uint8_t { kOutside, kInLake, kOnShore };
 struct Lake {
     bool known = false;
     int level = 0, left = 0, top = 0;
-    std::vector<uint8_t> inside;           // janela quadrada em volta da sonda
+    std::vector<uint8_t> zone;             // janela quadrada em volta da sonda
     std::vector<Melting> cells;            // em ordem de derreter
-    size_t done = 0;
+    std::vector<Shore> shore;              // na ordem do gelo que as segura
+    size_t done = 0, shore_done = 0;
     std::vector<Crack> cracks;
     std::vector<Floe> floes;
 };
@@ -56,9 +61,25 @@ int cell_of(int x, int z) {
     const int dx = x - s_lake.left, dz = z - s_lake.top;
     return dx < 0 || dz < 0 || dx >= kSide || dz >= kSide ? -1 : dz * kSide + dx;
 }
-bool inside(int x, int z) {
+Zone zone_at(int x, int z) {
     const int cell = cell_of(x, z);
-    return cell >= 0 && !s_lake.inside.empty() && s_lake.inside[(size_t)cell] != 0;
+    return cell >= 0 && !s_lake.zone.empty() ? (Zone)s_lake.zone[(size_t)cell] : kOutside;
+}
+bool inside(int x, int z) { return zone_at(x, z) == kInLake; }
+
+// Obra do jogador: nem o gelo nem o barranco debaixo dela cedem.
+bool built_on(int x, int z) { return is_module(g_world->get(x, z)) || g_world->stack_height_at(x, z) > 0; }
+
+// ============================================================================ margem
+
+// Praia no nivel da agua e, depois dela, um barranco que se sobe andando. Sem a praia a margem sai em dente de
+// serra: a linha d'agua so' e' alisada (terrain_surface.cpp) quando a primeira coluna seca tem a altura dela.
+constexpr int kBankRise = 2;                       // alem da praia, pelo menos 0,5 m acima da agua
+constexpr float kBeach = 1.6f, kBankSlope = 1.7f, kShoreReach = 4.5f;
+constexpr float kLevee = 3.5f;                     // ate' aqui o vale mais baixo que o rio e' aterrado
+
+int bank_top(int water, float edge) {
+    return edge < kBeach ? water : water + kBankRise + (int)std::floor(kBankSlope * (edge - kBeach));
 }
 
 // ============================================================================ o lago
@@ -116,19 +137,19 @@ void flood_lake(SitePos probe) {
             }
     s_lake.left = probe.x - (int)kLakeReach;
     s_lake.top = probe.z - (int)kLakeReach;
-    s_lake.inside.assign((size_t)kSide * kSide, 0);
+    s_lake.zone.assign((size_t)kSide * kSide, kOutside);
     if (start_x < 0) return;
     s_lake.level = world.height_at(start_x, start_z);
     std::vector<std::pair<int, int>> open = {{start_x, start_z}};
-    s_lake.inside[(size_t)cell_of(start_x, start_z)] = 1;
+    s_lake.zone[(size_t)cell_of(start_x, start_z)] = kInLake;
     while (!open.empty()) {
         const auto [x, z] = open.back();
         open.pop_back();
         for (const auto& [dx, dz] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
             const int nx = x + dx, nz = z + dz, cell = cell_of(nx, nz);
-            if (cell < 0 || !world.in_bounds(nx, nz) || s_lake.inside[(size_t)cell] || std::hypot((float)(nx - probe.x), (float)(nz - probe.z)) > kLakeReach) continue;
+            if (cell < 0 || !world.in_bounds(nx, nz) || s_lake.zone[(size_t)cell] == kInLake || std::hypot((float)(nx - probe.x), (float)(nz - probe.z)) > kLakeReach) continue;
             if (!frozen_or_wet(world.get_ground(nx, nz)) || std::abs(world.height_at(nx, nz) - s_lake.level) > 1) continue;
-            s_lake.inside[(size_t)cell] = 1;
+            s_lake.zone[(size_t)cell] = kInLake;
             open.push_back({nx, nz});
         }
     }
@@ -137,9 +158,9 @@ void flood_lake(SitePos probe) {
 void plan_melting(SitePos probe) {
     float far = 10.0f;
     for (int i = 0; i < kSide * kSide; ++i)
-        if (s_lake.inside[(size_t)i]) far = std::max(far, std::hypot((float)(i % kSide) - kLakeReach, (float)(i / kSide) - kLakeReach));
+        if (s_lake.zone[(size_t)i] == kInLake) far = std::max(far, std::hypot((float)(i % kSide) - kLakeReach, (float)(i / kSide) - kLakeReach));
     for (int i = 0; i < kSide * kSide; ++i) {
-        if (!s_lake.inside[(size_t)i]) continue;
+        if (s_lake.zone[(size_t)i] != kInLake) continue;
         const int x = s_lake.left + i % kSide, z = s_lake.top + i / kSide;
         const Plate plate = plate_at((float)x, (float)z);
         const float at = melt_time(plate, probe, far);
@@ -154,6 +175,31 @@ void plan_melting(SitePos probe) {
     });
 }
 
+// As colunas secas em volta do lago, cada uma presa ao gelo mais perto dela: ele derrete e a margem cede junto.
+void plan_shore() {
+    std::vector<int> nearest((size_t)kSide * kSide, -1);
+    std::vector<float> edges((size_t)kSide * kSide, kShoreReach);
+    constexpr int kAround = (int)kShoreReach + 1;
+    for (int i = 0; i < (int)s_lake.cells.size(); ++i) {
+        const Melting& ice = s_lake.cells[(size_t)i];
+        if (inside(ice.x + 1, ice.z) && inside(ice.x - 1, ice.z) && inside(ice.x, ice.z + 1) && inside(ice.x, ice.z - 1)) continue;
+        for (int dz = -kAround; dz <= kAround; ++dz)
+            for (int dx = -kAround; dx <= kAround; ++dx) {
+                const int cell = cell_of(ice.x + dx, ice.z + dz);
+                const float edge = std::hypot((float)dx, (float)dz) - 0.5f;
+                if (cell < 0 || s_lake.zone[(size_t)cell] == kInLake || edge >= edges[(size_t)cell]) continue;
+                edges[(size_t)cell] = edge;
+                nearest[(size_t)cell] = i;
+            }
+    }
+    for (int cell = 0; cell < kSide * kSide; ++cell) {
+        if (nearest[(size_t)cell] < 0) continue;
+        s_lake.zone[(size_t)cell] = kOnShore;
+        s_lake.shore.push_back({(int16_t)(s_lake.left + cell % kSide), (int16_t)(s_lake.top + cell / kSide), nearest[(size_t)cell], edges[(size_t)cell]});
+    }
+    std::stable_sort(s_lake.shore.begin(), s_lake.shore.end(), [](const Shore& a, const Shore& b) { return a.ice < b.ice; });
+}
+
 const Lake& lake() {
     const SitePos probe = site(Site::FrozenLake);
     if (s_lake.known || !g_world || !probe.valid()) return s_lake;
@@ -161,45 +207,81 @@ const Lake& lake() {
     s_lake.known = true;
     flood_lake(probe);
     plan_melting(probe);
+    plan_shore();
     for (int i = 0; i < 11; ++i)
         grow_crack((float)probe.x, (float)probe.z, 0.5712f * (float)i + 0.4f * place_hash(i, 41), 0.6f, 0.15f + 0.07f * place_hash(i, 43), i * 101 + 7);
     return s_lake;
 }
 
+// Uma coluna da margem do lago: o terreno so' desce, nunca sobe.
+void wear_shore(const Shore& cell, int water) {
+    World& world = *g_world;
+    const Block ground = world.get_ground(cell.x, cell.z);
+    if (!world.in_bounds(cell.x, cell.z) || built_on(cell.x, cell.z) || frozen_or_wet(ground) || ground == Block::Lava) return;
+    const int height = world.height_at(cell.x, cell.z), target = std::min(height, bank_top(water, cell.edge));
+    if (target != height) world.set_height(cell.x, cell.z, (int16_t)target);
+}
+
+// Verdadeiro so' na hora em que derrete: o que ja' era agua ao carregar nao mexe na margem de novo.
+bool melt(const Melting& cell) {
+    World& world = *g_world;
+    if (world.get_ground(cell.x, cell.z) != Block::Ice || built_on(cell.x, cell.z)) return false;
+    world.set_ground(cell.x, cell.z, Block::Water);
+    if (get_block_height(world.get(cell.x, cell.z)) > 0.0f) world.set(cell.x, cell.z, Block::Air);
+    return true;
+}
+
 void melt_until(float now) {
     lake();
-    World& world = *g_world;
-    bool any = false;
     for (; s_lake.done < s_lake.cells.size() && s_lake.cells[s_lake.done].at <= now; ++s_lake.done) {
         const Melting& cell = s_lake.cells[s_lake.done];
-        // Obra do jogador segura o gelo debaixo dela.
-        if (world.get_ground(cell.x, cell.z) != Block::Ice || is_module(world.get(cell.x, cell.z)) || world.stack_height_at(cell.x, cell.z) > 0) continue;
-        world.set_ground(cell.x, cell.z, Block::Water);
-        if (get_block_height(world.get(cell.x, cell.z)) > 0.0f) world.set(cell.x, cell.z, Block::Air);
-        any = true;
+        const bool melted = melt(cell);
+        for (; s_lake.shore_done < s_lake.shore.size() && s_lake.shore[s_lake.shore_done].ice == (int)s_lake.done; ++s_lake.shore_done)
+            if (melted) wear_shore(s_lake.shore[s_lake.shore_done], g_world->height_at(cell.x, cell.z));
+        g_surface_dirty = g_surface_dirty || melted;
     }
-    if (any) g_surface_dirty = true;
 }
 
 // ============================================================================ o tracado do rio
 
 constexpr int kGrid = 2, kReach = 300;             // procura numa grade de 2 m, ate' 300 m da sonda
-constexpr int kBankRise = 2;                       // a margem fica pelo menos 0,5 m acima da agua
 constexpr float kHalfWidth = 3.2f, kPool = 8.5f, kValley = 13.0f;
 
+// A busca inteira custa mais que um quadro: quem a usa manda avancar aos poucos (search_ahead).
 class RiverFinder {
 public:
-    RiverFinder(const World& world, SitePos probe) : m_world(world), m_probe(probe), m_nodes((size_t)kSize * kSize) {}
+    RiverFinder(const World& world, SitePos probe) : m_world(&world), m_probe(probe), m_nodes((size_t)kSize * kSize) { open_shore(); }
 
-    std::vector<RiverNode> run() {
-        if (!start()) return {};
-        const int end = search();
-        return end < 0 ? std::vector<RiverNode>{} : smooth(path_to(end));
+    // Assenta ate' `budget` nos; true = ja' procurou tudo.
+    bool advance(int budget) {
+        for (; budget > 0 && !m_queue.empty(); --budget) {
+            const auto [cost, cell] = m_queue.top();
+            m_queue.pop();
+            if (!m_nodes[(size_t)cell].settled) settle(cell, cost);
+        }
+        return m_queue.empty();
     }
+
+    // Uma obra pode ter nascido no caminho achado enquanto a busca andava.
+    bool still_free() const {
+        for (int cell = m_best; cell >= 0; cell = m_nodes[(size_t)cell].parent)
+            if (m_nodes[(size_t)cell].parent >= 0 && !allowed(x_of(cell), z_of(cell))) return false;
+        return true;
+    }
+
+    // Vazio = nao ha' por onde. A altura da agua sai do chao de agora.
+    std::vector<RiverNode> river() const { return m_best < 0 ? std::vector<RiverNode>{} : smooth(path_to(m_best)); }
 
 private:
     static constexpr int kSize = 2 * kReach / kGrid + 1;
-    struct Node { float cost = 1e9f, length = 0.0f; int parent = -1; int16_t surface = 0; bool settled = false; };
+    enum class Answer : uint8_t { Unknown, No, Yes };
+    struct Node {
+        float cost = 1e9f, length = 0.0f;
+        int parent = -1;
+        int16_t surface = 0, low = 0, high = 0;
+        bool settled = false, measured = false;
+        Answer free = Answer::Unknown;              // o terreno de cada no' e' consultado uma vez so'
+    };
     struct Point { float x, z; };
 
     int x_of(int cell) const { return m_probe.x + (cell % kSize) * kGrid - kReach; }
@@ -214,31 +296,32 @@ private:
                 const float a = (float)i * kPi / 4.0f, r = radius * 0.5f * (float)ring;
                 const int px = world_to_tile(x + r * std::cos(a)), pz = world_to_tile(z + r * std::sin(a));
                 if (inside(px, pz)) continue;
-                low = std::min(low, (int)m_world.height_at(px, pz));
-                high = std::max(high, (int)m_world.height_at(px, pz));
+                low = std::min(low, (int)m_world->height_at(px, pz));
+                high = std::max(high, (int)m_world->height_at(px, pz));
             }
         return {low, high};
     }
 
     // Base, obras, outros lugares da historia, lava e outras aguas: o rio passa longe.
     bool allowed(int x, int z) const {
-        if (x < 40 || z < 40 || x >= m_world.w - 40 || z >= m_world.h - 40) return false;
+        if (x < 40 || z < 40 || x >= m_world->w - 40 || z >= m_world->h - 40) return false;
         if (std::hypot((float)(x - g_base_x), (float)(z - g_base_y)) < 95.0f) return false;
         for (int i = 1; i < kSiteCount; ++i) {
             const SitePos at = site((Site)i);
             if ((Site)i != Site::FrozenLake && at.valid() && std::hypot((float)(x - at.x), (float)(z - at.z)) < 30.0f) return false;
         }
+        if (has(kAct4Ready) && std::hypot((float)x - m_arena.x, (float)z - m_arena.y) < kArenaFlat + 15.0f) return false;
         for (int dz = -8; dz <= 8; dz += 4)
             for (int dx = -8; dx <= 8; dx += 4) {
                 const int px = x + dx, pz = z + dz;
                 if (inside(px, pz)) continue;
-                const Block ground = m_world.get_ground(px, pz);
-                if (ground == Block::Lava || frozen_or_wet(ground) || is_module(m_world.get(px, pz)) || m_world.stack_height_at(px, pz) > 0) return false;
+                const Block ground = m_world->get_ground(px, pz);
+                if (ground == Block::Lava || frozen_or_wet(ground) || is_module(m_world->get(px, pz)) || m_world->stack_height_at(px, pz) > 0) return false;
             }
         return true;
     }
 
-    bool start() {
+    void open_shore() {
         for (int cell = 0; cell < kSize * kSize; ++cell) {
             const int x = x_of(cell), z = z_of(cell);
             if (!inside(x, z) || (inside(x + 2, z) && inside(x - 2, z) && inside(x, z + 2) && inside(x, z - 2))) continue;
@@ -246,23 +329,34 @@ private:
             m_nodes[(size_t)cell].surface = (int16_t)lake().level;
             m_queue.push({m_nodes[(size_t)cell].cost, cell});
         }
-        return !m_queue.empty();
+    }
+
+    void measure(int cell, Node& node) const {
+        if (node.measured) return;
+        const auto [low, high] = ground_band((float)x_of(cell), (float)z_of(cell), 3.6f);
+        node.measured = true;
+        node.low = (int16_t)std::min(low, 32000);
+        node.high = (int16_t)std::max(high, -32000);
+    }
+    bool free(int cell, Node& node) const {
+        if (node.free == Answer::Unknown) node.free = allowed(x_of(cell), z_of(cell)) ? Answer::Yes : Answer::No;
+        return node.free == Answer::Yes;
     }
 
     void relax(int cell, int dx, int dz) {
         const int cx = cell % kSize + dx, cz = cell / kSize + dz;
         if (cx < 0 || cz < 0 || cx >= kSize || cz >= kSize) return;
-        const int next = cz * kSize + cx, x = x_of(next), z = z_of(next);
+        const int next = cz * kSize + cx;
         Node& to = m_nodes[(size_t)next];
-        if (to.settled || inside(x, z) || from_probe(next) > (float)kReach) return;
+        if (to.settled || inside(x_of(next), z_of(next)) || from_probe(next) > (float)kReach) return;
         const Node& from = m_nodes[(size_t)cell];
-        const auto [low, high] = ground_band((float)x, (float)z, 3.6f);
-        if (low > high) return;
-        const int surface = std::min<int>(from.surface, low - kBankRise), cut = high - surface, fall = from.surface - surface;
+        measure(next, to);
+        if (to.low > to.high) return;
+        const int surface = std::min<int>(from.surface, to.low - kBankRise), cut = to.high - surface, fall = from.surface - surface;
         if (cut > 30 || surface < 2) return;
         const float length = (float)kGrid * std::hypot((float)dx, (float)dz);
         const float cost = from.cost + length * (1.0f + 0.10f * (float)std::max(0, cut - 4) + 0.9f * place_hash(cx / 4, cz / 4)) + 0.8f * (float)std::max(0, fall - 2);
-        if (cost >= to.cost || !allowed(x, z)) return;
+        if (cost >= to.cost || !free(next, to)) return;
         to.cost = cost;
         to.length = from.length + length;
         to.parent = cell;
@@ -270,28 +364,20 @@ private:
         m_queue.push({cost, next});
     }
 
-    // O fim e' um ponto mais baixo que o lago, onde caiba uma lagoa.
-    int search() {
-        int best = -1;
-        float best_score = -1e9f;
-        while (!m_queue.empty()) {
-            const auto [cost, cell] = m_queue.top();
-            m_queue.pop();
-            Node& node = m_nodes[(size_t)cell];
-            if (node.settled) continue;
-            node.settled = true;
-            for (int dz = -1; dz <= 1; ++dz)
-                for (int dx = -1; dx <= 1; ++dx)
-                    if (dx || dz) relax(cell, dx, dz);
-            if (node.length < 120.0f || node.length > 240.0f || from_probe(cell) > 280.0f) continue;
-            const float score = 3.0f * (float)std::min(40, lake().level - node.surface) + 0.35f * from_probe(cell) - 0.30f * cost;
-            if (score <= best_score) continue;
-            const auto [low, high] = ground_band((float)x_of(cell), (float)z_of(cell), kPool + 2.0f);
-            if (low - kBankRise < node.surface - 6 || high - node.surface > 22) continue;
-            best_score = score;
-            best = cell;
-        }
-        return best;
+    // Assenta um no' e ve' se o rio podia terminar nele: mais baixo que o lago, onde caiba uma lagoa.
+    void settle(int cell, float cost) {
+        Node& node = m_nodes[(size_t)cell];
+        node.settled = true;
+        for (int dz = -1; dz <= 1; ++dz)
+            for (int dx = -1; dx <= 1; ++dx)
+                if (dx || dz) relax(cell, dx, dz);
+        if (node.length < 120.0f || node.length > 240.0f || from_probe(cell) > 280.0f) return;
+        const float score = 3.0f * (float)std::min(40, lake().level - node.surface) + 0.35f * from_probe(cell) - 0.30f * cost;
+        if (score <= m_best_score) return;
+        const auto [low, high] = ground_band((float)x_of(cell), (float)z_of(cell), kPool + 2.0f);
+        if (low - kBankRise < node.surface - 6 || high - node.surface > 22) return;
+        m_best_score = score;
+        m_best = cell;
     }
 
     std::vector<Point> path_to(int end) const {
@@ -326,12 +412,33 @@ private:
         return nodes;
     }
 
-    const World& m_world;
+    const World* m_world;
+    Vec2 m_arena = arena_center();         // o campo da luta do Ato IV, longe do pe' da Sementeira
     SitePos m_probe;
     std::vector<Node> m_nodes;
     using Entry = std::pair<float, int>;
     std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> m_queue;
+    int m_best = -1;
+    float m_best_score = -1e9f;
 };
+
+constexpr int kWholeSearch = 1 << 30;
+constexpr float kSearchPerSecond = 3000.0f;        // nos: a grade toda sai em meio minuto, dos 80 s que a sonda leva
+std::shared_ptr<RiverFinder> s_search;
+SESSION_STATE(s_search);
+
+RiverFinder& search_from(SitePos probe) {
+    lake();
+    if (!s_search) s_search = std::make_shared<RiverFinder>(*g_world, probe);
+    return *s_search;
+}
+
+// Enquanto a sonda fura, um pouco por quadro: quando o gelo cede, o tracado ja' esta' pronto.
+void search_ahead(float dt) {
+    const Step* step = current_step();
+    if (step && step->kind == StepKind::Protect && step->effect == Effect::Thaw)
+        search_from(site(Site::FrozenLake)).advance((int)std::ceil(kSearchPerSecond * dt));
+}
 
 // ============================================================================ a agua abre caminho
 
@@ -360,8 +467,9 @@ void plan_river() {
     std::vector<Nearest> map((size_t)width * (bottom - top + 1));
     for (int i = 0; i < (int)nodes.size(); ++i) {
         const float half = half_width(i, (int)nodes.size());
-        for (int dz = -reach; dz <= reach; ++dz)
-            for (int dx = -reach; dx <= reach; ++dx) {
+        const int around = std::min(reach, (int)std::ceil(half + kValley));
+        for (int dz = -around; dz <= around; ++dz)
+            for (int dx = -around; dx <= around; ++dx) {
                 const float edge = std::hypot((float)dx, (float)dz) - half;
                 Nearest& n = map[(size_t)(nodes[(size_t)i].z + dz - top) * width + (nodes[(size_t)i].x + dx - left)];
                 if (edge < kValley && edge < n.edge) n = {edge, i};
@@ -372,17 +480,10 @@ void plan_river() {
     std::stable_sort(s_river.begin(), s_river.end(), [](const RiverCell& a, const RiverCell& b) { return a.node < b.node; });
 }
 
-bool beside_lake(int x, int z) {
-    for (int dz = -4; dz <= 4; dz += 2)
-        for (int dx = -4; dx <= 4; dx += 2)
-            if (inside(x + dx, z + dz)) return true;
-    return false;
-}
-
 // Refazer o mesmo trecho nao muda nada: ao carregar no meio, recomeca do inicio.
 void carve(const RiverCell& cell) {
     World& world = *g_world;
-    if (!world.in_bounds(cell.x, cell.z) || inside(cell.x, cell.z) || world.stack_height_at(cell.x, cell.z) > 0 || is_module(world.get(cell.x, cell.z))) return;
+    if (!world.in_bounds(cell.x, cell.z) || inside(cell.x, cell.z) || built_on(cell.x, cell.z)) return;
     const int water = g_progress.river[(size_t)cell.node].level, height = world.height_at(cell.x, cell.z);
     const Block ground = world.get_ground(cell.x, cell.z);
     if (ground == Block::Lava) return;
@@ -391,10 +492,9 @@ void carve(const RiverCell& cell) {
         target = water;
         if (ground != Block::Water) world.set_ground(cell.x, cell.z, Block::Water);
     } else if (ground != Block::Water) {
-        int most = water + kBankRise + (int)std::floor(1.5f * cell.edge);      // barranco que se sobe andando
-        if (beside_lake(cell.x, cell.z)) most = std::max(most, s_lake.level + kBankRise);
-        target = std::min(height, most);
-        if (cell.edge < 2.5f) target = std::max(target, water + kBankRise);
+        const bool lake_side = zone_at(cell.x, cell.z) == kOnShore;        // ali o lago nao pode vazar para o vale
+        target = std::min(height, std::max(bank_top(water, cell.edge), lake_side ? s_lake.level : 0));
+        if (!lake_side && cell.edge < kLevee) target = std::max(target, bank_top(water, std::min(cell.edge, kBeach)));
     }
     if (target != height) world.set_height(cell.x, cell.z, (int16_t)target);
     if (cell.edge < 1.0f && get_block_height(world.get(cell.x, cell.z)) > 0.0f) world.set(cell.x, cell.z, Block::Air);
@@ -434,6 +534,7 @@ float place_hash(int a, int b) {
 
 void forget_lake() {
     s_lake = {};
+    s_search.reset();
     s_river.clear();
     s_river_done = 0;
     s_river_known = false;
@@ -445,9 +546,17 @@ float lake_height() { return (float)lake().level * kHeightScale; }
 const std::vector<Crack>& lake_cracks() { return lake().cracks; }
 const std::vector<Floe>& lake_floes() { return lake().floes; }
 
-std::vector<RiverNode> trace_river(const World& world, SitePos probe) {
-    lake();
-    return RiverFinder(world, probe).run();
+std::vector<RiverNode> trace_river(SitePos probe) {
+    RiverFinder* search = &search_from(probe);
+    search->advance(kWholeSearch);
+    if (!search->still_free()) {
+        s_search.reset();
+        search = &search_from(probe);
+        search->advance(kWholeSearch);
+    }
+    std::vector<RiverNode> river = search->river();
+    s_search.reset();
+    return river;
 }
 
 int river_front() {
@@ -460,14 +569,15 @@ void probe_hit(int damage) { g_run.object_life -= (float)scaled_damage(damage) /
 
 void start_thaw() {
     if (has(kLakeThawed)) return;
-    g_progress.river = trace_river(*g_world, site(Site::FrozenLake));
+    g_progress.river = trace_river(site(Site::FrozenLake));
     g_progress.flags |= kLakeThawed;
     g_progress.thaw = 0.0f;
     s_river_known = false;
 }
 
 void update_thaw(float dt) {
-    if (!has(kLakeThawed) || g_progress.thaw >= kFloeSeconds) return;
+    if (!has(kLakeThawed)) return search_ahead(dt);
+    if (g_progress.thaw >= kFloeSeconds) return;
     const float before = g_progress.thaw, now = before + dt;
     g_progress.thaw = now;
     if (before >= kThawSeconds) return;

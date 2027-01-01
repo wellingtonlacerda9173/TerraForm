@@ -7,11 +7,12 @@
 #include "camera.h"
 #include "campaign/campaign.h"
 #include "campaign/campaign_act3.h"
+#include "campaign/campaign_act4.h"
 #include "campaign/campaign_state.h"
 #include "campaign/colony.h"
 #include "campaign/death.h"
 #include "campaign/helena.h"
-#include "creatures.h"
+#include "creatures/internal.h"
 #include "game_clock.h"
 #include "game_state.h"
 #include "input.h"
@@ -43,7 +44,7 @@
 #include <memory>
 
 extern int g_base_x, g_base_y;
-extern float g_day_time, g_base_oxygen, g_player_oxygen, g_terraform;
+extern float g_day_time, g_base_oxygen, g_player_oxygen, g_player_water, g_terraform;
 extern GameSettings g_settings;
 extern bool g_show_build_menu;
 extern int g_build_menu_selection;
@@ -76,12 +77,14 @@ public:
     float played = 0.0f;       // segundos de jogo
     int deaths = 0;
     float lowest_oxygen = 100.0f;
+    float longest_unsaved = 0.0f;
 
     void frame() {
         game_clock_advance();
         update_game(kDt);
         played += kDt;
         lowest_oxygen = std::min(lowest_oxygen, g_player_oxygen);
+        longest_unsaved = std::max(longest_unsaved, g_run.since_save);
         if (g_state == GameState::Dead) come_back();
     }
 
@@ -100,7 +103,12 @@ public:
     // O menu de morte: um segundo de guarda e Enter em "Voltar ao ultimo ponto".
     void come_back() {
         ++deaths;
-        if (std::getenv("CAMPANHA_DIARIO")) std::printf("      %6.1f s  morreu: %s\n", played, death_text(0).c_str());
+        if (std::getenv("CAMPANHA_DIARIO")) {
+            std::printf("      %6.1f s  morreu: %s  (%.0f s depois do ultimo ponto de controle%s; perseguindo:", played, death_text(0).c_str(), g_run.since_save,
+                        g_run.save_pending ? ", outro pedido" : "");
+            tell_chasers();
+            std::printf(")\n");
+        }
         release();
         REQUIRE(deaths < 12);
         for (int i = 0; i < 300 && g_state == GameState::Dead; ++i) {
@@ -118,8 +126,27 @@ public:
         g_camera.yaw = std::atan2(-dx, -dz) * (180.0f / kPi);
     }
 
+    // Andando ha' 8 s no mesmo lugar (colado numa pedra, indo e voltando): larga o caminho e sai para outro lado.
+    bool shaken_loose() {
+        const bool resumed = played - m_walked > 1.0f;
+        m_walked = played;
+        if (resumed || played - m_checked > 8.0f) {
+            const bool nowhere = !resumed && std::hypot(g_player.pos.x - m_mark.x, g_player.pos.y - m_mark.y) < 3.0f;
+            m_shake = nowhere ? played + 1.5f : 0.0f;
+            m_shake_to += nowhere ? 2.4f : 0.0f;
+            m_checked = played;
+            m_mark = g_player.pos;
+        }
+        if (played >= m_shake) return false;
+        look_toward(g_player.pos.x + std::cos(m_shake_to), g_player.pos.y + std::sin(m_shake_to));
+        simulate_key(KEY_W, true);
+        frame();
+        return true;
+    }
+
     // Um quadro andando pelo caminho a pe' ate' (x, z).
     void walk(SitePos to) {
+        if (shaken_loose()) return;
         if (to.x != m_path_to.x || to.z != m_path_to.z) {
             m_field = path_around(to);
             m_path_to = to;
@@ -182,6 +209,16 @@ public:
         simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
     }
 
+    // Seis segundos atirando sem tirar vida: dois segundos andando de lado.
+    bool shots_blocked(const Creature& target) {
+        if (target.hp != m_target_hp) {
+            m_target_hp = target.hp;
+            m_hurt_at = played;
+        }
+        if (played - m_hurt_at > 8.0f) m_hurt_at = played;
+        return played - m_hurt_at > 6.0f;
+    }
+
     void fight() {
         const Creature* target = nearest_target();
         if (!target) {
@@ -191,8 +228,11 @@ public:
         }
         const float away = std::hypot(target->x - g_player.pos.x, target->z - g_player.pos.y);
         shoot(*target);
-        // Recua de quem chega perto, como qualquer jogador.
-        if (away < 9.0f) {
+        // Recua de quem chega perto, como qualquer jogador; e da' a volta quando os tiros param numa pedra.
+        if (shots_blocked(*target)) {
+            g_camera.yaw += 80.0f;
+            simulate_key(KEY_W, true);
+        } else if (away < 9.0f) {
             g_camera.yaw += 180.0f;
             simulate_key(KEY_W, true);
         } else if (away > 28.0f) {
@@ -269,16 +309,25 @@ public:
         // Traje no fim: volta para a base, como o jogo ensina.
         if (g_player_oxygen < 25.0f && base_powered() && step->kind != StepKind::Kill) m_refilling = true;
         if (g_player_oxygen > 90.0f || step->kind == StepKind::Kill) m_refilling = false;
-        // O posto tambem enche o tanque: vai ao que estiver mais perto.
-        if (m_refilling) return walk(site(progress().mission >= 5 && distance_to(site(Site::Vesper)) < distance_to(site(Site::Base)) ? Site::Vesper : Site::Base));
+        if (m_refilling) return walk(site(nearest_air()));
+        // Agua so' ha' na base. Quem esta' lutando, fugindo ou guardando alguma coisa bebe depois.
+        const bool errand = step->kind == StepKind::GoTo || step->kind == StepKind::Interact || step->kind == StepKind::Collect;
+        m_drinking = errand && base_powered() && g_player_water < (m_drinking ? 80.0f : 20.0f);
+        if (m_drinking) return walk(site(Site::Base));
         switch (step->kind) {
             case StepKind::Scene:
-                simulate_key(KEY_SPACE, true);
+            case StepKind::Credits:
+                simulate_key(KEY_SPACE, !watches);
+                if (watches) {
+                    frame();
+                    break;
+                }
                 frame();
                 simulate_key(KEY_SPACE, current_step() == step);
                 break;
             case StepKind::Interact:
                 if (step->ordered) obelisks();
+                else if (threatened()) fight();
                 else use(objective_site());
                 break;
             case StepKind::GoTo:
@@ -288,7 +337,19 @@ public:
                     break;
                 }
                 [[fallthrough]];
-            case StepKind::Drive: walk(site(step->site)); break;
+            case StepKind::Drive:
+                // A Sementeira esta' de porta fechada: o caminho e' ate' a arena. Sem destino, e' sair de perto.
+                if (step->site == Site::Seeder) walk(arena());
+                else walk(site(step->site == Site::None ? Site::Panel : step->site));
+                break;
+            case StepKind::Boss:
+                if (progress().mission == kPlantMission) duel();
+                else fight();
+                break;
+            case StepKind::Defend:
+                if (defending_beacon()) guard(site(last_beacon()));
+                else fight();
+                break;
             case StepKind::Collect: gather(*step); break;
             case StepKind::Build: build(); break;
             case StepKind::Choose:
@@ -312,7 +373,95 @@ public:
         frame();
     }
 
+    // Quem enche o traje mais perto: a base, o posto ou um farol aceso.
+    Site nearest_air() const {
+        std::vector<Site> sources{Site::Base};
+        if (progress().mission >= 5) sources.push_back(Site::Vesper);
+        for (int i = 0; i < kBeacons; ++i)
+            if (beacon_lit(i)) sources.push_back(beacon_site(i));
+        return *std::min_element(sources.begin(), sources.end(), [](Site a, Site b) { return distance_to(site(a)) < distance_to(site(b)); });
+    }
+
+    // Visita no meio de uma tarefa: primeiro ela.
+    static bool threatened() {
+        const Creature* target = nearest_target();
+        return target && std::hypot(target->x - g_player.pos.x, target->z - g_player.pos.y) < 26.0f;
+    }
+
+    static SitePos arena() {
+        const Vec2 middle = arena_center();
+        return {(int16_t)std::lround(middle.x), (int16_t)std::lround(middle.y)};
+    }
+
+    // A luta com o Guardiao: anda em volta a uns 12 m, pula a onda do pisao, corre do feixe (ou se abriga atras de uma
+    // petala que esteja perto) e atira no nucleo quando ele abre.
+    void duel() {
+        const Creature* boss = nullptr;
+        const Creature* caller = nullptr;
+        float nearest = 7.0f;
+        for (const Creature& c : g_creatures) {
+            const float away = std::hypot(c.x - g_player.pos.x, c.z - g_player.pos.y);
+            if (c.type == EnemyType::Guardian) boss = &c;
+            else if (away < nearest) { nearest = away; caller = &c; }
+        }
+        if (!boss) {
+            if (distance_to(arena()) > 16.0f) return walk(arena());
+            stop();
+            frame();
+            return;
+        }
+        if (distance_to(arena()) > 34.0f) return walk(arena());     // voltou do ponto de controle
+        using creatures::Act;
+        using Stage = creatures::Attack::Stage;
+        const creatures::Attack& attack = boss->attack;
+        const BossStatus status = boss_state();
+        const float dx = g_player.pos.x - boss->x, dz = g_player.pos.y - boss->z, d = std::max(0.1f, std::hypot(dx, dz)), ux = dx / d, uz = dz / d;
+        if (std::fmod(played, 11.0f) < kDt) m_side = -m_side;
+        const bool rush = attack.act == Act::Rush && attack.stage != Stage::Rest, beam = attack.act == Act::Beam && attack.stage != Stage::Rest;
+        const float out = rush ? 0.0f : 0.5f * (12.0f - d), along = m_side * (rush || beam ? 4.8f : 3.4f);
+        Vec2 way{ux * out - uz * along, uz * out + ux * along};
+        const float cx = g_player.pos.x - status.x, cz = g_player.pos.y - status.z, from_center = std::max(0.1f, std::hypot(cx, cz));
+        if (from_center > 24.0f) way = {way.x - 4.0f * cx / from_center, way.y - 4.0f * cz / from_center};
+        if (Vec2 shelter{}; beam && find_shelter(*boss, shelter)) way = {shelter.x - g_player.pos.x, shelter.y - g_player.pos.y};
+        look_toward(g_player.pos.x + way.x, g_player.pos.y + way.y);
+        simulate_key(KEY_W, std::hypot(way.x, way.y) > 0.5f);
+        // Pula a cada pisao, com um atraso humano: a onda anda a 9 m/s.
+        if (attack.act == Act::Stomp && attack.stage == Stage::Hit && m_wave <= 0.0f) m_wave = kDt;
+        if (m_wave > 0.0f) m_wave += kDt;
+        const float due = 0.15f + 0.09f * d;
+        simulate_key(KEY_SPACE, m_wave > due);
+        if (m_wave > due + 0.25f) m_wave = 0.0f;
+        if (caller) shoot(*caller);
+        else if (status.stage == BossStage::Fighting && boss->body.ready()) shoot_at(boss->body.at(status.core_open ? boss->body.rig()->core : boss->body.rig()->hit).position);
+        frame();
+    }
+
+    // Atras da petala em pe' mais perto, do lado contrario ao dele.
+    static bool find_shelter(const Creature& boss, Vec2& out) {
+        float best = 12.0f;
+        for (int i = 0; i < kPetals; ++i) {
+            if (g_progress.petals >> i & 1u) continue;
+            const Petal petal = arena_petal(i);
+            const float bx = petal.x - boss.x, bz = petal.z - boss.z, b = std::max(0.1f, std::hypot(bx, bz));
+            const Vec2 behind{petal.x + 2.0f * bx / b, petal.z + 2.0f * bz / b};
+            const float away = std::hypot(behind.x - g_player.pos.x, behind.y - g_player.pos.y);
+            if (b < 6.0f || away >= best) continue;
+            best = away;
+            out = behind;
+        }
+        return best < 12.0f;
+    }
+
+    void shoot_at(Vector3 at) {
+        g_selected = Block::LaserPistol;
+        const Vec3 eye = {g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y}, to = vec3_sub({at.x, at.y, at.z}, eye);
+        simulate_mouse_button(MOUSE_BUTTON_LEFT, true);
+        try_fire_laser_pistol(eye, vec3_scale(to, 1.0f / std::sqrt(vec3_dot(to, to))), kDt);
+        simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
+    }
+
     int choice = 0;
+    bool watches = false;          // assiste 'as cenas e aos creditos em vez de pular
     bool wrong_first = false;      // na missao 8, erra um obelisco antes de acertar
 
     void obelisks() {
@@ -348,6 +497,7 @@ public:
                 close_step("");
             }
             seen = now;
+            if (std::getenv("CAMPANHA_DIARIO") && played - entered > 60.0f && std::fmod(played, 20.0f) < kDt) tell_where();
             play_one_frame();
             if (played <= end) continue;
             close_step(" (travada)");
@@ -359,6 +509,27 @@ public:
             REQUIRE(played <= end);
         }
         release();
+    }
+
+    static void tell_chasers() {
+        for (const Creature& c : g_creatures)
+            if (c.state == Creature::State::Chasing) std::printf(" %d a %.0f m", (int)c.type, std::hypot(c.x - g_player.pos.x, c.z - g_player.pos.y));
+    }
+
+    // Etapa demorada: o que ele esta' fazendo.
+    void tell_where() const {
+        const Creature* target = nearest_target();
+        std::printf("      %6.1f s  em %.1f,%.1f (y %.1f)  alvo a %.1f m  o2 %.0f%s  parado ha %.1f s", played, g_player.pos.x, g_player.pos.y, g_player.pos_y,
+                    distance_to(site(objective_site())), g_player_oxygen, m_refilling ? " (reabastecendo)" : "", m_stuck);
+        if (target) std::printf("  criatura %d a %.1f m, vida %d", (int)target->type, std::hypot(target->x - g_player.pos.x, target->z - g_player.pos.y), target->hp);
+        std::printf("  sem gravar ha %.0f s", g_run.since_save);
+        if (g_run.since_save > 60.0f) {
+            std::printf(" (pedido %d, hp %d, chao %d, ato III calmo %d, calor %.2f, pavio %.1f, erupcao %.1f; perseguindo:", g_run.save_pending, g_player.hp,
+                        g_player.on_ground, act_three_calm(), g_run.heat, g_progress.fuse, g_progress.eruption);
+            tell_chasers();
+            std::printf(")");
+        }
+        std::printf("\n");
     }
 
     // walk_from() que tambem contorna os objetos da campanha, como quem os ve'. Os que estao em cima do alvo nao
@@ -422,8 +593,12 @@ private:
     WalkField m_field;
     SitePos m_path_to;
     Vec2 m_last{};
-    float m_stuck = 0.0f;
-    bool m_mining = false, m_refilling = false;
+    Vec2 m_mark{};
+    float m_walked = -10.0f, m_checked = 0.0f, m_shake = 0.0f, m_shake_to = 0.0f;
+    int m_target_hp = 0;
+    float m_hurt_at = 0.0f;
+    float m_stuck = 0.0f, m_side = 1.0f, m_wave = 0.0f;
+    bool m_mining = false, m_refilling = false, m_drinking = false;
 };
 
 void reopen(const char* name) {

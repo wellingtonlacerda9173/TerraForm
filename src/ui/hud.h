@@ -39,6 +39,8 @@ struct Escolha {
     float v = 0.0f;     // 0..1 dos 0,8 s
 };
 struct Cinema { std::string fala; float pular = -1.0f; };
+struct TelaFinal { float t = 0.0f, pular = 0.0f; };  // segundos desde que abriu; ui/final_screen.cpp
+constexpr float kSegundosDoFinal = 44.0f;
 struct Ondas { int n = 1, de = 1, restantes = 0; float v = 1.0f; };
 struct Medidor { std::string icone, rotulo, texto; float v = 1.0f; bool alarme = false; };    // vida de um objeto, calor no traje
 struct Chefe { std::string nome; float vida = 1.0f; int fase = 1; };
@@ -48,6 +50,7 @@ void campanha_radio(const Radio& fala);             // entra na fila
 void campanha_anuncio(const Anuncio& anuncio);      // entra na fila; espera o combate acabar
 void campanha_escolha(const Escolha* escolha);      // nullptr apaga; idem abaixo
 void campanha_cinema(const Cinema* cena);
+void campanha_final(const TelaFinal* final);
 void campanha_ondas(const Ondas* ondas);
 void campanha_medidor(const Medidor* medidor);
 void campanha_chefe(const Chefe* chefe);
@@ -64,6 +67,7 @@ struct Objetivo {
     bool com_tempo = false;
     bool com_alvo = false;
     float alvo_x = 0.0f, alvo_z = 0.0f;
+    float alvo_topo = 0.0f;         // altura do objeto que esta' ali: o marcador paira acima dele. 0 = so' o chao
 };
 Objetivo objetivo_atual();
 

@@ -2,6 +2,8 @@
 
 #include "campaign/campaign_act3.h"
 
+#include "campaign/campaign_act4.h"
+#include "game_clock.h"
 #include "lighting.h"
 #include "math_core.h"
 #include "player_physics.h"
@@ -41,10 +43,10 @@ SitePos place_on_ice(SitePos shore) {
 
 std::string meters(float distance) { return std::to_string((int)std::ceil(distance)) + " m"; }
 
-// Um medidor por vez: a vida da sonda ou o calor do traje.
+// Um medidor por vez: a vida da sonda ou do farol, ou o calor do traje.
 void show_gauge() {
     const Step* step = current_step();
-    const bool protecting = step && step->kind == StepKind::Protect;
+    const bool beacon = defending_beacon(), protecting = beacon || (step && step->kind == StepKind::Protect);
     const float heat = g_run.heat;
     if (!protecting && heat < 0.02f) {
         if (g_run.gauge) ui::campanha_medidor(nullptr);
@@ -53,8 +55,8 @@ void show_gauge() {
     }
     ui::Medidor m;
     const float level = std::clamp(protecting ? g_run.object_life : heat, 0.0f, 1.0f);
-    m.icone = protecting ? "sonda" : "calor";
-    m.rotulo = protecting ? "SONDA TÉRMICA" : "CALOR NO TRAJE";
+    m.icone = beacon ? "farol" : protecting ? "sonda" : "calor";
+    m.rotulo = beacon ? "FAROL" : protecting ? "SONDA TÉRMICA" : "CALOR NO TRAJE";
     m.v = level;
     m.alarme = protecting ? level < 0.35f : level >= 0.6f;
     m.texto = std::to_string((int)std::lround(level * 100.0f)) + "%";
@@ -65,9 +67,7 @@ void show_gauge() {
 
 }  // namespace
 
-void prepare_act_three() {
-    forget_lake();
-    forget_crater();
+static void place_act_three() {
     if (!g_world || !story() && g_progress.mission <= kFireMission && !has(kAct3Ready)) return;
     if (has(kAct3Ready) || !has(kGroundReady) || !site(Site::FrozenLake).valid()) return;
     g_progress.sites[(size_t)Site::FrozenLake] = place_on_ice(site(Site::FrozenLake));
@@ -75,6 +75,13 @@ void prepare_act_three() {
     level_ground(site(Site::Nest), 0.0f, 10.0f, 24.0f);
     level_ground(site(Site::Volcano), 0.0f, 3.5f, 11.0f);
     g_progress.flags |= kAct3Ready;
+}
+
+void prepare_act_three() {
+    forget_lake();
+    forget_crater();
+    place_act_three();
+    lake_floes();                          // levanta o lago inteiro ja' na carga, e nao no primeiro quadro da sonda
 }
 
 void update_act_three(float dt) {
@@ -132,6 +139,13 @@ void act_three_lights(std::vector<Light2D>& out) {
         if (const NestSpot spot = nest_spot(i); !nest_down(i)) lamp(spot.x, spot.z, 0.9f, 7.0f, 0.55f, 1.0f, 0.50f, 0.20f);
     const float after = g_progress.fuse - kFuseSeconds;
     if (after > 0.0f && after < 5.0f) lamp((float)nest.x, (float)nest.z, 3.0f, 34.0f, 2.2f * std::exp(-0.9f * after), 1.0f, 0.62f, 0.28f);
+    // O clarao da erupcao na encosta. Luz de ponto so' vale perto do jogador: ela fica do lado da cratera, a' vista dele.
+    float cx = 0.0f, cz = 0.0f;
+    const float t = g_progress.eruption;
+    if (t <= 0.0f || t >= kEruptionSeconds || !crater_center(cx, cz)) return;
+    const float dx = cx - g_player.pos.x, dz = cz - g_player.pos.y, d = std::max(1.0f, std::hypot(dx, dz)), beside = std::min(d, 15.0f) / d;
+    const float level = smoothstep01(0.0f, 4.0f, t) * (1.0f - smoothstep01(0.75f * kEruptionSeconds, kEruptionSeconds, t)) * (1.0f - smoothstep01(220.0f, 420.0f, d));
+    lamp(g_player.pos.x + dx * beside, g_player.pos.y + dz * beside, 8.0f, 40.0f, level * (2.6f + 0.5f * std::sin(animation_cycle(7.0))), 1.0f, 0.55f, 0.26f);
 }
 
 }  // namespace campaign

@@ -1,6 +1,7 @@
 #include "campaign/campaign_state.h"
 
 #include "campaign/campaign_act3.h"
+#include "campaign/campaign_act4.h"
 #include "campaign/colony.h"
 #include "camera.h"
 #include "creatures.h"
@@ -42,7 +43,10 @@ constexpr float kAutosaveSeconds = 170.0f;   // regra do projeto: a morte custa 
 constexpr float kFirstIntro = 1.0f, kBetweenMissions = 9.0f;
 
 bool calm() {
-    if (!g_player.on_ground || g_player.hp < 35 || g_player_oxygen < 12.0f || !act_three_calm()) return false;
+    if (!g_player.on_ground || !act_three_calm()) return false;
+    // Passado o prazo, grava como estiver: o save nao guarda criaturas, e after_return() repoe vida, ar, agua e comida.
+    if (g_run.since_save > kAutosaveSeconds) return true;
+    if (g_player.hp < 35 || g_player_oxygen < 12.0f) return false;
     // Um Rastejador teimoso segue por centenas de metros: com vida de sobra, basta ele nao estar em cima.
     const float reach = g_run.since_save > 45.0f && g_player.hp >= 60 ? 7.0f : 30.0f;
     return std::none_of(g_creatures.begin(), g_creatures.end(), [reach](const Creature& c) {
@@ -137,6 +141,7 @@ void finish_mission() {
     g_progress.step = 0;
     g_progress.timer = 0.0f;
     g_progress.intro = kBetweenMissions;
+    if (g_progress.mission >= (int)missions().size()) colony::planet_saved();
     // A proxima ainda depende do que o jogo nao tem: segue em jogo livre, sem prometer nada.
     if (g_progress.mission >= (int)missions().size() || !mission_at(g_progress.mission).ready) leave_story();
 }
@@ -165,6 +170,7 @@ bool interact_in_reach() { return g_run.prompt.has_value() || g_run.release_e; }
 
 float day_speed() { return g_run.day_speed; }
 float oxygen_use() {
+    if (has(kPlantOn) && g_progress.plant >= kPlantSeconds) return 0.0f;      // planeta verde: respira-se do lado de fora
     // Na caminhada ate' a base o vazamento assusta, mas da' para chegar.
     const float leak = !story() || !has(kSuitLeak) ? 1.0f : g_progress.mission == 0 ? 1.4f : 3.0f;
     return difficulty().survival * leak;
@@ -224,6 +230,7 @@ int scaled_damage(int damage) { return std::max(1, (int)std::lround((float)damag
 void collect_lights(std::vector<Light2D>& out) {
     world_event_lights(out);
     act_three_lights(out);
+    act_four_lights(out);
     if (!story()) {
         // As luzes que o jogador religou continuam dele no jogo livre.
         if (!(g_progress.flags & (kPostLit1 * 7u))) return;
@@ -351,6 +358,10 @@ void apply(Effect effect, Site where) {
             break;
         case Effect::TakeCore: take_core(); break;
         case Effect::ThermalSuit: g_progress.flags |= kThermalSuit; break;
+        case Effect::TakeBeacons: g_progress.flags |= kBeaconsTaken; break;
+        case Effect::LightBeacon: light_beacon(where); break;
+        case Effect::StartPlant: start_plant(); break;
+        case Effect::CallPods: call_pods(); break;
     }
 }
 
@@ -359,6 +370,7 @@ bool update(float dt) {
     keep_out_of_props();
     update_world_events(dt);
     update_act_three(dt);
+    update_act_four(dt);
     if (g_state == GameState::Dead) return false;       // o calor ou a explosao: a etapa fica como estava
     if (!story()) {
         g_run.day_speed = 1.0f;
@@ -368,11 +380,13 @@ bool update(float dt) {
         return false;
     }
     colony::update(true);
-    // Reserva de emergencia: a obra da missao nao para no meio, e quem volta sem ar sempre enche o tanque.
+    // Reserva de emergencia: a obra da missao nao para no meio, e quem volta sem ar sempre enche o tanque. Comida tambem:
+    // a historia nao pede estufa, e com fome o corpo nao se cura.
     if (has(kBaseLit)) {
         g_base_energy = std::max(g_base_energy, 24.0f);
         g_base_oxygen = std::max(g_base_oxygen, 12.0f);
         g_base_water = std::max(g_base_water, 12.0f);
+        g_base_food = std::max(g_base_food, 12.0f);
         g_base_integrity = std::max(g_base_integrity, 30.0f);
     }
     update_checkpoint(dt);
@@ -387,7 +401,7 @@ bool update(float dt) {
     const Step& step = *current_step();
     g_run.day_speed = sky_speed(step.sky, dt);
     g_progress.timer += dt;
-    const bool scene = step.kind == StepKind::Scene;
+    const bool scene = step.kind == StepKind::Scene || step.kind == StepKind::Credits;
     const bool touched = !scene && update_interactions(dt);
     if (touched || update_step(step, dt)) finish_step();
     return scene && story();
@@ -401,6 +415,7 @@ void start_new_game() {
     g_progress.sites = compute_sites(*g_world, g_base_x, g_base_y);
     prepare_ground();
     prepare_act_three();
+    prepare_act_four();
     g_progress.intro = 0.0f;
     g_run.saves = true;
 
@@ -450,6 +465,7 @@ void jump_to(int mission, int step) {
     if (!g_progress.sites[(size_t)Site::Base].valid()) g_progress.sites = compute_sites(*g_world, g_base_x, g_base_y);
     prepare_ground();
     prepare_act_three();
+    prepare_act_four();
     g_progress.mode = Mode::Story;
     g_progress.mission = mission;
     g_progress.step = step;
@@ -485,11 +501,12 @@ void on_player_died() {
     if (g_run.saves) refresh_saved_worlds();
 }
 
+// Vida cheia e comida para se curar (acima de 40): quem chegou ferido a um chefe nao repete a luta ja' perdendo.
 void after_return() {
-    g_player.hp = std::max(g_player.hp, 70);
+    g_player.hp = 100;
     g_player_oxygen = g_oxygen = std::max(g_player_oxygen, 60.0f);
     g_player_water = g_water_res = std::max(g_player_water, 50.0f);
-    g_player_food = std::max(g_player_food, 40.0f);
+    g_player_food = std::max(g_player_food, 60.0f);
     g_base_oxygen = std::max(g_base_oxygen, 40.0f);
     g_base_water = std::max(g_base_water, 20.0f);
     g_base_integrity = std::max(g_base_integrity, 35.0f);

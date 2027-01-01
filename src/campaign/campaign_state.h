@@ -22,6 +22,7 @@ struct Run {
     bool spawned = false;         // a onda atual ja' entrou em cena
     int misses = 0;               // tentativas seguidas de por uma criatura que nao acharam lugar
     float object_life = 1.0f;     // etapa de proteger
+    float object_rest = 0.0f;     // segundos sem golpe no objeto
     float lit = 100.0f;           // segundos desde que a base acendeu
     float since_save = 0.0f;
     bool save_pending = false;
@@ -38,6 +39,8 @@ struct Run {
     bool gauge = false;           // o medidor do alto da tela esta' aceso por nossa conta
     bool nest_guard = false;      // quem mora no ninho ja' apareceu
     float altar = 0.0f;           // garras do altar: 0 fechadas, 1 abertas
+    float door = -1.0f;           // folhas da Sementeira: 0 fechadas, 1 abertas; negativo = ainda nao se sabe
+    std::array<float, 4> petal_down{9.0f, 9.0f, 9.0f, 9.0f};    // segundos desde que cada petala da arena tombou
     float air_cap = 0.0f, co2_cap = 0.0f;   // ver campaign_world.cpp
     std::optional<Prompt> prompt;
 };
@@ -62,6 +65,8 @@ void enter_step(bool speak);
 void finish_step();
 void apply(Effect effect, Site where);
 void keep_out_of_props();              // o corpo do jogador nao atravessa os objetos da campanha
+float facing_base(Site s);             // giro de um objeto que olha para a base
+Vec2 beside(Site s, float right, float front);      // ponto a partir do pe' do lugar, com a frente para a base
 void say(const std::vector<Line>& lines);
 void ask_checkpoint();
 
@@ -69,6 +74,7 @@ void ask_checkpoint();
 constexpr float kBurstSeconds = 75.0f;
 void update_world_events(float dt);    // todo quadro, inclusive em jogo livre
 void level_ground(SitePos at, float behind, float flat, float reach);
+void fill_suit(float dt, const char* notice);       // ar de graca perto do posto ou de um farol aceso
 Texture2D puff_texture();              // fumaca e fogo; so' com a janela aberta
 void prepare_ground();                 // aplaina o posto e as ruinas, uma vez por mundo
 void detonate();

@@ -4,6 +4,7 @@
 #include "audio.h"
 #include "camera.h"
 #include "campaign/campaign_act3.h"
+#include "campaign/campaign_act4.h"
 #include "campaign/campaign_state.h"
 #include "campaign/helena.h"
 #include "creatures.h"
@@ -34,7 +35,8 @@ constexpr float kFirstBlast = 1.2f, kBlastGap = 2.4f;
 constexpr float kSkyFrom = 3.0f, kSkySeconds = 60.0f;       // regra do projeto: o planeta muda em ~60 s, 'a vista
 constexpr float kAirGain = 42.0f, kCo2Gain = 16.0f;         // pontos somados durante a mudanca
 constexpr float kAirGoal = 48.0f;
-// Ate' o Grande Degelo a historia precisa do gelo: a fabrica nao aquece o planeta alem disto.
+// Quem muda o planeta e' a historia: as fabricas do jogador nao passam disto ate' a usina ligar. O Grande Degelo precisa
+// do gelo, e a mudanca da missao 13, de um planeta ainda frio. Cada farol aceso sobe o teto.
 constexpr float kAirCap = 60.0f, kCo2Cap = 40.0f;
 constexpr float kScanSeconds = 25.0f;
 constexpr float kPlumeReach = 1700.0f;
@@ -100,7 +102,7 @@ void update_burst(float dt) {
 }
 
 // O que ja' estava acima do teto fica onde esta'; so' nao sobe mais.
-void hold_the_ice() {
+void hold_the_planet() {
     const auto hold = [](float& value, float& cap, float limit) {
         value = std::min(value, std::max(limit, cap));
         cap = value;
@@ -109,8 +111,9 @@ void hold_the_ice() {
         g_run.air_cap = g_atmosphere;
         g_run.co2_cap = g_co2_level;
     }
-    hold(g_atmosphere, g_run.air_cap, kAirCap);
-    hold(g_co2_level, g_run.co2_cap, kCo2Cap);
+    const float lit = (float)beacons_lit();
+    hold(g_atmosphere, g_run.air_cap, kAirCap + kAirPerBeacon * lit);
+    hold(g_co2_level, g_run.co2_cap, kCo2Cap + kCo2PerBeacon * lit);
 }
 
 float hash01(int a, int b) {
@@ -237,15 +240,20 @@ void update_scan(const Step* step, float dt) {
 // Os tanques do posto enchem o traje: a viagem de volta nunca comeca sem ar.
 void breathe_at_post(float dt) {
     if (g_progress.mission < 5 && story()) return;
-    if (distance_to(site(Site::Vesper)) > 11.0f || g_player_oxygen >= 100.0f || g_player_oxygen <= 0.0f) return;
-    if (g_player_oxygen < 80.0f && g_player_oxygen + 10.0f * dt >= 80.0f) ui::avisar("Os tanques do posto enchem o seu traje.");
-    g_player_oxygen = g_oxygen = std::min(100.0f, g_player_oxygen + 10.0f * dt);
+    if (distance_to(site(Site::Vesper)) <= 11.0f) fill_suit(dt, "Os tanques do posto enchem o seu traje.");
 }
 
 constexpr int kOrders[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}};
 uint32_t ruins_dice() { return ((g_world ? g_world->seed : 0u) * 2654435761u + 77u) >> 12; }
 
 }  // namespace
+
+void fill_suit(float dt, const char* notice) {
+    constexpr float kPerSecond = 10.0f, kTell = 80.0f;
+    if (g_player_oxygen >= 100.0f || g_player_oxygen <= 0.0f) return;
+    if (g_player_oxygen < kTell && g_player_oxygen + kPerSecond * dt >= kTell) ui::avisar(notice);
+    g_player_oxygen = g_oxygen = std::min(100.0f, g_player_oxygen + kPerSecond * dt);
+}
 
 Texture2D puff_texture() {
     if (!s_puff.id) s_puff = terrain::make_puff();
@@ -297,7 +305,7 @@ void update_world_events(float dt) {
     if (!g_world || !site(Site::Panel).valid()) return;
     const Step* step = current_step();
     update_burst(dt);
-    if (story() && g_progress.mission <= kThawMission) hold_the_ice();
+    if (story() && !has(kPlantOn)) hold_the_planet();
     if (storm_step(step)) weather_request(Weather::DustStorm, 20.0f);
     update_scan(step, dt);
     breathe_at_post(dt);
@@ -314,6 +322,7 @@ void world_events_unload() {
 void draw_world_events(gfx::Pass pass) {
     helena_draw(pass);
     draw_act_three(pass);
+    draw_act_four(pass);
     if (pass == gfx::Pass::Transparent) draw_plumes();
 }
 

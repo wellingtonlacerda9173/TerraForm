@@ -137,7 +137,8 @@ void follow(float dt) {
         return;
     }
     drop_crumb();
-    const float left = (float)s_her.trail.size() * kCrumb;
+    // Quem ficou parado longe dela deixa uma marca so': ai' vale a distancia ate' ele.
+    const float left = std::max((float)s_her.trail.size() * kCrumb, away);
     float reach = std::clamp(3.0f + 1.5f * (left - kBehind), 0.0f, kTopSpeed) * dt;
     while (!s_her.trail.empty() && reach > 0.0f) {
         const Crumb next = s_her.trail.front();

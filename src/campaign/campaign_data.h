@@ -18,6 +18,7 @@ enum class Site : uint8_t {
     Peak, Vesper, Fissure1, Fissure2, Fissure3, Ruins, FrozenLake, Nest, Volcano,
     Lighthouse1, Lighthouse2, Lighthouse3, Seeder,
     Obelisk1, Obelisk2, Obelisk3, VesperLab,
+    CoreStand,
     Count
 };
 constexpr int kSiteCount = (int)Site::Count;
@@ -25,7 +26,8 @@ static_assert(kSiteCount <= 32);             // Progress::used guarda um bit por
 
 enum class StepKind : uint8_t {
     GoTo, Interact, Collect, Build, Kill, Defend, Protect, Drive, Choose, Boss, Scene,
-    Escape          // sair de um perigo que ja' comecou (campaign_act3.h)
+    Escape,         // sair de um perigo que ja' comecou (campaign_act3.h)
+    Credits         // a tela final (ui/final_screen.cpp)
 };
 
 enum class Voice : uint8_t { Lia, Helena, Aurora };
@@ -40,7 +42,8 @@ struct Option { const char* label; const char* detail; };
 enum class Effect : uint8_t {
     None, GivePistol, LightBase, GiveIceKit, GiveBuildKit, FixSuit, TakeBlackBox, GivePostParts, LightPost, PistolMk2,
     AlignAntenna, RevealRegion, MeetHelena, TakeLabData, HelenaHome, GiveComponents, Detonate, FindRuins, TakeSeed,
-    Thaw, PlantCharge, PistolMk3, TakeCore, ThermalSuit
+    Thaw, PlantCharge, PistolMk3, TakeCore, ThermalSuit,
+    TakeBeacons, LightBeacon, StartPlant, CallPods
 };
 
 // Relogio do ceu durante a etapa, em fracao do dia. O Ato I inteiro e' um dia so': a etapa diz entre que
@@ -104,5 +107,6 @@ const std::vector<Mission>& missions();
 
 const char* site_name(Site s);
 const char* site_icon(Site s);           // nome em assets/ui/icons.json
+float site_top(Site s);                  // altura do objeto que marca o lugar, em metros; 0 = so' o chao
 
 }  // namespace campaign

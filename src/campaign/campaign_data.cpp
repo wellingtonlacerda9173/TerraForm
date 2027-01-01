@@ -15,6 +15,12 @@ Step make(StepKind kind, const char* text, Site site) {
     return s;
 }
 Step scene() { return make(StepKind::Scene, "", Site::None); }
+// Cena com o que olhar: as falas se espalham pelos segundos dela.
+Step watch(float seconds) {
+    Step s = scene();
+    s.seconds = seconds;
+    return s;
+}
 Step go_to(const char* text, Site site, float radius) {
     Step s = make(StepKind::GoTo, text, site);
     s.radius = radius;
@@ -340,7 +346,7 @@ Mission nest() {
             escape("Saia da cratera antes que o explosivo estoure", Site::None)
                 .at(0.570f, 0.640f),
             defend("Resista à revoada", Site::Nest, {{{Crawler, 6}}, {{Crawler, 3}, {Stalker, 2}}, {{Brute, 1}, {Stalker, 1}, {Crawler, 2}}}, 10.0f)
-                .at(0.600f, 0.680f)
+                .at(0.590f, 0.640f)
                 .say(Lia, "Ninhos destruídos. As donas estavam fora e não gostaram.")
                 .then(Helena, "Elas estavam protegendo a usina. A gente precisa que ela funcione, não que ela durma.")
                 .then(Lia, "Com o que sobrou do ninho dá para fazer uma Mk III. Use com carinho."),
@@ -353,14 +359,15 @@ Mission heart_of_fire() {
         {{"vulcao", "Núcleo térmico"}, {"traje", "Traje térmico"}},
         {
             go_to("Suba o vulcão até a borda da cratera", Site::Volcano, 20.0f)
-                .at(0.560f, 0.700f)
+                .at(0.540f, 0.620f)
                 .say(Helena, "O núcleo está na borda. Os antigos deixaram ali para carregar. Por muito tempo.")
                 .say(Lia, "O traje aguenta menos de um minuto na borda. Se esquentar demais, afaste-se e espere."),
             interact("Retire o núcleo antes que o traje superaqueça", "Retirar o núcleo", Site::Volcano, 4.0f)
-                .at(0.660f, 0.740f).gives(Effect::TakeCore)
+                .at(0.560f, 0.630f).gives(Effect::TakeCore)
                 .then(Lia, "Tremor. Isso não é aplauso. Corra."),
+            // Ainda dia: na fuga o jogador precisa ver onde pisa.
             escape("Fuja da erupção: desça o vulcão", Site::Panel, Site::Volcano, 200.0f)
-                .at(0.700f, 0.780f)
+                .at(0.580f, 0.640f)
                 .then(Lia, "Você superou uma nuvem de cinza a pé. Vou parar de duvidar em voz alta.")
                 .then(Helena, "O calor do núcleo cabe num forro. Refiz o seu traje com o que aprendi dele."),
         },
@@ -370,43 +377,63 @@ Mission heart_of_fire() {
 // ============================================================================ ATO IV
 
 Mission three_beacons() {
-    return {4, "Três faróis", "Ligue o planeta à usina.", false,
-        "terraformador como carga do rover; vegetação e nuvens começando em volta de cada farol",
+    return {4, "Três faróis", "Ligue o planeta à usina.", true, "",
         {{"farol", "Rede de faróis"}, {"organico", "Primeiras plantas"}},
         {
-            interact("Ative os faróis nos 3 pontos distantes", "Ativar o farol", Site::Lighthouse1, 3.0f, 3)
-                .say(Helena, "Três faróis, um triângulo, e a Sementeira no meio. Eles já tinham o mapa pronto."),
+            interact("Pegue os três faróis na bancada, ao lado da eclusa", "Pegar os faróis e o núcleo", Site::CoreStand, 2.0f)
+                .at(0.300f, 0.450f).gives(Effect::TakeBeacons)
+                .say(Helena, "Três faróis, um triângulo, e a Sementeira no meio. Eles já tinham o mapa pronto.")
+                .then(Helena, "O núcleo aquece os três. Leve-o no traje: ele acende cada farol na hora de montar."),
+            interact("Monte e ative os três faróis em volta da Sementeira", "Ativar o farol", Site::Lighthouse1, 3.0f, 3)
+                .at(0.350f, 0.800f).gives(Effect::LightBeacon),
+            // O lugar verdadeiro e' o do ultimo farol aceso (last_beacon), e a noite mostra os tres de longe.
             defend("Defenda o último farol enquanto ele acorda", Site::Lighthouse3,
                    {{{Crawler, 5}}, {{Stalker, 3}, {Brute, 1}}, {{Alpha, 1}}}, 12.0f)
+                .at(0.860f, 0.970f)
+                .say(Lia, "O último farol fecha o triângulo. E acordou a vizinhança inteira. Não deixe encostarem nele.")
                 .then(Helena, "Verde. Tem verde no chão. Eu trouxe um livro inteiro de botânica por otimismo."),
         }};
 }
 
 Mission guardian() {
-    return {4, "O Guardião", "A porta da Sementeira tem dono.", false,
-        "modelo, fases e golpes do Guardião; entrada da Sementeira",
+    return {4, "O Guardião", "A porta da Sementeira tem dono.", true, "",
         {{"terraformacao", "Sementeira ligada"}},
         {
-            go_to("Vá até a entrada da Sementeira", Site::Seeder, 30.0f)
+            go_to("Vá até a entrada da Sementeira", Site::Seeder, 55.0f)
+                .at(0.300f, 0.500f)
                 .say(Lia, "Sinal de três tons, forte. Alguma coisa responde quando você se aproxima."),
             boss("Derrote o Guardião", "O Guardião", Site::Seeder)
-                .say(Lia, "O núcleo abre quando ele carrega. Espere e atire."),
+                .at(0.350f, 0.600f)
+                .say(Lia, "O núcleo abre quando ele carrega. Espere e atire. As pétalas de pedra param o feixe."),
             interact("Ponha a Semente no coração da usina", "Pôr a Semente", Site::Seeder, 4.0f)
+                .at(0.360f, 0.620f).gives(Effect::StartPlant)
+                .say(Helena, "A porta abriu. Ele não guardava a usina de nós. Guardava para nós.")
                 .then(Helena, "Eles não abandonaram Marte. Estavam esperando alguém terminar."),
+            go_to("Saia e veja o planeta mudar", Site::None, 0.0f)
+                .leaving(Site::Seeder, 32.0f).at(0.380f, 0.640f)
+                .say(Lia, "Pressão subindo. Temperatura subindo. Saia daí e olhe para o céu."),
         }};
 }
 
 Mission first_rain() {
-    return {4, "Primeira chuva", "Saia. Olhe para cima.", false,
-        "chuva; descida das cápsulas da Aurora; créditos",
+    return {4, "Primeira chuva", "Saia. Olhe para cima.", true, "",
         {{"capsula", "312 pessoas"}},
         {
-            go_to("Saia da base e olhe para cima", Site::Base, 60.0f)
+            go_to("Volte para a base", Site::Panel, 14.0f)
+                .at(0.460f, 0.660f)
+                .say(Lia, "Volte para a base. Tenho uma ligação para fazer, e quero testemunha."),
+            interact("Chame as cápsulas da Aurora pelo painel da eclusa", "Chamar as cápsulas", Site::Panel, 2.5f)
+                .at(0.600f, 0.700f).gives(Effect::CallPods)
+                .say(Lia, "Ar, água, chão firme. A lista fecha. Falta alguém com mãos apertar o botão.")
+                .then(Lia, "Sinal enviado. Trezentas e doze cápsulas responderam. Nenhuma faltou."),
+            go_to("Saia de perto da base e olhe para cima", Site::Post1, 8.0f)
+                .leaving(Site::Base, 22.0f).at(0.700f, 0.745f)
                 .say(Lia, "Comando, há água caindo do meu teto. Do lado de fora. Venha ver."),
-            scene()
+            watch(30.0f).at(0.745f, 0.790f)
                 .say(Helena, "Trezentas e doze luzes. Conta comigo.")
                 .say(Lia, "Trezentas e doze. Conferi. Conferi de novo.")
                 .say(Lia, "Bem-vindos a Marte. Tragam casaco."),
+            make(StepKind::Credits, "", Site::None).at(0.780f, 0.880f).unsaved(),
         }};
 }
 
@@ -445,6 +472,7 @@ const char* site_name(Site s) {
         case Site::Seeder:      return "Sementeira";
         case Site::Obelisk1: case Site::Obelisk2: case Site::Obelisk3: return "Obelisco";
         case Site::VesperLab:   return "Laboratório";
+        case Site::CoreStand:   return "Bancada dos faróis";
         default:                return "";
     }
 }
@@ -454,7 +482,8 @@ const char* site_icon(Site s) {
         case Site::Aurora:      return "destroco";
         case Site::Lander:      return "capsula";
         case Site::Ice:         return "gelo";
-        case Site::Post1: case Site::Post2: case Site::Post3: return "farol";
+        case Site::Post1: case Site::Post2: case Site::Post3: case Site::CoreStand: return "farol";
+        case Site::Lighthouse1: case Site::Lighthouse2: case Site::Lighthouse3: return "farol";
         case Site::Peak:        return "antena";
         case Site::Vesper: case Site::VesperLab: return "posto";
         case Site::Fissure1: case Site::Fissure2: case Site::Fissure3: return "fenda";
@@ -464,6 +493,21 @@ const char* site_icon(Site s) {
         case Site::FrozenLake:  return "gelo";
         case Site::Seeder:      return "semente";
         default:                return "ir_ate";
+    }
+}
+
+float site_top(Site s) {
+    switch (s) {
+        case Site::Panel: case Site::VesperLab: case Site::AuroraCrate: case Site::Aurora: case Site::Cargo: return 1.7f;
+        case Site::Supplies: case Site::Weapon: return 1.0f;
+        case Site::Ruins: return 2.8f;
+        case Site::Lander: case Site::FrozenLake: case Site::Volcano: return 3.5f;
+        case Site::Obelisk1: case Site::Obelisk2: case Site::Obelisk3: case Site::Post1: case Site::Post2: case Site::Post3: return 4.8f;
+        case Site::Peak: case Site::Vesper: return 6.2f;
+        case Site::CoreStand: return 2.2f;
+        case Site::Lighthouse1: case Site::Lighthouse2: case Site::Lighthouse3: return 9.0f;
+        case Site::Seeder: return 26.0f;
+        default: return 0.0f;
     }
 }
 

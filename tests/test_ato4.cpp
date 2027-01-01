@@ -1,0 +1,359 @@
+// O Ato IV jogado de verdade (missoes 12 a 14, ate' os creditos) e o planeta que ele deixa.
+
+#include "robo_campanha.h"
+
+#include "save_data.h"
+#include "vegetation.h"
+
+extern float g_atmosphere, g_temperature, g_co2_level;
+
+namespace {
+
+// Como o Ato III deixa o jogador: rio aberto, ninhos caidos, nucleo e traje termico na base, pistola Mk III.
+void begin_act_four(unsigned seed, int level, int mission = kBeaconMission, int step = 0) {
+    g_settings.difficulty = level;
+    begin(seed);
+    for (const Block b : {Block::SolarPanel, Block::WaterExtractor, Block::OxygenGenerator, Block::Habitat, Block::CO2Factory}) colony::note_built(b);
+    for (int i = 0; i < 3; ++i) apply(Effect::LightPost, (Site)((int)Site::Post1 + i));
+    apply(Effect::PistolMk3, Site::None);
+    g_progress.flags |= kHasPostParts | kBlackBox | kAntennaAligned | kRegionRevealed | kHelenaMet | kHelenaHome | kChargesBlown | kRuinsFound | kRuinsOpen |
+                        kHasSeed | kLakeThawed | kNestsBlown | kHasCore | kThermalSuit;
+    g_progress.burst = kBurstSeconds;
+    g_progress.thaw = kThawSeconds + 1.0f;
+    g_progress.eruption = kEruptionSeconds;
+    g_atmosphere = 47.0f;
+    g_co2_level = 20.0f;
+    g_player.hp = 100;
+    g_player_oxygen = 100.0f;
+    g_day_time = kDayLength * 0.62f;
+    teleport_player_to(g_base_x, g_base_y + 38);
+    jump_to(mission, step);
+}
+
+int step_of(int mission, StepKind kind, int skip = 0) {
+    const auto& steps = missions()[(size_t)mission].steps;
+    for (int i = 0; i < (int)steps.size(); ++i)
+        if (steps[(size_t)i].kind == kind && skip-- == 0) return i;
+    return -1;
+}
+
+void stand(SitePos at, int dx = 0, int dz = 0) { teleport_player_to(at.x + dx, at.z + dz); }
+
+float between(SitePos a, SitePos b) { return std::hypot((float)(a.x - b.x), (float)(a.z - b.z)); }
+
+// O que tem que ser verdade no dia seguinte aos creditos, e continuar sendo depois de recarregar.
+void check_green_planet() {
+    CHECK(!story());
+    CHECK_EQ(progress().mission, (int)missions().size());
+    CHECK(has(kPlantOn) && has(kPodsCalled));
+    CHECK_EQ(g_state, GameState::Playing);
+    CHECK_GE(g_atmosphere, 90.0f);
+    CHECK_GE(g_temperature, 22.0f);
+    CHECK_EQ(oxygen_use(), 0.0f);
+    CHECK_EQ(beacons_lit(), kBeacons);
+    CHECK(colony::won());                                     // as metas de principiante nao voltam
+}
+
+// O que cada rodada faz ao entrar em cada etapa, alem de jogar.
+enum class Trial { Plain, ReloadEachStep, DieEachMission };
+
+void reload_here() {
+    const Progress saved = progress();
+    const float air = g_atmosphere, warmth = g_temperature;
+    reopen("ato4");
+    CHECK_EQ(progress().mission, saved.mission);
+    CHECK_EQ(progress().step, saved.step);
+    CHECK_EQ(progress().flags, saved.flags);
+    CHECK(progress().beacon == saved.beacon);
+    CHECK_EQ(progress().plant, saved.plant);
+    CHECK_EQ(progress().landing, saved.landing);
+    CHECK_EQ(site(Site::Seeder).x, saved.sites[(size_t)Site::Seeder].x);
+    CHECK_LE(std::fabs(g_atmosphere - air) + std::fabs(g_temperature - warmth), 0.5f);
+}
+
+// Cai no meio da etapa e volta: no maximo uma etapa perdida, e o robo termina dali.
+void die_here(Robot& robot) {
+    const int mission = progress().mission, step = progress().step;
+    for (int i = 0; i < 60 * 4 && progress().step == step; ++i) robot.play_one_frame();
+    player_died(DeathCause::Creature, "Rastejador");
+    robot.come_back();
+    CHECK(story());
+    CHECK_EQ(progress().mission, mission);
+    CHECK_GE(progress().step, step - 1);
+}
+
+// Os tres acesos engrossam o ar, e o verde nasce em volta de cada um.
+void check_lit_beacons(float air_before) {
+    CHECK_EQ(beacons_lit(), kBeacons);
+    CHECK(has(kBeaconsTaken));
+    CHECK_GE(g_atmosphere, air_before + 15.0f);
+    for (int i = 0; i < kBeacons; ++i) {
+        const SitePos at = site(beacon_site(i));
+        CHECK(vegetation::growth_at(vegetation::growth(), at.x, at.z) > 0.3f);
+    }
+}
+
+// Joga da etapa atual ate' o jogo livre.
+void play_act_four(Robot& robot, int level, Trial trial = Trial::Plain) {
+    const float air = g_atmosphere;
+    float ends[3] = {};
+    const float begun = robot.played;
+    const int fallen = robot.deaths;
+    int injected = 0;
+    for (int mission = kBeaconMission; mission <= kRainMission; ++mission) {
+        for (int step = 0; step < (int)missions()[(size_t)mission].steps.size() && trial != Trial::Plain; ++step) {
+            CASE("missao " << mission + 1 << " etapa " << step + 1);
+            robot.play_until(mission, step, 1500.0f);
+            REQUIRE(progress().mission == mission && progress().step == step);
+            const StepKind kind = current_step()->kind;
+            if (trial == Trial::ReloadEachStep) reload_here();
+            else if (kind != StepKind::Scene && kind != StepKind::Credits) { die_here(robot); ++injected; }
+        }
+        robot.play_until(mission + 1, 0, 1500.0f);
+        ends[mission - kBeaconMission] = robot.played - begun;
+        if (mission == kBeaconMission) check_lit_beacons(air);
+    }
+    const int deaths = robot.deaths - fallen - injected;
+    std::printf("      semente %u nivel %d: Farois %.0f s, Guardiao %.0f s, Chuva %.0f s; mortes %d, menor O2 %.0f\n", g_world->seed, level, ends[0], ends[1] - ends[0], ends[2] - ends[1], deaths, robot.lowest_oxygen);
+    CHECK_LE(deaths, level == 2 ? 6 : 3);
+    check_green_planet();
+}
+
+}  // namespace
+
+// ============================================================================ o triangulo
+
+TEST(ato4, triangulo_em_volta_da_sementeira_com_arena_plana) {
+    for (const unsigned seed : {42u, 7u, 1337u}) {
+        const auto begun = std::chrono::steady_clock::now();
+        begin(seed);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begun).count();
+        CASE("semente " << seed);
+        REQUIRE(has(kAct4Ready));
+        const WalkField walk = walk_from(*g_world, g_base_x, g_base_y + 34);
+        const SitePos gate = site(Site::Seeder);
+        float turns[kBeacons] = {};
+        for (int i = 0; i < kBeacons; ++i) {
+            const SitePos at = site(beacon_site(i));
+            CASE("semente " << seed << " farol " << i + 1);
+            CHECK(walk.at(at.x, at.z) != WalkField::kFar);
+            CHECK(between(at, gate) > 150.0f && between(at, gate) < 340.0f);
+            turns[i] = std::atan2((float)(at.z - gate.z), (float)(at.x - gate.x));
+        }
+        // No meio de verdade: nenhum lado do triangulo deixa a Sementeira de fora.
+        std::sort(std::begin(turns), std::end(turns));
+        for (int i = 0; i < kBeacons; ++i) CHECK(std::fmod(turns[(i + 1) % 3] - turns[i] + 4.0f * kPi, 2.0f * kPi) < 0.95f * kPi);
+        const Vec2 middle = arena_center();
+        int low = 1 << 20, high = -low;
+        for (int dz = -28; dz <= 28; ++dz)
+            for (int dx = -28; dx <= 28; ++dx) {
+                if (dx * dx + dz * dz > 28 * 28) continue;
+                const int h = g_world->height_at(world_to_tile(middle.x) + dx, world_to_tile(middle.y) + dz);
+                low = std::min(low, h);
+                high = std::max(high, h);
+            }
+        CHECK_LE(high - low, 4);                                  // um metro na arena inteira
+        CHECK(walk.at(world_to_tile(middle.x), world_to_tile(middle.y)) != WalkField::kFar);
+        CHECK_LE(boss_crowding(middle.x, middle.y), 0);
+        CHECK(between(site(Site::CoreStand), site(Site::Panel)) < 25.0f);
+        std::printf("      semente %u: Sementeira a %d passos, farois a %.0f, %.0f e %.0f m dela, arena com %.2f m de desnivel; mundo pronto em %.0f ms\n", seed, (int)walk.at(gate.x, gate.z),
+                    between(site(Site::Lighthouse1), gate), between(site(Site::Lighthouse2), gate), between(site(Site::Lighthouse3), gate), 0.25f * (float)(high - low), ms);
+    }
+}
+
+// ============================================================================ 12. Tres farois
+
+TEST(ato4, farol_que_quase_apaga_recomeca_so_a_onda) {
+    begin_act_four(42, 1, kBeaconMission, step_of(kBeaconMission, StepKind::Defend));
+    for (int i = 0; i < kBeacons; ++i) g_progress.beacon[(size_t)i] = 60.0f - 10.0f * (float)i;
+    REQUIRE(last_beacon() == Site::Lighthouse3);
+    stand(site(Site::Lighthouse3), 24, 0);                    // perto demais elas prefeririam o jogador
+    Robot robot;
+    bool dropped = false;
+    float lowest = 1.0f, before = 1.0f;
+    for (int i = 0; i < 60 * 180 && !dropped; ++i) {
+        g_player.hp = 100;
+        robot.frame();
+        lowest = std::min(lowest, g_run.object_life);
+        dropped = before < 0.2f && g_run.object_life == 1.0f;
+        before = g_run.object_life;
+    }
+    std::printf("      sozinho, o farol cai aos %.0f s; menor vida %.2f, %d criaturas\n", robot.played, lowest, (int)g_creatures.size());
+    CHECK(dropped);
+    CHECK(robot.played > 20.0f);
+    CHECK_EQ(progress().step, step_of(kBeaconMission, StepKind::Defend));
+    CHECK_EQ(beacons_lit(), 3);
+    robot.play_until(kPlantMission, 0, 900.0f);               // e ainda da' para vencer
+}
+
+// ============================================================================ 13. O Guardiao
+
+TEST(ato4, petala_para_o_feixe_e_cai_quando_ele_encosta) {
+    begin_act_four(42, 1, kPlantMission, step_of(kPlantMission, StepKind::Boss));
+    const Vec2 middle = arena_center();
+    const float floor = terrain_surface_y(*g_world, middle.x, middle.y);
+    const Vec3 core{middle.x, floor + 4.0f, middle.y};
+    for (int i = 0; i < kPetals; ++i) {
+        const Petal petal = arena_petal(i);
+        const float ux = std::sin(petal.yaw), uz = std::cos(petal.yaw);
+        CASE("petala " << i);
+        Vec3 hit{};
+        CHECK(petal_stops(core, {petal.x + 2.0f * ux, floor, petal.z + 2.0f * uz}, hit));
+        CHECK_LE(std::hypot(hit.x - petal.x, hit.z - petal.z), 0.5f);
+        CHECK(!petal_stops(core, {petal.x - 3.0f * ux, floor, petal.z - 3.0f * uz}, hit));       // do lado de dentro ela nao abriga
+    }
+    Vec3 at{};
+    CHECK(!petal_falls(middle.x, middle.y, 3.4f, at));
+    const Petal first = arena_petal(0);
+    CHECK(petal_falls(first.x - 1.0f, first.z, 3.4f, at));
+    CHECK(!petal_falls(first.x - 1.0f, first.z, 3.4f, at));
+    CHECK_EQ(progress().petals, 1u);
+    reopen("petalas");
+    CHECK_EQ(progress().petals, 0u);                          // recarregar na luta recomeca a luta, com todas de pe'
+}
+
+TEST(ato4, porta_fechada_barra_e_aberta_deixa_chegar_ao_coracao) {
+    begin_act_four(42, 1, kPlantMission, 0);
+    Robot robot;
+    const auto push_in = [&] {
+        const Vec2 front = beside(Site::Seeder, 0.0f, kGateFront + 4.0f);
+        teleport_player_to(world_to_tile(front.x), world_to_tile(front.y));
+        for (int i = 0; i < 60 * 4; ++i) {
+            robot.look_toward((float)site(Site::Seeder).x, (float)site(Site::Seeder).z);
+            simulate_key(KEY_W, distance_to(site(Site::Seeder)) > 0.8f);
+            robot.frame();
+        }
+        robot.release();
+        return distance_to(site(Site::Seeder));
+    };
+    CHECK(!gate_open());
+    CHECK_GE(push_in(), 3.4f);
+    jump_to(kPlantMission, step_of(kPlantMission, StepKind::Interact));
+    for (int i = 0; i < 60 * 6; ++i) robot.frame();
+    CHECK(gate_open());
+    CHECK_LE(push_in(), 2.0f);
+}
+
+// A usina muda o planeta em ~60 s, e o meio da mudanca sobrevive ao save.
+TEST(ato4, usina_muda_o_planeta_em_um_minuto_e_guarda_o_meio) {
+    begin_act_four(42, 1, kPlantMission, step_of(kPlantMission, StepKind::Interact));
+    for (float& lit : g_progress.beacon) lit = 60.0f;
+    Robot robot;
+    for (int i = 0; i < 60; ++i) robot.frame();
+    const float air = g_atmosphere, warmth = g_temperature;
+    apply(Effect::StartPlant, Site::Seeder);
+    for (int i = 0; i < 60 * 25; ++i) robot.frame();
+    const float half_air = g_atmosphere, half_warmth = g_temperature, half = progress().plant;
+    CHECK(half_air > air + 10.0f && half_air < 90.0f);
+    CHECK(half_warmth > warmth);
+    reopen("usina");
+    CHECK_EQ(progress().plant, half);
+    CHECK_LE(std::fabs(g_atmosphere - half_air) + std::fabs(g_temperature - half_warmth), 0.5f);
+    for (int i = 0; i < 60 * 37; ++i) robot.frame();
+    std::printf("      atmosfera %.0f -> %.0f -> %.0f; temperatura %.0f -> %.0f -> %.0f; terraformacao %.0f%%\n", air, half_air, g_atmosphere, warmth, half_warmth, g_temperature, g_terraform);
+    CHECK_EQ(progress().plant, kPlantSeconds);
+    CHECK_GE(g_atmosphere, 93.0f);
+    CHECK_GE(g_temperature, 24.0f);
+    CHECK_GE(g_terraform, 90.0f);
+    for (int i = 0; i < 60 * 120; ++i) robot.frame();         // e fica assim
+    CHECK_GE(g_atmosphere, 93.0f);
+    CHECK_GE(g_temperature, 23.5f);
+    CHECK_LE(g_temperature, 40.0f);
+    const SitePos far_off = site(Site::Lighthouse2);
+    CHECK(vegetation::growth_at(vegetation::growth(), far_off.x, far_off.z) > 0.5f);
+}
+
+// ============================================================================ 14. Primeira chuva
+
+TEST(ato4, trezentas_e_doze_capsulas_freiam_e_pousam_longe_da_base) {
+    begin_act_four(42, 1, kRainMission, step_of(kRainMission, StepKind::Scene));
+    call_pods();
+    Pod pod{};
+    g_progress.landing = 0.5f;
+    CHECK(!pod_at(0, pod));
+    int landed = 0, high = 0;
+    for (int i = 0; i < kPodGroups * kPodsPerGroup; ++i) {
+        float last = 1e9f, fastest = 0.0f, slowest_end = 0.0f;
+        for (float t = 1.0f; t <= kLandingSeconds; t += 0.5f) {
+            g_progress.landing = t;
+            if (!pod_at(i, pod)) continue;
+            if (last < 1e8f) {
+                CHECK_LE(pod.at.y, last + 0.01f);
+                fastest = std::max(fastest, (last - pod.at.y) / 0.5f);
+                if (pod.burn > 0.0f) slowest_end = (last - pod.at.y) / 0.5f;
+            } else {
+                high += pod.at.y > 500.0f;
+            }
+            last = pod.at.y;
+        }
+        landed += pod.burn == 0.0f;
+        CHECK(slowest_end < 0.3f * fastest);
+        CHECK(std::hypot(pod.at.x - (float)g_base_x, pod.at.z - (float)g_base_y) > 120.0f);
+    }
+    CHECK_EQ(landed, 312);
+    CHECK_EQ(high, 312);
+}
+
+// ============================================================================ jogado do comeco ao fim
+
+TEST(ato4, do_comeco_ao_fim_semente_42_facil) { begin_act_four(42, 0); Robot robot; play_act_four(robot, 0); }
+TEST(ato4, do_comeco_ao_fim_semente_42_dificil) { begin_act_four(42, 2); Robot robot; play_act_four(robot, 2); }
+TEST(ato4, salvando_e_abrindo_em_cada_etapa_semente_7) {
+    begin_act_four(7, 1);
+    Robot robot;
+    play_act_four(robot, 1, Trial::ReloadEachStep);
+    reopen("ato4_fim");                                       // Continuar depois dos creditos abre no planeta verde
+    for (int i = 0; i < 60 * 5; ++i) robot.frame();
+    check_green_planet();
+    CHECK(vegetation::growth().planet > 0.5f);
+}
+TEST(ato4, morrendo_em_cada_etapa_semente_1337) { begin_act_four(1337, 1); Robot robot; play_act_four(robot, 1, Trial::DieEachMission); }
+
+// A campanha inteira, da queda aos creditos, sem pular de missao.
+TEST(ato4, campanha_inteira_semente_42) {
+    g_settings.difficulty = 1;
+    begin(42);
+    Robot robot;
+    float last = 0.0f;
+    for (int mission = 0; mission < kBeaconMission; ++mission) {
+        robot.play_until(mission + 1, 0, 1500.0f);
+        std::printf("      %2d. %-18s %4.0f s\n", mission + 1, missions()[(size_t)mission].title, robot.played - last);
+        last = robot.played;
+    }
+    robot.watches = true;                                     // no fim, assiste a tudo
+    play_act_four(robot, 1);
+    std::printf("      campanha inteira: %.0f min de jogo, %d mortes, no maximo %.0f s sem ponto de controle\n", robot.played / 60.0f, robot.deaths, robot.longest_unsaved);
+    CHECK_LE(robot.longest_unsaved, 180.0f);
+    for (const RiverNode& n : progress().river) CHECK(std::hypot(n.x - arena_center().x, n.z - arena_center().y) > kArenaFlat);
+}
+
+// ============================================================================ saves de antes do Ato IV
+
+TEST(ato4, save_do_fim_do_ato_3_ganha_o_ato_4) {
+    begin(42);
+    Progress old = progress();
+    old.flags = (old.flags | kBaseLit | kGroundReady | kAct3Ready | kHasCore | kThermalSuit) & ~(uint32_t)kAct4Ready;
+    old.sites[(size_t)Site::CoreStand] = {};
+    for (const int mission : {5, kThawMission, kBeaconMission}) {
+        CASE("missao " << mission + 1);
+        old.mode = mission == kBeaconMission ? Mode::Free : Mode::Story;      // no fim do Ato III o jogo antigo ficava livre
+        old.mission = mission;
+        old.step = 0;
+        SaveWriter out;
+        g_progress = old;
+        campaign::write(out);
+        SaveReader in(out.bytes.data(), out.bytes.size());
+        const std::optional<Progress> read_back = campaign::read(in);
+        REQUIRE(read_back.has_value());
+        CHECK_EQ(read_back->plant, 0.0f);                     // sem o bloco ATO4, tudo apagado
+        restore(*read_back);
+        CHECK(story());
+        CHECK_EQ(progress().mission, mission);
+        CHECK(has(kAct4Ready));
+        CHECK(site(Site::CoreStand).valid());
+        CHECK_EQ(beacons_lit(), 0);
+    }
+    Robot robot;
+    robot.play_until(kBeaconMission, 1, 300.0f);              // e da' para pegar os farois
+    CHECK(has(kBeaconsTaken));
+}
