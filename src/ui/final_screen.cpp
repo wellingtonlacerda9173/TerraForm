@@ -19,8 +19,7 @@ const std::vector<Pagina>& paginas() {
         {16.5f, 24.5f, "Feito com", {{"raylib 5.5", "Ramon Santamaria e colaboradores  ·  licença zlib/libpng"},
                                      {"Jolt Physics 5.7.0", "Jorrit Rouwe  ·  licença MIT"}}},
         {25.0f, 35.5f, "Texturas e modelos em domínio público (CC0)",
-         {{"Poly Haven", "Amal Kumar, Dario Barresi, Dimitrios Savva, Galo Benivegna, Greg Zaal, Jack Mavar, Jenelle van Heerden, "
-                         "PierreB3D, Rico Cilliers, Rob Tuytel, Serhii Khromov, Slinc"},
+         {{"Poly Haven", "Amal Kumar, Dario Barresi, Dimitrios Savva, Greg Zaal, Jenelle van Heerden, Rico Cilliers, Rob Tuytel"},
           {"ambientCG", "Lennart Demes"}}},
     };
     return lista;

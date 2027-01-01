@@ -3,6 +3,8 @@
 
 #include "robo_campanha.h"
 
+extern float g_player_food, g_base_food;
+
 // ============================================================================ tabela
 
 TEST(campanha, a_tabela_esta_completa_e_sem_numero_alto_de_coleta) {
@@ -421,6 +423,114 @@ TEST(campanha, no_maximo_tres_minutos_entre_pontos_de_controle) {
     CHECK_LE(longest, 180.0f);                 // mas nao para sempre
 }
 
+// Ferido, sem ar e com a matilha em cima, nos Atos II, III e IV: o ponto sai no prazo, e quem volta dele volta inteiro.
+TEST(campanha, ponto_de_controle_sai_no_prazo_mesmo_no_aperto) {
+    for (const int mission : {7, kFireMission, kPlantMission}) {
+        CASE("missao " << mission + 1);
+        begin(42);
+        jump_to(mission, 0);
+        Robot robot;
+        g_run.save_pending = false;
+        g_run.since_save = 150.0f;
+        float longest = 0.0f;
+        for (int i = 0; i < 60 * 35; ++i) {
+            g_player.hp = 20;
+            g_player_oxygen = 5.0f;
+            g_player_food = 3.0f;
+            g_creatures.clear();
+            for (const float side : {-2.0f, 0.0f, 2.0f}) {
+                Creature hound = make_creature(EnemyType::Crawler, g_player.pos.x + 4.0f, g_player.pos.y + side);
+                hound.state = Creature::State::Chasing;
+                g_creatures.push_back(hound);
+            }
+            robot.frame();
+            longest = std::max(longest, g_run.since_save);
+        }
+        CHECK(longest > 160.0f);                // ate' o prazo ele espera a calma
+        CHECK_LE(longest, 180.0f);
+        player_died(DeathCause::Creature, "Rastejador");
+        robot.come_back();
+        CHECK_EQ(progress().mission, mission);
+        CHECK(g_creatures.empty());
+        CHECK_EQ(g_player.hp, 100);
+        CHECK_GE(g_player_oxygen, 59.0f);
+    }
+}
+
+// A matilha que um Alfa chama nao e' da missao: sobrevivia a ele e seguia o jogador ate' a missao seguinte.
+TEST(campanha, vencida_a_luta_a_matilha_foge_e_o_ponto_de_controle_sai) {
+    const struct { int mission; StepKind kind; } fights[] = {
+        {5, StepKind::Defend}, {7, StepKind::Boss}, {kNestMission, StepKind::Defend}, {kBeaconMission, StepKind::Defend}};
+    for (const auto& fight : fights) {
+        CASE("missao " << fight.mission + 1);
+        begin(42);
+        const auto& steps = missions()[(size_t)fight.mission].steps;
+        const int step = (int)(std::find_if(steps.begin(), steps.end(), [&](const Step& s) { return s.kind == fight.kind; }) - steps.begin());
+        jump_to(fight.mission, step);
+        if (fight.mission >= kNestMission) {
+            g_progress.flags |= kNestsBlown;        // ninho vivo solta mais delas
+            g_progress.nests = 0xF;
+        }
+        const SitePos at = site(steps[(size_t)step].site);
+        teleport_player_to(at.x + 12, at.z);
+        for (const float side : {-3.0f, 0.0f, 3.0f}) {
+            Creature hound = make_creature(EnemyType::Crawler, g_player.pos.x + 9.0f, g_player.pos.y + side);
+            hound.hunting = true;
+            g_creatures.push_back(hound);
+        }
+        const auto hunters = [] {
+            return std::count_if(g_creatures.begin(), g_creatures.end(), [](const Creature& c) { return !c.mission && c.state == Creature::State::Chasing; });
+        };
+        Robot robot;
+        for (int i = 0; i < 60; ++i) robot.frame();
+        CHECK(hunters() > 0);
+        g_progress.wave = (int)steps[(size_t)step].waves.size() - 1;
+        g_progress.killed.fill(99);             // caiu a ultima onda
+        robot.frame();
+        REQUIRE(progress().step != step);
+        for (int i = 0; i < 60 * 15 && g_run.save_pending; ++i) {
+            g_player.hp = 100;
+            robot.frame();
+            CHECK_EQ(hunters(), 0);
+        }
+        CHECK(!g_run.save_pending);
+        CHECK_LE(g_run.since_save, 15.0f);
+    }
+}
+
+// ============================================================================ fome
+
+// Abaixo de 40 de comida o corpo nao se cura: quem morria com fome voltava ferido, e ferido ficava.
+TEST(campanha, quem_volta_com_fome_se_cura) {
+    begin(42);
+    jump_to(7, 0);
+    Robot robot;
+    g_player.hp = 15;
+    g_player_food = 2.0f;
+    REQUIRE(save_checkpoint());
+    player_died(DeathCause::Creature, "Rastejador");
+    robot.come_back();
+    CHECK_EQ(g_player.hp, 100);
+    g_player.hp = 50;
+    for (int i = 0; i < 60 * 20; ++i) robot.frame();
+    CHECK_GE(g_player.hp, 75);
+}
+
+// A historia nao pede estufa: a base acesa da' de comer a quem chega com fome, sem estoque nenhum.
+TEST(campanha, base_da_historia_tem_reserva_de_comida) {
+    for (const int mission : {4, 8, kBeaconMission}) {
+        CASE("missao " << mission + 1);
+        begin(42);
+        jump_to(mission, 0);
+        teleport_player_to(g_base_x, g_base_y);
+        g_base_food = 0.0f;
+        g_player_food = 5.0f;
+        Robot robot;
+        for (int i = 0; i < 60 * 45; ++i) robot.frame();
+        CHECK_GE(g_player_food, 41.0f);
+    }
+}
+
 // ============================================================================ dificuldade, saves antigos
 
 TEST(campanha, dificuldade_muda_dano_consumo_ondas_e_prazo) {
@@ -476,15 +586,24 @@ TEST(campanha, historia_continua_quando_a_proxima_missao_fica_pronta) {
     begin(42);
     Progress waiting = progress();
     waiting.mode = Mode::Free;
-    waiting.mission = 3;                    // parado antes de uma missao que hoje esta' pronta
     waiting.step = 2;
-    restore(waiting);
-    CHECK(story());
-    CHECK_EQ(progress().mission, 3);
-    CHECK_EQ(progress().step, 0);
-    waiting.mission = 11;                   // esta ainda nao: jogo livre
-    restore(waiting);
-    CHECK(!story());
+    for (const int mission : {3, kBeaconMission}) {     // a 12 e' onde paravam os saves do fim do Ato III
+        CASE("parado antes da missao " << mission + 1);
+        waiting.mission = mission;
+        restore(waiting);
+        CHECK(story());
+        CHECK_EQ(progress().mission, mission);
+        CHECK_EQ(progress().step, 0);
+    }
+    // Historia terminada, ou mundo que nunca teve uma: jogo livre, e a etapa guardada nao vale nada.
+    for (const int mission : {(int)missions().size(), 0}) {
+        CASE("jogo livre com a missao " << mission);
+        waiting.mission = mission;
+        restore(waiting);
+        CHECK(!story());
+        CHECK_EQ(progress().mission, mission);
+        CHECK(current_step() == nullptr);
+    }
 }
 
 TEST(campanha, save_v12_real_entra_na_campanha) {
