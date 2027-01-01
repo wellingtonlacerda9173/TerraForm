@@ -409,10 +409,16 @@ TEST(campanha, no_maximo_tres_minutos_entre_pontos_de_controle) {
     float longest = 0.0f;
     for (int i = 0; i < 60 * 400; ++i) {
         g_player_oxygen = 100.0f;
+        g_player.hp = 100;
+        // Um teimoso que segue o jogador sem encostar nele.
+        Creature hunter = make_creature(EnemyType::Crawler, g_player.pos.x + 12.0f, g_player.pos.y);
+        hunter.state = Creature::State::Chasing;
+        g_creatures.assign(1, hunter);
         robot.frame();
         longest = std::max(longest, g_run.since_save);
     }
-    CHECK_LE(longest, 180.0f);
+    CHECK(longest > 44.0f);                    // ele esta' a menos de 30 m: o ponto espera
+    CHECK_LE(longest, 180.0f);                 // mas nao para sempre
 }
 
 // ============================================================================ dificuldade, saves antigos

@@ -80,6 +80,7 @@ struct Progress {
     float plant = 0.0f;                       // segundos desde que a usina ligou; para em kPlantSeconds
     float landing = 0.0f;                     // segundos desde que as capsulas apontaram no ceu; para em kLandingSeconds
     uint32_t petals = 0;                      // um bit por petala da arena que o Guardiao derrubou
+    float object_life = 1.0f;                 // vida do objeto protegido, como foi gravada (em jogo vale a de Run)
 };
 
 const Progress& progress();

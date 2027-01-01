@@ -1,9 +1,0 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - título</title><body><script src="icones.js"></script><script src="ui.js"></script><script>
-iniciar({ fundo: 'titulo', desenha() {
-  degH(0, 0, 1540, UI.VH, COR.tinta, .91, 0); degV(0, UI.VH - 260, UI.VW, 260, COR.tinta, 0, .55);
-  marca(96, 296, TX.marca, 21); regua(96, 344, 800, 80, 10, i => [COR.osso, .8 * (1 - i / 84)], { h: 7, hm: 13 });
-  txt('312 pessoas em hibernação. Um planeta para acordar.', 96, 396, { t: TX.corpo, c: COR.osso2 });
-  lista(96, 520, [{ s: 'Continuar', d: 'Mundo 1  ·  Voz no ruído  ·  Sol 14' }, { s: 'Novo mundo' }, { s: 'Carregar mundo' }, { s: 'Configurações' }, { s: 'Sair do jogo' }], 0, { passo: 72 });
-  txt('0.9.0', UI.VW - M, UI.VH - 54, { t: TX.rotulo, al: 1, c: COR.osso2 }); rodape([['W S', 'escolher'], ['Enter', 'confirmar']]);
-} });
-</script></body></html>

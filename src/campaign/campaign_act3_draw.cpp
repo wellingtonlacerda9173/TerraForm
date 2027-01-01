@@ -31,16 +31,16 @@ bool near_eye(float x, float z, float reach) { return std::hypot(x - g_camera.po
 void halo(Vector3 at, float radius, Rgb c, float alpha) { render_glow_disc_3d({at.x, at.y, at.z}, radius, c.r, c.g, c.b, alpha, 14); }
 
 // Fio de espuma: transparente nas pontas, cheio no meio.
-void foam_streak(float x, float z, float dir_x, float dir_z, float length, float width, float alpha) {
+void foam_streak(float x, float y, float z, float dir_x, float dir_z, float length, float width, float alpha) {
     for (const float half : {0.0f, 0.5f}) {
         const float x0 = x + dir_x * length * half, z0 = z + dir_z * length * half, x1 = x0 + dir_x * length * 0.5f, z1 = z0 + dir_z * length * 0.5f;
-        const float w0 = half > 0.0f ? width * 0.5f : 0.0f, w1 = width * 0.5f - w0, y0 = ground(x0, z0) + 0.05f, y1 = ground(x1, z1) + 0.05f;
+        const float w0 = half > 0.0f ? width * 0.5f : 0.0f, w1 = width * 0.5f - w0;
         rlColor4f(0.86f, 0.95f, 1.0f, half > 0.0f ? alpha : 0.0f);
-        rlVertex3f(x0 + dir_z * w0, y0, z0 - dir_x * w0);
-        rlVertex3f(x0 - dir_z * w0, y0, z0 + dir_x * w0);
+        rlVertex3f(x0 + dir_z * w0, y, z0 - dir_x * w0);
+        rlVertex3f(x0 - dir_z * w0, y, z0 + dir_x * w0);
         rlColor4f(0.86f, 0.95f, 1.0f, half > 0.0f ? 0.0f : alpha);
-        rlVertex3f(x1 - dir_z * w1, y1, z1 + dir_x * w1);
-        rlVertex3f(x1 + dir_z * w1, y1, z1 - dir_x * w1);
+        rlVertex3f(x1 - dir_z * w1, y, z1 + dir_x * w1);
+        rlVertex3f(x1 + dir_z * w1, y, z1 - dir_x * w1);
     }
 }
 
@@ -122,7 +122,7 @@ void draw_current() {
         if (std::abs(a.level - b.level) > 1) continue;
         const float dx = (float)(b.x - a.x), dz = (float)(b.z - a.z), d = std::max(0.5f, std::hypot(dx, dz)), t = at - (float)k;
         const float x = a.x + dx * 0.5f * t - dz / d * side, z = a.z + dz * 0.5f * t + dx / d * side, length = 1.1f + 1.6f * place_hash(i, 71);
-        foam_streak(x, z, dx / d, dz / d, length, 0.10f + 0.16f * place_hash(i, 73), 0.24f * std::sin(phase * kPi));
+        foam_streak(x, river_foam_y(a), z, dx / d, dz / d, length, 0.10f + 0.16f * place_hash(i, 73), 0.24f * std::sin(phase * kPi));
     }
     rlEnd();
 }
@@ -341,6 +341,9 @@ void draw_embers() {
 }
 
 }  // namespace
+
+// A coluna com água guarda a altura da superfície; terrain_surface_y daria o fundo do leito.
+float river_foam_y(const RiverNode& node) { return (float)node.level * kHeightScale + 0.05f; }
 
 void draw_act_three(gfx::Pass pass) {
     if (!g_world || !has(kAct3Ready)) return;

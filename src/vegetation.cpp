@@ -57,7 +57,11 @@ bool Growth::any() const {
     return planet > 0.0f || std::any_of(patches.begin(), patches.end(), [](const Patch& p) { return p.front > 0.0f; });
 }
 
-const Growth& growth() { return s_state.growth; }
+// A cena desenha antes do primeiro update(): sem seguir o mundo aqui, o quadro sairia com a mata do anterior.
+const Growth& growth() {
+    follow_world();
+    return s_state.growth;
+}
 
 float growth_at(const Growth& growth, float x, float z) {
     float here = growth.planet;
@@ -120,7 +124,7 @@ float site_clearing(campaign::Site site) {
     switch (site) {
         case Site::Lander: case Site::Cargo: return 4.0f;
         case Site::Aurora: return 9.5f;
-        case Site::Supplies: case Site::Weapon: case Site::AuroraCrate: case Site::Panel: return 1.8f;
+        case Site::Supplies: case Site::Weapon: case Site::AuroraCrate: case Site::Panel: case Site::Volcano: return 1.8f;
         case Site::Post1: case Site::Post2: case Site::Post3: return 1.2f;
         case Site::Peak: return 3.0f;
         case Site::Vesper: return 11.0f;

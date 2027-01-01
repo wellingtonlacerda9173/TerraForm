@@ -4,6 +4,7 @@
 #include "test_framework.h"
 
 #include "campaign/campaign.h"
+#include "campaign/campaign_act3.h"
 #include "campaign/campaign_state.h"
 #include "creatures/internal.h"
 #include "game_clock.h"
@@ -934,6 +935,35 @@ TEST(rover, objeto_que_surge_em_cima_dele_o_poe_de_lado) {
         frames(1.0f);
         CHECK_LE(vec3_length(vec3_sub(rover::state().pose.position, now)), 0.1f);
     }
+}
+
+// O ninho derrubado fica mais estreito: o pilar do rover encolhe junto, sem barrar no ar.
+TEST(rover, ninho_derrubado_nao_barra_no_ar) {
+    start_story_at(9, Site::Nest, 420, 200);
+    campaign::g_progress.flags |= campaign::kAct3Ready;
+    const campaign::NestSpot spot = campaign::nest_spot(0);
+    // De fora do anel para dentro, reto no ninho.
+    const float away = std::hypot(spot.x - 420.0f, spot.z - 200.0f), dx = (spot.x - 420.0f) / away, dz = (spot.z - 200.0f) / away;
+    const auto closest = [&] {
+        rover::place_at(spot.x + 8.0f * dx, spot.z + 8.0f * dz, std::atan2(-dx, -dz) * 180.0f / kPi);
+        beside_rover();
+        REQUIRE(rover::enter());
+        float near = off_hull({spot.x, spot.z});
+        simulate_key(KEY_W, true);
+        for (int i = 0; i < 60 * 3; ++i) {
+            frame();
+            near = std::min(near, off_hull({spot.x, spot.z}));
+        }
+        release();
+        frames(1.0f);
+        rover::leave();
+        return near;
+    };
+    const float standing = closest();
+    CHECK_GE(standing, 1.4f);                  // raio 1,8 menos a folga do contato
+    campaign::g_progress.nests = 1u;
+    frames(0.5f);
+    CHECK_LE(closest(), standing - 0.4f);      // o raio cai para 1,2
 }
 
 // Jogo gravado quando ali ainda nao havia objeto nem chao aplainado.

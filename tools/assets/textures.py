@@ -30,14 +30,8 @@ BUILD = {
     "panel_white": dict(source=("synth", "panel_white")),
     "panel_dark": dict(source=("ph", "metal_plate_02"), target=(62, 63, 66), contrast=11, chroma=0.2,
                        flatten=0.7, rough=(0.5, 0.7)),
-    "metal_worn": dict(source=("synth", "metal_worn")),
     "concrete": dict(source=("ph", "brushed_concrete"), target=(128, 121, 112), contrast=11, chroma=0.3,
                      flatten=0.85),
-    "grate": dict(source=("acg", "MetalWalkway012"), target=(92, 89, 85), contrast=34, chroma=0.15,
-                  flatten=0.5, rough=(0.5, 0.6)),
-    "rubber": dict(source=("acg", "Rubber004"), target=(42, 42, 45), contrast=5, chroma=0.2, flatten=0.9),
-    "alien": dict(source=("acg", "MetalPlates006"), veins=("acg", "Onyx013"), target=(48, 58, 56), contrast=12,
-                  chroma=0.3, flatten=0.8, rough=(0.36, 0.7)),
 }
 
 
@@ -78,11 +72,6 @@ def build_material(cache, spec):
         low = gaussian_filter(lum, 90, mode="wrap")
         rgb = np.clip(rgb - (spec["flatten"] * (low - lum.mean()))[..., None], 0, 255)
         albedo = tint(rgb, spec["target"], spec["contrast"], spec["chroma"])
-
-    if "veins" in spec:
-        veins = _fit(getattr(cache, f"{spec['veins'][0]}_texture")(spec["veins"][1])["color"], "RGB") @ LUMA
-        mask = np.clip((veins - np.percentile(veins, 70)) / 70, 0, 1)[..., None]
-        albedo = albedo * (1 - 0.6 * mask) + np.array((118, 92, 60), np.float32) * 0.6 * mask
 
     normal = _fit(maps["normal"], "RGB") / 127.5 - 1
     normal[..., :2] *= spec.get("relief", 1.0)
