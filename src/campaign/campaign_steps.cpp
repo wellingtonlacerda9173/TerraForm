@@ -3,6 +3,7 @@
 #include "campaign/campaign_state.h"
 
 #include "audio.h"
+#include "campaign/campaign_act3.h"
 #include "campaign/colony.h"
 #include "camera.h"
 #include "creatures.h"
@@ -29,6 +30,8 @@ namespace {
 constexpr float kReach = 3.2f;              // alcance da mao
 constexpr float kReleaseSeconds = 0.2f;     // soltar E zera o anel
 constexpr int kSpawnTries = 3;              // depois disso a criatura nasce num anel largo em volta
+constexpr float kGuardReach = 70.0f;        // longe disto quem protege abandonou o posto
+constexpr float kProtectPause = 6.0f;
 constexpr float kChoiceSeconds = 0.8f, kSkipSeconds = 1.2f;
 
 float distance_to(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
@@ -131,8 +134,15 @@ bool good_ground(float x, float z, bool any_height) {
 // vem pelas costas de quem volta; o ataque a' base vem de fora dela, espalhado.
 float approach_angle(const Step& step, int index) {
     const float to_base = std::atan2(g_base_y - g_player.pos.y, g_base_x - g_player.pos.x);
-    if (step.kind == StepKind::Defend || step.kind == StepKind::Protect) return to_base + kPi + ((float)(index % 5) - 2.0f) * 0.62f;
+    if (step.kind == StepKind::Protect) return to_base + ((float)(index % 5) - 2.0f) * 0.80f;      // da margem, nao do meio do gelo
+    if (step.kind == StepKind::Defend) return to_base + kPi + ((float)(index % 5) - 2.0f) * 0.62f;
     return step.site != Site::None ? to_base : to_base + kPi + ((float)(index % 3) - 1.0f) * 0.55f;
+}
+
+// Em volta de quem elas nascem: do jogador ou, na etapa de proteger, do objeto.
+Vec2 target_of(const Step& step) {
+    if (step.kind != StepKind::Protect) return g_player.pos;
+    return {(float)site(step.site).x, (float)site(step.site).z};
 }
 
 // Falso = nao achou lugar. Com o jogador no meio da base ou voando alto o leque de sempre nunca serve: depois
@@ -141,12 +151,13 @@ bool spawn(const Step& step, EnemyType type, int index, const CreatureReach& rea
     const bool wide = g_run.misses >= kSpawnTries;
     const bool first_contact = step.kind == StepKind::Kill && step.site != Site::None;
     const float angle = approach_angle(step, index);
+    const Vec2 around = target_of(step);
     const float near = step.kind == StepKind::Defend ? 27.0f : first_contact ? 26.0f : 20.0f;
     for (int attempt = 0; attempt < (wide ? 160 : 60); ++attempt) {
         const float spread = 0.15f + 0.05f * (float)attempt;      // abre o leque ate' achar chao firme
         const float a = angle + (rng_next_f01() * 2.0f - 1.0f) * (wide ? kPi : spread);
         const float d = wide ? 20.0f + rng_next_f01() * (40.0f + 0.4f * (float)attempt) : near + rng_next_f01() * 8.0f;
-        const float x = g_player.pos.x + std::cos(a) * d, z = g_player.pos.y + std::sin(a) * d;
+        const float x = around.x + std::cos(a) * d, z = around.y + std::sin(a) * d;
         if (!good_ground(x, z, wide) || !creatures_can_appear(type, x, z, attempt < (wide ? 110 : 40))) continue;
         if (!reach.from(x, z) && !(wide && attempt >= 130)) continue;      // sem passagem ela ficaria presa
         Creature c = make_creature(type, x, z);
@@ -171,6 +182,7 @@ bool update_waves(const Step& step, float dt) {
         g_progress.killed = {};
         g_run.spawned = false;
         g_run.pause = step.seconds * (reinforced_posts() ? 1.6f : 1.0f);
+        if (step.kind == StepKind::Protect) g_run.pause = kProtectPause;
         if (step.kind == StepKind::Defend) g_run.pause *= 0.55f + 0.15f * (float)(post_lit(0) + post_lit(1) + post_lit(2));
         if (g_progress.wave >= (int)step.waves.size()) return true;
         ask_checkpoint();
@@ -197,7 +209,8 @@ bool update_waves(const Step& step, float dt) {
             index += alive(squad.type);
             continue;
         }
-        const CreatureReach reach(squad.type, g_player.pos.x, g_player.pos.y);
+        const Vec2 around = target_of(step);
+        const CreatureReach reach(squad.type, around.x, around.y);
         for (; missing > 0; --missing) {
             g_run.misses = spawn(step, squad.type, index++, reach) ? 0 : g_run.misses + 1;
             if (g_run.spawned) {        // repoe quem sumiu longe ou no gelo, uma por vez
@@ -243,17 +256,34 @@ bool update_guardian(const Step& step, float dt) {
     return false;
 }
 
+// So' a etapa recomeca: a sonda se refaz, as criaturas vao embora e a contagem volta ao inicio.
+void restart_protect() {
+    g_run.object_life = 1.0f;
+    g_run.spawned = false;
+    g_run.pause = kProtectPause;
+    g_progress.timer = 0.0f;
+    g_progress.wave = 0;
+    g_progress.killed = {};
+    creatures_dismiss_mission();
+    ui::avisar("Sonda quebrada. A contagem recomeça.", ui::TipoAviso::Critico);
+    say({{Voice::Lia, "Quebraram a sonda. Tenho peças para mais uma. Fique perto e atire em quem encostar nela."}});
+}
+
 bool update_protect(const Step& step, float dt) {
     const SitePos object = site(step.site);
-    for (const Creature& c : g_creatures)
-        if (c.mission && std::hypot(c.x - object.x, c.z - object.z) < 5.0f) g_run.object_life -= 0.04f * dt;
-    if (g_run.object_life <= 0.0f) {      // o alvo destruido volta e a contagem recomeca
-        g_run.object_life = 1.0f;
-        g_progress.timer = 0.0f;
-        ui::avisar("Alvo destruído. Refazendo.", ui::TipoAviso::Aviso);
+    if (g_run.object_life <= 0.0f) {
+        restart_protect();
+        return false;
     }
+    // Posto abandonado: o tempo para, ninguem nasce e a sonda nao apanha.
+    if (distance_to(object) > kGuardReach) {
+        creatures_clear_target();
+        g_progress.timer = std::max(0.0f, g_progress.timer - dt);
+        return false;
+    }
+    creatures_set_target({(float)object.x, (float)object.z, 1.3f, probe_hit});
     update_waves(step, dt);
-    if (g_progress.wave > 0) g_progress.wave = 0;      // enquanto durar, elas nao param de vir
+    g_progress.wave = std::min(g_progress.wave, (int)step.waves.size() - 1);      // enquanto durar, elas nao param de vir
     return g_progress.timer >= step.seconds;
 }
 
@@ -364,7 +394,8 @@ void step_entered(const Step& step) {
     g_run.wrong_order = 0;
     g_run.scan_left = 0.0f;
     g_run.prompt.reset();
-    g_run.pause = step.kind == StepKind::Defend ? 5.0f : step.kind == StepKind::Kill && step.site == Site::None ? 0.8f : 0.0f;
+    creatures_clear_target();
+    g_run.pause = step.kind == StepKind::Defend || step.kind == StepKind::Protect ? 5.0f : step.kind == StepKind::Kill && step.site == Site::None ? 0.8f : 0.0f;
     if (step.kind == StepKind::Collect) {
         g_progress.count = std::max(g_progress.count, std::min(g_inventory[(size_t)step.block], step.count));
         if (g_selected == Block::LaserPistol) ui::alternar_arma();   // com a pistola na mao nao se quebra gelo
@@ -390,6 +421,7 @@ void step_entered(const Step& step) {
 void step_left(const Step& step) {
     // Quem sobrou nao persegue o jogador pela etapa seguinte, nem segura o ponto de controle.
     if (is_fight(step.kind)) creatures_dismiss_mission();
+    creatures_clear_target();
     clear_panels();
     g_run.prompt.reset();
 }
@@ -475,6 +507,7 @@ bool update_step(const Step& step, float dt) {
             show_fight(step);
             return held;
         }
+        case StepKind::Escape: return escaped(step);
         case StepKind::Choose: return update_choice(step, dt);
         case StepKind::Scene:  return update_scene(step, dt);
         case StepKind::Interact:

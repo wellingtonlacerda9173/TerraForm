@@ -15,6 +15,7 @@ std::unique_ptr<Result> build(const Request& request) {
         result->water = build_water(*request.region);
         result->outcrops = build_outcrops(*request.region);
         result->stones = build_stones(*request.region);
+        result->plants = build_plants(*request.region, result->fine_ground, request.keep_clear, request.wild);
     }
     return result;
 }

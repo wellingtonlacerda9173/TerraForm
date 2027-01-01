@@ -141,7 +141,7 @@ void atualizar(float dt, const Objetivo& objetivo) {
 
     Pedidos p;
     p.chefe = g_hud.chefe.has_value();
-    p.ondas = g_hud.ondas.has_value();
+    p.ondas = g_hud.ondas.has_value() || g_hud.medidor.has_value();     // o mesmo lugar da tela
     p.anuncio = g_hud.anuncio_tempo > 0;
     p.aviso = g_hud.avisos.atual() != nullptr;
     p.planeta = resta(g_hud.planeta_resta, dt) || tudo;
@@ -213,6 +213,7 @@ void hud_desenhar(int largura, int altura) {
     desenhar_planeta();
     desenhar_base();
     desenhar_ondas();
+    desenhar_medidor();
     desenhar_chefe();
     desenhar_anuncio();
     desenhar_aviso();

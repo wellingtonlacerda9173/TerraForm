@@ -10,7 +10,7 @@ TEST(campanha, a_tabela_esta_completa_e_sem_numero_alto_de_coleta) {
     for (size_t m = 0; m < missions().size(); ++m) {
         const Mission& mission = missions()[m];
         CASE("missao " << m + 1 << " " << mission.title);
-        CHECK_EQ(mission.ready, m < 8);
+        CHECK_EQ(mission.ready, m < 11);
         CHECK_EQ(mission.needs[0] == '\0', mission.ready);   // quem nao esta' pronta diz do que precisa
         CHECK(!mission.steps.empty());
         CHECK(!mission.rewards.empty() && mission.rewards.size() <= 2u);
@@ -350,14 +350,15 @@ TEST(campanha, alvo_destruido_volta_na_etapa_de_proteger) {
     jump_to(8, 1);
     REQUIRE(current_step()->kind == StepKind::Protect);
     const SitePos lake = site(Site::FrozenLake);
-    teleport_player_to(lake.x, lake.z);
+    teleport_player_to(lake.x + 10, lake.z);       // perto demais ela vira para o jogador
     Robot robot;
     robot.frame();
     g_run.object_life = 0.001f;
     Creature* attacker = spawn_mission_creature(EnemyType::Crawler);
     attacker->x = lake.x + 1.0f;
     attacker->z = (float)lake.z;
-    for (int i = 0; i < 120 && g_run.object_life < 0.5f; ++i) robot.frame();
+    attacker->hunting = true;
+    for (int i = 0; i < 300 && g_run.object_life < 0.5f; ++i) robot.frame();
     CHECK_GE(g_run.object_life, 0.9f);
     CHECK_EQ(progress().step, 1);
 }
@@ -388,7 +389,8 @@ TEST(campanha, morte_diz_a_causa) {
     begin(42);
     const struct { DeathCause cause; const char* text; } cases[] = {
         {DeathCause::Oxygen, "O oxigênio acabou a 312 m da base."}, {DeathCause::Thirst, "A sede venceu a 312 m da base."},
-        {DeathCause::Lava, "A lava te alcançou."}, {DeathCause::Fall, "A queda foi grande demais."}, {DeathCause::Base, "A base desabou."}};
+        {DeathCause::Lava, "A lava te alcançou."}, {DeathCause::Fall, "A queda foi grande demais."}, {DeathCause::Base, "A base desabou."},
+        {DeathCause::Heat, "O calor do vulcão venceu o traje."}, {DeathCause::Blast, "Você ficou perto demais da explosão."}};
     for (const auto& c : cases) {
         CASE(c.text);
         g_state = GameState::Playing;
@@ -407,10 +409,16 @@ TEST(campanha, no_maximo_tres_minutos_entre_pontos_de_controle) {
     float longest = 0.0f;
     for (int i = 0; i < 60 * 400; ++i) {
         g_player_oxygen = 100.0f;
+        g_player.hp = 100;
+        // Um teimoso que segue o jogador sem encostar nele.
+        Creature hunter = make_creature(EnemyType::Crawler, g_player.pos.x + 12.0f, g_player.pos.y);
+        hunter.state = Creature::State::Chasing;
+        g_creatures.assign(1, hunter);
         robot.frame();
         longest = std::max(longest, g_run.since_save);
     }
-    CHECK_LE(longest, 180.0f);
+    CHECK(longest > 44.0f);                    // ele esta' a menos de 30 m: o ponto espera
+    CHECK_LE(longest, 180.0f);                 // mas nao para sempre
 }
 
 // ============================================================================ dificuldade, saves antigos
@@ -474,7 +482,7 @@ TEST(campanha, historia_continua_quando_a_proxima_missao_fica_pronta) {
     CHECK(story());
     CHECK_EQ(progress().mission, 3);
     CHECK_EQ(progress().step, 0);
-    waiting.mission = 8;                    // esta ainda nao: jogo livre
+    waiting.mission = 11;                   // esta ainda nao: jogo livre
     restore(waiting);
     CHECK(!story());
 }

@@ -31,6 +31,9 @@ std::string death_text(int meters_from_base) {
         case DeathCause::Lava:     return "A lava te alcançou.";
         case DeathCause::Fall:     return "A queda foi grande demais.";
         case DeathCause::Base:     return "A base desabou.";
+        case DeathCause::Heat:     return "O calor do vulcão venceu o traje.";
+        case DeathCause::Blast:    return "Você ficou perto demais da explosão.";
+        case DeathCause::Bomb:     return "Uma pedra do vulcão te atingiu.";
     }
     return {};
 }

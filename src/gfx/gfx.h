@@ -2,6 +2,7 @@
 
 #include "raylib_platform.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -133,6 +134,8 @@ void shutdown();
 
 // Esfera que aparece no passe atual (câmera ou cascata de sombra).
 bool visible(Vector3 center, float radius);
+// Os planos de visible(), virados para dentro: para guardar uma escolha enquanto a câmera quase não muda.
+const std::array<Vector4, 6>& view_planes();
 
 // Sombra do que fica parado: refazer os vértices a cada quadro e cascata custava mais que o resto do
 // passe. `emit` desenha no rlgl só quando `key` muda; no mais, a malha gravada volta direto da placa.

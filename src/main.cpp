@@ -48,6 +48,7 @@
 #include "loose_objects.h"
 #include "physics/physics.h"
 #include "vehicle/rover.h"
+#include "vegetation.h"
 #include "weather.h"
 
 // ===========================
@@ -949,7 +950,7 @@ void render_world(int win_w, int win_h) {
     gfx::begin_frame(view, environment, render_options());
     // Do planeta congelado ao terraformado: o solo muda aos poucos, e nao de uma vez quando o bloco troca.
     const float thaw = 0.5f * smoothstep01(-40.0f, 15.0f, g_temperature) + 0.5f * clamp01(g_atmosphere / 70.0f);
-    terrain::update(*g_world, view.eye, {g_settings.graphics_quality, thaw});
+    terrain::update(*g_world, view.eye, {g_settings.graphics_quality, thaw, vegetation::growth()});
     objects_collect(player_tile_x, player_tile_z, obj_radius);
     modules_collect();
     for (int cascade = 0; cascade < gfx::kCascades; ++cascade)
@@ -1308,6 +1309,7 @@ void update_game(float dt) {
     // Update modules (energy/water/oxygen production, terraforming)
     update_modules(*g_world, dt);
     weather_update(dt);
+    vegetation::update(dt);
 
     // Hotbar: teclas 1-6 selecionam os 6 slots VISIVEIS da barra de elementos. A lista de
     // elementos era duplicada aqui e em ui_hud.cpp; agora vem de kElementSlots (ui_hud.h), fonte
@@ -1455,8 +1457,9 @@ void update_game(float dt) {
         if (standing_in_lava && !rover::takes_heat(dt)) {
             // ~12 HP/s: da pra atravessar um riacho estreito correndo e sobreviver, mas ficar
             // parado dentro de um lago de lava mata em ~8s. Tambem consome o traje rapido.
-            lava_burn_accum += 12.0f * dt;
-            g_suit_integrity = std::max(0.0f, g_suit_integrity - 6.0f * dt);
+            const float through = campaign::lava_shield();      // o traje termico segura a maior parte
+            lava_burn_accum += 12.0f * through * dt;
+            g_suit_integrity = std::max(0.0f, g_suit_integrity - 6.0f * through * dt);
             int whole = (int)lava_burn_accum;
             if (whole > 0) {
                 lava_burn_accum -= (float)whole;

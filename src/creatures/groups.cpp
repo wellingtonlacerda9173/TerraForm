@@ -26,7 +26,7 @@ constexpr float kSpawnMinInterval = 14.0f, kSpawnMaxInterval = 38.0f;
 constexpr float kSpawnMinDist = 20.0f, kSpawnMaxDist = 45.0f;
 constexpr float kNightSpawnGate = 0.15f;
 constexpr float kBaseMargin = 30.0f;            // nasce longe da base, nao na porta dela
-constexpr float kNestRadius = 1.15f;
+constexpr float kNestRadius = 1.45f;
 
 float s_spawn_wait = -1.0f;
 bool s_wild = true;
@@ -60,10 +60,10 @@ EnemyType pick_wild_type() {
 void spawn_wild() {
     const EnemyType type = pick_wild_type();
     float x = 0.0f, z = 0.0f;
-    if (!find_spawn_place(type, g_player.pos.x, g_player.pos.y, kSpawnMinDist, kSpawnMaxDist, true, x, z)) return;
+    if (!find_spawn_place(type, g_player.pos.x, g_player.pos.y, kSpawnMinDist, kSpawnMaxDist, true, x, z) || campaign::nest_ground(x, z)) return;
     // Rastejador anda em bando, dentro do mesmo teto de criaturas.
     int pack = type == EnemyType::Crawler ? 2 + (int)(rng_next_u32()%2u) : 1;
-    pack = std::min(pack, kMaxCreatures - (int)g_creatures.size());
+    pack = std::min(pack, std::max(1, (int)std::lround((float)kMaxCreatures*campaign::wild_share())) - (int)g_creatures.size());
     for (int i = 0; i < pack; ++i) {
         float px = x, pz = z;
         if (i > 0 && !find_spawn_place(type, x, z, 1.0f, 3.5f, true, px, pz)) break;
@@ -125,11 +125,14 @@ void wild_spawns_update(float dt) {
     if (s_spawn_wait < 0.0f) s_spawn_wait = random_between(kSpawnMinInterval, kSpawnMaxInterval);
     s_spawn_wait -= dt;
     if (s_spawn_wait > 0.0f) return;
-    s_spawn_wait = random_between(kSpawnMinInterval, kSpawnMaxInterval);
+    // Com os ninhos destruidos a regiao fica mais vazia para sempre.
+    const float share = campaign::wild_share();
+    const int most = std::max(1, (int)std::lround((float)kMaxCreatures*share));
+    s_spawn_wait = random_between(kSpawnMinInterval, kSpawnMaxInterval)/share;
     const float night = compute_night_alpha(std::fmod(g_day_time, kDayLength)/kDayLength);
     // Dentro de uma sala do distrito o surgimento cairia no proprio laboratorio ou dormitorio.
     const BossStage boss = boss_state().stage;
-    if (s_wild && campaign::wild_creatures() && (boss == BossStage::None || boss == BossStage::Dead) && (int)g_creatures.size() < kMaxCreatures && night > kNightSpawnGate &&
+    if (s_wild && campaign::wild_creatures() && (boss == BossStage::None || boss == BossStage::Dead) && (int)g_creatures.size() < most && night > kNightSpawnGate &&
         interior_at(g_player.pos.x, g_player.pos.y) < 0)
         spawn_wild();
 }
@@ -185,6 +188,7 @@ void draw_nests(gfx::Pass pass) {
     static const Vector3 kPods[] = {{0.0f, 0.42f, 0.0f}, {0.72f, 0.24f, 0.18f}, {-0.58f, 0.28f, 0.42f}, {-0.30f, 0.20f, -0.70f}, {0.46f, 0.16f, -0.60f}, {0.10f, 0.14f, 0.86f}};
     static const float kSize[] = {0.72f, 0.46f, 0.52f, 0.44f, 0.36f, 0.34f};
     for (const CreatureNest& nest : g_creature_nests) {
+        if (nest.group < 0) continue;       // os da campanha tem modelo proprio (campaign_act3_draw.cpp)
         if (!gfx::visible({nest.x, nest.y + 0.5f, nest.z}, 1.8f)) continue;
         const bool alive = nest.hp > 0;
         const float sag = alive ? 1.0f : std::max(0.35f, 1.0f - 1.6f*nest.fallen);

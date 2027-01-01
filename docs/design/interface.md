@@ -1,6 +1,6 @@
 # TERRAFORMA: especificação da interface
 
-A geometria (posições, raios, tamanhos) está em `maquetes/ui.js`, uma função por elemento, com o equivalente raylib no comentário. Este documento diz o que o código da maquete não diz. Imagens finais: `maquetes/telas/` (nome = tela_estado). História e nomes: `campanha.md`.
+A geometria (posições, raios, tamanhos) está no código, em `src/ui/`. Os nomes de função (`mostrador()`) e de tela (`titulo.html`) abaixo são os das maquetes originais, que saíram do repositório e continuam no histórico do git. História e nomes: `campanha.md`.
 
 ## 1. Ideia visual
 1. A interface é o instrumento de pulso do traje: aros e réguas graduadas (`aro()`, `regua()`), sem janelas nem caixas retangulares.

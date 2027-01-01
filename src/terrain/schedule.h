@@ -26,6 +26,7 @@ public:
     // continua na fila.
     void accept(int block, uint32_t version, bool detail);
 
+    void refresh_detail();                              // a malha de perto de todos os blocos, também a que está em montagem
     void forget_detail(int block) { m_blocks[(size_t)block].detail = 0; }   // a malha de perto foi liberada
 
     int waiting(Vec2 eye, float detail_radius) const;   // quantos ainda faltam, com os em andamento

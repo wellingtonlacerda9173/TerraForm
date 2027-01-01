@@ -1,5 +1,6 @@
 #include "campaign/campaign_props.h"
 
+#include "campaign/campaign_act3.h"
 #include "campaign/campaign_state.h"
 #include "camera.h"
 #include "game_clock.h"
@@ -349,6 +350,7 @@ std::vector<Obstacle> obstacles() {
     if (standing(Site::Ruins))
         for (const Stone& stone : kRuinStones)
             if (stone.radius > 0.0f && stone_fits(stone)) add(Site::Ruins, stone.right, stone.front, stone.radius);
+    act_three_obstacles(out);
     if (playing(kFissureMission)) {
         add(Site::Panel, -kDetonatorRight, 0.0f, 0.45f);     // o painel olha para fora da base
         for (int i = 0; i < 3; ++i) {
