@@ -22,6 +22,7 @@ struct Run {
     bool spawned = false;         // a onda atual ja' entrou em cena
     int misses = 0;               // tentativas seguidas de por uma criatura que nao acharam lugar
     float object_life = 1.0f;     // etapa de proteger
+    float object_rest = 0.0f;     // segundos sem golpe no objeto
     float lit = 100.0f;           // segundos desde que a base acendeu
     float since_save = 0.0f;
     bool save_pending = false;

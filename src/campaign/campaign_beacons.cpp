@@ -23,7 +23,7 @@ constexpr float kNever = 1e9f;
 constexpr float kAirPerBeacon = 7.0f, kCo2PerBeacon = 3.0f, kAirCap = 74.0f, kCo2Cap = 60.0f;
 constexpr float kVisitorsAt = 6.0f, kCloudsAt = 20.0f;
 constexpr float kBreathReach = 14.0f;
-constexpr float kBeaconLife = 420.0f, kBeaconMend = 1.0f / 45.0f, kGuardReach = 70.0f, kRetryPause = 6.0f;
+constexpr float kBeaconLife = 420.0f, kBeaconMend = 1.0f / 20.0f, kMendAfter = 5.0f,kGuardReach = 70.0f, kRetryPause = 6.0f;
 
 float away_from_player(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
 
@@ -179,7 +179,10 @@ void grow_air(float dt) {
     if (g_co2_level < kCo2Cap) g_co2_level = std::min(kCo2Cap, g_co2_level + kCo2PerBeacon * dt / kBeaconAirSeconds);
 }
 
-void beacon_hit(int damage) { g_run.object_life -= (float)scaled_damage(damage) / kBeaconLife; }
+void beacon_hit(int damage) {
+    g_run.object_life -= (float)scaled_damage(damage) / kBeaconLife;
+    g_run.object_rest = 0.0f;
+}
 
 }  // namespace
 
@@ -222,7 +225,8 @@ void guard_beacon(float dt) {
     if (away_from_player(at) > kGuardReach) creatures_clear_target();
     else creatures_set_target({(float)at.x, (float)at.z, 1.3f, beacon_hit});
     if (g_run.object_life > 0.0f) {
-        g_run.object_life = std::min(1.0f, g_run.object_life + kBeaconMend * dt);
+        g_run.object_rest += dt;
+        if (g_run.object_rest > kMendAfter) g_run.object_life = std::min(1.0f, g_run.object_life + kBeaconMend * dt);
         return;
     }
     g_run.object_life = 1.0f;

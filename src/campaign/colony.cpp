@@ -108,6 +108,11 @@ std::string counter(int goal) {
     }
 }
 
+void planet_saved() {
+    g_goal = std::max(g_goal, kMainGoals);
+    g_victory = true;
+}
+
 void update(bool quiet) {
     if (g_goal >= kGoals || !reached((Goal)g_goal)) return;
     if (!quiet) ui::campanha_anuncio({"Objetivo concluído", kTexts[g_goal].title, "", {}, true});

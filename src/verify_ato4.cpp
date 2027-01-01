@@ -106,12 +106,12 @@ void prepare_opening() {
 bool half_open() { return g_progress.beacon[0] > 2.6f; }
 void prepare_beacon_day() { act_four(kBeaconMission, 1, 0.45f, 1); view(Site::Lighthouse1, {4.0f, 24.0f}, {0.0f, 0.0f}, 8.0f, 6.0f, 10.0f); }
 void prepare_beacon_night() { act_four(kBeaconMission, 1, 0.92f, 1); view(Site::Lighthouse1, {4.0f, 24.0f}, {0.0f, 0.0f}, 8.0f, 6.0f, 10.0f); }
-// Do alto do patio da Sementeira, para o farol mais longe dela.
+// Ao lado da Sementeira, para um farol a uns 250 m, com a porta na beira do quadro.
 void far_view(float day) {
     act_four(kPlantMission, 0, day, 3);
     const SitePos gate = site(Site::Seeder), at = site(Site::Lighthouse2);
     const float d = std::hypot((float)(at.x - gate.x), (float)(at.z - gate.z)), ux = (at.x - gate.x) / d, uz = (at.z - gate.z) / d;
-    look({gate.x - 60.0f * ux, gate.z - 60.0f * uz}, {(float)at.x, (float)at.z}, 2.0f, 6.0f, 6.0f);
+    look({gate.x - 50.0f * ux - 42.0f * uz, gate.z - 50.0f * uz + 42.0f * ux}, {(float)at.x, (float)at.z}, 2.0f, 6.0f, 8.0f);
 }
 void prepare_far_night() { far_view(0.94f); }
 void prepare_far_day() { far_view(0.45f); }
@@ -165,6 +165,13 @@ bool beaming() {
     const Creature* boss = boss_body();
     return boss->attack.act == Act::Beam && boss->attack.stage == Attack::Stage::Hit && boss->attack.time > 1.1f;
 }
+// O feixe ja' alcancou o jogador, e ha' uma petala no meio.
+bool sheltered() {
+    const Creature* boss = boss_body();
+    Vec3 stone{};
+    return beaming() && boss->attack.time > 2.1f &&
+           petal_stops({boss->x, boss->y + 5.0f, boss->z}, {g_player.pos.x, g_player.pos_y, g_player.pos.y}, stone);
+}
 void prepare_chamber() {
     act_four(kPlantMission, step_of(kPlantMission, StepKind::Interact), 0.46f, 3);
     g_run.door = 1.0f;
@@ -182,13 +189,17 @@ void plant_at(float t, float day) {
     while (g_progress.plant < t) update_plant(kStep);
 }
 void prepare_awakening() { plant_at(7.0f, 0.48f); view(Site::Seeder, {5.0f, 30.0f}, {0.0f, 0.0f}, 0.0f, 6.0f, 8.0f); }
-void prepare_change() { plant_at(32.0f, 0.50f); view(Site::Seeder, {-30.0f, 120.0f}, {0.0f, 0.0f}, 6.0f, 6.0f); }
-void prepare_green() {
-    plant_at(kPlantSeconds, 0.50f);
+// Do alto da planicie, ja' na missao seguinte: sem o aviso de missao cumprida por cima da vista.
+void plant_from_afar(float t) {
+    plant_at(t, 0.50f);
     jump_to(kRainMission, 0);
-    vegetation::hold_planet(0.85f);
     ui::hud_reiniciar();
     view(Site::Seeder, {-30.0f, 120.0f}, {0.0f, 0.0f}, 6.0f, 6.0f);
+}
+void prepare_change() { plant_from_afar(32.0f); }
+void prepare_green() {
+    plant_from_afar(kPlantSeconds);
+    vegetation::hold_planet(0.85f);
 }
 
 // ============= 14. Primeira chuva =============
@@ -214,10 +225,10 @@ void pods_at(int step, float day, float landing) {
     teleport_player_to(g_base_x + 2, g_base_y + 50);
     for (int i = 0; i < 300; ++i) watch_the_sky(8.0f, kStep);
 }
-void prepare_pods() { pods_at(step_of(kRainMission, StepKind::Scene), 0.79f, 24.0f); g_progress.timer = 12.0f; }
-void prepare_first_pods() { pods_at(step_of(kRainMission, StepKind::Scene), 0.775f, 9.0f); g_progress.timer = 6.0f; }
+void prepare_pods() { pods_at(step_of(kRainMission, StepKind::Scene), 0.757f, 27.0f); g_progress.timer = 24.0f; }
+void prepare_first_pods() { pods_at(step_of(kRainMission, StepKind::Scene), 0.748f, 9.0f); g_progress.timer = 6.0f; }
 void credits_at(float t, float landing) {
-    pods_at(step_of(kRainMission, StepKind::Credits), 0.85f, landing);
+    pods_at(step_of(kRainMission, StepKind::Credits), 0.79f, landing);
     g_progress.timer = t;
 }
 void prepare_final() { credits_at(4.5f, 36.0f); }
@@ -228,6 +239,7 @@ void prepare_free_life() {
     rain_at(0, 0.40f, kLandingSeconds);
     g_progress.mission = (int)missions().size();
     leave_story();
+    colony::planet_saved();
     weather_reset();
     ui::hud_reiniciar();
     look({(float)g_base_x + 3.0f, (float)g_base_y + 46.0f}, {(float)g_base_x + 60.0f, (float)g_base_y + 130.0f}, 6.0f, 6.0f);
@@ -250,7 +262,7 @@ void add_act_four_scenes(std::vector<VerifyScene>& scenes) {
         {"a4_porta",         "a entrada e a arena com as petalas, tres farois acesos",          prepare_gate},
         {"a4_porta_dormindo", "a entrada antes dos farois: simbolos apagados",                  prepare_gate_dark},
         {"a4_luta",          "o Guardiao na arena, no feixe",                                   prepare_duel, stay_alive, beaming},
-        {"a4_abrigo",        "o feixe parado por uma petala, com o jogador atras",              prepare_shelter, stay_alive, beaming},
+        {"a4_abrigo",        "o feixe parado por uma petala, com o jogador atras",              prepare_shelter, stay_alive, sheltered},
         {"a4_porta_abrindo", "a porta se abrindo depois da luta",                               prepare_door_open, nullptr, nullptr, 20},
         {"a4_coracao",       "a Semente indo para o coracao da usina",                          prepare_chamber, hold_e, half_held, 30},
         {"a4_usina",         "a usina ligando: coluna de luz e o aro no chao",                  prepare_awakening, nullptr, nullptr, 30},

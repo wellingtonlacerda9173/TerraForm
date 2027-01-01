@@ -85,14 +85,18 @@ O que o Ato IV fixou:
 - **Faróis**: `Progress::beacon` guarda há quantos segundos cada um está aceso; zero é apagado. Luz, vegetação, nuvens, ar do
   traje e mapa saem daí, em qualquer modo de jogo. Os dois primeiros atraem uma visita curta; o terceiro é defendido em ondas.
   Farol que apaga na defesa recomeça a onda, nunca a missão.
+  Ele se refaz sozinho 5 s depois do último golpe. Vencida a última onda, toda criatura em volta foge, e o ponto de controle é gravado.
 - **Arena**: fica 38 m à frente da porta. Quatro pétalas de pedra param o feixe do Guardião e caem quando ele encosta nelas
   (`campaign::petal_stops` e `petal_falls`). Morrer ou recarregar recomeça a luta com todas de pé. A porta só abre quando ele cai.
 - **Usina**: 60 s de mudança (`Progress::plant`) até atmosfera 94, CO₂ 72 e 26 °C, com o verde correndo 320 m a partir dela.
   Depois disso ela segura o clima, e o traje não gasta mais oxigênio do lado de fora.
 - **Cápsulas**: as 312 não guardam estado; a posição de cada uma sai de `Progress::landing` e de um sorteio fixo. Pousadas,
   viram luzes no vale, para sempre.
+  No ar, são desenhadas perto do olho, na mesma direção: a névoa da chuva apagaria qualquer luz a meio quilômetro.
 - **Créditos**: etapa `StepKind::Credits`, sobre a cena viva. Pulam como as cenas. A lista vem de `assets/CREDITS.md`: asset
   novo de terceiro entra nos dois lugares.
+- **Depois dos créditos**: jogo livre no planeta verde. As metas de principiante da colônia são puladas (`colony::planet_saved`);
+  ficam só as de legado.
 - **Save**: o que é do Ato IV mora no bloco `ATO4`, separado do `CAMP`. Save sem ele abre com tudo apagado.
 
 ## Atividades secundárias
@@ -115,7 +119,8 @@ O que o Ato IV fixou:
    aponta para a etapa atual.
 2. Nunca pedir "colete 50". Quantidade máxima em missão: 12 de algo que se acha no caminho.
 3. Nenhuma missão pode travar. Construiu antes da hora? Conta. Perdeu o item? Reaparece. Morreu?
-   Volta ao último ponto de controle, no máximo 3 minutos atrás.
+   Volta ao último ponto de controle, no máximo 3 minutos atrás. Vencida uma luta, quem sobrou foge, inclusive a matilha
+   chamada por um Alfa; com vida de sobra e 90 s de espera, o ponto é gravado mesmo com criaturas por perto (o save não as guarda).
 4. Mudança do planeta é evento, não espera: ao fim da missão, clima e céu se transformam em cerca de 60
    segundos, à vista do jogador.
 5. Depois de combate, trecho calmo. Depois de trecho longo, paisagem que valha a subida.

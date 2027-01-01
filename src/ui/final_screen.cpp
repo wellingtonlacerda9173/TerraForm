@@ -8,7 +8,7 @@
 namespace ui {
 namespace {
 
-constexpr float kAbre = 1.5f, kSome = 0.9f, kColuna = 760.0f;
+constexpr float kAbre = 1.5f, kSome = 0.9f, kColuna = 790.0f;
 
 struct Linha { const char* texto; const char* apoio; };
 struct Pagina { float de, ate; const char* rotulo; std::vector<Linha> linhas; };

@@ -49,8 +49,9 @@ void seta_borda(float alvo_x, float alvo_z, int dist, Color c) {
     const float cx = vw() / 2, cy = vh() / 2;
     const float k = std::min((cx - 72) / std::max(1e-4f, std::fabs(dirx)), (cy - 72) / std::max(1e-4f, std::fabs(diry)));
     float x = cx + dirx * k;
-    const float y = cy + diry * k;
+    float y = cy + diry * k;
     if (y > vh() - 330 && x < 370) x = 370;   // nao cai sobre o mostrador
+    if (y < 140 && x < 720) y = 140;          // nem sob o painel do objetivo
 
     const std::string s = std::to_string(dist) + " m";
     const float w = medir(s, kTxApoio) + 24;

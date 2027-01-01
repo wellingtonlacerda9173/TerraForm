@@ -23,7 +23,7 @@ namespace campaign {
 namespace {
 
 struct Rgb { float r, g, b; };
-constexpr Rgb kLamp{0.45f, 1.0f, 0.72f}, kSap{0.60f, 1.0f, 0.68f}, kLume{0.40f, 1.0f, 0.82f}, kAmber{1.0f, 0.62f, 0.20f}, kFlame{1.0f, 0.78f, 0.48f};
+constexpr Rgb kLamp{0.45f, 1.0f, 0.72f}, kSap{0.60f, 1.0f, 0.68f}, kLume{0.40f, 1.0f, 0.82f}, kAmber{1.0f, 0.62f, 0.20f}, kFlame{1.0f, 0.78f, 0.48f}, kWindow{1.0f, 0.84f, 0.58f};
 
 Vector3 eye() { return {g_camera.position.x, g_camera.position.y, g_camera.position.z}; }
 float ground(float x, float z) { return terrain_surface_y(*g_world, x, z); }
@@ -128,9 +128,13 @@ void draw_beacons(gfx::Pass pass) {
 // ============================================================================ Sementeira
 
 // Levada na mao ate' o coracao enquanto o jogador segura; depois ela fica.
+float seed_hold() {
+    if (has(kPlantOn)) return 1.0f;
+    return g_run.hold_site == Site::Seeder ? smoothstep01(0.0f, 1.0f, g_run.hold) : 0.0f;
+}
+
 void draw_seed(gfx::Pass pass, const PropPlace& gate, float power) {
-    const bool on = has(kPlantOn);
-    const float hold = on ? 1.0f : g_run.hold_site == Site::Seeder ? smoothstep01(0.0f, 1.0f, g_run.hold) : 0.0f;
+    const float hold = seed_hold();
     if (hold <= 0.02f) return;
     PropPlace seed = prop_place(point(gate, 0.0f, Lerp(1.0f, 2.9f, hold), Lerp(-3.6f, -6.55f, hold)), animation_cycle(0.5));
     seed.scale = 1.0f + 0.25f * hold;
@@ -152,11 +156,12 @@ void draw_gate(gfx::Pass pass) {
     const float power = on ? smoothstep01(0.0f, 4.0f, g_progress.plant) : 0.0f, pulse = 0.5f + 0.5f * std::sin(animation_cycle(1.2));
     const float open = 2.95f * smoothstep01(0.0f, 1.0f, g_run.door), turn = awake ? 1.0f : 0.0f, spin = on ? 36.0f : 9.0f;
     gate.look.dust = 0.45f * (1.0f - 0.7f * power);
-    gate.look.glow = 0.8f + (awake ? 0.5f * pulse : 0.0f) + 1.6f * power;
+    const float hold = seed_hold();                // com a Semente chegando perto, as nervuras ja' acendem
+    gate.look.glow = 0.8f + (awake ? 0.5f * pulse : 0.0f) + 0.5f * hold + 1.1f * power;
     prop_draw(pass, "seeder_gate", gate, {{"door_l", {}, {open, 0.0f, 0.0f}}, {"door_r", {}, {-open, 0.0f, 0.0f}},
                                           {"sym0", {}, shown(beacon_lit(0))}, {"sym1", {}, shown(beacon_lit(1))}, {"sym2", {}, shown(beacon_lit(2))},
                                           {"ring0", {0.0f, 0.0f, turn * animation_cycle(spin, 360.0)}}, {"ring1", {0.0f, 0.0f, -turn * animation_cycle(1.5f * spin, 360.0)}},
-                                          {"ring2", {0.0f, 0.0f, turn * animation_cycle(2.0f * spin, 360.0)}}, {"eye", {}, shown(awake)}, {"veins", {}, shown(power > 0.0f)}, {"seams", {}, shown(awake)}});
+                                          {"ring2", {0.0f, 0.0f, turn * animation_cycle(2.0f * spin, 360.0)}}, {"eye", {}, shown(awake)}, {"veins", {}, shown(hold > 0.3f)}, {"seams", {}, shown(awake)}});
     draw_seed(pass, gate, power);
     if (pass != gfx::Pass::Transparent || !awake) return;
     const Vector3 iris = gate_eye();
@@ -215,6 +220,15 @@ void trail(Vector3 from, Vector3 to, float width, Rgb c, float alpha) {
     rlVertex3f(to.x - side.x, to.y - side.y, to.z - side.z);
 }
 
+// A chuva apaga qualquer brilho a meio quilometro. No ar, a capsula e' desenhada na mesma direcao e perto do olho;
+// chegando ao chao volta ao lugar dela, para as arvores e os morros a taparem.
+Vector3 through_the_rain(const Vec3& at, float above) {
+    constexpr float kReach = 130.0f;
+    const Vector3 real{at.x, at.y, at.z}, from = eye();
+    const float away = Vector3Distance(real, from), closer = std::min(1.0f, kReach / std::max(away, 1.0f));
+    return Vector3Lerp(from, real, Lerp(1.0f, closer, smoothstep01(15.0f, 90.0f, above)));
+}
+
 void draw_pods() {
     if (g_progress.landing <= 0.0f) return;
     std::vector<Pod> pods;
@@ -226,17 +240,22 @@ void draw_pods() {
     rlBegin(RL_QUADS);
     for (const Pod& pod : pods) {
         if (pod.burn <= 0.0f) continue;
-        const Vector3 at{pod.at.x, pod.at.y, pod.at.z};
-        trail({pod.from.x, pod.from.y, pod.from.z}, at, 0.5f + 0.0022f * Vector3Distance(at, eye()), kFlame, 0.55f * pod.burn);
+        const Vector3 at = through_the_rain(pod.at, pod.above), from = through_the_rain(pod.from, pod.above + pod.from.y - pod.at.y);
+        trail(from, at, 0.0042f * Vector3Distance(at, eye()), kFlame, 0.75f * pod.burn);
     }
     rlEnd();
     const float dark = night();
+    const bool raining = g_progress.landing < kLandingSeconds;        // na cena final, as pousadas tambem vencem a chuva
     for (const Pod& pod : pods) {
-        const Vector3 at{pod.at.x, pod.at.y, pod.at.z};
+        const Vector3 at = through_the_rain(pod.at, raining && pod.burn <= 0.0f ? 1000.0f : pod.above);
         const float away = Vector3Distance(at, eye());
-        // Pousada, fica uma luz de posicao: 'a noite o vale parece uma cidade.
-        if (pod.burn <= 0.0f) halo({at.x, at.y + 1.5f, at.z}, 0.7f + 0.0040f * away, kLamp, 0.10f + 0.50f * dark);
-        else halo(at, 1.0f + (0.0050f + 0.0030f * pod.burn) * away, {1.0f, 0.92f, 0.80f}, 0.50f + 0.45f * pod.burn);
+        // Pousada, fica a luz das janelas: 'a noite o vale parece uma cidade.
+        if (pod.burn <= 0.0f) {
+            halo({at.x, at.y + 1.5f, at.z}, 0.7f + 0.0040f * away, kWindow, 0.10f + 0.60f * dark, 1 + layers_for(away));
+            continue;
+        }
+        halo(at, 0.026f * away, kFlame, 0.18f + 0.20f * pod.burn);
+        halo(at, (0.0060f + 0.0035f * pod.burn) * away, {1.0f, 0.94f, 0.84f}, 1.0f, 2);
     }
     gfx::end_glow();
 }

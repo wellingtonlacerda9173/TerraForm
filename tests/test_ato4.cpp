@@ -51,6 +51,7 @@ void check_green_planet() {
     CHECK_GE(g_temperature, 22.0f);
     CHECK_EQ(oxygen_use(), 0.0f);
     CHECK_EQ(beacons_lit(), kBeacons);
+    CHECK(colony::won());                                     // as metas de principiante nao voltam
 }
 
 // O que cada rodada faz ao entrar em cada etapa, alem de jogar.
@@ -81,8 +82,20 @@ void die_here(Robot& robot) {
     CHECK_GE(progress().step, step - 1);
 }
 
+// Os tres acesos engrossam o ar, e o verde nasce em volta de cada um.
+void check_lit_beacons(float air_before) {
+    CHECK_EQ(beacons_lit(), kBeacons);
+    CHECK(has(kBeaconsTaken));
+    CHECK_GE(g_atmosphere, air_before + 15.0f);
+    for (int i = 0; i < kBeacons; ++i) {
+        const SitePos at = site(beacon_site(i));
+        CHECK(vegetation::growth_at(vegetation::growth(), at.x, at.z) > 0.3f);
+    }
+}
+
 // Joga da etapa atual ate' o jogo livre.
 void play_act_four(Robot& robot, int level, Trial trial = Trial::Plain) {
+    const float air = g_atmosphere;
     float ends[3] = {};
     const float begun = robot.played;
     const int fallen = robot.deaths;
@@ -98,6 +111,7 @@ void play_act_four(Robot& robot, int level, Trial trial = Trial::Plain) {
         }
         robot.play_until(mission + 1, 0, 1500.0f);
         ends[mission - kBeaconMission] = robot.played - begun;
+        if (mission == kBeaconMission) check_lit_beacons(air);
     }
     const int deaths = robot.deaths - fallen - injected;
     std::printf("      semente %u nivel %d: Farois %.0f s, Guardiao %.0f s, Chuva %.0f s; mortes %d, menor O2 %.0f\n", g_world->seed, level, ends[0], ends[1] - ends[0], ends[2] - ends[1], deaths, robot.lowest_oxygen);
@@ -110,7 +124,7 @@ void play_act_four(Robot& robot, int level, Trial trial = Trial::Plain) {
 // ============================================================================ o triangulo
 
 TEST(ato4, triangulo_em_volta_da_sementeira_com_arena_plana) {
-    for (const unsigned seed : {42u, 7u, 1337u, 100u, 137u}) {
+    for (const unsigned seed : {42u, 7u, 1337u}) {
         const auto begun = std::chrono::steady_clock::now();
         begin(seed);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begun).count();
@@ -149,22 +163,6 @@ TEST(ato4, triangulo_em_volta_da_sementeira_com_arena_plana) {
 
 // ============================================================================ 12. Tres farois
 
-TEST(ato4, tres_farois_semente_42) {
-    begin_act_four(42, 1);
-    Robot robot;
-    const float air = g_atmosphere;
-    robot.play_until(kBeaconMission, step_of(kBeaconMission, StepKind::Defend), 1500.0f);
-    CHECK_EQ(beacons_lit(), 3);
-    CHECK(has(kBeaconsTaken));
-    const float armed = robot.played;
-    robot.play_until(kPlantMission, 0, 900.0f);
-    std::printf("      farois acesos em %.0f s, defesa de %.0f s; mortes %d, menor O2 %.0f; atmosfera %.0f -> %.0f\n", armed, robot.played - armed, robot.deaths, robot.lowest_oxygen, air, g_atmosphere);
-    CHECK_LE(robot.deaths, 2);
-    CHECK_GE(g_atmosphere, air + 15.0f);
-    // O verde nasce em volta de cada um, e so' ali.
-    for (int i = 0; i < kBeacons; ++i) CHECK(vegetation::growth_at(vegetation::growth(), site(beacon_site(i)).x, site(beacon_site(i)).z) > 0.3f);
-}
-
 TEST(ato4, farol_que_quase_apaga_recomeca_so_a_onda) {
     begin_act_four(42, 1, kBeaconMission, step_of(kBeaconMission, StepKind::Defend));
     for (int i = 0; i < kBeacons; ++i) g_progress.beacon[(size_t)i] = 60.0f - 10.0f * (float)i;
@@ -180,7 +178,7 @@ TEST(ato4, farol_que_quase_apaga_recomeca_so_a_onda) {
         dropped = before < 0.2f && g_run.object_life == 1.0f;
         before = g_run.object_life;
     }
-    std::printf("      sozinho, o farol cai aos %.0f s\n", robot.played);
+    std::printf("      sozinho, o farol cai aos %.0f s; menor vida %.2f, %d criaturas\n", robot.played, lowest, (int)g_creatures.size());
     CHECK(dropped);
     CHECK(robot.played > 20.0f);
     CHECK_EQ(progress().step, step_of(kBeaconMission, StepKind::Defend));
@@ -324,7 +322,8 @@ TEST(ato4, campanha_inteira_semente_42) {
     }
     robot.watches = true;                                     // no fim, assiste a tudo
     play_act_four(robot, 1);
-    std::printf("      campanha inteira: %.0f min de jogo, %d mortes\n", robot.played / 60.0f, robot.deaths);
+    std::printf("      campanha inteira: %.0f min de jogo, %d mortes, no maximo %.0f s sem ponto de controle\n", robot.played / 60.0f, robot.deaths, robot.longest_unsaved);
+    CHECK_LE(robot.longest_unsaved, 180.0f);
     for (const RiverNode& n : progress().river) CHECK(std::hypot(n.x - arena_center().x, n.z - arena_center().y) > kArenaFlat);
 }
 

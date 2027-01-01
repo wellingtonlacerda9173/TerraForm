@@ -44,8 +44,11 @@ constexpr float kFirstIntro = 1.0f, kBetweenMissions = 9.0f;
 
 bool calm() {
     if (!g_player.on_ground || g_player.hp < 35 || g_player_oxygen < 12.0f || !act_three_calm()) return false;
-    // Um Rastejador teimoso segue por centenas de metros: com vida de sobra, basta ele nao estar em cima.
-    const float reach = g_run.since_save > 45.0f && g_player.hp >= 60 ? 7.0f : 30.0f;
+    // Um Rastejador teimoso segue por centenas de metros: com vida de sobra, basta ele nao estar em cima. Depois de
+    // muito esperar, nem isso: o save nao guarda criaturas, e quem volta encontra o lugar vazio.
+    const float waited = g_player.hp >= 60 ? g_run.since_save : 0.0f;
+    if (waited > 90.0f) return true;
+    const float reach = waited > 45.0f ? 7.0f : 30.0f;
     return std::none_of(g_creatures.begin(), g_creatures.end(), [reach](const Creature& c) {
         return c.state == Creature::State::Chasing && std::hypot(c.x - g_player.pos.x, c.z - g_player.pos.y) < reach;
     });
@@ -138,6 +141,7 @@ void finish_mission() {
     g_progress.step = 0;
     g_progress.timer = 0.0f;
     g_progress.intro = kBetweenMissions;
+    if (g_progress.mission >= (int)missions().size()) colony::planet_saved();
     // A proxima ainda depende do que o jogo nao tem: segue em jogo livre, sem prometer nada.
     if (g_progress.mission >= (int)missions().size() || !mission_at(g_progress.mission).ready) leave_story();
 }

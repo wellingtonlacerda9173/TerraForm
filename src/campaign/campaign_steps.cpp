@@ -437,8 +437,12 @@ void step_entered(const Step& step) {
 }
 
 void step_left(const Step& step) {
-    // Quem sobrou nao persegue o jogador pela etapa seguinte, nem segura o ponto de controle.
-    if (is_fight(step.kind)) creatures_dismiss_mission();
+    // Quem sobrou nao persegue o jogador pela etapa seguinte, nem segura o ponto de controle: nem as da missao, nem as
+    // da regiao que o barulho atraiu, nem a matilha que um Alfa chamou antes de cair.
+    if (is_fight(step.kind)) {
+        creatures_dismiss_mission();
+        creatures_scatter(g_player.pos.x, g_player.pos.y, 60.0f);
+    }
     creatures_clear_target();
     clear_panels();
     g_run.prompt.reset();

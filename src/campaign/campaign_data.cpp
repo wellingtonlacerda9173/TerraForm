@@ -427,13 +427,13 @@ Mission first_rain() {
                 .say(Lia, "Ar, água, chão firme. A lista fecha. Falta alguém com mãos apertar o botão.")
                 .then(Lia, "Sinal enviado. Trezentas e doze cápsulas responderam. Nenhuma faltou."),
             go_to("Saia de perto da base e olhe para cima", Site::Post1, 8.0f)
-                .leaving(Site::Base, 22.0f).at(0.700f, 0.770f)
+                .leaving(Site::Base, 22.0f).at(0.700f, 0.745f)
                 .say(Lia, "Comando, há água caindo do meu teto. Do lado de fora. Venha ver."),
-            watch(30.0f).at(0.775f, 0.840f)
+            watch(30.0f).at(0.745f, 0.790f)
                 .say(Helena, "Trezentas e doze luzes. Conta comigo.")
                 .say(Lia, "Trezentas e doze. Conferi. Conferi de novo.")
                 .say(Lia, "Bem-vindos a Marte. Tragam casaco."),
-            make(StepKind::Credits, "", Site::None).at(0.840f, 0.880f).unsaved(),
+            make(StepKind::Credits, "", Site::None).at(0.780f, 0.880f).unsaved(),
         }};
 }
 

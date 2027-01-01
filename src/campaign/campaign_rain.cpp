@@ -18,17 +18,20 @@ extern int g_base_x, g_base_y;
 namespace campaign {
 namespace {
 
-constexpr float kFallSeconds = 40.0f, kGroupGap = 1.2f;      // o ultimo grupo pousa em 1,5 + 25 * 1,2 + 1,5 + 40 = 73 s
-constexpr float kFallHeight = 950.0f, kDriftX = -260.0f, kDriftZ = 120.0f;
+// Apontam quase juntas e pousam aos poucos, ate' a ultima pagina dos creditos: o ultimo grupo leva
+// 1,5 + 25 * 0,7 + 1,5 + 42 + 14 = 76,5 s.
+constexpr float kFallSeconds = 42.0f, kFallMore = 14.0f, kGroupGap = 0.7f;
+// A camera das cenas ve' ate' uns 40 graus acima do horizonte: dai' para longe e nao tao alto, para as 312 caberem juntas.
+constexpr float kFallHeight = 620.0f, kDriftX = -260.0f, kDriftZ = 120.0f;
 constexpr float kFieldAngle = 0.28f * 3.14159265f;           // o campo de pouso fica para o lado do primeiro poste
-constexpr float kTrailBack = 0.06f;
+constexpr float kTrailBack = 0.09f;
 static_assert(kPodGroups * kPodsPerGroup == 312);
 
 struct Ground { float x, z; };
 
 Ground landing_spot(int index) {
     const int group = index / kPodsPerGroup;
-    const float angle = kFieldAngle + (place_hash(group, 211) - 0.5f) * 1.5f, away = 190.0f + 430.0f * place_hash(group, 223);
+    const float angle = kFieldAngle + (place_hash(group, 211) - 0.5f) * 1.5f, away = 300.0f + 520.0f * place_hash(group, 223);
     const float turn = 2.0f * kPi * place_hash(index, 227), out = 30.0f * std::sqrt(place_hash(index, 229));
     return {(float)g_base_x + away * std::cos(angle) + out * std::cos(turn), (float)g_base_y + away * std::sin(angle) + out * std::sin(turn)};
 }
@@ -36,7 +39,7 @@ Ground landing_spot(int index) {
 // Desce depressa, freia no fim: `u` vai de 0 a 1 na queda.
 Vec3 falling(Ground spot, float floor, float u) {
     const float left = 1.0f - std::clamp(u, 0.0f, 1.0f), drift = std::pow(left, 1.5f);
-    return {spot.x + kDriftX * drift, floor + 0.6f + kFallHeight * std::pow(left, 1.9f), spot.z + kDriftZ * drift};
+    return {spot.x + kDriftX * drift, floor + 0.6f + kFallHeight * std::pow(left, 1.7f), spot.z + kDriftZ * drift};
 }
 
 bool watching() {
@@ -68,13 +71,14 @@ void update_rain(float dt) {
 }
 
 bool pod_at(int index, Pod& out) {
-    const float delay = 1.5f + kGroupGap * (float)(index / kPodsPerGroup) + 1.5f * place_hash(index, 233);
-    const float u = (g_progress.landing - delay) / kFallSeconds;
+    const float group = (float)(index / kPodsPerGroup), delay = 1.5f + kGroupGap * group + 1.5f * place_hash(index, 233);
+    const float u = (g_progress.landing - delay) / (kFallSeconds + kFallMore * group / (float)(kPodGroups - 1));
     if (u <= 0.0f || !g_world) return false;
     const Ground spot = landing_spot(index);
     const float floor = terrain_surface_y(*g_world, spot.x, spot.z);
     out.at = falling(spot, floor, u);
     out.from = falling(spot, floor, u - kTrailBack);
+    out.above = out.at.y - floor;
     out.burn = u >= 1.0f ? 0.0f : 0.45f * smoothstep01(0.0f, 0.08f, u) + 0.55f * smoothstep01(0.50f, 0.85f, u);
     return true;
 }
