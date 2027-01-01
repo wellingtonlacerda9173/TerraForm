@@ -139,7 +139,7 @@ void act_three_lights(std::vector<Light2D>& out) {
     if (t <= 0.0f || t >= kEruptionSeconds || !crater_center(cx, cz)) return;
     const float dx = cx - g_player.pos.x, dz = cz - g_player.pos.y, d = std::max(1.0f, std::hypot(dx, dz)), beside = std::min(d, 15.0f) / d;
     const float level = smoothstep01(0.0f, 4.0f, t) * (1.0f - smoothstep01(0.75f * kEruptionSeconds, kEruptionSeconds, t)) * (1.0f - smoothstep01(220.0f, 420.0f, d));
-    lamp(g_player.pos.x + dx * beside, g_player.pos.y + dz * beside, 8.0f, 36.0f, level * (1.5f + 0.35f * std::sin(animation_cycle(7.0))), 1.0f, 0.52f, 0.22f);
+    lamp(g_player.pos.x + dx * beside, g_player.pos.y + dz * beside, 8.0f, 40.0f, level * (2.6f + 0.5f * std::sin(animation_cycle(7.0))), 1.0f, 0.55f, 0.26f);
 }
 
 }  // namespace campaign

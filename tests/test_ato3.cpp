@@ -229,6 +229,64 @@ TEST(ato3, rio_nao_transborda_e_volta_igual_do_save) {
     CHECK_EQ(changed, 0);
 }
 
+// O tracado sai aos poucos enquanto a sonda fura: o mesmo rio de quem o procura de uma vez, e nenhum quadro trava. O
+// tempo de cada quadro e' o menor de tres rodadas, para a carga da maquina nao entrar na conta.
+TEST(ato3, rio_tracado_aos_poucos_igual_e_sem_travar) {
+    const auto timed = [](const auto& work) {
+        const auto begun = std::chrono::steady_clock::now();
+        work();
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begun).count();
+    };
+    constexpr std::pair<unsigned, int> kLengths[] = {{42u, 221}, {7u, 182}, {1337u, 233}, {100u, 118}, {137u, 177}};      // da busca antiga, de uma vez so'
+    for (const auto& [seed, length] : kLengths) {
+        CASE("semente " << seed);
+        std::vector<double> frames;                         // 40 s de sonda, o gelo cedendo e os primeiros 15 s de rio
+        std::vector<RiverNode> slow;
+        for (int run = 0; run < 3; ++run) {
+            begin_act_three(seed, 1, kThawMission, step_of(kThawMission, StepKind::Protect));
+            size_t at = 0;
+            const auto note = [&](const auto& work) {
+                const double ms = timed(work);
+                if (run == 0) frames.push_back(ms);
+                else frames[at] = std::min(frames[at], ms);
+                ++at;
+            };
+            for (int i = 0; i < 60 * 40; ++i) note([] { update_thaw(kDt); });
+            note([] { start_thaw(); });
+            for (int i = 0; i < 60 * 15; ++i) note([] { update_thaw(kDt); });
+            slow = progress().river;
+        }
+        begin_act_three(seed, 1, kThawMission, step_of(kThawMission, StepKind::Protect));
+        std::vector<RiverNode> whole;
+        const double once = timed([&] { whole = trace_river(site(Site::FrozenLake)); });
+        const auto worst = std::max_element(frames.begin(), frames.end());
+        std::printf("      semente %u: de uma vez %.0f ms; aos poucos, pior quadro %.1f ms (o %d de %d); primeiro %.1f ms, gelo cedendo %.1f ms\n", seed, once, *worst,
+                    (int)(worst - frames.begin()), (int)frames.size(), frames[0], frames[60 * 40]);
+        CHECK_LE(*worst, 0.03 * once);
+        CHECK_EQ((int)whole.size(), length);
+        REQUIRE(slow.size() == whole.size());
+        int different = 0;
+        for (size_t i = 0; i < whole.size(); ++i) different += slow[i].x != whole[i].x || slow[i].z != whole[i].z || slow[i].level != whole[i].level;
+        CHECK_EQ(different, 0);
+    }
+}
+
+// Parado longe dela, o jogador deixa uma marca so' no rastro: ainda assim ela vem.
+TEST(ato3, helena_vem_ate_quem_esta_parado) {
+    begin_act_three(42, 1);
+    g_progress.flags &= ~(uint32_t)kHelenaHome;
+    stand(site(Site::Panel), 0, 6);
+    Robot robot;
+    for (int i = 0; i < 60; ++i) robot.frame();
+    REQUIRE(helena_visible());
+    stand(site(Site::Panel), 0, 34);
+    const auto away = [] { return std::hypot(helena_position().x - g_player.pos.x, helena_position().z - g_player.pos.y); };
+    robot.frame();
+    CHECK_GE(away(), 20.0f);
+    for (int i = 0; i < 60 * 8; ++i) robot.frame();
+    CHECK_LE(away(), 3.5f);
+}
+
 // ============================================================================ sonda, degelo, ninho, calor
 
 TEST(ato3, sonda_quebrada_reinicia_so_a_etapa) {
