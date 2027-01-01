@@ -100,6 +100,8 @@ void restore(const Progress& saved) {
     }
     if (story()) prepare_ground();
     prepare_act_three();
+    // Pavio aceso volta ao comeco: salvar colado na carga, no fim da contagem, prenderia o save em morte certa.
+    if (g_progress.fuse > 0.0f && !has(kNestsBlown)) plant_charge();
     if (const Mission* mission = current_mission()) {
         g_progress.step = std::min(g_progress.step, (int)mission->steps.size() - 1);
         step_entered(*current_step());

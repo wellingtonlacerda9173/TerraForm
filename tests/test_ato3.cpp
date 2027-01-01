@@ -109,7 +109,8 @@ TEST(ato3, salvar_e_carregar_em_cada_etapa) {
             CHECK_EQ(progress().nests, saved.nests);
             CHECK_EQ(progress().river.size(), saved.river.size());
             CHECK_EQ(progress().thaw, saved.thaw);
-            CHECK_EQ(progress().fuse, saved.fuse);
+            // Pavio aceso volta ao comeco: quem carrega tem o tempo inteiro de correr.
+            CHECK_EQ(progress().fuse, saved.fuse > 0.0f && !(saved.flags & kNestsBlown) ? 0.01f : saved.fuse);
             CHECK_EQ(progress().eruption, saved.eruption);
             CHECK_EQ(site(Site::FrozenLake).x, saved.sites[(size_t)Site::FrozenLake].x);
         }
@@ -321,6 +322,21 @@ TEST(ato3, perto_da_carga_a_explosao_mata) {
     for (int i = 0; i < 60 * 13 && g_state == GameState::Playing; ++i) { game_clock_advance(); update_game(kDt); }
     CHECK_EQ(g_state, GameState::Dead);
     CHECK_EQ(death_text(0), std::string("Você ficou perto demais da explosão."));
+}
+
+// Esc e Salvar a um segundo da explosao, colado na carga: o save nao pode virar morte certa.
+TEST(ato3, save_com_o_pavio_no_fim_da_tempo_de_correr) {
+    begin_act_three(42, 1, kNestMission, step_of(kNestMission, StepKind::Escape));
+    stand(site(Site::Nest), 2, 0);
+    g_player.hp = 100;
+    g_progress.fuse = kFuseSeconds - 1.0f;
+    reopen("pavio");
+    CHECK_EQ(progress().fuse, 0.01f);
+    Robot robot;
+    while (!has(kNestsBlown) && robot.played < kFuseSeconds + 2.0f) robot.play_one_frame();
+    CHECK(has(kNestsBlown));
+    CHECK_EQ(robot.deaths, 0);
+    CHECK_EQ(g_state, GameState::Playing);
 }
 
 TEST(ato3, calor_sobe_na_borda_esfria_longe_e_o_traje_termico_segura) {

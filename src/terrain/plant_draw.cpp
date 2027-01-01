@@ -148,21 +148,25 @@ void PlantDraw::clear(int block) {
     m_blocks[(size_t)block] = {};
 }
 
+std::vector<double> sprout_times(const std::vector<PlantSpot>& old, const std::vector<double>& old_since,
+                                 const std::vector<PlantSpot>& spots, double now) {
+    std::vector<double> since(spots.size(), -1e9);
+    for (size_t i = 0, k = 0; i < spots.size(); ++i) {
+        const PlantSpot& spot = spots[i];
+        // As duas listas seguem a mesma ordem, coluna a coluna.
+        while (k < old.size() && (old[k].z < spot.z || (old[k].z == spot.z && old[k].x < spot.x))) ++k;
+        const bool had = k < old.size() && old[k].z == spot.z && old[k].x == spot.x;
+        since[i] = had ? old_since[k] : spot.plant == Plant::Log ? -1e9 : now;
+    }
+    return since;
+}
+
 void PlantDraw::set(int index, Plants plants, double now) {
     Block& block = m_blocks[(size_t)index];
     ++m_revision;
     // O que não estava aqui na montagem anterior nasceu agora: brota. Na primeira montagem, tudo já existia.
     std::vector<double> since(plants.blocks.size(), -1e9);
-    if (block.seen) {
-        for (size_t i = 0, k = 0; i < plants.blocks.size(); ++i) {
-            const PlantSpot& spot = plants.blocks[i];
-            const std::vector<PlantSpot>& old = block.plants.blocks;
-            // As duas listas seguem a mesma ordem, coluna a coluna.
-            while (k < old.size() && (old[k].z < spot.z || (old[k].z == spot.z && old[k].x < spot.x))) ++k;
-            const bool had = k < old.size() && old[k].z == spot.z && old[k].x == spot.x;
-            since[i] = had ? block.since[k] : spot.plant == Plant::Log ? -1e9 : now;
-        }
-    }
+    if (block.seen) since = sprout_times(block.plants.blocks, block.since, plants.blocks, now);
     block.plants = std::move(plants);
     block.since = std::move(since);
     block.seen = true;

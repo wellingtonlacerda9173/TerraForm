@@ -342,6 +342,8 @@ void draw_embers() {
 
 }  // namespace
 
+float river_foam_y(const RiverNode& node) { return ground(node.x, node.z) + 0.05f; }
+
 void draw_act_three(gfx::Pass pass) {
     if (!g_world || !has(kAct3Ready)) return;
     draw_probe(pass);
