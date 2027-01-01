@@ -44,7 +44,7 @@ public:
 
     MusicOrder update(float dt, const Moment& now);
     void length(float seconds) { m_left = seconds; }    // da faixa que update() mandou tocar, assim que ela abrir
-    void cue(MusicCue cue) { m_cue = track_for(cue); }
+    void cue(MusicCue cue);
 
     int playing() const { return m_track; }
     Mood mood() const { return m_mood; }
@@ -64,13 +64,14 @@ private:
 
     Dice m_dice{0x1A57BEEFu};
     Mood m_mood = Mood::Silent, m_place = Mood::Explore, m_new_place = Mood::Explore;
-    int m_track = -1, m_last = -1, m_cue = -1;
+    int m_track = -1, m_cue = -1;
     float m_left = 0.0f;                    // da faixa em curso
     float m_quiet = 20.0f;                  // ate' a proxima faixa calma
     float m_silent_for = 0.0f;              // desde a ultima nota
     float m_place_time = 0.0f, m_threat = 0.0f, m_gain = 1.0f;
     bool m_fighting = false;
     std::array<uint32_t, 8> m_heard{};      // por clima: o que ja' tocou desta volta
+    std::array<int, 8> m_last{};            // por clima: a ultima, mais 1; 0 = nenhuma
 };
 
 }  // namespace audio

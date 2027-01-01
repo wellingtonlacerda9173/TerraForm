@@ -84,15 +84,25 @@ int MusicDirector::pick(Mood mood) {
         heard = 0;
         fresh = all;
     }
-    if (fresh.size() > 1) fresh.erase(std::remove(fresh.begin(), fresh.end(), m_last), fresh.end());
+    if (fresh.size() > 1) fresh.erase(std::remove(fresh.begin(), fresh.end(), m_last[(size_t)mood] - 1), fresh.end());
     const int chosen = fresh[(size_t)m_dice.below((int)fresh.size())];
     heard |= 1u << chosen;
     return chosen;
 }
 
+// O mesmo marco de novo nao recomeca a faixa (religar os tres postes tocaria o inicio tres vezes), e a missao cumprida nao
+// corta nem apaga um marco maior.
+void MusicDirector::cue(MusicCue cue) {
+    const int track = track_for(cue);
+    if (track < 0 || track == m_track) return;
+    if (!big(track) && (big(m_track) || big(m_cue))) return;
+    m_cue = track;
+}
+
 MusicOrder MusicDirector::start(Mood mood, int track, float fade_in, float fade_out) {
     m_mood = mood;
-    m_track = m_last = track;
+    m_track = track;
+    m_last[(size_t)mood] = track + 1;
     m_left = 1e6f;                              // ate' length() dizer
     return {true, track, fade_in, fade_out};
 }
@@ -125,10 +135,11 @@ MusicOrder MusicDirector::update(float dt, const Moment& now) {
         calm_down();
         return m_track >= 0 ? silence(2.0f) : MusicOrder{};
     }
-    const bool small_cue = m_cue >= 0 && !big(m_cue);
-    if (m_cue >= 0 && !now.boss && !(small_cue && m_fighting)) {
+    const bool held = now.boss || (!big(m_cue) && now.threat > 0.0f);
+    if (m_cue >= 0 && !held) {
         const int track = m_cue;
         m_cue = -1;
+        calm_down();                            // sem mais perigo a luta acabou: o resto dela nao passa por cima do marco
         return start(Mood::Milestone, track, 0.05f, 2.0f);
     }
     if (big(m_track) && !now.boss) return {};
