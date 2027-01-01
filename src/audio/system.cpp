@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <exception>
 
 namespace audio {
 
@@ -12,7 +13,16 @@ namespace {
 constexpr float kMissingTrack = 30.0f;          // faixa que nao abriu conta como silencio, e nao como nova tentativa por quadro
 constexpr float kSpeechAmbience = 0.75f;
 constexpr float kRoomSeconds = 1.3f, kRoomDamping = 0.45f;
+
+// Uma excecao daqui sairia por m_opening.get(), no meio do quadro do jogo.
+std::unique_ptr<Stream> open_track(const std::string& path) {
+    try {
+        return Stream::open(path);
+    } catch (const std::exception&) {
+        return nullptr;
+    }
 }
+}  // namespace
 
 System::~System() {
     if (m_opening.valid()) m_opening.wait();
@@ -48,14 +58,21 @@ void System::notice(const Scene& before, const Scene& now) {
     if (now.beacons == before.beacons + 1) cue(MusicCue::Beacon);
 }
 
+// O texto da fala para com o jogo parado ou um painel aberto (ui/hud.cpp): a conta daqui para junto, e o resto da fala
+// volta a abaixar a musica quando ele voltar.
+bool System::speaking(float dt) {
+    if (m_scene.paused || m_scene.dead || m_scene.panel) return false;
+    m_speech = std::max(0.0f, m_speech - dt);
+    return m_speech > 0.0f;
+}
+
 void System::update(float dt, const Scene& scene) {
     const Scene before = m_scene;
     m_scene = scene;
-    m_speech = std::max(0.0f, m_speech - dt);
     m_voices.update(dt);
     notice(before, scene);
 
-    const bool silent_world = scene.paused || scene.dead;
+    const bool silent_world = scene.paused || scene.dead, speech = speaking(dt);
     if (silent_world && !m_silent_world) m_voices.stop_all(0.35f);
     m_silent_world = silent_world;
     if (scene.in_base != m_in_room) {
@@ -64,15 +81,15 @@ void System::update(float dt, const Scene& scene) {
     }
     m_foley.update(dt, scene, m_voices);
     m_ambience.update(dt, scene, m_voices);
-    follow(m_music.update(dt, moment_of(scene, m_speech > 0.0f)));
+    follow(m_music.update(dt, moment_of(scene, speech)));
 
     // O ouvido nao e' linear: meio controle tem de soar como metade.
     const float music = m_music_volume*m_music_volume, sfx = m_sfx_volume*m_sfx_volume;
     set_bus(Bus::Music, 1.6f*music*m_music.gain());
     set_bus(Bus::Effects, 1.3f*sfx);
-    set_bus(Bus::Ambience, 1.3f*sfx*(m_speech > 0.0f ? kSpeechAmbience : 1.0f));
+    set_bus(Bus::Ambience, 1.3f*sfx*(speech ? kSpeechAmbience : 1.0f));
     set_bus(Bus::Interface, 1.3f*sfx);
-    m_mixer.send();
+    m_mixer.send(dt);
 }
 
 void System::follow(const MusicOrder& order) {
@@ -83,7 +100,7 @@ void System::follow(const MusicOrder& order) {
         if (order.track >= 0) {
             const std::string path = sound_path(std::string("music/") + tracks()[(size_t)order.track].file);
             m_fade_in = order.fade_in;
-            m_opening = std::async(m_wait ? std::launch::deferred : std::launch::async, [path] { return Stream::open(path); });
+            m_opening = std::async(m_wait ? std::launch::deferred : std::launch::async, open_track, path);
         }
     }
     if (!m_opening.valid()) return;
@@ -97,7 +114,9 @@ void System::follow(const MusicOrder& order) {
 
 bool System::play(Sfx sound, float strength, float pitch, const Source* from) {
     const SfxInfo& about = info(sound);
-    if (m_silent_world && about.bus != Bus::Interface) return false;
+    // A interface sai da tela, e nao do mundo: sem lugar, sem sala e sem agua no meio.
+    if (about.bus == Bus::Interface) return m_voices.play(sound, hear_self(Ear{}, strength, pitch));
+    if (m_silent_world) return false;
     const Shape shape = from ? hear(m_scene.ear, from->x, from->y, from->z, about.reach, true, strength, pitch)
                              : hear_self(m_scene.ear, strength, pitch);
     return m_voices.play(sound, shape);

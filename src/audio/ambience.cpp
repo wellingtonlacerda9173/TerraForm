@@ -31,7 +31,7 @@ Levels ambience_levels(const Scene& s) {
         at(Loop::WindLow) = 0.45f;
         return out;
     }
-    if (s.paused) return out;
+    if (s.paused || s.dead) return out;
 
     // O vento de Marte nunca para de todo: e' o som do vazio. Com ar mais denso ele ganha corpo.
     const float blow = std::max(s.wind, 0.85f*s.storm_near);
@@ -58,6 +58,10 @@ Levels ambience_levels(const Scene& s) {
 }
 
 void Ambience::update(float dt, const Scene& scene, Voices& voices) {
+    if (scene.paused || scene.dead) {           // System ja' mandou tudo sumir: seguir daqui religaria o vento no mesmo quadro
+        m_now = {};
+        return;
+    }
     const Levels wanted = ambience_levels(scene);
     for (const Loop loop : kBeds) {
         float& now = m_now[(size_t)loop];
@@ -88,7 +92,7 @@ void Ambience::update(float dt, const Scene& scene, Voices& voices) {
         voices.loop(place.loop, from.on ? hear(scene.ear, from.x, from.y, from.z, place.reach, outside, now, 1.0f) : hear_self(scene.ear, 0.0f, 1.0f), 0.1f);
     }
 
-    if (scene.title || scene.paused) return;
+    if (scene.title) return;
     const float blow = std::max(scene.wind, scene.storm);
     m_gust -= dt*(0.4f + blow);
     if (m_gust <= 0.0f) {

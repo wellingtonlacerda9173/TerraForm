@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <xmmintrin.h>
 
 namespace audio {
@@ -11,6 +12,8 @@ namespace {
 constexpr float kPi2 = 6.28318530718f;
 constexpr float kCeiling = 0.89f;               // -1 dB: a placa do jogador ainda converte a taxa
 constexpr float kDeclick = 0.985f;              // por quadro: uns 5 ms para o resto de um corte sumir
+constexpr float kSlide = 0.09f;                 // por bloco: chega ao valor novo em uns 30 ms
+constexpr float kDoze = 0.3f;                   // segundos para o som inteiro sumir, ou voltar, quando o jogo para
 constexpr int kLineFrames[4] = {1433, 1601, 1867, 2053};    // primos entre si: sem nota propria
 
 // Passa-baixas de um polo: quanto a saida anda por amostra.
@@ -86,8 +89,22 @@ void mix_tail(float (&tail)[2], float* out) {
     }
 }
 
+void leave_tail(float (&last)[2], float (&tail)[2]) {
+    for (int s = 0; s < 2; ++s) {
+        tail[s] += last[s];
+        last[s] = 0.0f;
+    }
+}
+
+// O bloco inteiro multiplicado por um volume que vai de `from` a `to` ao longo dele.
+void ramp(float* samples, int channels, float from, float to) {
+    for (int i = 0; i < kBlock; ++i) {
+        const float gain = from + (to - from)*(float)(i + 1)*(1.0f/(float)kBlock);
+        for (int s = 0; s < channels; ++s) samples[i*channels + s] *= gain;
+    }
+}
+
 void slide(Shape& now, const Shape& wanted) {
-    constexpr float kSlide = 0.09f;             // por bloco: chega ao valor novo em uns 30 ms
     now.left += (wanted.left - now.left)*kSlide;
     now.right += (wanted.right - now.right)*kSlide;
     now.pitch += (wanted.pitch - now.pitch)*kSlide;
@@ -101,129 +118,178 @@ double step_of(const Shape& shape) { return std::clamp((double)shape.pitch, 0.05
 
 Mixer::Mixer() {
     for (size_t i = 0; i < m_line.size(); ++i) m_line[i].assign((size_t)kLineFrames[i], 0.0f);
-    m_pending.reserve(128);
-    m_inbox.reserve(256);
-    m_orders.reserve(256);
 }
 
 // ============= Ordens =============
 void Mixer::play(int voice, const Clip* clip, Bus bus, const Shape& shape, bool loop, float fade_in, int from_frame) {
-    Order o{Order::Kind::Play};
-    o.index = (uint8_t)voice;
-    o.clip = clip;
-    o.bus = bus;
-    o.shape = shape;
-    o.loop = loop;
-    o.a = fade_in;
-    o.from = from_frame;
-    m_pending.push_back(o);
+    VoiceMail& v = m_pending.voice[(size_t)voice] = {};
+    v.play = true;
+    v.clip = clip;
+    v.bus = bus;
+    v.first = shape;
+    v.loop = loop;
+    v.fade_in = fade_in;
+    v.from = from_frame;
 }
 
 void Mixer::shape(int voice, const Shape& shape) {
-    Order o{Order::Kind::Shape};
-    o.index = (uint8_t)voice;
-    o.shape = shape;
-    m_pending.push_back(o);
+    VoiceMail& v = m_pending.voice[(size_t)voice];
+    v.shaped = true;
+    v.wanted = shape;
 }
 
 void Mixer::stop(int voice, float fade_out) {
-    Order o{Order::Kind::Stop};
-    o.index = (uint8_t)voice;
-    o.a = fade_out;
-    m_pending.push_back(o);
+    VoiceMail& v = m_pending.voice[(size_t)voice];
+    v.stop = true;
+    v.fade_out = fade_out;
 }
 
 void Mixer::music(int deck, std::unique_ptr<Stream> stream, float fade_in) {
-    Order o{Order::Kind::Music};
-    o.index = (uint8_t)deck;
-    o.stream = stream.get();
-    o.a = fade_in;
-    m_pending.push_back(o);
-    if (m_owned[(size_t)deck]) m_retired.push_back({std::move(m_owned[(size_t)deck]), m_sent + 1});
-    m_owned[(size_t)deck] = std::move(stream);
+    DeckMail& d = m_pending.deck[(size_t)deck] = {};
+    d.play = true;
+    d.stream = stream.get();
+    d.fade_in = fade_in;
+    m_streams.push_back(std::move(stream));
 }
 
 void Mixer::stop_music(int deck, float fade_out) {
-    Order o{Order::Kind::StopMusic};
-    o.index = (uint8_t)deck;
-    o.a = fade_out;
-    m_pending.push_back(o);
+    DeckMail& d = m_pending.deck[(size_t)deck];
+    d.stop = true;
+    d.fade_out = fade_out;
 }
 
-void Mixer::bus(Bus bus, float gain, float cutoff) {
-    Order o{Order::Kind::Bus};
-    o.bus = bus;
-    o.a = gain;
-    o.b = cutoff;
-    m_pending.push_back(o);
+void Mixer::bus(Bus bus, float gain, float cutoff) { m_pending.bus[(size_t)bus] = {true, gain, cutoff}; }
+
+void Mixer::room(float seconds, float damping) { m_pending.room = {true, seconds, damping}; }
+
+// Um toque novo apaga o que se queria da voz antes dele; sem toque novo, vale o ultimo ajuste e a ultima parada.
+void Mixer::Mail::add(const Mail& newer) {
+    for (size_t i = 0; i < voice.size(); ++i) {
+        VoiceMail& mine = voice[i];
+        const VoiceMail& now = newer.voice[i];
+        if (now.play) {
+            mine = now;
+            mine.at = waited;
+            continue;
+        }
+        if (now.shaped) {
+            mine.shaped = true;
+            mine.wanted = now.wanted;
+        }
+        if (now.stop) {
+            mine.stop = true;
+            mine.fade_out = now.fade_out;
+        }
+    }
+    for (size_t i = 0; i < deck.size(); ++i) {
+        const DeckMail& now = newer.deck[i];
+        if (now.play) deck[i] = now;
+        else if (now.stop) {
+            deck[i].stop = true;
+            deck[i].fade_out = now.fade_out;
+        }
+    }
+    for (size_t i = 0; i < bus.size(); ++i)
+        if (newer.bus[i].set) bus[i] = newer.bus[i];
+    if (newer.room.set) room = newer.room;
 }
 
-void Mixer::room(float seconds, float damping) {
-    Order o{Order::Kind::Room};
-    o.a = seconds;
-    o.b = damping;
-    m_pending.push_back(o);
+bool Mixer::held(const Stream* stream) const {
+    for (size_t i = 0; i < m_playing.size(); ++i)
+        if (m_playing[i] == stream || m_mail.deck[i].stream == stream) return true;
+    return false;
 }
 
-void Mixer::send() {
-    // A faixa antiga so' e' solta depois que o som confirmou ter largado dela.
-    const uint32_t obeyed = m_obeyed;
-    m_retired.erase(std::remove_if(m_retired.begin(), m_retired.end(), [&](const Retired& r) { return (int32_t)(obeyed - r.batch) >= 0; }), m_retired.end());
-    if (m_pending.empty()) return;
-    const std::lock_guard<std::mutex> hold(m_lock);
-    m_inbox.insert(m_inbox.end(), m_pending.begin(), m_pending.end());
-    m_pending.clear();
-    m_inbox_batch = ++m_sent;
+void Mixer::send(float dt) {
+    std::vector<std::unique_ptr<Stream>> done;      // fechadas so' depois da trava: o som nao espera por isso
+    {
+        const std::lock_guard<std::mutex> hold(m_lock);
+        m_mail.waited = m_mail.any ? m_mail.waited + dt : 0.0f;
+        m_mail.any = true;
+        m_mail.add(m_pending);
+        const auto loose = std::partition(m_streams.begin(), m_streams.end(), [this](const auto& stream) { return held(stream.get()); });
+        std::move(loose, m_streams.end(), std::back_inserter(done));
+        m_streams.erase(loose, m_streams.end());
+    }
+    m_pending = Mail{};
 }
 
 void Mixer::clear() {
-    m_pending.clear();
-    m_inbox.clear();
+    m_pending = m_mail = Mail{};
     for (Voice& v : m_voice) v = Voice{};
     for (Deck& d : m_deck) d = Deck{};
-    for (auto& stream : m_owned) stream.reset();
-    m_retired.clear();
+    m_playing = {};
+    m_streams.clear();
 }
 
 // ============= Som =============
-void Mixer::obey(const Order& o) {
-    switch (o.kind) {
-        case Order::Kind::Play: {
-            Voice& v = m_voice[o.index];
-            Voice next;
-            next.clip = o.clip;
-            next.bus = o.bus;
-            next.loop = o.loop;
-            next.fresh = true;
-            next.now = next.wanted = o.shape;
-            next.at = o.clip && o.clip->frames > 0 ? (double)(o.from % o.clip->frames) : 0.0;
-            next.fade = o.a > 0.0f ? 0.0f : 1.0f;
-            next.fade_step = o.a > 0.0f ? fade_step(o.a) : 0.0f;
-            for (int s = 0; s < 2; ++s) next.tail[s] = v.tail[s] + v.last[s];   // quem estava aqui some em vez de estalar
-            v = next;
-            break;
+void Mixer::collect() {
+    {
+        const std::lock_guard<std::mutex> hold(m_lock);
+        for (size_t i = 0; i < m_deck.size(); ++i) {
+            if (m_mail.deck[i].play) m_playing[i] = m_mail.deck[i].stream;
+            else if (!m_deck[i].stream) m_playing[i] = nullptr;
         }
-        case Order::Kind::Shape: m_voice[o.index].wanted = o.shape; break;
-        case Order::Kind::Stop: m_voice[o.index].fade_step = -fade_step(o.a); break;
-        case Order::Kind::Music: {
-            Deck& d = m_deck[o.index];
-            d.stream = o.stream;
-            d.fade = o.a > 0.0f ? 0.0f : 1.0f;
-            d.fade_step = o.a > 0.0f ? fade_step(o.a) : 0.0f;
-            break;
-        }
-        case Order::Kind::StopMusic: m_deck[o.index].fade_step = -fade_step(o.a); break;
-        case Order::Kind::Bus: {
-            Channel& c = m_channel[(size_t)o.bus];
-            c.wanted = o.a;
-            c.wanted_cutoff = o.b;
-            break;
-        }
-        case Order::Kind::Room:
-            m_room_gain = o.a <= 0.0f ? 0.0f : std::pow(0.001f, (float)kLineFrames[1]/(o.a*(float)kRate));
-            m_room_damping = o.b;
-            break;
+        if (!m_mail.any) return;
+        m_read = m_mail;
+        m_mail = Mail{};
     }
+    m_alone = 0;
+    obey(m_read);
+}
+
+void Mixer::obey(const Mail& mail) {
+    for (int i = 0; i < kVoices; ++i) {
+        const VoiceMail& order = mail.voice[(size_t)i];
+        // A placa sumiu por um tempo: o passo e o tiro de antes nao soam agora, todos juntos. Laco e' estado, e volta.
+        const bool in_time = mail.waited <= kStale || (order.play && mail.waited - order.at <= kStale);
+        if (i >= kOneShots || in_time) obey(m_voice[(size_t)i], order);
+        else m_voice[(size_t)i].fade_step = -fade_step(0.05f);
+    }
+    for (size_t i = 0; i < m_deck.size(); ++i) obey(m_deck[i], mail.deck[i]);
+    for (size_t i = 0; i < m_channel.size(); ++i) {
+        if (!mail.bus[i].set) continue;
+        m_channel[i].wanted = mail.bus[i].gain;
+        m_channel[i].wanted_cutoff = mail.bus[i].cutoff;
+    }
+    obey(mail.room);
+}
+
+void Mixer::obey(Voice& v, const VoiceMail& order) {
+    if (order.play) {
+        Voice next;
+        next.clip = order.clip;
+        next.bus = order.bus;
+        next.loop = order.loop;
+        next.fresh = true;
+        next.now = next.wanted = order.first;
+        next.at = order.clip && order.clip->frames > 0 ? (double)(order.from % order.clip->frames) : 0.0;
+        next.fade = order.fade_in > 0.0f ? 0.0f : 1.0f;
+        next.fade_step = order.fade_in > 0.0f ? fade_step(order.fade_in) : 0.0f;
+        for (int s = 0; s < 2; ++s) next.tail[s] = v.tail[s] + v.last[s];   // quem estava aqui some em vez de estalar
+        v = next;
+    }
+    if (order.shaped) v.wanted = order.wanted;
+    if (order.stop) v.fade_step = -fade_step(order.fade_out);
+}
+
+void Mixer::obey(Deck& d, const DeckMail& order) {
+    if (order.play) {
+        leave_tail(d.last, d.tail);
+        d.stream = order.stream;
+        d.fade = order.fade_in > 0.0f ? 0.0f : 1.0f;
+        d.fade_step = order.fade_in > 0.0f ? fade_step(order.fade_in) : 0.0f;
+    }
+    if (order.stop) d.fade_step = -fade_step(order.fade_out);
+}
+
+void Mixer::obey(const RoomMail& order) {
+    if (!order.set) return;
+    m_room_open = order.seconds > 0.0f;
+    if (!m_room_open) return;
+    m_room_gain = std::pow(0.001f, (float)kLineFrames[1]/(order.seconds*(float)kRate));
+    m_room_damping = order.damping;
+    m_room_left = (int)(2.0f*order.seconds*(float)kRate);
 }
 
 void Mixer::mix_voice(Voice& v, float (*mix)[kBlock*2], float* room) {
@@ -297,16 +363,34 @@ void Mixer::reverberate(const float* in, float* out) {
     }
 }
 
+// Porta fechada: nada mais entra, e o que ja' ecoava morre no proprio tempo. Depois as linhas ficam limpas, senao o resto
+// de hoje soaria na proxima visita.
+void Mixer::mix_room(float* in, float* out) {
+    if (m_room_left <= 0) return;
+    const float before = m_room_in;
+    m_room_in += ((m_room_open ? 1.0f : 0.0f) - before)*kSlide;
+    ramp(in, 1, before, m_room_in);
+    reverberate(in, out);
+    if (m_room_open) return;
+    m_room_left -= kBlock;
+    if (m_room_left > 0) return;
+    for (std::vector<float>& line : m_line) std::fill(line.begin(), line.end(), 0.0f);
+    m_line_low = {};
+    m_room_in = 0.0f;
+}
+
 void Mixer::mix_deck(Deck& d, float* out) {
+    mix_tail(d.tail, out);
     if (!d.stream) return;
     float piece[kBlock*2] = {};
     const int got = d.stream->read(piece, kBlock);
     for (int i = 0; i < got; ++i) {
         d.fade = std::clamp(d.fade + d.fade_step, 0.0f, 1.0f);
-        out[2*i] += piece[2*i]*d.fade;
-        out[2*i + 1] += piece[2*i + 1]*d.fade;
+        for (int s = 0; s < 2; ++s) out[2*i + s] += d.last[s] = piece[2*i + s]*d.fade;
     }
-    if (got < kBlock || (d.fade <= 0.0f && d.fade_step < 0.0f)) d.stream = nullptr;
+    if (got == kBlock && (d.fade > 0.0f || d.fade_step >= 0.0f)) return;
+    d.stream = nullptr;
+    leave_tail(d.last, d.tail);
 }
 
 void Mixer::mix_channel(Channel& c, const float* in, float* out) {
@@ -338,16 +422,31 @@ void Mixer::mix_block(float* stereo) {
     float mix[(size_t)Bus::Count][kBlock*2] = {};
     float room[kBlock] = {};
     for (Voice& v : m_voice) mix_voice(v, mix, room);
-    if (m_room_gain > 0.0f) reverberate(room, mix[(size_t)Bus::Effects]);
+    mix_room(room, mix[(size_t)Bus::Effects]);
     for (Deck& d : m_deck) mix_deck(d, mix[(size_t)Bus::Music]);
     std::fill_n(stereo, kBlock*2, 0.0f);
     for (size_t b = 0; b < m_channel.size(); ++b) mix_channel(m_channel[b], mix[b], stereo);
 }
 
+// Minimizado, o laco do jogo para dentro da raylib e a placa continua pedindo som. Tudo desce junto e fica onde esta':
+// nem voz nem faixa andam ate' o jogo voltar, e a musica segue do ponto em que o diretor pensa que ela esta'.
+void Mixer::mix_awake(float* stereo) {
+    constexpr float kStep = (float)kBlock/(kDoze*(float)kRate);
+    const bool alone = m_alone > (int)(kAlone*(float)kRate);
+    const float before = m_awake;
+    m_awake = std::clamp(before + (alone ? -kStep : kStep), 0.0f, 1.0f);
+    if (before <= 0.0f && m_awake <= 0.0f) {
+        std::fill_n(stereo, kBlock*2, 0.0f);
+        return;
+    }
+    mix_block(stereo);
+    if (before < 1.0f || m_awake < 1.0f) ramp(stereo, 2, before, m_awake);
+}
+
 // O bloco anterior sai agora, ja' descendo para caber no pico deste: o limitador nunca corta a onda.
 void Mixer::next_block() {
     float fresh[kBlock*2];
-    mix_block(fresh);
+    mix_awake(fresh);
     float peak = 0.0f;
     for (const float s : fresh) peak = std::max(peak, std::fabs(s));
     const float fits = peak > kCeiling ? kCeiling/peak : 1.0f;
@@ -362,15 +461,8 @@ void Mixer::next_block() {
 }
 
 void Mixer::render(float* stereo, int frames) {
-    uint32_t batch = 0;
-    {
-        const std::lock_guard<std::mutex> hold(m_lock);
-        m_orders.swap(m_inbox);
-        batch = m_inbox_batch;
-    }
-    for (const Order& o : m_orders) obey(o);
-    m_orders.clear();
-    m_obeyed = batch;
+    collect();
+    m_alone = std::min(m_alone + frames, kRate);
 
     // Caudas que somem viram numeros minusculos, dezenas de vezes mais caros de somar: aqui dentro eles valem zero.
     const unsigned int float_mode = _mm_getcsr();

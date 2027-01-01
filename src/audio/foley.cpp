@@ -91,9 +91,9 @@ void Foley::body(float dt, const Scene& scene, Voices& voices) {
 }
 
 void Foley::drive(float dt, const Scene& scene, Voices& voices) {
-    const bool on = scene.driving && !scene.title && !scene.paused;
-    if (on != m_driving && !scene.paused && !scene.title) voices.play(on ? Sfx::RoverStart : Sfx::RoverStop, hear_self(scene.ear, 1.0f, 1.0f));
-    if (!scene.paused) m_driving = scene.driving;
+    const bool quiet = scene.title || scene.paused || scene.dead, on = scene.driving && !quiet;
+    if (on != m_driving && !quiet) voices.play(on ? Sfx::RoverStart : Sfx::RoverStop, hear_self(scene.ear, 1.0f, 1.0f));
+    if (!scene.paused) m_driving = on;          // quem morre ao volante volta a pe', sem ouvir o rover desligar
     if (!on) {
         for (const Loop loop : {Loop::RoverIdle, Loop::RoverRun, Loop::RoverRoll}) voices.loop(loop, hear_self(scene.ear, 0.0f, 1.0f));
         m_speed = scene.rover_speed;
@@ -114,7 +114,7 @@ void Foley::drive(float dt, const Scene& scene, Voices& voices) {
     m_low -= dt;
     if (scene.rover_battery < 0.15f && m_low <= 0.0f) {
         m_low = scene.rover_battery < 0.05f ? 4.0f : 9.0f;
-        voices.play(Sfx::RoverLow, hear_self(scene.ear, 1.0f, 1.0f));
+        voices.play(Sfx::RoverLow, hear_self(Ear{}, 1.0f, 1.0f));
     }
 }
 

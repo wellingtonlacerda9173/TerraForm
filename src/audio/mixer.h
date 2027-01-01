@@ -3,7 +3,6 @@
 #include "audio/clip.h"
 
 #include <array>
-#include <atomic>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -29,6 +28,9 @@ struct Shape {
 
 class Mixer {
 public:
+    static constexpr float kAlone = 0.5f;       // segundos de som sem send(): o jogo parou (janela minimizada)
+    static constexpr float kStale = 0.25f;      // toque que esperou mais que isto pela placa perdeu a hora
+
     Mixer();
 
     // ---- Ordens. Valem a partir de send(). O clipe tem de viver mais que a voz. ----
@@ -38,8 +40,10 @@ public:
     void music(int deck, std::unique_ptr<Stream> stream, float fade_in);
     void stop_music(int deck, float fade_out);
     void bus(Bus bus, float gain, float cutoff = 20000.0f);
-    void room(float seconds, float damping);    // tempo da reverberacao e quanto do agudo ela come, 0..1
-    void send();
+    void room(float seconds, float damping);    // tempo da reverberacao e quanto do agudo ela come, 0..1; zero a deixa morrer
+
+    // Uma vez por quadro do jogo, mesmo sem ordem nenhuma: e' por aqui que o som sabe que o jogo anda.
+    void send(float dt);
 
     // ---- Som ----
     void render(float* stereo, int frames);
@@ -48,17 +52,36 @@ public:
     void clear();
 
 private:
-    struct Order {
-        enum class Kind : uint8_t { Play, Shape, Stop, Music, StopMusic, Bus, Room } kind;
-        uint8_t index = 0;
+    struct VoiceMail {
+        bool play = false, shaped = false, stop = false, loop = false;
         Bus bus = Bus::Effects;
-        bool loop = false;
         const Clip* clip = nullptr;
-        Stream* stream = nullptr;
-        Shape shape;
-        float a = 0.0f, b = 0.0f;
+        Shape first, wanted;
+        float fade_in = 0.0f, fade_out = 0.0f;
         int from = 0;
+        float at = 0.0f;                        // Mail::waited quando o toque foi pedido
     };
+    struct DeckMail {
+        bool play = false, stop = false;
+        Stream* stream = nullptr;
+        float fade_in = 0.0f, fade_out = 0.0f;
+    };
+    struct BusMail { bool set = false; float gain = 1.0f, cutoff = 20000.0f; };
+    struct RoomMail { bool set = false; float seconds = 0.0f, damping = 0.0f; };
+
+    // O que o jogo quer e o som ainda nao viu: so' a ultima vontade de cada voz, faixa e grupo. O tamanho e' fixo: com a
+    // placa sumida, as ordens de uma hora cabem no mesmo lugar que as de um quadro.
+    struct Mail {
+        bool any = false;
+        float waited = 0.0f;                    // segundos de jogo desde o primeiro send() ainda nao lido
+        std::array<VoiceMail, kVoices> voice;
+        std::array<DeckMail, kDecks> deck;
+        std::array<BusMail, (size_t)Bus::Count> bus;
+        RoomMail room;
+
+        void add(const Mail& newer);
+    };
+
     struct Voice {
         const Clip* clip = nullptr;
         Bus bus = Bus::Effects;
@@ -72,39 +95,49 @@ private:
     struct Deck {
         Stream* stream = nullptr;
         float fade = 0.0f, fade_step = 0.0f;
+        float last[2] = {}, tail[2] = {};
     };
     struct Channel { float gain = 1.0f, wanted = 1.0f, cutoff = 20000.0f, wanted_cutoff = 20000.0f, low[4] = {}; };
-    struct Retired { std::unique_ptr<Stream> stream; uint32_t batch; };
 
-    void obey(const Order& order);
+    bool held(const Stream* stream) const;
+    void collect();
+    void obey(const Mail& mail);
+    void obey(Voice& voice, const VoiceMail& mail);
+    void obey(Deck& deck, const DeckMail& mail);
+    void obey(const RoomMail& mail);
+
     void mix_voice(Voice& voice, float (*mix)[kBlock*2], float* room);
     void play_block(Voice& voice, const Shape& from, float* out, float* room);
     void mix_deck(Deck& deck, float* out);
     void mix_channel(Channel& channel, const float* in, float* out);
-    void mix_block(float* stereo);
+    void mix_room(float* in, float* out);
     void reverberate(const float* in, float* out);
+    void mix_block(float* stereo);
+    void mix_awake(float* stereo);
     void next_block();
 
     // Lado do jogo
-    std::vector<Order> m_pending;
-    std::array<std::unique_ptr<Stream>, kDecks> m_owned;
-    std::vector<Retired> m_retired;
-    uint32_t m_sent = 0;
+    Mail m_pending;
+    std::vector<std::unique_ptr<Stream>> m_streams;     // toda faixa aberta; so' o jogo fecha
 
-    std::mutex m_lock;                          // so' para trocar a lista de ordens
-    std::vector<Order> m_inbox;
-    uint32_t m_inbox_batch = 0;
-    std::atomic<uint32_t> m_obeyed{0};
+    std::mutex m_lock;                          // m_mail e m_playing
+    Mail m_mail;
+    std::array<const Stream*, kDecks> m_playing{};      // as que o som tem na mao
 
     // Lado do som
-    std::vector<Order> m_orders;
+    Mail m_read;
     std::array<Voice, kVoices> m_voice;
     std::array<Deck, kDecks> m_deck;
     std::array<Channel, (size_t)Bus::Count> m_channel;
     std::array<std::vector<float>, 4> m_line;   // linhas de atraso da reverberacao
     std::array<int, 4> m_line_at{};
     std::array<float, 4> m_line_low{};
+    bool m_room_open = false;
+    float m_room_in = 0.0f;                     // porta da reverberacao: 1 deixa o som entrar nela
     float m_room_gain = 0.0f, m_room_damping = 0.4f;
+    int m_room_left = 0;                        // quadros ate' o ultimo eco morrer, depois de fechada
+    int m_alone = 0;                            // quadros de som desde o ultimo send()
+    float m_awake = 1.0f;                       // volume geral: desce a zero com o jogo parado
     float m_late[kBlock*2] = {};                // o limitador enxerga um bloco adiante
     float m_ready[kBlock*2] = {};
     int m_ready_at = kBlock;

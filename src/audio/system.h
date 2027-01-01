@@ -38,6 +38,7 @@ public:
 
 private:
     void notice(const Scene& before, const Scene& now);     // o que se ouve por ter mudado
+    bool speaking(float dt);
     void follow(const MusicOrder& order);
     void set_bus(Bus bus, float gain);
 
@@ -56,6 +57,14 @@ private:
     std::array<float, (size_t)Bus::Count> m_gain{};
     bool m_wait = false, m_in_room = false, m_silent_world = false;
 };
+
+// A raylib mistura cada som com uma lei de lado que, no meio, da' 0,5*0,5*(3 - 0,25) = 0,6875 (MixAudioFrames, raudio.c):
+// sem devolver isso o jogo inteiro sai 3 dB abaixo do que foi misturado. O pico continua no teto do limitador.
+constexpr float kCardGain = 1.0f/0.6875f;
+
+// O som do jogo inteiro sem abrir a placa, para os testes ouvirem o que o resto do jogo pede por audio.h.
+// shutdown_game_audio() o fecha.
+System& start_without_card();
 
 // Que gravacao atende cada pedido antigo de criatura, e em que tom: pura, para os testes.
 struct Pick { Sfx sound; float pitch; };
