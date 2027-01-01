@@ -1,0 +1,84 @@
+#pragma once
+
+// Interno a campanha: o estado partilhado entre campaign*.cpp.
+
+#include "campaign/campaign.h"
+#include "gfx/gfx.h"
+
+namespace campaign {
+
+extern Progress g_progress;
+
+// O que nao vai para o save: recomeca do zero ao carregar.
+struct Run {
+    int line = 0;                 // fala atual da cena
+    float line_time = 0.0f;
+    float skip = 0.0f;            // Espaco segurado
+    float hold = 0.0f;            // E segurado, 0..1
+    Site hold_site = Site::None;
+    int option = -1;              // escolha segurada
+    float option_hold = 0.0f;
+    float pause = 0.0f;           // ate' a onda (ou a reposicao) nascer
+    bool spawned = false;         // a onda atual ja' entrou em cena
+    int misses = 0;               // tentativas seguidas de por uma criatura que nao acharam lugar
+    float object_life = 1.0f;     // etapa de proteger
+    float lit = 100.0f;           // segundos desde que a base acendeu
+    float since_save = 0.0f;
+    bool save_pending = false;
+    bool saves = false;           // partida de verdade: grava sozinha
+    float day_speed = 1.0f;
+    float healing = 0.0f;         // fracao de vida a devolver no intervalo
+    bool in_vehicle = false;
+    bool release_e = false;       // acabou de interagir: o E ainda apertado nao vira tiro nem picareta
+    float scan_left = 0.0f;       // segundos que o marcador do scanner ainda fica
+    int wrong_order = 0;          // obeliscos errados nesta visita
+    float altar = 0.0f;           // garras do altar: 0 fechadas, 1 abertas
+    float air_cap = 0.0f, co2_cap = 0.0f;   // ver campaign_world.cpp
+    std::optional<Prompt> prompt;
+};
+extern Run g_run;
+
+const Mission& mission_at(int index);
+
+// ---- Etapas (campaign_steps.cpp) ----
+void step_entered(const Step& step);
+void step_left(const Step& step);
+// true = cumprida.
+bool update_step(const Step& step, float dt);
+bool update_interactions(float dt);        // true = a etapa atual, de interagir, terminou
+bool already_done(const Step& step);
+int wave_size(const Step& step, int wave);
+int kills_in_wave();
+const Creature* nearest_target();
+bool crate_needed();
+
+// ---- Fluxo (campaign.cpp) ----
+void enter_step(bool speak);
+void finish_step();
+void apply(Effect effect, Site where);
+void keep_out_of_props();              // o corpo do jogador nao atravessa os objetos da campanha
+void say(const std::vector<Line>& lines);
+void ask_checkpoint();
+
+// ---- O que as missoes mudam no mundo (campaign_world.cpp) ----
+constexpr float kBurstSeconds = 75.0f;
+void update_world_events(float dt);    // todo quadro, inclusive em jogo livre
+void prepare_ground();                 // aplaina o posto e as ruinas, uma vez por mundo
+void detonate();
+void start_boss_calm();                // os obeliscos acesos dispersam a tempestade
+void draw_world_events(gfx::Pass pass);
+void world_event_lights(std::vector<Light2D>& out);
+int obelisk_symbol(int obelisk);       // 0..2, por mundo
+int mural_symbol(int place);           // a ordem que a parede mostra
+Site next_obelisk();                   // o proximo da ordem; None = todos acesos
+
+// ---- HUD (campaign_hud.cpp) ----
+void refresh_map();
+void clear_panels();
+void show_scene(const Step& step);
+void show_choice(const Step& step);
+void show_fight(const Step& step);
+void announce_mission(const Mission& mission, bool finished);
+Site objective_site();                 // lugar para onde a etapa manda ir; None = nenhum
+
+}  // namespace campaign

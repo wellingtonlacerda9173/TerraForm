@@ -12,100 +12,42 @@
 
 // ============= Config struct definitions =============
 // Extracted verbatim from main.cpp (original lines ~1017-1237).
-// Struct/type DEFINITIONS ONLY. The load/save logic (reload_*_config,
-// write_default_*_config) and the global instances (g_terrain_cfg, etc.) stay in
+// Struct/type DEFINITIONS ONLY. The load/save logic (reload_*_config) and the global instances (g_terrain_cfg, etc.) stay in
 // main.cpp for now — that is a separate later extraction step (config_io / game_state).
 
+// O que da para ajustar no gerador de mundos (src/worldgen/). Vale so' para mundos novos.
 struct TerrainConfig {
-    // NOTA: esses defaults ficavam desatualizados em relacao ao JSON real ha varias sessoes
-    // (so importam no raro caso de escrever E reler o default falharem no mesmo boot) - agora
-    // sincronizados com terrain_config.json/write_default_terrain_config de proposito, ja que
-    // uma dessincronia exatamente assim contribuiu pra uma regressao de terreno nesta sessao.
-    float macro_scale = 0.00045f;
-    float ridge_scale = 0.0032f;
-    float valley_scale = 0.0013f;
-    float detail_scale = 0.0095f;
-    float warp_scale = 0.0022f;
-    float warp_strength = 34.0f;
-
-    float macro_weight = 0.50f;
-    float ridge_weight = 0.62f;
-    float valley_weight = 0.64f;
-    float detail_weight = 0.06f;
-
-    float plateau_level = 0.57f;
-    float plateau_flatten = 0.35f;
-
-    float min_height = 2.0f;
-    float max_height = 130.0f;
-    float sea_height = 20.0f;
-    float snow_height = 98.0f;
-
-    int thermal_erosion_passes = 4;
-    int hydraulic_erosion_passes = 4;
-    int smooth_passes = 2;
-    float erosion_strength = 0.38f;
-    float thermal_talus = 0.021f;
-
-    float temp_scale = 0.0016f;
-    float moisture_scale = 0.0019f;
-    float biome_blend = 0.16f;
-
-    float fissure_scale = 0.0080f;
-    float fissure_depth = 0.060f;
-    float crater_scale = 0.0022f;
-    float crater_depth = 0.11f;
-    float detail_object_density = 0.060f;
-
-    // Rios/vulcoes: quantidade de sementes geradas pro mapa (ver World::gen() Passo 3.5).
-    int river_seed_count = 16;
-    int volcano_seed_count = 5;
+    float sea_height = 20.0f;        // em passos de 0,25 m: abaixo disto o degelo inunda
+    float mountain_height = 185.0f;  // metros do pico mais alto sobre a planicie
+    float volcano_height = 130.0f;
+    float canyon_depth = 76.0f;
+    float ore_coverage = 0.005f;     // fracao das colunas com minerio
 };
 
+// O que da' para ajustar no ceu. Tamanhos em graus (raio do disco); as cores ficam em sky.cpp.
 struct SkyConfig {
-    float stars_density = 1650.0f;
-    float stars_parallax = 0.008f;
-    float nebula_alpha = 0.22f;
-    float nebula_parallax = 0.016f;
-    float cloud_alpha = 0.20f;
-    float cloud_parallax = 0.050f;
+    float stars_density = 1650.0f;      // estrelas visiveis a olho nu
+    float milky_way = 0.5f;             // 0 apaga a faixa da Via Lactea
 
-    float planet_radius = 300.0f;
-    float planet_distance = 1150.0f;
-    float planet_orbit_speed = 0.060f;
-    float planet_parallax = 0.028f;
-
-    float sun_radius = 52.0f;
-    float sun_distance = 820.0f;
-    float sun_halo_size = 2.25f;
-    float bloom_intensity = 0.45f;
-
-    float moon_radius = 36.0f;
-    float moon_distance = 940.0f;
+    float sun_size_deg = 0.62f;
+    float moon_size_deg = 1.35f;
+    float moon2_size_deg = 0.80f;
     float moon_orbit_speed = 0.48f;
-    float moon_parallax = 0.040f;
-
-    float moon2_radius = 22.0f;
-    float moon2_distance = 1010.0f;
     float moon2_orbit_speed = 0.98f;
-    float moon2_parallax = 0.050f;
 
-    float atmosphere_horizon_boost = 0.45f;
-    float atmosphere_zenith_boost = 0.24f;
-    float horizon_fade = 0.28f;
-
-    float fog_start_factor = 0.34f;
-    float fog_end_factor = 0.80f;
-    float fog_distance_bonus = 15.0f;
-
-    float eclipse_frequency_days = 8.0f;
-    float eclipse_strength = 0.50f;
+    float planet_size_deg = 4.4f;
+    float planet_orbit_speed = 0.060f;
 };
 
 struct CameraConfig {
     float spawn_distance = 4.2f;
     float spawn_pitch = 24.0f;
-    float spawn_yaw = 180.0f;
+    // 0 = camera ao SUL do jogador olhando pro NORTE. O spawn fica em g_base_y + 34
+    // (base_spawn_tile), ou seja 34 tiles ao sul da base, e a camera e' orbital:
+    // position = target + (sin(yaw), _, cos(yaw)) * dist. Com o 180 anterior o offset em z era
+    // -dist, a camera ficava ao norte do jogador e a visao apontava pro sul - o primeiro frame de
+    // um Novo Jogo mostrava deserto vazio com a base inteira atras da camera.
+    float spawn_yaw = 0.0f;
 
     float open_pitch = 26.0f;
     float semi_pitch = 50.0f;
@@ -126,11 +68,8 @@ struct CameraConfig {
     float distance_lerp = 0.14f;
     float lift_lerp = 0.15f;
     // Suaviza especificamente a altura vertical do foco da camera (nao a posicao X/Z, nem a
-    // do proprio personagem) - sem isso, cada micro-degrau de terreno subido instantaneamente
-    // por try_step_climb (player_physics.cpp) aparecia como um solavanco na camera; subindo
-    // uma ladeira em varios degraus seguidos (dependendo do angulo, cruza mais fronteiras de
-    // tile por metro andado) isso somava e virava a "tremida" reportada. Valor mais baixo =
-    // mais suave (mais atraso), mais alto = segue o jogador mais de perto.
+    // do proprio personagem): pulo, pouso e barranco escalado nao viram solavanco na camera.
+    // Valor mais baixo = mais suave (mais atraso), mais alto = segue o jogador mais de perto.
     float step_height_lerp = 0.22f;
     // Sensibilidade VERTICAL propria (era o literal 0.5 escondido aqui, metade da horizontal).
     // Junto com o auto-recentrar do adaptativo, isso fazia o olhar vertical parecer morto: o
@@ -239,19 +178,17 @@ struct PhysicsConfig {
     float landing_assist_trigger_height = 4.0f;
     float landing_assist_safe_margin = 1.0f;
 
-    float ground_snap = 0.20f;
+    // Folga entre o pe e o solo em que o jogador ainda esta' no chao.
     float ground_tolerance = 0.06f;
 
+    // Altura do barranco ingreme que se escala andando, contada de onde a subida comecou.
     float step_height = 2.0f;
-    // Quanto o jogador ACOMPANHA o terreno ao descer sem virar queda. Tem que ser > kHeightScale
-    // (0.25): uma unica unidade de heightmap pra baixo e maior que ground_snap (0.20), entao antes
-    // deste campo TODO degrau descendente perdia contato com o chao e virava microqueda - a causa
-    // medida do "microtravamento em terreno irregular". 0.55 cobre 2 unidades com folga.
+    // Quanto o solo pode cair, no meio metro a' frente, sem o jogador perder o chao na descida.
     float step_down_snap = 0.55f;
-    float step_probe_distance = 0.54f;
 
-    float slope_limit_normal_y = 0.70f;
-    float slope_slide_accel = 7.5f;
+    // Cosseno da maior inclinacao em que se anda (0.67 = 48 graus). Acima dela escorrega.
+    float slope_limit_normal_y = 0.67f;
+    float slope_slide_accel = 7.5f;   // aceleracao horizontal de quem escorrega num paredao
     float slope_uphill_speed_mult = 0.82f;
     float slope_downhill_speed_mult = 1.08f;
 
@@ -310,7 +247,6 @@ struct BaseConfig {
 };
 
 struct MapConfig {
-    float minimap_size = 188.0f;
     float minimap_zoom = 1.0f;
     float minimap_zoom_min = 0.45f;
     float minimap_zoom_max = 2.8f;
@@ -318,10 +254,23 @@ struct MapConfig {
     float minimap_update_interval = 0.08f;
     float minimap_follow_lerp = 0.22f;
 
+    // Zoom do mapa-mundi. Os tres numeros vao juntos. O mundo tem 3072x1536 tiles e a area de
+    // desenho do mapa e' ~1180x570 px, entao no zoom 1.0 cabe o MUNDO INTEIRO, a ~0,37 px por tile.
+    // Com a nevoa removida isso vira uma visao geral util (da para reconhecer rios, lagos, geleiras
+    // e campos de areia); com a nevoa ligada era uma tela preta, e foi por isso que o jogador
+    // reportou "o zoom out esta demais pois esta muito longe" - o problema nao era o zoom, era nao
+    // haver nada desenhado.
+    //   min 1.0  = mundo inteiro na tela. Era 0.35, que mostrava uma area 3x MAIOR que o mundo:
+    //              88% dos quads desenhados eram o preenchimento cinza de "fora do mundo", e
+    //              afastar mais nao mostrava mais nada - so' custava mais.
+    //   default 1.0 = o mundo inteiro de uma vez. Com a nevoa removida essa e' a visao util pra
+    //              "achar regioes que quero ir"; antes era uma tela preta, e por isso parecia
+    //              "longe demais". Quem quer detalhe usa o scroll ate 16.0.
+    //   max 16.0 = ~200x96 tiles, ~5,9 px por tile: detalhe suficiente para cravar um marcador num
+    //              tile especifico. Era 4.0, que ainda dava 1,5 px por tile.
     float world_map_zoom = 1.0f;
-    float world_map_zoom_min = 0.35f;
-    float world_map_zoom_max = 4.0f;
-    float world_map_pan_speed = 85.0f;
+    float world_map_zoom_min = 1.0f;
+    float world_map_zoom_max = 16.0f;
     float waypoint_pick_radius = 2.2f;
     int max_waypoints = 24;
 };

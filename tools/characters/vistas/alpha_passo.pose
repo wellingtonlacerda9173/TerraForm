@@ -1,0 +1,25 @@
+# trote: 0 e 3 à frente, 1 e 2 empurrando; cabeça baixa na trilha
+pelvis       0   0  -2   0 0 -0.02
+spine1       0   0   4
+neck       -10   0  -2
+neck1        2   0  -2
+head         6   0  -4
+tail0        6   0   8
+tail1        4   0   8
+tail2        2   0   8
+leg0_upper  34.6    0    0
+leg0_lower -14.4    0    0
+leg0_foot    -30    0    0
+leg0_toe    10.7    0    0
+leg1_upper  -0.4    0    0
+leg1_lower -35.2    0    0
+leg1_foot      0    0    0
+leg1_toe    35.5    0    0
+leg2_upper -17.6    0    0
+leg2_lower   5.9    0    0
+leg2_foot    -14    0    0
+leg2_toe    24.6    0    0
+leg3_upper  21.8    0    0
+leg3_lower   -17    0    0
+leg3_foot      8    0    0
+leg3_toe   -11.5    0    0

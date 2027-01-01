@@ -1,6 +1,7 @@
 #pragma once
 
 #include "blocks.h"
+#include "gfx/gfx.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,10 @@
 static constexpr int kWorldWidth = 3072;
 static constexpr int kWorldHeight = 1536;
 
+// Teto do heightmap, em passos de 0,25 m (1000 m). Vale para gerar, construir e carregar: um limite
+// diferente em cada lugar achataria a serra de um mundo salvo.
+constexpr int kMaxTerrainUnits = 4000;
+
 // ============= World =============
 // Extracted verbatim from main.cpp (struct World, original lines ~161-505). The small
 // one-line accessors (in_bounds/get/set/get_ground/set_ground/height_at/set_height/
@@ -20,16 +25,26 @@ static constexpr int kWorldHeight = 1536;
 // heightmap/erosion/biome generator) is the one method converted to an out-of-line
 // definition, declared here and defined in world.cpp — see the comment there for details;
 // its body is unchanged from the original.
-// Definido em terrain_mesh.cpp - World::set/set_ground/set_height (abaixo) chamam isso pra
-// invalidar o chunk de malha cacheada dono do tile (ver terrain_mesh.h). Declarado aqui (nao
-// incluindo terrain_mesh.h, que dependeria de World e criaria inclusao circular) - mesmo
-// padrao de declaracao solta ja usado no projeto pra evitar dependencia cruzada de headers.
-// Precisa vir ANTES de "struct World": os metodos inline abaixo chamam esta funcao livre, e
-// lookup de nome de funcao livre (sem ADL, so' recebe ints) segue a ordem normal de
-// declaracao no arquivo mesmo dentro de um corpo de metodo inline de classe.
+// Definido em src/terrain/terrain.cpp: o solo, a altura ou a pilha desta coluna mudou, e a malha em volta
+// dela tem de ser refeita. Declarado aqui, antes de World, porque os metodos abaixo chamam.
 void terrain_mesh_mark_dirty(int tile_x, int tile_y);
+void report_world_loading(const char* message, float progress);
+
+// Numero de cada World vivo; copia tambem ganha o seu. Quem guarda malha percebe a troca de mundo por
+// aqui: o endereco nao serve, porque o novo pode nascer onde o antigo morreu.
+struct WorldIdentity {
+    WorldIdentity() : number(next()) {}
+    WorldIdentity(const WorldIdentity&) : number(next()) {}
+    WorldIdentity& operator=(const WorldIdentity&) { number = next(); return *this; }
+    unsigned long long number;
+
+private:
+    static unsigned long long next();
+};
 
 struct World {
+    WorldIdentity identity;
+
     // Empilhamento de blocos construidos (torres/paredes) - aditivo sobre o modelo de
     // heightmap+objeto-unico existente, ver plano salvo em
     // C:\Users\9173\.claude\plans\quero-refatorar-todo-o-serene-kazoo.md. Cada coluna pode
@@ -51,7 +66,7 @@ struct World {
     std::vector<uint8_t> stack_height; // w*h, quantidade de camadas extras por coluna (0 = sem pilha)
     std::vector<Block> stack_blocks;   // w*h*kMaxStackExtra, camada L da coluna idx em stack_blocks[idx*kMaxStackExtra+L]
 
-    World(int W, int H, unsigned s)
+    World(int W, int H, unsigned s, bool generate = true)
         : w(W)
         , h(H)
         , seed(s)
@@ -61,7 +76,7 @@ struct World {
         , surface_y((size_t)W, H / 2)
         , stack_height((size_t)W * (size_t)H, 0)
         , stack_blocks((size_t)W * (size_t)H * (size_t)kMaxStackExtra, Block::Air) {
-        gen();
+        if (generate) gen();
     }
 
     bool in_bounds(int x, int y) const { return x >= 0 && y >= 0 && x < w && y < h; }
@@ -119,6 +134,7 @@ struct World {
         if (sh >= kMaxStackExtra) return false;
         stack_blocks[col * (size_t)kMaxStackExtra + (size_t)sh] = b;
         stack_height[col] = (uint8_t)(sh + 1);
+        terrain_mesh_mark_dirty(x, y);
         return true;
     }
 
@@ -129,6 +145,7 @@ struct World {
         if (sh <= 0) return false;
         stack_blocks[col * (size_t)kMaxStackExtra + (size_t)(sh - 1)] = Block::Air;
         stack_height[col] = (uint8_t)(sh - 1);
+        terrain_mesh_mark_dirty(x, y);
         return true;
     }
 
@@ -161,13 +178,7 @@ float get_block_height(Block b);
 
 Block surface_block_at(const World& world, int tx, int tz);
 Block object_block_at(const World& world, int tx, int tz);
-float surface_height_at(const World& world, int tx, int tz);
-
-// Altura/bloco efetivo da coluna INCLUINDO blocos empilhados pelo jogador (ver
-// World::kMaxStackExtra acima) - usado no lugar de surface_height_at/object_block_at
-// sempre que "o que ha nessa coluna, contando construcoes" importa (fisica do jogador,
-// colisao de camera, mira/colocacao, pouso de item derrubado).
-float stack_top_height_at(const World& world, int tx, int tz);
+// Bloco efetivo do topo da coluna, contando o que o jogador empilhou. A altura vem de terrain_surface.h.
 Block stack_top_block_at(const World& world, int tx, int tz);
 
 bool is_mineable(Block b);
@@ -205,11 +216,16 @@ void water_flood_from(World& world, int x, int y);
 // Consome a fila de espalhamento. Chamar 1x por frame.
 void update_water_flow(World& world, float dt);
 
+// Limpa TODA fila/timer de fluido (agua, lava, tempera, efeitos visuais). Chamar sempre que
+// g_world for substituido - as filas guardam coordenadas do mundo antigo. Ver a nota longa na
+// definicao em world.cpp.
+void reset_fluid_state();
+
 // Desenha os efeitos de agua/vapor pendentes (respingo ao encher um tile, baforadas de vapor ao apagar
 // lava). Chamar dentro da regiao 3D de render_world(), depois do terreno. Nao usa o vetor g_particles
 // de items_particles: ele e' atualizado mas NUNCA desenhado (sobra da era pre-3D), entao efeito jogado
 // nele fica invisivel.
-void render_water_fx();
+void water_fx_draw(gfx::Pass pass);
 
 // LAVA FLUIDA. Mesma mecanica de water_flood_from, ritmo ~9x mais lento (lava e' espessa): 1 tile a
 // cada 0.85s contra 0.09s da agua. Semeia o escorrimento a partir de (x,y) - a lava so' desce (nunca

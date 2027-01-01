@@ -1,0 +1,19 @@
+# passo pesado: dianteira esquerda e traseira direita à frente
+pelvis       0   0  -2   0 0 0.03
+spine0       0   0  3
+spine1      -2   0  4
+head         4   0 -4
+leg0_hip       4    0   -4
+leg0_upper    21    0    0
+leg0_lower -19.3    0    0
+leg0_foot   -1.4    0    0
+leg1_upper -18   0  0
+leg1_lower  -8   0  0
+leg1_foot   24   0  0
+leg2_upper -20   0  0
+leg2_lower  -2   0  0
+leg2_foot   22   0  0
+leg3_upper   8.9    0    0
+leg3_lower   6.3    0    0
+leg3_foot  -14.8    0    0
+tail0        0   0 10

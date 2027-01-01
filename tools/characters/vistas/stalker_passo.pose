@@ -1,0 +1,17 @@
+# passada larga e baixa; lâminas recolhidas
+pelvis       6   6  0   0 -0.03 0
+spine0       6  -6  0
+spine1       2  -6  0
+neck       -10   4  0
+head        -4   4  0
+leg0_upper  20   0  0
+leg0_lower   4   0  0
+leg0_foot  -10   0  0
+leg0_toe    -8   0  0
+leg1_upper -34   0  0
+leg1_lower  -4   0  0
+leg1_foot  -26   0  0
+leg1_toe    46   0  0
+arm_upper_l  8   0  0
+arm_upper_r -14  0  0
+arm_lower_r  6   0  0

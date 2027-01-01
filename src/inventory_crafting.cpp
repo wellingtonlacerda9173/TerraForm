@@ -1,5 +1,7 @@
 #include "inventory_crafting.h"
 
+#include "session_state.h"
+
 #include <string>
 
 // ============= Inventory / Crafting (state) =============
@@ -9,6 +11,8 @@
 // natural do tipo CraftCost/da logica de inventario.
 std::array<int, kBlockTypeCount> g_inventory = {};
 Block g_selected = Block::Dirt;
+SESSION_STATE(g_inventory);
+SESSION_STATE(g_selected);
 
 // Module build costs (updated with new resources)
 CraftCost get_module_cost(Block b) {
@@ -35,7 +39,7 @@ CraftCost get_module_cost(Block b) {
             c.ice = 50; c.iron = 30; c.copper = 15;
             break;
         case Block::Workshop:
-            c.iron = 60; c.components = 30; c.copper = 40;
+            c.iron = 60; c.metal = 30; c.copper = 40;
             break;
         case Block::CO2Factory:
             c.iron = 60; c.coal = 50; c.copper = 30;
@@ -204,4 +208,19 @@ int module_cost_breakdown(Block module_type, ResourceReq* out, int max_out) {
         ++n;
     }
     return n;
+}
+
+// Custo de um lote de Componentes na Oficina. Existe porque o espalhamento de Block::Components
+// pelo mundo (um limiar de ruido em World::gen) foi removido: peca manufaturada nao e' deposito
+// geologico. Como TODO modulo pede componentes - de 5 no Painel Solar a 40 no Farol Terraformador -
+// tirar a fonte sem por outra travaria a campanha, entao a fonte virou fabricacao.
+//
+// Ferro e cobre, sem Metal: Metal ja e' o insumo do refino (get_refine_cost), e usar os dois nos
+// dois deixaria uma unica cadeia gargalada. Assim as duas producoes da Oficina competem por cobre
+// mas nao pelo mesmo recurso raro.
+CraftCost get_components_cost() {
+    CraftCost c{};
+    c.iron = 12;
+    c.copper = 10;
+    return c;
 }

@@ -88,7 +88,7 @@ enum class Block : uint8_t {
     // novo so' no FIM.)
     // Casca de COLISAO do exterior da base. Invisivel (pulado no render, como a mobilia) mas solido
     // de verdade: e' o que torna a instalacao vedada contra o jetpack. A APARENCIA vem de um modelo
-    // proprio, desenhado por render_base_exterior() (base_exterior.h) - cilindros/domos/tubos lisos
+    // proprio, desenhado por base_exterior_draw() (base_exterior.h) - cilindros/domos/tubos lisos
     // no lugar de cubos serrilhados. Separar as duas coisas era o pedido do jogador ("o exterior deve
     // ser um modelo/estrutura propria"), e de quebra economiza os ~8500 quads que os blocos custavam.
     // O modelo desenhado e' 0.5 tile MAIOR que a casca de blocos de proposito (base_exterior.cpp):

@@ -9,14 +9,19 @@
 #include "world.h"
 #include "camera.h"
 #include "game_state.h"
+#include "input.h"
+#include "session_state.h"
 #include "player_physics.h"
 #include "items_particles.h"
+#include "vehicle/rover.h"
 #include "ui_hud.h"             // g_hud_pointer_over_button
+#include "ui/hud.h"
 #include "modules_building.h"
 #include "inventory_crafting.h"
 #include "render_primitives.h"
 #include "font.h"
-#include "objectives.h"         // notify_module_built
+#include "campaign/campaign.h"
+#include "terrain_surface.h"
 #include "creatures.h"          // try_fire_laser_pistol
 
 #include <algorithm>
@@ -154,34 +159,28 @@ static bool ray_aabb_hit(Vec3 ray_o, Vec3 ray_d, float ray_max, const Vec3& bmin
     return out_t >= 0.0f && out_t <= ray_max;
 }
 
-// Formerly "auto ray_hits_tile = [&](int tx, int tz, Block b, float& out_t) -> bool { ... }"
-// - captured g_world (a global, so not really a capture) plus ray_o/ray_d/ray_max (via the
-// call to ray_aabb_hit below), which are now explicit parameters forwarded to the named
-// ray_aabb_hit() above.
-static bool ray_hits_tile(const World& world, Vec3 ray_o, Vec3 ray_d, float ray_max, int tx, int tz, Block b, float& out_t) {
-    float base_y = (float)world.height_at(tx, tz) * kHeightScale;
-    Vec3 bmin = {tile_min(tx), base_y - 0.05f, tile_min(tz)};
-    Vec3 bmax = {tile_max(tx), base_y + 1.05f, tile_max(tz)};
+// O que esta' EM CIMA do solo da coluna: objeto e pilha numa caixa so' (mirar em qualquer altura de
+// uma torre seleciona a torre), ou a copa de folhas.
+static bool ray_hits_object(const World& world, Vec3 ray_o, Vec3 ray_d, float ray_max, int tx, int tz) {
+    const Block object = object_block_at(world, tx, tz);
+    const float stack = (float)world.stack_height_at(tx, tz);
+    if (stack <= 0.0f && !blocks_raycast(object)) return false;
 
-    int stack_h = world.stack_height_at(tx, tz);
-    if (stack_h > 0) {
-        // Coluna tem blocos empilhados pelo jogador (torre/parede): eles sempre ficam por
-        // cima de tudo, entao essa unica AABB combinada (terreno ate o topo da pilha) tem
-        // prioridade sobre os branches de agua/folha/chao-like abaixo - mirar/minerar
-        // sempre acerta o bloco mais alto da pilha, nunca o que esta embaixo dela.
-        bmax.y = base_y + 1.05f + (float)stack_h * 1.0f;
-    } else if (b == Block::Water) {
-        bmin.y = base_y - 0.30f;
-        bmax.y = base_y + 0.08f;
-    } else if (b == Block::Leaves) {
-        bmin.y = base_y + 0.45f;
-        bmax.y = base_y + 0.82f;
-    } else if (is_ground_like(b)) {
-        // Coluna baixa para permitir selecionar topo e paredes de buracos.
-        bmin.y = base_y - 1.05f;
-        bmax.y = base_y + 0.10f;
+    const float base_y = terrain_grid_y(world, 2 * tx, 2 * tz);
+    float bottom = base_y - 0.05f, top = base_y + get_block_height(object) + stack + 0.05f;
+    if (stack <= 0.0f && object == Block::Leaves) {
+        bottom = base_y + 0.45f;
+        top = base_y + 0.82f;
     }
-    return ray_aabb_hit(ray_o, ray_d, ray_max, bmin, bmax, out_t);
+    float hit_t = 0.0f;
+    return ray_aabb_hit(ray_o, ray_d, ray_max, {tile_min(tx), bottom, tile_min(tz)}, {tile_max(tx), top, tile_max(tz)}, hit_t);
+}
+
+// Ponto dentro do solo ou da agua. O teto da coluna descarta quase todo o caminho do raio.
+static bool inside_ground(const World& world, Vec3 p, int tx, int tz) {
+    if (p.y > terrain_ceiling_y(world, tx, tz)) return false;
+    float level = 0.0f;
+    return p.y <= terrain_surface_y(world, p.x, p.z) || (terrain_water_level(world, p.x, p.z, level) && p.y <= level);
 }
 
 // Formerly "auto placeable_tile_for_place = [&](Block b) -> bool { ... }" - identical body
@@ -194,6 +193,7 @@ static bool ray_hits_tile(const World& world, Vec3 ray_o, Vec3 ray_d, float ray_
 // de traducao), por isso fica static local em vez de seguir o padrao extern/main.cpp usado
 // pelos outros globais de mira/colocacao acima.
 static bool g_place_is_stack = false;
+SESSION_STATE(g_place_is_stack);
 
 static bool placeable_tile_for_place(Block b) {
     if (is_base_structure(b)) return false;
@@ -219,8 +219,16 @@ static bool placeable_tile_for_place(Block b) {
 // the mining action (progress/hits/particles/block breaking/drops), item pickup, the
 // placement action (RMB), and the particle simulation step.
 void update_mining_and_placement(float dt) {
+    // Ao volante nao ha' ferramenta nem mira; o que estiver no chao ainda e' recolhido.
+    if (rover::driving()) {
+        g_has_target = g_target_in_range = g_has_place_target = g_place_in_range = g_place_is_stack = false;
+        g_target_drop = -1;
+        update_item_drops(dt);
+        return;
+    }
+
     // Mouse targeting (raylib: mouse position is already client-area-relative, no HWND needed)
-    Vector2 cursor = GetMousePosition();
+    Vec2 cursor = mouse_position();
 
     int win_w = GetScreenWidth();
     int win_h = GetScreenHeight();
@@ -292,29 +300,29 @@ void update_mining_and_placement(float dt) {
     int last_place_x = -1;
     int last_place_y = -1;
 
-    // Raymarch por tiles + teste preciso de intersecao com AABB do alvo.
+    // Caminha pelo raio: em cada coluna nova testa a caixa do objeto; em cada ponto, o solo. O alvo e' a
+    // coluna do ponto atingido - na parede de um buraco, a metade de cima e' da coluna alta e a de baixo e'
+    // da funda.
     int prev_tx = std::numeric_limits<int>::min();
     int prev_tz = std::numeric_limits<int>::min();
     for (float t = 0.20f; t <= ray_max; t += 0.05f) {
         Vec3 p = vec3_add(ray_o, vec3_scale(ray_d, t));
         int tx = world_to_tile(p.x);
         int tz = world_to_tile(p.z);
-        if (tx == prev_tx && tz == prev_tz) continue;
-        prev_tx = tx;
-        prev_tz = tz;
-
         if (!g_world->in_bounds(tx, tz)) break;
 
         Block top_b = g_world->get(tx, tz);
-        Block b = (top_b == Block::Air) ? surface_block_at(*g_world, tx, tz) : top_b;
-
-        if (placeable_tile(top_b)) {
+        const bool new_column = tx != prev_tx || tz != prev_tz;
+        prev_tx = tx;
+        prev_tz = tz;
+        if (new_column && placeable_tile(top_b)) {
             last_place_x = tx;
             last_place_y = tz;
         }
 
-        float hit_t = 0.0f;
-        if (!blocks_raycast(b) || !ray_hits_tile(*g_world, ray_o, ray_d, ray_max, tx, tz, b, hit_t)) continue;
+        if (!inside_ground(*g_world, p, tx, tz) &&
+            !(new_column && ray_hits_object(*g_world, ray_o, ray_d, ray_max, tx, tz))) continue;
+        Block b = (top_b == Block::Air) ? surface_block_at(*g_world, tx, tz) : top_b;
 
         g_target_x = tx;
         g_target_y = tz;
@@ -349,7 +357,7 @@ void update_mining_and_placement(float dt) {
         }
 
         if (!g_onboarding.shown_first_mine && is_mineable(b)) {
-            show_tip("Segure clique esquerdo (ou E) para minerar blocos", g_onboarding.shown_first_mine);
+            show_tip("botão esquerdo", "Segure para minerar", g_onboarding.shown_first_mine);
         }
         break;
     }
@@ -408,10 +416,10 @@ void update_mining_and_placement(float dt) {
     // mouse VK codes too). Use IsMouseButtonDown() directly for just these 2 sites.
     // !g_hud_pointer_over_button: clicar num botao redondo da HUD nao pode minerar/construir no mundo,
     // pelo mesmo motivo que nao pode disparar (ver ui_hud.h).
-    bool lmb = IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button;
-    bool rmb = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
+    bool lmb = mouse_button_down(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button;
+    bool rmb = mouse_button_down(MOUSE_BUTTON_RIGHT);
 
-    bool e_key = key_down(KEY_E);
+    bool e_key = key_down(KEY_E) && !campaign::interact_in_reach();
     g_prev_e = e_key;
 
     // Mining com progresso (segurar LMB ou E)
@@ -433,9 +441,10 @@ void update_mining_and_placement(float dt) {
     // Feedback ao tentar minerar estrutura da base
     if (mine_input && has_mine_target && is_base_structure(mine_block)) {
         static float base_warn_cd = 0.0f;
+        SESSION_STATE(base_warn_cd);
         base_warn_cd -= dt;
         if (base_warn_cd <= 0.0f) {
-            show_error("Nao pode destruir estruturas da base!");
+            ui::avisar("Não dá para quebrar a base.", ui::TipoAviso::Aviso);
             base_warn_cd = 1.0f;
         }
     }
@@ -446,6 +455,7 @@ void update_mining_and_placement(float dt) {
         if (h <= 0) mine_ok = false; // bedrock local: evita mineracao infinita
     }
     static float mining_particle_timer = 0.0f;
+    SESSION_STATE(mining_particle_timer);
     if (mine_ok) {
         g_player.is_mining = true;
         g_player.mine_anim = std::max(g_player.mine_anim - dt * 7.5f, 0.0f);
@@ -453,7 +463,7 @@ void update_mining_and_placement(float dt) {
         // Virar na direcao do alvo
         float dx = tile_center(g_target_x) - g_player.pos.x;
         float dz = tile_center(g_target_y) - g_player.pos.y;
-        g_player.target_rotation = std::atan2(-dx, -dz) * (180.0f / kPi);
+        g_player.target_rotation = std::atan2(dx, dz) * (180.0f / kPi);
         if (g_player.target_rotation < 0.0f) g_player.target_rotation += 360.0f;
 
         // Se mudou de bloco alvo, resetar progresso/hits.
@@ -479,7 +489,6 @@ void update_mining_and_placement(float dt) {
 
             // Impacto visivel por hit.
             g_player.mine_anim = std::max(g_player.mine_anim, g_player_visual_cfg.mine_impact_amp);
-            g_screen_flash_green = std::max(g_screen_flash_green, 0.07f);
             // Beep(880, 1) removed (raylib migration): Win32's Beep() has no raylib
             // equivalent without loading an actual audio asset/device (InitAudioDevice +
             // LoadSound), which is out of scope here - the visual feedback above (mine_anim
@@ -537,7 +546,7 @@ void update_mining_and_placement(float dt) {
                 // e revelado automaticamente assim que stack_height volta a 0. Modulos nunca
                 // empilham (ver colocacao acima), entao nao ha necessidade de checar
                 // is_module aqui.
-                float spawn_y = stack_top_height_at(*g_world, g_target_x, g_target_y);
+                float spawn_y = terrain_support_y(*g_world, (float)g_target_x, (float)g_target_y);
                 g_world->stack_pop(g_target_x, g_target_y);
                 g_surface_dirty = true;
                 Block drop = drop_item_for_block(b);
@@ -554,8 +563,7 @@ void update_mining_and_placement(float dt) {
                         g_world->set_ground(g_target_x, g_target_y, Block::Dirt);
                         g_world->set(g_target_x, g_target_y, Block::Dirt);
                         g_surface_dirty = true;
-                        float sy = (float)g_world->height_at(g_target_x, g_target_y) * kHeightScale
-                                   + drop_spawn_y_for_block(b);
+                        float sy = terrain_grid_y(*g_world, 2 * g_target_x, 2 * g_target_y) + drop_spawn_y_for_block(b);
                         spawn_item_drop(Block::Lava, tile_center(g_target_x), tile_center(g_target_y), sy);
                         // A lava vizinha volta a escorrer pro tile que acabou de esvaziar.
                         const int nx4[4] = {1, -1, 0, 0}, nz4[4] = {0, 0, 1, -1};
@@ -638,7 +646,7 @@ void update_mining_and_placement(float dt) {
                     // Lava nao cai aqui: o ramo de recolher acima ja soltou o drop dela. Sem esta
                     // excecao o jogador ganharia 2 lavas por tile.
                     Block drop = drop_item_for_block(b);
-                    float sy = (float)g_world->height_at(g_target_x, g_target_y) * kHeightScale + drop_spawn_y_for_block(b);
+                    float sy = terrain_grid_y(*g_world, 2 * g_target_x, 2 * g_target_y) + drop_spawn_y_for_block(b);
                     spawn_item_drop(drop, tile_center(g_target_x), tile_center(g_target_y), sy);
                 }
             }
@@ -683,7 +691,7 @@ void update_mining_and_placement(float dt) {
                 if (is_module(g_selected)) {
                     // Check if module is unlocked first
                     if (!is_unlocked(g_selected)) {
-                        set_toast("Modulo nao desbloqueado! Colete mais recursos.");
+                        ui::avisar("Módulo bloqueado. Colete mais recursos.", ui::TipoAviso::Aviso);
                     } else {
                         // Antes usava module_cost() (custos ~10x mais baratos que o menu de
                         // construcao, ex. Painel Solar ferro 3/pedra 2 vs o real 30/10) - um
@@ -697,18 +705,18 @@ void update_mining_and_placement(float dt) {
                             if (cur == Block::Water) g_world->set_ground(g_place_x, g_place_y, Block::Dirt);
                             g_world->set(g_place_x, g_place_y, g_selected);
                             g_modules.push_back(Module{g_place_x, g_place_y, g_selected, 0.0f});
-                            notify_module_built(g_selected);
+                            campaign::on_module_built(g_selected);
                             g_surface_dirty = true;
                             g_place_cd = 0.25f;
 
                             // Special messages for certain modules
                             if (g_selected == Block::CO2Factory) {
-                                set_toast("Fabrica de CO2 colocada! Aquecendo o planeta...", 3.0f);
+                                ui::avisar("Fábrica de CO₂ ligada. Marte vai esquentar.");
                             } else if (g_selected == Block::TerraformerBeacon) {
-                                show_success("Terraformador ativo! (Requer fase de Degelo)");
+                                ui::avisar("Terraformador ligado. Ele precisa da fase Degelo.");
                             }
                         } else {
-                            show_error("Recursos insuficientes!");
+                            ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
                         }
                     }
                 } else if (g_inventory[(int)g_selected] > 0) {
@@ -744,7 +752,7 @@ void update_mining_and_placement(float dt) {
                             g_surface_dirty = true;
                             g_place_cd = 0.12f;
                         } else {
-                            set_toast("Nao da pra empilhar mais alto aqui.");
+                            ui::avisar("Não dá para empilhar mais.", ui::TipoAviso::Aviso);
                         }
                     } else {
                         g_inventory[(int)g_selected]--;

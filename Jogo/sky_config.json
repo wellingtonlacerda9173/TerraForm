@@ -1,0 +1,11 @@
+{
+  "stars_density": 1650.0,
+  "milky_way": 0.5,
+  "sun_size_deg": 0.62,
+  "moon_size_deg": 1.35,
+  "moon2_size_deg": 0.80,
+  "moon_orbit_speed": 0.48,
+  "moon2_orbit_speed": 0.98,
+  "planet_size_deg": 4.4,
+  "planet_orbit_speed": 0.060
+}

@@ -1,0 +1,16 @@
+root        0   0  0  0 -0.36 0
+pelvis     22   0  0
+spine      14   0  0
+chest       8   0  0
+head      -26   0  0
+thigh_l   112   0  10
+shin_l   -118   0  0
+foot_l     -4   0  0
+thigh_r    40   0  -8
+shin_r   -112   0  0
+foot_r     -8   0  0
+toe_r      45   0  0
+upperarm_l 40   0 -10
+forearm_l  70   0  0
+upperarm_r 20   0  14
+forearm_r  40   0  0

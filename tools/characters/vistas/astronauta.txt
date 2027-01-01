@@ -1,0 +1,21 @@
+# nome             alvo              dist  azim  elev  fov  pose
+01_frente          0,0.90,0          4.40     0     4   27
+02_frente_34       0,0.90,0          4.40    38     6   27
+03_perfil          0,0.90,0          4.40    90     4   27
+04_costas_34       0,0.90,0          4.40   145    10   27
+05_costas          0,0.90,0          4.40   180     6   27
+06_frente_34d      0,0.90,0          4.40   -38     6   27
+11_cabeca          0,1.640,0         1.25    32     5   25
+12_cabeca_perfil   0,1.640,0         1.25   100     4   25
+13_mao_dorso       hand_l            0.80    75     0   25
+14_mao_palma       hand_l            0.80   -60     8   25
+15_mochila         0,1.20,-0.15      2.00   155    14   25
+16_peito           0,1.30,0.05       1.60   -22     8   27
+17_botas           0.05,0.18,0.03    1.55    42    14   25
+18_cintura         0,0.98,0          1.70    28     4   26
+21_teste           0,0.95,0          4.60    30     6   27  teste
+22_teste_costas    0,0.95,0          4.60   200     8   27  teste
+23_corrida         0,0.85,0          4.60    65     5   27  corrida
+24_mira            0,1.05,0          3.80   -40     6   27  mira
+25_agachado        0,0.55,0          3.80    50     8   27  agachado
+31_jogo            0,1.05,0          6.50   160    12   40

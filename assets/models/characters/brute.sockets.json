@@ -1,0 +1,10 @@
+{
+  "model": "brute.glb",
+  "sockets": [
+    {"name": "socket_eye_l", "bone": "head", "bone_index": 5, "position": [-0.2888, 0.456, -0.0532], "rotation": [-0.376551, 0.482533, 0.753102, -0.241266]},
+    {"name": "socket_eye_r", "bone": "head", "bone_index": 5, "position": [0.2888, 0.456, -0.0532], "rotation": [0.376551, 0.482533, 0.753102, 0.241266]},
+    {"name": "socket_muzzle", "bone": "gland", "bone_index": 8, "position": [0.0, 0.2888, 0.0], "rotation": [-0.707107, 0.0, 0.0, 0.707107]},
+    {"name": "socket_core", "bone": "gland", "bone_index": 8, "position": [0.0, 0.1216, -0.0], "rotation": [-0.707107, 0.0, 0.0, 0.707107], "radius": 0.2128},
+    {"name": "socket_hit", "bone": "spine1", "bone_index": 3, "position": [0.0, 0.18196, -0.01975], "rotation": [0.0, 0.715888, 0.698215, 0.0], "radius": 0.6384}
+  ]
+}

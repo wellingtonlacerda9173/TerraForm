@@ -1,0 +1,24 @@
+# pisão: perna dianteira esquerda erguida, cabeça em bote, pétalas entreabertas
+pelvis       4   0  0   0 0 0.245
+spine0       3   0  0
+spine1       2   0  0
+neck        -8   0  0
+head       -10   0  0
+jaw_l        0   0 30
+jaw_r        0   0 -30
+petal0      34   0  0
+petal1      34   0  0
+petal2      34   0  0
+petal3      34   0  0
+leg0_hip     0   0 -20
+leg0_upper  34   0  0
+leg0_lower -14   0  0
+leg0_foot  -22   0  0
+leg1_upper -21   0  0
+leg1_lower  18   0  0
+leg2_upper  -4   0  0
+leg2_lower   4   0  0
+leg3_upper  -4   0  0
+leg3_lower   4   0  0
+tail0       20   0  0
+tail1       22   0  0

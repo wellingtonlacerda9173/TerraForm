@@ -109,13 +109,13 @@ struct UvRect {
 // pixel-space rectangles (render_quad_tex's DrawTexturePro path in render_primitives.cpp) can
 // convert atlas_uv()'s normalized output without duplicating the atlas layout constant.
 constexpr int kAtlasSizePx = 256;
+constexpr int kTextureAtlasSizePx = kAtlasSizePx * 4;
 
 // Returns the tile's texture-atlas rectangle as normalized (0..1) UV coordinates, in the
 // same bottom-origin convention the original OpenGL fixed-function code used (see
 // tile_set_px() below): v1 corresponds to the top of the tile's artwork, v0 to the bottom.
 // This convention is unchanged by the raylib migration and stays the single source of truth
-// for atlas coordinates - both the manual rlgl 3D texturing paths (render_wall_3d_tex,
-// render_cube_3d_tex, render_plane_3d_tex, all using rlTexCoord2f with these same normalized
+// for atlas coordinates - both the manual rlgl 3D texturing paths (render_cube_3d_tex, render_plane_3d_tex, all using rlTexCoord2f with these same normalized
 // values exactly as before) and the 2D render_quad_tex path (which converts this rect to a
 // pixel-space raylib Rectangle with a negative height to reproduce the same v1->v0 sampling
 // direction - see render_quad_tex in render_primitives.cpp) read directly from here.
@@ -138,6 +138,9 @@ BlockTex block_tex(Block b);
 
 // ============= Block Colors =============
 void block_color(Block b, int y, int world_h, float& r, float& g, float& bl, float& a);
+
+// Continuous regional variation shared by the near and cached terrain passes.
+void terrain_regional_tint(Block b, int x, int z, float& r, float& g, float& blue);
 
 // ============= Arte de ICONE (inventario/UI) =============
 // Igual a block_tex() para quase tudo, MAS devolve a silhueta de item (ItemIron..ItemPistol) pros

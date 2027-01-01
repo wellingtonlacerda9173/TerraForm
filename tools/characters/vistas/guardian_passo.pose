@@ -1,0 +1,17 @@
+# diagonal 0 e 3 no ar e à frente; 1 e 2 apoiadas e atrás
+pelvis       0   0  0   0 0 0.02
+spine1       0   0  2
+neck         2   0  0
+head        -4   0 -6
+leg0_hip     0   0 -13
+leg0_upper  12   0  0
+leg0_lower -11   0  0
+leg3_hip     0   0  13
+leg3_upper  12   0  0
+leg3_lower -11   0  0
+leg1_hip     0   0 -11
+leg2_hip     0   0  11
+tail0        0   0  10
+tail1        0   0  12
+leg2_upper   3   0  0
+leg2_lower  -3   0  0

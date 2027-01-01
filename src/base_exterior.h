@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gfx/gfx.h"
+
 struct World;
 
 // ============= EXTERIOR DA BASE: modelo proprio + colisao da MESMA tabela =============
@@ -9,8 +11,8 @@ struct World;
 //
 // Duas coisas ficam separadas de proposito, e AS DUAS SAEM DESTA MESMA TABELA:
 //
-//   APARENCIA  - render_base_exterior() desenha geometria LISA (cilindros com topo em domo, tubos,
-//                tanques, mastros, escotilhas). Cubos empilhados nunca vao parecer uma base
+//   APARENCIA  - base_exterior_draw() desenha os modelos de tools/props/base.py (cilindros com topo em
+//                domo, tubos, tanques, mastros, escotilhas). Cubos empilhados nunca vao parecer uma base
 //                espacial: leem como muro de blocos. Esta era a causa de "nao parece a base que
 //                pedi" - a versao anterior mostrava a propria casca de colisao.
 //   COLISAO    - base_exterior_stamp() estampa Block::BaseShell (invisivel, ver blocks.h) nas
@@ -47,6 +49,7 @@ struct ExtPiece {
     int   portholes;      // vigias em volta do corpo (0 = nenhuma)
     float door_deg;       // Drum: azimute da escotilha (-1000 = sem porta)
     float tint;           // 0 = casco branco, 1 = metal tecnico mais escuro
+    const char* model;    // em assets/models/props/
 };
 
 extern const ExtPiece kExterior[];
@@ -56,17 +59,14 @@ extern const int kExteriorCount;
 // `pad_h` e' a altura de heightmap unica de todo o complexo.
 void base_exterior_stamp(World& world, int cx, int cz, int pad_h);
 
-// Desenha o modelo. Chamar dentro da regiao 3D de render_world(), junto do resto do mundo (precisa
-// do fog/lightmap do frame). Nao desenha nada se o jogador estiver longe da base.
-void render_base_exterior();
+// Desenha o modelo. Nada se o jogador estiver longe da base ou dentro dela.
+void base_exterior_draw(gfx::Pass pass);
 
-// Holofotes EXTERNOS da base, registrados no lightmap 2D (lighting.cpp/collect_lights). Sem eles a
-// base ficava acesa (por auto-iluminacao) sobre um chao PRETO de noite - o que le pior que tudo
-// escuro. Sao poucos e de raio grande: o objetivo e' o solo em volta da instalacao ter luz, nao
-// desenhar pocas.
+// Holofotes EXTERNOS da base (lighting.cpp/collect_lights). Sao poucos e de raio grande: o objetivo
+// e' o solo em volta da instalacao ter luz de noite, nao desenhar pocas.
 struct BaseFlood {
     float dx, dz;      // relativo a (g_base_x, g_base_y)
-    float y;           // guardado; o lightmap e' 2D
+    float y;           // altura acima do solo da base
     float r, g, b;
     float radius, intensity;
 };

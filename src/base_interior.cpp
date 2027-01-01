@@ -2,20 +2,18 @@
 
 #include "raylib_platform.h"
 #include "math_core.h"          // Vec3, kPi, clamp01, kHeightScale
+#include "game_clock.h"
 #include "noise.h"              // lerp
 #include "blocks.h"
 #include "world.h"              // World, g_world
-#include "camera.h"             // g_camera (neblina)
 #include "player_physics.h"     // get_player_render_pos
-#include "lighting.h"           // g_lighting, sample_lightmap, apply_color_grading
-#include "render_primitives.h"  // g_frame_fog, render_sphere_3d, render_glow_disc_3d, render_porthole_3d
+#include "render_primitives.h"  // g_frame_terrain_horizon, render_sphere_3d, render_glow_disc_3d
+#include "prop_models.h"
 #include "interiors.h"          // kInteriors, interior_at, interior_floor_y
 #include "modules_building.h"   // g_greenhouse_output
 
 #include <algorithm>
 #include <cmath>
-
-extern float g_day_time;
 
 // Indices em kInteriors - a ordem da tabela em interiors.cpp.
 enum : int {
@@ -195,76 +193,41 @@ const int kBaseLampCount = (int)(sizeof(kBaseLamps) / sizeof(kBaseLamps[0]));
 
 namespace {
 
-void fog(float wx, float wy, float wz, float& r, float& g, float& b) {
-    if (!g_frame_fog.enabled) return;
-    float dx = wx - g_camera.position.x, dy = wy - g_camera.position.y, dz = wz - g_camera.position.z;
-    float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-    float span = std::max(0.0001f, g_frame_fog.end - g_frame_fog.start);
-    float f = clamp01((g_frame_fog.end - dist) / span);
-    r = lerp(g_frame_fog.r, r, f);
-    g = lerp(g_frame_fog.g, g, f);
-    b = lerp(g_frame_fog.b, b, f);
-}
-
-void lit(float wx, float wz, float& r, float& g, float& b) {
-    if (!g_lighting.enabled) return;
-    float lr, lg, lb;
-    sample_lightmap(wx, wz, lr, lg, lb);
-    r *= lr; g *= lg; b *= lb;
-    apply_color_grading(r, g, b);
-}
-
 // Quad vertical arbitrario (parede/painel). Single-sided; com backface culling desabilitado le dos
 // dois lados.
-void wall_quad(float x0, float z0, float x1, float z1, float y0, float y1,
-               float r, float g, float b, float a, float sh_bot, float sh_top) {
-    float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f, cy = (y0 + y1) * 0.5f;
-    lit(cx, cz, r, g, b);
-    float rb = r * sh_bot, gb = g * sh_bot, bb = b * sh_bot;
-    float rt = r * sh_top, gt = g * sh_top, bt = b * sh_top;
-    fog(cx, y0, cz, rb, gb, bb);
-    fog(cx, y1, cz, rt, gt, bt);
-    (void)cy;
+void wall_quad(float x0, float z0, float x1, float z1, float y0, float y1, float r, float g, float b) {
     rlBegin(RL_QUADS);
-    rlColor4f(rb, gb, bb, a);
-    rlVertex3f(x0, y0, z0); rlVertex3f(x1, y0, z1);
-    rlColor4f(rt, gt, bt, a);
-    rlVertex3f(x1, y1, z1); rlVertex3f(x0, y1, z0);
+    rlColor4f(r, g, b, 1.0f);
+    rlVertex3f(x0, y0, z0); rlVertex3f(x1, y0, z1); rlVertex3f(x1, y1, z1); rlVertex3f(x0, y1, z0);
     rlEnd();
 }
 
 void quad_y(float x0, float z0, float x1, float z1, float y,
             float r, float g, float b, float a, bool emissive = false) {
-    float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
-    if (!emissive) { lit(cx, cz, r, g, b); fog(cx, y, cz, r, g, b); }
+    if (emissive) rlTexCoord2f(gfx::emissive_u(1.0f), 0.0f);
     rlBegin(RL_QUADS);
     rlColor4f(r, g, b, a);
     rlVertex3f(x0, y, z0); rlVertex3f(x1, y, z0); rlVertex3f(x1, y, z1); rlVertex3f(x0, y, z1);
     rlEnd();
+    if (emissive) rlTexCoord2f(0.0f, 0.0f);
 }
 
-// Caixa AABB com as 3 sombras por face de render_cube_3d (mobilia quase nunca e' cubica).
+// Caixa alinhada aos eixos (mobilia quase nunca e' cubica).
 void box(float x0, float y0, float z0, float x1, float y1, float z1,
          float r, float g, float b, float a = 1.0f, bool with_bottom = false, bool emissive = false) {
-    float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f, cz = (z0 + z1) * 0.5f;
-    if (!emissive) lit(cx, cz, r, g, b);
-    fog(cx, cy, cz, r, g, b);
+    if (emissive) rlTexCoord2f(gfx::emissive_u(1.0f), 0.0f);
     rlBegin(RL_QUADS);
     rlColor4f(r, g, b, a);
     rlVertex3f(x0, y1, z0); rlVertex3f(x1, y1, z0); rlVertex3f(x1, y1, z1); rlVertex3f(x0, y1, z1);
-    rlColor4f(r * 0.74f, g * 0.74f, b * 0.74f, a);
     rlVertex3f(x0, y0, z1); rlVertex3f(x1, y0, z1); rlVertex3f(x1, y1, z1); rlVertex3f(x0, y1, z1);
-    rlColor4f(r * 0.52f, g * 0.52f, b * 0.52f, a);
     rlVertex3f(x1, y0, z0); rlVertex3f(x0, y0, z0); rlVertex3f(x0, y1, z0); rlVertex3f(x1, y1, z0);
-    rlColor4f(r * 0.74f, g * 0.74f, b * 0.74f, a);
     rlVertex3f(x1, y0, z1); rlVertex3f(x1, y0, z0); rlVertex3f(x1, y1, z0); rlVertex3f(x1, y1, z1);
-    rlColor4f(r * 0.52f, g * 0.52f, b * 0.52f, a);
     rlVertex3f(x0, y0, z0); rlVertex3f(x0, y0, z1); rlVertex3f(x0, y1, z1); rlVertex3f(x0, y1, z0);
     if (with_bottom) {
-        rlColor4f(r * 0.44f, g * 0.44f, b * 0.44f, a);
         rlVertex3f(x0, y0, z1); rlVertex3f(x1, y0, z1); rlVertex3f(x1, y0, z0); rlVertex3f(x0, y0, z0);
     }
     rlEnd();
+    if (emissive) rlTexCoord2f(0.0f, 0.0f);
 }
 
 void box_c(float cx, float cy, float cz, float sx, float sy, float sz,
@@ -283,11 +246,8 @@ float hash01(int i, float salt) {
 bool base_interior_ambient(float world_x, float world_z, float& out_r, float& out_g, float& out_b) {
     int i = interior_at(world_x, world_z);
     if (i < 0) return false;
-    // Base absoluta de iluminacao artificial. As luminarias somam por cima disto (collect_lights), o
-    // que ainda deixa poca de luz debaixo delas - a base so' garante que nada renderize preto.
-    // 0.38, nao 0.50: o lightmap SOMA as luminarias por cima disto e e' clampado em 1.0
-    // (lighting.cpp). Com 0.50 a soma saturava em quase todo lugar e o interior ficava chapado -
-    // sem poca de luz, sem sombra. 0.38 deixa ~0.6 de espaco pras luminarias desenharem contraste.
+    // Luz das luminarias devolvida por parede e piso: nao depende da hora do dia, senao a sala
+    // apagaria junto com o sol.
     float a = 0.38f;
     float r = 1.00f, g = 0.98f, b = 0.95f;   // branco levemente quente
     // Tom por ambiente: corredor mais frio, estufa magenta, oficina ambar. E' o que faz cada ala ter
@@ -309,9 +269,6 @@ namespace {
 void draw_walls(int idx, int ox, int oz, float fy) {
     const InteriorDef& d = kInteriors[idx];
     const float top = fy + d.ceiling;
-    // 0.68, nao 0.88: o lightmap e' clampado em 1.0 mas 0.88 ainda chega em branco puro na poca da
-    // luminaria, apagando o sombreamento vertical do painel. 0.68 mantem o casco claro e deixa a
-    // variacao visivel - era o "tudo lavado de branco" dos screenshots.
     const float pr = 0.68f, pg = 0.69f, pb = 0.72f;   // painel claro
 
     // Percorre as 4 bordas. Pra cada tile de borda, se o vizinho de FORA tem pilha (parede), desenha.
@@ -333,16 +290,16 @@ void draw_walls(int idx, int ox, int oz, float fy) {
                 float tx0, tz0, tx1, tz1;
                 if (ed.ax != 0) { tx0 = tx1 = bx; tz0 = bz - 0.5f; tz1 = bz + 0.5f; }
                 else            { tz0 = tz1 = bz; tx0 = bx - 0.5f; tx1 = bx + 0.5f; }
-                wall_quad(tx0, tz0, tx1, tz1, fy, top, pr, pg, pb, 1.0f, 0.62f, 1.00f);
+                wall_quad(tx0, tz0, tx1, tz1, fy, top, pr, pg, pb);
                 // Rodape escuro + 2 faixas horizontais. E' o que da leitura de ESCALA: sem
                 // referencia horizontal, uma parede de 16 de altura parece uma parede de 3.
-                wall_quad(tx0, tz0, tx1, tz1, fy, fy + 0.55f, 0.30f, 0.32f, 0.36f, 1.0f, 0.8f, 1.0f);
+                wall_quad(tx0, tz0, tx1, tz1, fy, fy + 0.55f, 0.30f, 0.32f, 0.36f);
                 float band1 = fy + d.ceiling * 0.42f;
                 wall_quad(tx0, tz0, tx1, tz1, band1 - 0.10f, band1 + 0.10f,
-                          0.52f, 0.55f, 0.60f, 1.0f, 1.0f, 1.0f);
+                          0.52f, 0.55f, 0.60f);
                 float band2 = fy + d.ceiling - 0.85f;
                 wall_quad(tx0, tz0, tx1, tz1, band2 - 0.14f, band2 + 0.14f,
-                          0.44f, 0.47f, 0.52f, 1.0f, 1.0f, 1.0f);
+                          0.44f, 0.47f, 0.52f);
             }
         }
     }
@@ -356,10 +313,6 @@ void draw_ceiling(int idx, int ox, int oz, float fy) {
     float x0 = (float)(ox + d.x0) - 0.5f, x1 = (float)(ox + d.x1) + 0.5f;
     float z0 = (float)(oz + d.z0) - 0.5f, z1 = (float)(oz + d.z1) + 0.5f;
 
-    // Teto em PEDACOS de ~5 tiles, nao um quad unico. lit()/fog() amostram no CENTRO do quad, entao
-    // um teto de 25x25 inteiro recebia uma unica cor - com o ambiente escuro isso saia como um grande
-    // poligono preto chapado (o bug do screenshot). Subdividido, ele pega a variacao das luminarias e
-    // da neblina, e le como teto de verdade.
     const float kStep = 5.0f;
     for (float cz2 = z0; cz2 < z1 - 0.01f; cz2 += kStep) {
         for (float cx2 = x0; cx2 < x1 - 0.01f; cx2 += kStep) {
@@ -710,10 +663,39 @@ void draw_grow_gantries(int ox, int oz, float fy) {
                 0.32f, 0.34f, 0.38f, 1.0f, false);
     }
 }
+
+// Halo das luminarias e bolhas de oxigenio da estufa.
+void draw_glows(Vec2 rp, int ox, int oz, float fy) {
+    gfx::begin_glow();
+    for (int i = 0; i < kBaseLampCount; ++i) {
+        const BaseLamp& lp = kBaseLamps[i];
+        const float lx = (float)ox + lp.dx, lz = (float)oz + lp.dz;
+        const float ddx = rp.x - lx, ddz = rp.y - lz;
+        if (ddx * ddx + ddz * ddz > 70.0f * 70.0f) continue;
+        // Pequeno e fraco: maior que isto o halo le como uma bola amarela flutuando.
+        render_glow_disc_3d({lx, fy + lp.y - 0.12f, lz}, 1.0f, lp.r, lp.g, lp.b, 0.15f, 12);
+    }
+
+    const InteriorDef& gh = kInteriors[kGreen];
+    const float gmx = (float)(ox + (gh.x0 + gh.x1) / 2), gmz = (float)(oz + (gh.z0 + gh.z1) / 2);
+    const float gdx = rp.x - gmx, gdz = rp.y - gmz;
+    if (g_greenhouse_output > 0.0f && gdx * gdx + gdz * gdz < 55.0f * 55.0f) {
+        const int bubbles = 18 + (int)(clamp01(g_greenhouse_output * 0.5f) * 18.0f);
+        for (int i = 0; i < bubbles; ++i) {
+            const float bx = gmx + (hash01(i, 47.0f) * 2.0f - 1.0f) * (float)(gh.x1 - gh.x0) * 0.5f;
+            const float bz = gmz + (hash01(i, 53.0f) * 2.0f - 1.0f) * (float)(gh.z1 - gh.z0) * 0.5f;
+            const float t = std::fmod(animation_cycle(0.30, 1.0) + hash01(i, 11.0f), 1.0f);
+            render_glow_disc_3d({bx, fy + 0.6f + t * (gh.ceiling - 1.4f), bz}, 0.12f + hash01(i, 67.0f) * 0.10f,
+                                0.62f, 0.92f, 1.00f, (1.0f - t) * 0.40f, 8);
+        }
+    }
+    gfx::end_glow();
+}
 } // namespace
 
-void render_base_interior() {
-    if (!g_world) return;
+void base_interior_draw(gfx::Pass pass) {
+    // La' dentro nao chega sol, entao nao ha passe de sombra; de fora o complexo nao se ve.
+    if (!g_world || pass == gfx::Pass::Shadow) return;
 
     Vec2 rp = get_player_render_pos();
     int ox, oz;
@@ -744,6 +726,10 @@ void render_base_interior() {
     rlSetTexture(rlGetTextureIdDefault());  // NAO rlSetTexture(0) - pra id 0 o rlgl nao troca nada
 
     const float fy = interior_floor_y();
+    if (pass == gfx::Pass::Transparent) {
+        draw_glows(rp, ox, oz, fy);
+        return;
+    }
 
     // Desenha o ambiente atual E os proximos: com tudo conectado, e' preciso ver o corredor a partir
     // do saguao. Corte generoso por distancia ao centro do retangulo.
@@ -774,19 +760,17 @@ void render_base_interior() {
             // Snap pro eixo dominante (as paredes sao alinhadas aos eixos).
             if (std::fabs(vx) > std::fabs(vz)) { vx = (vx > 0 ? 1.0f : -1.0f); vz = 0.0f; }
             else                               { vz = (vz > 0 ? 1.0f : -1.0f); vx = 0.0f; }
-            float wall_ang = std::atan2(vz, vx);
             float px2 = -vz, pz2 = vx;   // tangente da parede
-            // PORTAO: a MESMA funcao compartilhada que o exterior usa (render_airlock_hatch_3d), com o
-            // MESMO raio. Antes o interior tinha receita propria - e com as cores invertidas (folha
-            // clara 0.60 sobre parede clara 0.68) a porta literalmente desaparecia na parede, sobrando
-            // so' a placa de fundo azulada. Era o "a porta de saida nao parece com a porta de entrada".
-            // A placa de fundo, batentes e verga que eu tinha posto aqui SAIRAM: o exterior nao tem
-            // nada disso e le muito melhor - o painel de parede ja e' o fundo.
+            // PORTAO: a MESMA escotilha que o exterior usa (kit de tools/props/base.py). Antes o interior
+            // tinha receita propria, com as cores invertidas, e a porta desaparecia na parede: era o "a
+            // porta de saida nao parece com a porta de entrada".
             // Centro em +2.05: o raio EXTERNO do conjunto e' 1.89 (chapa 1.55 + aro 0.34), entao com o
             // centro em 1.45 o terco de baixo do portao ficava ENTERRADO no piso e sobrava meia-lua -
             // nao lia como escotilha. 2.05 poe o disco inteiro acima do chao (0.16 de folga).
-            render_airlock_hatch_3d({ex + vx * 1.42f, fy + 2.05f, ez + vz * 1.42f},
-                                    wall_ang, 1.55f, 0.30f);
+            PropPlace hatch = prop_place({ex + vx * 1.42f, fy + 2.05f, ez + vz * 1.42f}, std::atan2(-vx, -vz));
+            hatch.look.glow = 0.6f;
+            prop_draw(pass, "base_hatch", hatch);
+            rlSetTexture(rlGetTextureIdDefault());
             // Soleira: apron amarelo continuo, igual ao do lado de fora (era xadrez amarelo/preto -
             // outra coisa que fazia as duas portas parecerem diferentes).
             {
@@ -846,19 +830,6 @@ void render_base_interior() {
         quad_y(lx - 0.72f, lz - 0.18f, lx + 0.72f, lz + 0.18f, fy + lp.y - 0.01f,
                lp.r, lp.g, lp.b, 0.95f, true);
     }
-    rlSetBlendMode(RL_BLEND_ADDITIVE);
-    rlDisableDepthMask();
-    for (int i = 0; i < kBaseLampCount; ++i) {
-        const BaseLamp& lp = kBaseLamps[i];
-        float lx = (float)ox + lp.dx, lz = (float)oz + lp.dz;
-        float ddx = rp.x - lx, ddz = rp.y - lz;
-        if (ddx * ddx + ddz * ddz > 70.0f * 70.0f) continue;
-        // 1.9 -> 1.0 e alpha 0.24 -> 0.15: contra um interior escuro o halo antigo lia como uma bola
-        // amarela flutuando (screenshot). Com o ambiente corrigido ele volta a ser um brilho de calha.
-        render_glow_disc_3d({lx, fy + lp.y - 0.12f, lz}, 1.0f, lp.r, lp.g, lp.b, 0.15f, 12);
-    }
-    rlEnableDepthMask();
-    rlSetBlendMode(RL_BLEND_ALPHA);
 
     // ================= ESTUFA: plantas + producao visivel =================
     {
@@ -902,22 +873,6 @@ void render_base_interior() {
                                          0.82f, 0.30f, 0.22f, 1.0f, 4, 7);
                 }
 
-            if (producing) {
-                rlSetBlendMode(RL_BLEND_ADDITIVE);
-                rlDisableDepthMask();
-                int bubbles = 18 + (int)(prod * 18.0f);
-                for (int i = 0; i < bubbles; ++i) {
-                    float bx = gmx + (hash01(i, 47.0f) * 2.0f - 1.0f) * (float)(gh.x1 - gh.x0) * 0.5f;
-                    float bz = gmz + (hash01(i, 53.0f) * 2.0f - 1.0f) * (float)(gh.z1 - gh.z0) * 0.5f;
-                    float t = std::fmod(g_day_time * 0.30f + hash01(i, 11.0f), 1.0f);
-                    float by = fy + 0.6f + t * (gh.ceiling - 1.4f);
-                    render_glow_disc_3d({bx, by, bz}, 0.12f + hash01(i, 67.0f) * 0.10f,
-                                        0.62f, 0.92f, 1.00f, (1.0f - t) * 0.40f, 8);
-                }
-                rlEnableDepthMask();
-                rlSetBlendMode(RL_BLEND_ALPHA);
-            }
-
             // Painel de status na parede norte da estufa - escala revisada pro pe-direito de 14.
             {
                 float px = gmx, pz = (float)(oz + gh.z0) - 0.42f, py = fy + 2.2f;
@@ -931,7 +886,7 @@ void render_base_interior() {
                     0.32f, 0.88f, 0.34f, 0.98f, false, true);
                 box(px - 2.16f, py + 0.84f, f2 + 0.02f, px - 2.16f + 4.32f * bar_o2, py + 1.16f, f2 + 0.02f,
                     0.36f, 0.86f, 0.96f, 0.98f, false, true);
-                float blink = 0.65f + 0.35f * std::sin(g_day_time * 2.6f);
+                float blink = 0.65f + 0.35f * std::sin(animation_cycle(2.6));
                 box(px + 1.85f, py + 2.05f, f2 + 0.02f, px + 2.20f, py + 2.40f, f2 + 0.02f,
                     producing ? 0.26f : 0.90f, producing ? 0.92f : 0.22f, producing ? 0.34f : 0.18f,
                     blink, false, true);
@@ -939,7 +894,4 @@ void render_base_interior() {
         }
     }
 
-    rlSetBlendMode(RL_BLEND_ALPHA);
-    rlEnableDepthMask();
-    rlSetTexture(rlGetTextureIdDefault());
 }

@@ -1,7 +1,7 @@
 {
   "spawn_distance": 4.2,
   "spawn_pitch": 24.0,
-  "spawn_yaw": 180.0,
+  "spawn_yaw": 0.0,
   "open_pitch": 26.0,
   "semi_pitch": 50.0,
   "cave_pitch": 72.0,

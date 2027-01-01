@@ -1,0 +1,9 @@
+# núcleo aberto: as quatro pétalas para trás, cabeça erguida
+neck        12   0  0
+head         8   0  0
+jaw_l        0   0 14
+jaw_r        0   0 -14
+petal0     112   0  0
+petal1     112   0  0
+petal2     112   0  0
+petal3     112   0  0

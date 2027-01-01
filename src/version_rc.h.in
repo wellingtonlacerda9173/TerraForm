@@ -1,0 +1,11 @@
+// Gerado pelo CMake a partir de version_rc.h.in. NAO editar o arquivo gerado.
+//
+// Separado de version.h porque o compilador de recursos (rc.exe) nao entende C++: `inline
+// constexpr const char*` faria o .rc falhar. Aqui so' existem macros, que e' tudo que o rc
+// consome. Os dois arquivos saem do MESMO project(... VERSION ...), entao nao podem divergir.
+#pragma once
+
+#define TERRAFORMA_VER_MAJOR @PROJECT_VERSION_MAJOR@
+#define TERRAFORMA_VER_MINOR @PROJECT_VERSION_MINOR@
+#define TERRAFORMA_VER_PATCH @PROJECT_VERSION_PATCH@
+#define TERRAFORMA_VER_STRING "@PROJECT_VERSION@"

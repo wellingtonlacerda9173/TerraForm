@@ -1,5 +1,7 @@
 #pragma once
 
+#include "math_core.h"   // Vec2
+
 // ============= Input (raw keyboard polling) =============
 // Extracted verbatim from main.cpp (original lines ~1787-1796): the two lowest-level
 // keyboard-polling primitives used throughout gameplay/menu/building-interaction input
@@ -21,3 +23,23 @@
 // in main.cpp) - grep across all of src/ confirms no other call sites exist anywhere.
 bool key_down(int vk);
 bool key_pressed(int vk, bool& prev);
+
+// Mouse, pelo mesmo motivo de key_down(): um caminho so' de leitura. Quem chama a raylib direto le o
+// mouse real do dono da maquina e escapa da entrada simulada (tests/test_fontes.cpp reprova).
+Vec2 mouse_position();              // pixels da janela
+bool mouse_button_down(int button);
+
+// Cursor escondido e preso enquanto o mouse gira a vista (aim_camera.h): mouse_position() passa a ser o
+// centro da janela e quem gira a vista le mouse_delta(), em pixels desde o quadro anterior.
+void input_capture_mouse(bool captured);
+bool input_mouse_captured();
+Vec2 mouse_delta();
+
+// ============= Entrada simulada =============
+// Modo de verificacao e testes: teclado e mouse reais passam a ser ignorados e tudo fica solto ate'
+// alguem apertar por aqui. Chamar input_simulation_start() de novo solta tudo outra vez.
+void input_simulation_start();
+bool input_is_simulated();
+void simulate_key(int vk, bool down);
+void simulate_mouse_position(float x, float y);
+void simulate_mouse_button(int button, bool down);

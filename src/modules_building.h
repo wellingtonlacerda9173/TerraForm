@@ -113,6 +113,10 @@ bool try_upgrade_module(int tx, int ty);
 // nao houver Workshop ali, estiver danificado, faltar recurso, ou ainda em cooldown.
 bool try_refine_at_workshop(int tx, int ty);
 
+// Fabrica um lote de Componentes na Oficina (tecla N). Ver a nota longa na definicao: Components
+// deixou de ser gerado como minerio no mundo, entao esta e a fonte principal deles.
+bool try_fabricate_components(int tx, int ty);
+
 // Upgrade da Pistola de Laser (tecla U). Passe o alvo do raycast quando houver (has_aim); se nao
 // houver - o caso normal com a arma equipada, ver o comentario da definicao - cai para a Oficina mais
 // proxima do jogador. Cobra get_weapon_upgrade_cost e chama weapon_level_up (creatures.h).
@@ -160,13 +164,16 @@ void update_modules(World& world, float dt);
 // e ate o desenho da malha decorativa ao mesmo tempo (bug real, ja diagnosticado e
 // corrigido usando g_base_x/g_base_y direto em todo lugar).
 
-// Raio da barreira de colisao invisivel da cupula (cilindro em volta de g_base_x/y,
-// qualquer altura, 360 graus - ver apply_dome_barrier() em player_physics.cpp). Fica entre o
-// anel de slots (14, generate_base()) e a borda visivel da malha decorativa (16, main.cpp) -
-// a barreira nao usa blocos do mundo (evitava o contorno serrilhado de uma grade quadrada
-// tentando aproximar um circulo, rejeitado pelo usuario) nem tem excecao de angulo pra porta:
-// a porta e so um detalhe visual sempre "fechado" na malha (render_geodesic_dome), e a unica
-// forma de atravessar em qualquer ponto do circulo e o teleporte curto de proximidade.
+// Sobrevivente de uma arquitetura que nao existe mais. Este numero era o raio da barreira de
+// colisao invisivel da cupula (um cilindro de 360 graus em volta de g_base_x/y, atravessado por
+// teleporte de proximidade na porta). Essa barreira FOI REMOVIDA - ver o bloco "REMOVIDO" em
+// player_physics.cpp:865 - junto com o teleporte da porta, quando a base passou a ter volumes
+// solidos de verdade (Block::BaseShell, base_exterior.cpp) com vaos reais.
+//
+// O que ele ainda e': um numero puro. O unico consumidor e o scanner de POI em minimap.cpp, que
+// usa 2*kDomeWallRadius (~31) como raio de exclusao pra nao "descobrir" a propria base como ponto
+// de interesse - esse raio cobre a pista (20), o anel de slots (38 nao, mas os tiles internos si)
+// e o destroco do foguete. Nao mexer no valor sem olhar minimap.cpp:81 e :169.
 constexpr float kDomeWallRadius = 15.5f;
 
 // ---- Geometria do EXTERIOR da base (ver o bloco do exterior em generate_base) ----
@@ -196,7 +203,6 @@ constexpr int kBaseFlattenRadius    = 46;  // achatamento e' um DISCO: com modul
                                            // e das chaminees de lava (medido: r<=50 e' seguro).
 
 // True se o offset (dx,dy) em tiles do centro da base cai na pegada dos volumes do exterior.
-bool base_annex_contains(float dx, float dy);
 bool base_annex_contains(float dx, float dy);
 
 // "O jogador esta abrigado?" - disco configuravel ORIGINAL (g_base_cfg.safe_radius, inalterado) OU

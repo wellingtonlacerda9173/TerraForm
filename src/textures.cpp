@@ -5,6 +5,7 @@
 #include "noise.h"       // lerp
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -16,10 +17,33 @@ extern float g_water_res;
 extern float g_temperature;
 extern float g_atmosphere;
 
+static float terrain_color_noise(int x, int z, int scale) {
+    auto sample = [](int a, int b) {
+        uint32_t h = (uint32_t)a * 374761393u + (uint32_t)b * 668265263u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return (float)((h ^ (h >> 16)) & 65535u) / 65535.0f;
+    };
+    int ix = x / scale, iz = z / scale;
+    float u = (float)(x % scale) / scale, v = (float)(z % scale) / scale;
+    u = u * u * (3.0f - 2.0f * u);
+    v = v * v * (3.0f - 2.0f * v);
+    return lerp(lerp(sample(ix, iz), sample(ix + 1, iz), u),
+                lerp(sample(ix, iz + 1), sample(ix + 1, iz + 1), u), v);
+}
+
+void terrain_regional_tint(Block b, int x, int z, float& r, float& g, float& blue) {
+    if (b != Block::Sand && b != Block::Dirt && b != Block::Stone && b != Block::Grass) return;
+    float n = 0.65f * terrain_color_noise(x, z, 48) + 0.35f * terrain_color_noise(x, z, 13);
+    float tone = 0.82f + 0.18f * n;
+    r *= tone * (0.96f + 0.04f * n);
+    g *= tone;
+    blue *= tone * (1.04f - 0.04f * n);
+}
+
 // ============= Block Colors =============
 void block_color(Block b, int y, int world_h, float& r, float& g, float& bl, float& a) {
     a = 1.0f;
-    float life = clamp01((g_oxygen * 0.75f + g_water_res * 0.25f) / 100.0f);
+    float life = clamp01(g_atmosphere / 80.0f);
     float temp_factor = clamp01((g_temperature + 60.0f) / 80.0f); // -60 to +20 mapped to 0-1
 
     switch (b) {
@@ -34,7 +58,7 @@ void block_color(Block b, int y, int world_h, float& r, float& g, float& bl, flo
         }
         case Block::Dirt:  r = 0.55f; g = 0.35f; bl = 0.18f; break;  // Mais claro
         case Block::Stone: r = 0.35f; g = 0.38f; bl = 0.42f; break;  // Mais escuro
-        case Block::Sand:  r = 0.95f; g = 0.80f; bl = 0.45f; break;  // Mais amarelo
+        case Block::Sand:  r = 0.88f; g = 0.57f; bl = 0.34f; break;
         case Block::Water: {
             float w0r = 0.15f, w0g = 0.20f, w0b = 0.35f;  // Murky escuro
             float w1r = 0.08f, w1g = 0.30f, w1b = 0.70f;  // Clear blue saturado
@@ -156,6 +180,7 @@ static uint32_t noise2_u32(int x, int y, uint32_t seed) {
 }
 
 static uint8_t clamp_u8(int v) { return (uint8_t)std::clamp(v, 0, 255); }
+
 
 UvRect atlas_uv(Tile t) {
     int id = (int)t;
@@ -280,7 +305,7 @@ static void tile_generate_all(std::vector<uint8_t>& atlas) {
     // verdade, nao um "TV sem sinal".
     tile_noise_2layer(atlas, Tile::Dirt, c8(132, 88, 48), 16, 20, 0x20u);
     tile_noise_2layer(atlas, Tile::Stone, c8(110, 114, 120), 14, 16, 0x21u);
-    tile_noise_2layer(atlas, Tile::Sand, c8(222, 194, 104), 12, 10, 0x22u);
+    tile_noise_2layer(atlas, Tile::Sand, c8(188, 111, 72), 18, 14, 0x22u);
 
     // Agua (4 frames)
     for (int f = 0; f < 4; ++f) {
@@ -475,9 +500,44 @@ static void tile_generate_all(std::vector<uint8_t>& atlas) {
     tile_draw_rect(atlas, Tile::BaseFloor, 0, 0, 1, kAtlasTileSize, c8(96, 99, 105));
     tile_draw_rect(atlas, Tile::BaseFloor, 0, 7, kAtlasTileSize, 1, c8(114, 117, 124));
     tile_draw_rect(atlas, Tile::BaseFloor, 7, 0, 1, kAtlasTileSize, c8(114, 117, 124));
-    for (int y = 0; y < kAtlasTileSize; ++y) {
-        for (int x = 0; x < kAtlasTileSize; ++x) {
-            if (((x + y) & 7) == 0) tile_set_px(atlas, Tile::BaseFloor, x, y, c8(168, 171, 178));
+    // Chanfro das quatro placas, no lugar do escovado diagonal que estava aqui.
+    //
+    // O que estava aqui era `if (((x + y) & 7) == 0)`, e (x + y) mod 8 e' CONTINUO atraves da
+    // fronteira do tile: o tile tem 16 px e 16 % 8 == 0, entao a marca do ultimo pixel de um
+    // tile emenda exatamente na do primeiro pixel do vizinho. O resultado nao lia como
+    // escovado, lia como uma listra de 45 graus ininterrupta atravessando milhares de tiles -
+    // o "piso de tabuas" reportado. Qualquer padrao que dependa de (x + y) tem esse defeito,
+    // entao nao adianta so' trocar o & 7 por outro numero: 16 e' divisivel por 8, 4 e 2.
+    //
+    // O chanfro fecha DENTRO do tile: luz na aresta de cima/esquerda de cada placa, sombra na
+    // de baixo/direita. Le como chapa aparafusada em relevo, e como as juntas desenhadas
+    // acima ja sao as bordas das placas, o padrao termina na fronteira em vez de atravessa-la.
+    {
+        const int lo[2] = {1, 8};    // primeira linha/coluna logo depois de cada junta
+        const int hi[2] = {6, 15};   // ultima linha/coluna antes da junta seguinte
+        for (int p = 0; p < 2; ++p) {
+            for (int q = 0; q < 2; ++q) {
+                const int x0 = lo[q], x1 = hi[q];
+                const int y0 = lo[p], y1 = hi[p];
+                const int pw = x1 - x0 + 1, ph = y1 - y0 + 1;
+                tile_draw_rect(atlas, Tile::BaseFloor, x0, y0, pw, 1, c8(176, 179, 186));
+                tile_draw_rect(atlas, Tile::BaseFloor, x0, y0, 1, ph, c8(167, 170, 177));
+                tile_draw_rect(atlas, Tile::BaseFloor, x0, y1, pw, 1, c8(121, 124, 131));
+                tile_draw_rect(atlas, Tile::BaseFloor, x1, y0, 1, ph, c8(129, 132, 139));
+            }
+        }
+    }
+    // Escovado fino: riscos HORIZONTAIS curtos, em linhas e posicoes sorteadas por hash.
+    // Horizontal de proposito - sem componente vertical nao existe diagonal para emendar, e
+    // cada risco e' recortado ao tile. As juntas (linhas/colunas 0 e 7) ficam preservadas.
+    for (int y = 1; y < kAtlasTileSize; ++y) {
+        if (y == 7) continue;
+        if ((noise2_u32(y, 3, 0x5Bu) & 3u) != 0u) continue;
+        const int sx = 1 + (int)(noise2_u32(y, 7, 0x5Bu) % 9u);
+        const int len = 3 + (int)(noise2_u32(y, 11, 0x5Bu) % 5u);
+        for (int x = sx; x < sx + len && x < kAtlasTileSize; ++x) {
+            if (x == 7) continue;
+            tile_set_px(atlas, Tile::BaseFloor, x, y, c8(161, 164, 171));
         }
     }
     {
@@ -641,15 +701,43 @@ void init_texture_atlas() {
     std::vector<uint8_t> pixels;
     tile_generate_all(pixels);
 
+    // Preserve the logical atlas layout while adding detail to natural surfaces.
+    constexpr int scale = kTextureAtlasSizePx / kAtlasSizePx;
+    std::vector<uint8_t> detailed((size_t)kTextureAtlasSizePx * kTextureAtlasSizePx * 4);
+    auto natural = [](int id) {
+        return id == (int)Tile::GrassTop || id == (int)Tile::GrassSide ||
+               id == (int)Tile::Dirt || id == (int)Tile::Stone || id == (int)Tile::Sand;
+    };
+    for (int y = 0; y < kTextureAtlasSizePx; ++y) {
+        for (int x = 0; x < kTextureAtlasSizePx; ++x) {
+            int sx = x / scale, sy = y / scale;
+            int id = (sy / kAtlasTileSize) * kAtlasTilesPerRow + sx / kAtlasTileSize;
+            size_t src = (size_t)(sy * kAtlasSizePx + sx) * 4;
+            size_t dst = (size_t)(y * kTextureAtlasSizePx + x) * 4;
+            float variation = 0.0f;
+            if (natural(id)) {
+                float u = (float)(x % (kAtlasTileSize * scale)) / scale;
+                float v = (float)(y % (kAtlasTileSize * scale)) / scale;
+                // Fine grains and gently curved sediment layers remain stable per tile.
+                float grain = (float)(noise2_u32(x, y, 9187u) & 255u) / 255.0f - 0.5f;
+                float layer = std::sin(v * 1.7f + std::sin(u * 0.43f + id) * 1.8f);
+                float patches = std::sin(u * 0.72f + id) * std::cos(v * 0.63f - id);
+                variation = grain * 17.0f + layer * 5.0f + patches * 10.0f;
+            }
+            for (int c = 0; c < 3; ++c)
+                detailed[dst + c] = (uint8_t)std::clamp((int)(pixels[src + c] + variation), 0, 255);
+            detailed[dst + 3] = pixels[src + 3];
+        }
+    }
     Image img{};
-    img.data = pixels.data();
-    img.width = kAtlasSizePx;
-    img.height = kAtlasSizePx;
+    img.data = detailed.data();
+    img.width = kTextureAtlasSizePx;
+    img.height = kTextureAtlasSizePx;
     img.mipmaps = 1;
     img.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
 
     Texture2D tex = LoadTextureFromImage(img); // copies pixels into a GPU texture
-    SetTextureFilter(tex, TEXTURE_FILTER_POINT);   // matches the old GL_NEAREST
+    SetTextureFilter(tex, TEXTURE_FILTER_BILINEAR);
     SetTextureWrap(tex, TEXTURE_WRAP_CLAMP);       // matches the old GL_CLAMP
     g_tex_atlas = tex.id;
 }

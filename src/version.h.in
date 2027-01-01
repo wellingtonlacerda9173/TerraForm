@@ -1,0 +1,31 @@
+#pragma once
+
+// ============================================================================
+// IDENTIDADE DO PRODUTO - FONTE UNICA
+// ============================================================================
+// Gerado pelo CMake a partir de version.h.in. NAO editar o arquivo gerado.
+//
+// Antes disto o jogo tinha CINCO grafias diferentes do proprio nome, cada uma num lugar:
+//   "TerraFormer 2D"   titulo da janela        (win32_platform.cpp)
+//   "TERRAFORMER"      logo do menu principal  (ui_menu.cpp)
+//   "TerraFormer v1.0" canto de versao         (ui_menu.cpp)
+//   TerraFormer2D      projeto CMake
+//   terraformer        nome do executavel
+// E o nome principal dizia "2D" num jogo que e' 3D - o magic do save e' literalmente 'TF3D'.
+//
+// Agora ha um lugar so'. A versao vem do `project(... VERSION ...)` do CMake, entao o numero que
+// aparece no menu, o do VERSIONINFO do executavel (Propriedades -> Detalhes) e o do pacote nunca
+// podem divergir.
+
+#define TERRAFORMA_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define TERRAFORMA_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define TERRAFORMA_VERSION_PATCH @PROJECT_VERSION_PATCH@
+
+// Nome do produto, como aparece para o jogador.
+inline constexpr const char* kGameName = "TERRAFORMA";
+
+// Versao legivel, ex. "0.9.0".
+inline constexpr const char* kGameVersion = "@PROJECT_VERSION@";
+
+// Linha pronta para o rodape do menu, ex. "TERRAFORMA 0.9.0".
+inline constexpr const char* kGameNameVersion = "TERRAFORMA @PROJECT_VERSION@";

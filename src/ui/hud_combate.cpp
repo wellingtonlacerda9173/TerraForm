@@ -1,0 +1,132 @@
+// Mira, vida de inimigo, numero de dano e cunha de onde veio o golpe.
+
+#include "hud_interno.h"
+
+#include "camera.h"
+#include "creatures.h"
+#include "inventory_crafting.h"
+#include "player_physics.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace ui {
+
+void desenhar_mira() {
+    const float x = g_q.mx, y = g_q.my;
+    // Fora da pistola fica so' o ponto, para mirar a mineracao.
+    disco(x, y, 3.2f, kTinta, 0.6f);
+    disco(x, y, 2, kOsso);
+    if (g_selected != Block::LaserPistol) return;
+    const float calor = laser_cooldown_fraction();
+    const float abre = calor > 0.7f ? 3.0f : 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        const float a = i * 90 * DEG2RAD, c = std::cos(a), s = std::sin(a), r0 = 9 + abre, r1 = 18 + abre;
+        linha(x + c * r0, y + s * r0, x + c * r1, y + s * r1, 4.4f, kTinta, 0.5f);
+        linha(x + c * r0, y + s * r0, x + c * r1, y + s * r1, 2.2f, kOsso);
+    }
+    if (calor > 0.01f) {
+        const Color k = calor >= 0.999f ? kSinal : calor >= 0.75f ? kAmbar : kOsso;
+        anel(x, y, 27, 38, 112, 248, kTinta, 0.38f);
+        aro(x, y, 32.5f, 13, 100,
+            [&](int i) { return (float)i / 13 < calor ? Marca{k, 1.0f} : Marca{kOsso, 0.3f}; }, {240, 120, 3, 7, 7});
+    }
+    if (g_laser_hit_timer > 0) {
+        for (int i = 0; i < 4; ++i) {
+            const float a = (45 + i * 90) * DEG2RAD, c = std::cos(a), s = std::sin(a);
+            linha(x + c * 11, y + s * 11, x + c * 21, y + s * 21, 2.6f, kOsso);
+        }
+    }
+}
+
+void desenhar_vida_inimigos() {
+    for (const Creature& c : g_creatures) {
+        if (c.hp_bar_timer <= 0) continue;
+        const float dx = c.x - g_player.pos.x, dz = c.z - g_player.pos.y;
+        const float desde = kVidaInimigoSegundos - c.hp_bar_timer;
+        const float a = alfa_vida_inimigo(desde, std::sqrt(dx * dx + dz * dz));
+        if (a <= 0) continue;
+        const EnemyArchetype& tipo = enemy_archetype(c.type);
+        float x = 0, y = 0;
+        if (!projetar({c.x, c.y + 1.15f * tipo.scale, c.z}, x, y) || x < 40 || y < 40 || x > vw() - 40 || y > vh()) continue;
+        const int porte = tipo.elite ? 3 : tipo.scale > 1.4f ? 2 : 1;
+        static const float kLargura[] = {0, 56, 84, 132}, kAltura[] = {0, 4, 5, 6};
+        const float w = kLargura[porte], h = kAltura[porte];
+        const float v = std::clamp((float)c.hp / std::max(1, c.max_hp), 0.0f, 1.0f);
+        if (porte > 1) {
+            const bool blindado = tipo.defense >= 5;
+            const float s = medir(tipo.name, kTxRotulo);
+            capsula(x - s / 2 - (blindado ? 27.0f : 12.0f), y - 31, s + (blindado ? 41.0f : 24.0f), 26, 0.66f * a);
+            txt(tipo.name, x + (blindado ? 11.0f : 0.0f), y - 11, {kTxRotulo, kOsso, 0.5f, 0, a});
+            if (blindado) icone("escudo", x - s / 2 - 9, y - 18, 20, kOsso, a);
+        }
+        ret(x - w / 2 - 2, y - 2, w + 4, h + 4, kTinta, 0.72f * a);
+        ret(x - w / 2, y, w, h, kOsso, 0.22f * a);
+        ret(x - w / 2, y, w * v, h, kSinal, a);
+        // Trecho branco: o que acabou de perder.
+        const float perda = std::clamp((float)c.perda / std::max(1, c.max_hp), 0.0f, 1.0f - v);
+        if (desde < 0.3f) ret(x - w / 2 + w * v, y, w * perda, h, kOsso, a);
+        for (int i = 1; porte > 1 && i < 4; ++i) ret(x - w / 2 + w * i / 4 - 1, y, 2, h, kTinta, 0.8f * a);
+    }
+}
+
+void desenhar_numeros_de_dano() {
+    for (const DamageNumber& d : g_damage_numbers) {
+        const float t = 1.0f - std::clamp(d.timer / kDamageNumberLife, 0.0f, 1.0f);
+        const float sair = 1 - (1 - t) * (1 - t) * (1 - t);
+        float x = 0, y = 0;
+        if (!projetar({d.x, d.y, d.z}, x, y) || x < 0 || y < 40 || x > vw() || y > vh()) continue;
+        num(std::to_string(d.amount), x + 36, y - 30 * sair, {kTxCorpo, kOsso, 0.5f, 0, 1.0f - t * t * t});
+    }
+}
+
+void desenhar_dano() {
+    const float cx = vw() / 2, cy = vh() / 2, raio = 0.36f * std::min(vw(), vh());
+    const float yaw = g_camera.yaw * (kPi / 180.0f);
+    for (const Golpe& g : g_hud.golpes) {
+        if (g.resta <= 0) continue;
+        const float frente = g.dir_x * -std::sin(yaw) + g.dir_z * -std::cos(yaw);
+        const float lado = g.dir_x * std::cos(yaw) - g.dir_z * std::sin(yaw);
+        const float ang = std::atan2(lado, frente) * RAD2DEG;
+        const float a = std::min(1.0f, g.resta / 0.4f);
+
+        // Faixa em arco com alfa por vertice: forte no meio, some nas pontas.
+        constexpr int kPartes = 32;
+        auto ponto = [&](float t, float r) {
+            const float b = (ang + t * 26 - 90) * DEG2RAD;
+            return Vector2{cx + std::cos(b) * r, cy + std::sin(b) * r};
+        };
+        auto vertice = [&](Vector2 p, float alfa) {
+            rlColor4ub(kSinal.r, kSinal.g, kSinal.b, (unsigned char)(255 * std::clamp(alfa, 0.0f, 1.0f)));
+            rlVertex2f(p.x, p.y);
+        };
+        rlCheckRenderBatchLimit(kPartes * 18);
+        rlBegin(RL_TRIANGLES);
+        for (int i = 0; i < kPartes; ++i) {
+            const float t0 = 2.0f * i / kPartes - 1, t1 = 2.0f * (i + 1) / kPartes - 1;
+            const float e0 = 16 * (1 - t0 * t0), e1 = 16 * (1 - t1 * t1);
+            const float f0 = a * (0.95f - 0.75f * std::fabs(t0)), f1 = a * (0.95f - 0.75f * std::fabs(t1));
+            const float de0 = raio - e0 * 0.45f, de1 = raio - e1 * 0.45f, ate0 = raio + e0, ate1 = raio + e1;
+            // nucleo e as duas franjas de suavizacao
+            const float r0[3][2] = {{de0, ate0}, {ate0, ate0 + 1.5f}, {de0 - 1.5f, de0}};
+            const float r1[3][2] = {{de1, ate1}, {ate1, ate1 + 1.5f}, {de1 - 1.5f, de1}};
+            const float k[3][2] = {{1, 1}, {1, 0}, {0, 1}};
+            for (int q = 0; q < 3; ++q) {
+                const Vector2 p00 = ponto(t0, r0[q][0]), p01 = ponto(t0, r0[q][1]);
+                const Vector2 p10 = ponto(t1, r1[q][0]), p11 = ponto(t1, r1[q][1]);
+                vertice(p00, f0 * k[q][0]); vertice(p01, f0 * k[q][1]); vertice(p11, f1 * k[q][1]);
+                vertice(p00, f0 * k[q][0]); vertice(p11, f1 * k[q][1]); vertice(p10, f1 * k[q][0]);
+            }
+        }
+        rlEnd();
+
+        rlPushMatrix();
+        rlTranslatef(cx, cy, 0);
+        rlRotatef(ang, 0, 0, 1);
+        tri(0, -raio - 46, 18, -raio - 24, -18, -raio - 24, kTinta, 0.6f * a);
+        tri(0, -raio - 41, 13, -raio - 26, -13, -raio - 26, kOsso, a);
+        rlPopMatrix();
+    }
+}
+
+}  // namespace ui

@@ -1,0 +1,16 @@
+# nome             alvo              dist  azim  elev  fov  pose
+01_frente          0,0.17,0.02       1.75     0    12   27
+02_frente_34       0,0.16,0.02       1.75    40    22   27
+03_perfil          0,0.16,0.0        1.75    90     6   27
+04_costas_34       0,0.16,0.0        1.75   145    24   27
+05_costas          0,0.17,0.0        1.75   180    14   27
+06_topo            0,0.14,0.0        1.90    30    70   27
+11_cabeca          0,0.17,0.24       0.75    32    16   26
+12_cabeca_frente   0,0.16,0.26       0.75     0     6   26
+13_leque           0,0.26,-0.02      0.95   150    38   26
+14_perna           leg0_lower        0.62    70    10   26
+21_passo           0,0.16,0.0        1.75    50    14   27  crawler_passo
+22_ataque          0,0.27,0.05        2.10    45    10   27  crawler_ataque
+23_ataque_perfil   0,0.27,0.05        2.10    90     4   27  crawler_ataque
+31_quarenta_metros 0,0.17,0.0       40.0     40     4   27
+32_doze_metros     0,0.17,0.0       12.0     40     8   27

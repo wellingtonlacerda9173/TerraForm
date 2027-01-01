@@ -383,6 +383,9 @@ Sound g_hit_armored_sound{};
 Sound g_death_sound{};
 Sound g_windup_sound{};
 Sound g_attack_hit_sound{};
+Sound g_hit_weak_sound{};
+Sound g_howl_sound{};
+Sound g_stomp_sound{};
 
 // Impacto em corpo mole: estalo curto de ruido com corpo medio - "thwack" seco.
 Sound synth_hit_light() {
@@ -505,6 +508,71 @@ Sound synth_attack_hit() {
     return snd;
 }
 
+// Ponto fraco: vidro que trinca por cima de um baque mole. Agudo e curto, para nao se confundir com os
+// outros dois impactos.
+Sound synth_hit_weak() {
+    const unsigned int n = (unsigned int)(0.30f * (float)kSampleRate);
+    Wave w = make_wave(n);
+    int16_t* s = (int16_t*)w.data;
+    uint32_t seed = 2718u;
+    for (unsigned int i = 0; i < n; ++i) {
+        const float t = (float)i / (float)kSampleRate, p = (float)i / (float)n;
+        seed = seed * 1664525u + 1013904223u;
+        const float noise = ((float)(seed & 0xFFFFu) / 32768.0f) - 1.0f;
+        const float glass = std::sin(kPi2 * 1710.0f * t) + 0.7f * std::sin(kPi2 * 2530.0f * t) + 0.4f * std::sin(kPi2 * 3370.0f * t);
+        const float thud = std::sin(kPi2 * (190.0f - p * 110.0f) * t);
+        s[i] = to_sample((glass * 0.28f * std::pow(1.0f - p, 3.5f) + noise * 0.5f * std::pow(1.0f - p, 11.0f) +
+                          thud * 0.75f * std::pow(1.0f - p, 2.5f)) * 9500.0f);
+    }
+    Sound snd = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return snd;
+}
+
+// Uivo: sobe, segura tremendo e cai, com um harmonico rouco por cima. Grave (pitch 0,45) vira rugido.
+Sound synth_howl() {
+    const unsigned int n = (unsigned int)(1.7f * (float)kSampleRate);
+    Wave w = make_wave(n);
+    int16_t* s = (int16_t*)w.data;
+    uint32_t seed = 60221u;
+    float lp = 0.0f, phase = 0.0f;
+    for (unsigned int i = 0; i < n; ++i) {
+        const float t = (float)i / (float)kSampleRate, p = (float)i / (float)n;
+        seed = seed * 1664525u + 1013904223u;
+        const float noise = ((float)(seed & 0xFFFFu) / 32768.0f) - 1.0f;
+        lp += (noise - lp) * 0.25f;
+        const float rise = std::min(1.0f, p / 0.22f), fall = std::max(0.0f, (p - 0.70f) / 0.30f);
+        const float freq = (165.0f + 175.0f * rise * (2.0f - rise) - 150.0f * fall) * (1.0f + 0.018f * std::sin(kPi2 * 6.3f * t));
+        phase += kPi2 * freq / (float)kSampleRate;      // acumulada: a varredura nao estala
+        const float voice = std::sin(phase) + 0.45f * std::sin(2.0f * phase) + 0.28f * std::sin(3.0f * phase + 0.7f);
+        const float env = std::min(1.0f, p / 0.08f) * std::pow(1.0f - p, 0.8f);
+        s[i] = to_sample((voice * 0.42f + lp * 0.55f * (0.6f + 0.4f * std::sin(kPi2 * 31.0f * t))) * env * 9000.0f);
+    }
+    Sound snd = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return snd;
+}
+
+// Peso no chao: baque grave com um punhado de areia.
+Sound synth_stomp() {
+    const unsigned int n = (unsigned int)(0.50f * (float)kSampleRate);
+    Wave w = make_wave(n);
+    int16_t* s = (int16_t*)w.data;
+    uint32_t seed = 1618u;
+    float lp = 0.0f;
+    for (unsigned int i = 0; i < n; ++i) {
+        const float t = (float)i / (float)kSampleRate, p = (float)i / (float)n;
+        seed = seed * 1664525u + 1013904223u;
+        const float noise = ((float)(seed & 0xFFFFu) / 32768.0f) - 1.0f;
+        lp += (noise - lp) * 0.10f;
+        const float thud = std::sin(kPi2 * (78.0f - p * 42.0f) * t);
+        s[i] = to_sample((thud * 1.0f * std::pow(1.0f - p, 2.6f) + lp * 1.3f * std::pow(1.0f - p, 1.7f)) * 11500.0f);
+    }
+    Sound snd = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return snd;
+}
+
 // Toca com jitter de pitch e volume. Sem isso, dez tiros seguidos no mesmo bicho soam como um
 // loop travado - foi pedido explicitamente evitar repeticao.
 void play_varied(Sound& snd, float pitch, float vol_mul) {
@@ -521,11 +589,14 @@ void play_varied(Sound& snd, float pitch, float vol_mul) {
 
 } // namespace
 
-void play_creature_hit_light_sound(float pitch)   { play_varied(g_hit_light_sound, pitch, 0.85f); }
-void play_creature_hit_armored_sound(float pitch) { play_varied(g_hit_armored_sound, pitch, 0.95f); }
-void play_creature_death_sound(float pitch)       { play_varied(g_death_sound, pitch, 1.0f); }
-void play_creature_windup_sound(float pitch)      { play_varied(g_windup_sound, pitch, 0.7f); }
-void play_creature_attack_hit_sound(float pitch)  { play_varied(g_attack_hit_sound, pitch, 1.0f); }
+void play_creature_hit_light_sound(float pitch, float volume)   { play_varied(g_hit_light_sound, pitch, 0.85f * volume); }
+void play_creature_hit_armored_sound(float pitch, float volume) { play_varied(g_hit_armored_sound, pitch, 0.95f * volume); }
+void play_creature_hit_weak_sound(float pitch, float volume)    { play_varied(g_hit_weak_sound, pitch, volume); }
+void play_creature_death_sound(float pitch, float volume)       { play_varied(g_death_sound, pitch, volume); }
+void play_creature_windup_sound(float pitch, float volume)      { play_varied(g_windup_sound, pitch, 0.7f * volume); }
+void play_creature_attack_hit_sound(float pitch, float volume)  { play_varied(g_attack_hit_sound, pitch, volume); }
+void play_creature_howl_sound(float pitch, float volume)        { play_varied(g_howl_sound, pitch, volume); }
+void play_creature_stomp_sound(float pitch, float volume)       { play_varied(g_stomp_sound, pitch, volume); }
 
 void init_game_audio() {
     InitAudioDevice();
@@ -540,6 +611,9 @@ void init_game_audio() {
     g_death_sound = synth_creature_death();
     g_windup_sound = synth_creature_windup();
     g_attack_hit_sound = synth_attack_hit();
+    g_hit_weak_sound = synth_hit_weak();
+    g_howl_sound = synth_howl();
+    g_stomp_sound = synth_stomp();
     g_ambient_sound = synth_ambient();
     g_jetpack_sound = synth_jetpack();
     g_audio_ready = true;
