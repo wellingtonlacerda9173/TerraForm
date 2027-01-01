@@ -57,7 +57,8 @@ O que o Ato II fixou:
 - **Helena** anda pelo rastro do jogador, embarca se estiver perto do rover e reaparece ao lado de quem se afastar demais.
   Criatura não a ataca: ela nunca é motivo de derrota. O lugar dela sai dos sinais da campanha, não do save.
 - **Céu novo**: 60 s de mudança a partir da detonação, gravados no save (`Progress::burst`). Depois disso o clima muda
-  sozinho. Até a missão 9 a atmosfera e o CO₂ têm teto, para a fábrica não derreter o gelo que o Ato III usa.
+  sozinho. Até a usina da missão 13 ligar, a atmosfera e o CO₂ têm teto (60 e 40, mais 7 e 3 por farol aceso): a fábrica
+  não derrete o gelo que o Ato III usa, e a mudança do planeta fica para a história.
 - **Obeliscos**: a ordem muda por mundo e está na parede atrás do altar. Errar apaga só a sequência; na segunda vez LIA
   diz onde olhar.
 - **Scanner (T)**: na etapa das ruínas ele responde sempre, sem espera, e o marcador fica 25 s.
@@ -119,8 +120,9 @@ O que o Ato IV fixou:
    aponta para a etapa atual.
 2. Nunca pedir "colete 50". Quantidade máxima em missão: 12 de algo que se acha no caminho.
 3. Nenhuma missão pode travar. Construiu antes da hora? Conta. Perdeu o item? Reaparece. Morreu?
-   Volta ao último ponto de controle, no máximo 3 minutos atrás. Vencida uma luta, quem sobrou foge, inclusive a matilha
-   chamada por um Alfa; com vida de sobra e 90 s de espera, o ponto é gravado mesmo com criaturas por perto (o save não as guarda).
+   Volta ao último ponto de controle, no máximo 3 minutos atrás, com vida cheia e comida para se curar.
+   Vencida uma luta, quem sobrou foge, inclusive a matilha chamada por um Alfa. Passados quase 3 minutos, o
+   ponto é gravado mesmo no meio de um aperto: o save não guarda criaturas, e a volta repõe vida, ar, água e comida.
 4. Mudança do planeta é evento, não espera: ao fim da missão, clima e céu se transformam em cerca de 60
    segundos, à vista do jogador.
 5. Depois de combate, trecho calmo. Depois de trecho longo, paisagem que valha a subida.

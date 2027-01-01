@@ -35,7 +35,8 @@ constexpr float kFirstBlast = 1.2f, kBlastGap = 2.4f;
 constexpr float kSkyFrom = 3.0f, kSkySeconds = 60.0f;       // regra do projeto: o planeta muda em ~60 s, 'a vista
 constexpr float kAirGain = 42.0f, kCo2Gain = 16.0f;         // pontos somados durante a mudanca
 constexpr float kAirGoal = 48.0f;
-// Ate' o Grande Degelo a historia precisa do gelo: a fabrica nao aquece o planeta alem disto.
+// Quem muda o planeta e' a historia: as fabricas do jogador nao passam disto ate' a usina ligar. O Grande Degelo precisa
+// do gelo, e a mudanca da missao 13, de um planeta ainda frio. Cada farol aceso sobe o teto.
 constexpr float kAirCap = 60.0f, kCo2Cap = 40.0f;
 constexpr float kScanSeconds = 25.0f;
 constexpr float kPlumeReach = 1700.0f;
@@ -101,7 +102,7 @@ void update_burst(float dt) {
 }
 
 // O que ja' estava acima do teto fica onde esta'; so' nao sobe mais.
-void hold_the_ice() {
+void hold_the_planet() {
     const auto hold = [](float& value, float& cap, float limit) {
         value = std::min(value, std::max(limit, cap));
         cap = value;
@@ -110,8 +111,9 @@ void hold_the_ice() {
         g_run.air_cap = g_atmosphere;
         g_run.co2_cap = g_co2_level;
     }
-    hold(g_atmosphere, g_run.air_cap, kAirCap);
-    hold(g_co2_level, g_run.co2_cap, kCo2Cap);
+    const float lit = (float)beacons_lit();
+    hold(g_atmosphere, g_run.air_cap, kAirCap + kAirPerBeacon * lit);
+    hold(g_co2_level, g_run.co2_cap, kCo2Cap + kCo2PerBeacon * lit);
 }
 
 float hash01(int a, int b) {
@@ -303,7 +305,7 @@ void update_world_events(float dt) {
     if (!g_world || !site(Site::Panel).valid()) return;
     const Step* step = current_step();
     update_burst(dt);
-    if (story() && g_progress.mission <= kThawMission) hold_the_ice();
+    if (story() && !has(kPlantOn)) hold_the_planet();
     if (storm_step(step)) weather_request(Weather::DustStorm, 20.0f);
     update_scan(step, dt);
     breathe_at_post(dt);

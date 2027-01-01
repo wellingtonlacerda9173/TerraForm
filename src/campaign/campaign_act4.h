@@ -20,6 +20,7 @@ void act_four_obstacles(std::vector<Obstacle>& out);
 constexpr int kBeacons = 3;
 constexpr float kBeaconOpenSeconds = 4.2f;      // do nucleo encaixado 'a lampada acesa
 constexpr float kBeaconAirSeconds = 45.0f;      // quanto cada farol leva para mudar o ar
+constexpr float kAirPerBeacon = 7.0f, kCo2PerBeacon = 3.0f;
 Site beacon_site(int index);
 bool beacon_lit(int index);
 int beacons_lit();

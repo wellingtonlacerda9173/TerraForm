@@ -43,12 +43,12 @@ constexpr float kAutosaveSeconds = 170.0f;   // regra do projeto: a morte custa 
 constexpr float kFirstIntro = 1.0f, kBetweenMissions = 9.0f;
 
 bool calm() {
-    if (!g_player.on_ground || g_player.hp < 35 || g_player_oxygen < 12.0f || !act_three_calm()) return false;
-    // Um Rastejador teimoso segue por centenas de metros: com vida de sobra, basta ele nao estar em cima. Depois de
-    // muito esperar, nem isso: o save nao guarda criaturas, e quem volta encontra o lugar vazio.
-    const float waited = g_player.hp >= 60 ? g_run.since_save : 0.0f;
-    if (waited > 90.0f) return true;
-    const float reach = waited > 45.0f ? 7.0f : 30.0f;
+    if (!g_player.on_ground || !act_three_calm()) return false;
+    // Passado o prazo, grava como estiver: o save nao guarda criaturas, e after_return() repoe vida, ar, agua e comida.
+    if (g_run.since_save > kAutosaveSeconds) return true;
+    if (g_player.hp < 35 || g_player_oxygen < 12.0f) return false;
+    // Um Rastejador teimoso segue por centenas de metros: com vida de sobra, basta ele nao estar em cima.
+    const float reach = g_run.since_save > 45.0f && g_player.hp >= 60 ? 7.0f : 30.0f;
     return std::none_of(g_creatures.begin(), g_creatures.end(), [reach](const Creature& c) {
         return c.state == Creature::State::Chasing && std::hypot(c.x - g_player.pos.x, c.z - g_player.pos.y) < reach;
     });
@@ -380,11 +380,13 @@ bool update(float dt) {
         return false;
     }
     colony::update(true);
-    // Reserva de emergencia: a obra da missao nao para no meio, e quem volta sem ar sempre enche o tanque.
+    // Reserva de emergencia: a obra da missao nao para no meio, e quem volta sem ar sempre enche o tanque. Comida tambem:
+    // a historia nao pede estufa, e com fome o corpo nao se cura.
     if (has(kBaseLit)) {
         g_base_energy = std::max(g_base_energy, 24.0f);
         g_base_oxygen = std::max(g_base_oxygen, 12.0f);
         g_base_water = std::max(g_base_water, 12.0f);
+        g_base_food = std::max(g_base_food, 12.0f);
         g_base_integrity = std::max(g_base_integrity, 30.0f);
     }
     update_checkpoint(dt);
@@ -499,11 +501,12 @@ void on_player_died() {
     if (g_run.saves) refresh_saved_worlds();
 }
 
+// Vida cheia e comida para se curar (acima de 40): quem chegou ferido a um chefe nao repete a luta ja' perdendo.
 void after_return() {
-    g_player.hp = std::max(g_player.hp, 70);
+    g_player.hp = 100;
     g_player_oxygen = g_oxygen = std::max(g_player_oxygen, 60.0f);
     g_player_water = g_water_res = std::max(g_player_water, 50.0f);
-    g_player_food = std::max(g_player_food, 40.0f);
+    g_player_food = std::max(g_player_food, 60.0f);
     g_base_oxygen = std::max(g_base_oxygen, 40.0f);
     g_base_water = std::max(g_base_water, 20.0f);
     g_base_integrity = std::max(g_base_integrity, 35.0f);

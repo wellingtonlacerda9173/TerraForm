@@ -44,7 +44,7 @@
 #include <memory>
 
 extern int g_base_x, g_base_y;
-extern float g_day_time, g_base_oxygen, g_player_oxygen, g_terraform;
+extern float g_day_time, g_base_oxygen, g_player_oxygen, g_player_water, g_terraform;
 extern GameSettings g_settings;
 extern bool g_show_build_menu;
 extern int g_build_menu_selection;
@@ -310,6 +310,10 @@ public:
         if (g_player_oxygen < 25.0f && base_powered() && step->kind != StepKind::Kill) m_refilling = true;
         if (g_player_oxygen > 90.0f || step->kind == StepKind::Kill) m_refilling = false;
         if (m_refilling) return walk(site(nearest_air()));
+        // Agua so' ha' na base. Quem esta' lutando, fugindo ou guardando alguma coisa bebe depois.
+        const bool errand = step->kind == StepKind::GoTo || step->kind == StepKind::Interact || step->kind == StepKind::Collect;
+        m_drinking = errand && base_powered() && g_player_water < (m_drinking ? 80.0f : 20.0f);
+        if (m_drinking) return walk(site(Site::Base));
         switch (step->kind) {
             case StepKind::Scene:
             case StepKind::Credits:
@@ -594,7 +598,7 @@ private:
     int m_target_hp = 0;
     float m_hurt_at = 0.0f;
     float m_stuck = 0.0f, m_side = 1.0f, m_wave = 0.0f;
-    bool m_mining = false, m_refilling = false;
+    bool m_mining = false, m_refilling = false, m_drinking = false;
 };
 
 void reopen(const char* name) {

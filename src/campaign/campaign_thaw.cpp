@@ -467,8 +467,9 @@ void plan_river() {
     std::vector<Nearest> map((size_t)width * (bottom - top + 1));
     for (int i = 0; i < (int)nodes.size(); ++i) {
         const float half = half_width(i, (int)nodes.size());
-        for (int dz = -reach; dz <= reach; ++dz)
-            for (int dx = -reach; dx <= reach; ++dx) {
+        const int around = std::min(reach, (int)std::ceil(half + kValley));
+        for (int dz = -around; dz <= around; ++dz)
+            for (int dx = -around; dx <= around; ++dx) {
                 const float edge = std::hypot((float)dx, (float)dz) - half;
                 Nearest& n = map[(size_t)(nodes[(size_t)i].z + dz - top) * width + (nodes[(size_t)i].x + dx - left)];
                 if (edge < kValley && edge < n.edge) n = {edge, i};

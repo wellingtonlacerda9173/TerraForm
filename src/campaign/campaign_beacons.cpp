@@ -20,7 +20,7 @@ namespace campaign {
 namespace {
 
 constexpr float kNever = 1e9f;
-constexpr float kAirPerBeacon = 7.0f, kCo2PerBeacon = 3.0f, kAirCap = 74.0f, kCo2Cap = 60.0f;
+constexpr float kAirMost = 81.0f, kCo2Most = 60.0f;      // dai' para cima, so' a usina
 constexpr float kVisitorsAt = 6.0f, kCloudsAt = 20.0f;
 constexpr float kBreathReach = 14.0f;
 constexpr float kBeaconLife = 420.0f, kBeaconMend = 1.0f / 20.0f, kMendAfter = 5.0f,kGuardReach = 70.0f, kRetryPause = 6.0f;
@@ -175,8 +175,8 @@ bool arming() {
 }
 
 void grow_air(float dt) {
-    if (g_atmosphere < kAirCap) g_atmosphere = std::min(kAirCap, g_atmosphere + kAirPerBeacon * dt / kBeaconAirSeconds);
-    if (g_co2_level < kCo2Cap) g_co2_level = std::min(kCo2Cap, g_co2_level + kCo2PerBeacon * dt / kBeaconAirSeconds);
+    if (g_atmosphere < kAirMost) g_atmosphere = std::min(kAirMost, g_atmosphere + kAirPerBeacon * dt / kBeaconAirSeconds);
+    if (g_co2_level < kCo2Most) g_co2_level = std::min(kCo2Most, g_co2_level + kCo2PerBeacon * dt / kBeaconAirSeconds);
 }
 
 void beacon_hit(int damage) {
