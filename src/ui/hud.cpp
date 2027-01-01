@@ -2,7 +2,9 @@
 
 #include "hud_interno.h"
 
+#include "action_wheel.h"
 #include "actions.h"
+#include "building_interaction.h"       // pad_aim
 #include "config_types.h"
 #include "creatures.h"
 #include "dial.h"
@@ -151,6 +153,7 @@ void atualizar(float dt, const Objetivo& objetivo) {
     p.base = resta(g_hud.base_resta, dt) || tudo || player_in_base_complex();
     p.combate = combate;
     p.rover = g_hud.rover.has_value();
+    if (pad_aim().ghost) hud_usou_barra();      // escolhendo onde por, a barra fica aberta
     p.barra = resta(g_hud.barra_resta, dt);
     g_hud.lugares = disputar(p);
     const Lugares& l = g_hud.lugares;
@@ -207,7 +210,7 @@ void hud_desenhar(int largura, int altura) {
     desenhar_numeros_de_dano();
     desenhar_marcadores(objetivo);
     desenhar_obras();
-    desenhar_interacao();
+    if (!roda_aberta()) desenhar_interacao();
     desenhar_radio();      // a faixa vem antes dos instrumentos
     desenhar_escolha();
     mostrador_draw();
@@ -220,12 +223,13 @@ void hud_desenhar(int largura, int altura) {
     desenhar_chefe();
     desenhar_anuncio();
     desenhar_aviso();
-    desenhar_dica();
+    if (!roda_aberta()) desenhar_dica();
     desenhar_coleta();
-    desenhar_barra();
+    if (!roda_aberta()) desenhar_barra();
     if (g_hud.lugares.maos) desenhar_maos();
     desenhar_rover();
-    desenhar_mira();
+    if (!roda_aberta()) desenhar_mira();
+    roda_desenhar();
     terminar();
 
     if (clicou && !g_q.clique) g_mouse_left_clicked = false;

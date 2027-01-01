@@ -15,6 +15,7 @@
 #include "modules_building.h"
 #include "player_physics.h"
 #include "raylib_platform.h"
+#include "rumble.h"
 #include "terrain_surface.h"
 #include "ui/hud.h"
 #include "world.h"
@@ -469,6 +470,7 @@ bool update_interactions(float dt) {
     g_run.prompt = Prompt{(float)at.x, (float)at.z, refill ? "Pegar as peças que faltam" : mission.steps[(size_t)best_step].action,
                           std::min(1.0f, g_run.hold)};
     if (g_run.hold < 1.0f) return false;
+    rumble(Rumble::Done);
     g_run.hold = 0.0f;
     g_run.release_e = true;
     g_run.prompt.reset();

@@ -115,7 +115,7 @@ TEST(mapa, sem_recurso_nao_constroi) {
     mundo_plano(128, 128);
     g_build_slots.clear();
     g_construction_queue.clear();
-    g_build_slots.push_back({20, 20, Block::Air, "Slot"});
+    g_build_slots.push_back({20, 20, Block::Air});
     g_unlocks.solar_unlocked = true;
     g_inventory.fill(0);
     CHECK(construir_modulo(Block::SolarPanel) == ResultadoObra::SemRecursos);

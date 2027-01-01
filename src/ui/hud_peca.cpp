@@ -34,6 +34,8 @@ const Elemento* elemento(Block b) {
     }
     return nullptr;
 }
+const char* nome_do_elemento(Block b) { return elemento(b) ? elemento(b)->nome : ""; }
+Color cor_do_elemento(Block b) { return elemento(b) ? elemento(b)->cor : kOsso; }
 
 const char* nome_do_modulo(Block b) {
     switch (b) {

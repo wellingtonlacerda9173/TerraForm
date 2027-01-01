@@ -18,6 +18,8 @@ void avisar(const std::string& texto, TipoAviso tipo = TipoAviso::Info);
 
 // ---- Nomes com acento ----
 const char* nome_do_modulo(Block b);
+const char* nome_do_elemento(Block b);             // "" = nao e' um dos 13
+Color cor_do_elemento(Block b);                    // a tinta dele; osso para o resto
 std::string texto_custo(const CraftCost& custo);   // "15 Metal, 5 Componentes"
 std::string texto_falta(const CraftCost& custo);   // idem, so' o que falta para pagar
 std::string milhar(float v, int casas);            // virgula decimal

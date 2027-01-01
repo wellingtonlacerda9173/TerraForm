@@ -461,6 +461,7 @@ void menu_pad_news() {
         g_menu.foco_unico = 0;
     } else if (g_menu.sem_controle && g_state != GameState::Playing) {
         g_menu.controle_voltou = news > 0;
+        if (news > 0) act_take_pad();       // a tela ja' mostra o botao que continua
     } else {
         const char* texto = news > 0 ? "Controle conectado" : "Controle desconectado";
         if (g_state == GameState::Playing) ui::avisar(texto, TipoAviso::Controle);

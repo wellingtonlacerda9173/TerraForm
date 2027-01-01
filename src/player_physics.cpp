@@ -14,6 +14,7 @@
 #include "creatures.h"          // notify_player_respawned, reset_creature_state (novo jogo)
 #include "minimap.h"            // reset_poi_discovery (novo jogo)
 #include "interiors.h"          // interior_ceiling_at (o unico teto do jogo)
+#include "rumble.h"
 #include "session_state.h"
 #include "terrain_surface.h"
 
@@ -317,7 +318,7 @@ static TerrainPhysicsProfile terrain_profile_for(TerrainPhysicsType t, const Phy
             p.decel_mult = cfg.terrain_water_accel;
             p.friction_mult = cfg.terrain_water_friction;
             p.slide_mult = 0.70f;
-            p.label = "Agua";
+            p.label = "Água";
             break;
         default:
             p.speed_mult = 1.0f;
@@ -826,6 +827,8 @@ static bool fall_and_land(Player& p, const World& world, const PhysicsConfig& cf
     const Vec3 velocity = {p.vel.x, p.vel_y, p.vel.y};
     const float impact_speed = -vec3_dot(velocity, ground.face);
     if (impact_speed < 0.0f) return true;   // subindo rente a' encosta: ainda e' voo
+    constexpr float kSoft = 6.0f, kHard = 20.0f;        // m/s: descer um degrau nao se sente
+    rumble(Rumble::Land, (impact_speed - kSoft) / (kHard - kSoft));
 
     // Pousar na agua (rio/lago/mar) nunca doi.
     if (impact_speed > cfg.fall_damage_min_speed && !water_at(world, p).present) {
@@ -899,7 +902,7 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
     if (wading) {
         terrain.speed_mult = lerp(terrain.speed_mult, cfg.terrain_water_speed, clamp01(water.depth / kSwimDepth));
         terrain_type = TerrainPhysicsType::Water;
-        terrain.label = "Agua";
+        terrain.label = "Água";
     }
     g_physics.terrain = terrain_type;
     g_physics.terrain_name = terrain.label;

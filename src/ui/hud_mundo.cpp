@@ -80,9 +80,8 @@ bool marcar_alvo(float alvo_x, float alvo_z, Color c, bool secundario, bool com_
     return visivel;
 }
 
-struct Tecla { std::string tecla, texto; };         // tecla: um marcador de acao (action_text.h), ou nada
+}  // namespace
 
-// Capsula com uma ou mais teclas lado a lado; x,y e' o centro da primeira tecla.
 void capsula_de_teclas(float x, float y, const std::vector<Tecla>& itens, Color cor, bool centrar) {
     const float botao = dicas_de_controle() ? 34.0f : 26.0f;
     const auto largura = [&](const std::string& t) { return t.empty() ? 0.0f : std::max(32.0f, largura_tecla(t, botao)); };
@@ -102,6 +101,8 @@ void capsula_de_teclas(float x, float y, const std::vector<Tecla>& itens, Color 
         cursor += txt(i.texto, cursor, y + 7, {kTxApoio, cor, 0, 0, 1, false}) + 24;
     }
 }
+
+namespace {
 
 // "Andar   {pular} Pular": depois de tres espacos, um botao abre outro par na mesma linha.
 std::vector<Tecla> pares_da_dica(const std::string& primeira, const std::string& marcado) {

@@ -326,6 +326,7 @@ void hurt_player(int damage, float from_x, float from_z, const char* who, float 
     g_player.vel.x -= push*dx/d;
     g_player.vel.y -= push*dz/d;
     play_creature_attack_hit_sound(1.0f);
+    rumble(Rumble::Hurt);
     if (g_player.hp <= 0) {
         g_player.hp = 0;
         player_died(DeathCause::Creature, who);      // o nome ja' diz o que matou

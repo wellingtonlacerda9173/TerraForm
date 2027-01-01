@@ -103,6 +103,10 @@ const char* icone_do_modulo(Block b);
 struct Parcela { Block bloco; int quanto; };
 std::vector<Parcela> parcelas(const CraftCost& custo);     // so' o que custa alguma coisa
 
+struct Tecla { std::string tecla, texto; };         // tecla: um marcador de acao (action_text.h), ou nada
+// Capsula com uma ou mais teclas lado a lado; x,y e' o centro da primeira tecla.
+void capsula_de_teclas(float x, float y, const std::vector<Tecla>& itens, Color cor, bool centrar);
+
 void desenhar_satelites();
 void desenhar_rastreador(const Objetivo& o);
 void desenhar_planeta();

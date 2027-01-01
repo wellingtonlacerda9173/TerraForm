@@ -54,6 +54,7 @@ void call();
 
 bool rolling();                             // depressa demais para desvirar
 bool tipped();
+bool stuck();                               // de pe', mas ha' pouco o jogador acelerou e ele nao saiu do lugar
 void unstick();                             // capotado, atolado ou no fundo d'agua: de pe' no lugar firme mais perto
 void repair();                              // gasta o material e devolve parte do casco; quem chama ja' viu se da'
 void place_at(float x, float z, float heading_degrees);     // testes e modo de verificacao

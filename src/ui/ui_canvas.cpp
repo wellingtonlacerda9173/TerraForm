@@ -458,9 +458,11 @@ void imagem_cobrindo(Texture2D t) {
         return;
     }
     const float k = std::max(g_vw / t.width, g_vh / t.height);
-    DrawTexturePro(t, {0, 0, (float)t.width, (float)t.height},
-                   {(g_vw - t.width * k) * 0.5f, (g_vh - t.height * k) * 0.5f, t.width * k, t.height * k}, {0, 0}, 0,
-                   tinta(WHITE, 1.0f));
+    imagem(t, (g_vw - t.width * k) * 0.5f, (g_vh - t.height * k) * 0.5f, t.width * k, t.height * k, WHITE);
+}
+
+void imagem(Texture2D t, float x, float y, float w, float h, Color cor) {
+    if (t.id) DrawTexturePro(t, {0, 0, (float)t.width, (float)t.height}, {x, y, w, h}, {0, 0}, 0, tinta(cor, 1.0f));
 }
 
 void icone(const char* nome, float cx, float cy, float t, Color cor, float a) {

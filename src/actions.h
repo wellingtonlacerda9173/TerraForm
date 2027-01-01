@@ -49,17 +49,17 @@ Vec2 act_move(int player = 0);      // x para a direita, y para a frente; no con
 Vec2 act_drive(int player = 0);     // x vira para a direita, y acelera (negativo freia e dá ré)
 Vec2 act_look(int player = 0);      // analógico da câmera: x para a direita, y para cima, já com zona morta e curva
 Vec2 act_choose(int player = 0);    // o mesmo analógico, em linha reta: é ele que aponta na roda de ações
-Vec2 act_pointer(int player = 0);   // onde o jogador aponta: o cursor ou, com controle, o centro da tela
 int act_hotbar(int player = 0);     // 0 a 5 = tecla de elemento apertada; -1 = nenhuma
 
 bool uses_pad(int player = 0);      // o que vale agora é um controle: dicas, mira no centro, ajuda de mira
 int pad_of(int player = 0);         // qual; -1 = teclado e mouse
-void act_let_go(int player = 0);    // o que está apertado no controle só volta a valer depois de solto
+void act_let_go(Act act, int player = 0);   // no controle, o botão desta ação só volta a valer depois de solto
+void act_take_pad(int player = 0);  // as dicas passam ao controle que voltou, sem esperar que ele seja usado
 
-// Segurar repete, nas listas e na barra: um passo ao apertar e, após 350 ms, outro a cada 80 ms.
+// Segurar repete, nas listas e na barra: um passo ao apertar; após 350 ms, outro a cada 80 ms; após 1,5 s, a cada 30 ms.
 struct HoldRepeat {
     bool held = false;
-    float wait = 0.0f;
+    float wait = 0.0f, since = 0.0f;
     bool step(bool down, float dt);
 };
 

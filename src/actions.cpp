@@ -101,6 +101,7 @@ const Binding& binding(Act act) { return kBindings[(size_t)act]; }
 struct Seat {
     Device assigned = Device::None;
     Device active = Device::None;
+    Device latest = active;             // o último em que mexeu; passa a valer depois do descanso da troca
     float since_switch = 1.0f;          // segundos desde a última troca de aparelho
     bool running = false;               // o clique do analógico liga a corrida
     bool clicking = false;
@@ -196,12 +197,12 @@ float trigger(int player, int axis) {
 void follow_last_used(Seat& seat, bool desk, float dt) {
     if (seat.assigned != Device::Auto) return;
     seat.since_switch += dt;
-    Device used = desk ? Device::Desk : seat.active;
+    if (desk) seat.latest = Device::Desk;
     for (int pad = 0; pad < kPadCount; ++pad)
-        if (pad_connected(pad) && pad_used(pad)) used = device_of_pad(pad);
+        if (pad_connected(pad) && pad_used(pad)) seat.latest = device_of_pad(pad);
     constexpr float kRest = 0.5f;       // dois aparelhos ao mesmo tempo não fazem as dicas piscarem
-    if (used == seat.active || seat.since_switch < kRest) return;
-    seat.active = used;
+    if (seat.latest == seat.active || seat.since_switch < kRest) return;
+    seat.active = seat.latest;
     seat.since_switch = 0.0f;
 }
 
@@ -211,14 +212,17 @@ void watch_connections() {
         if (pad_connected(pad)) connected |= 1 << pad;
     const int before = s_connected < 0 ? connected : s_connected;
     const int lost = before & ~connected;
+    const auto is_lost = [&](Device device) { return device >= Device::Pad1 && (lost >> ((int)device - (int)Device::Pad1) & 1); };
     if (connected & ~before) s_news = 1;
     if (lost) s_news = -1;
     s_connected = connected;
     for (int player = 0; player < kMaxPlayers; ++player) {
-        const int pad = pad_of(player);
-        if (pad < 0 || !(lost >> pad & 1)) continue;
-        s_lost = player;
-        if (seat_of(player).assigned == Device::Auto) seat_of(player).active = Device::Desk;
+        Seat& seat = seat_of(player);
+        const bool on_it = is_lost(seat.active);
+        if (on_it) s_lost = player;
+        if (seat.assigned != Device::Auto) continue;
+        if (on_it) seat.active = Device::Desk;
+        if (is_lost(seat.latest)) seat.latest = Device::Desk;
     }
 }
 
@@ -237,8 +241,9 @@ void update_run(int player) {
 }  // namespace
 
 void actions_assign(int player, Device device) {
-    seat_of(player).assigned = device;
-    seat_of(player).active = device == Device::Auto ? Device::Desk : device;
+    Seat& seat = seat_of(player);
+    seat.assigned = device;
+    seat.active = seat.latest = device == Device::Auto ? Device::Desk : device;
 }
 
 Device actions_assigned(int player) { return seat_of(player).assigned; }
@@ -302,11 +307,6 @@ Vec2 act_drive(int player) {
 Vec2 act_look(int player) { return widest_stick(player, right_stick, 1.8f); }
 Vec2 act_choose(int player) { return widest_stick(player, right_stick, 1.0f); }
 
-Vec2 act_pointer(int player) {
-    if (!uses_pad(player)) return mouse_position();
-    return {0.5f*(float)GetScreenWidth(), 0.5f*(float)GetScreenHeight()};
-}
-
 int act_hotbar(int player) {
     int chosen = -1;
     if (hears_desk(seat_of(player)))
@@ -321,17 +321,27 @@ int pad_of(int player) {
 }
 bool uses_pad(int player) { return pad_of(player) >= 0; }
 
-void act_let_go(int player) {
-    if (uses_pad(player)) s_pads[(size_t)pad_of(player)].waiting = s_pads[(size_t)pad_of(player)].held;
+void act_let_go(Act act, int player) {
+    if (!uses_pad(player)) return;
+    PadWatch& watch = s_pads[(size_t)pad_of(player)];
+    for (const int button : binding(act).buttons)
+        if (button) watch.waiting |= watch.held & 1u << button;
+}
+
+void act_take_pad(int player) {
+    Seat& seat = seat_of(player);
+    for (int pad = 0; pad < kPadCount && !uses_pad(player); ++pad)
+        if (hears_pad(seat, pad)) seat.active = seat.latest = device_of_pad(pad);
 }
 
 bool HoldRepeat::step(bool down, float dt) {
     const bool first = down && !held;
     held = down;
     if (!down) return false;
+    since = first ? 0.0f : since + dt;
     wait = first ? 0.35f : wait - dt;
     if (first || wait > 0.0f) return first;
-    wait += 0.08f;
+    wait += since >= 1.5f ? 0.03f : 0.08f;
     return true;
 }
 

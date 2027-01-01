@@ -711,6 +711,8 @@ bool tipped() {
     return physics::rotate(s_rover.saved.pose.rotation, {0.0f, 1.0f, 0.0f}).y < kTipped;
 }
 
+bool stuck() { return s_rover.stuck_wait > 0.0f && !tipped(); }
+
 void unstick() { put_upright(*g_world); }
 
 void repair() {

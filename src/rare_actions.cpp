@@ -7,6 +7,7 @@
 #include "items_particles.h"
 #include "modules_building.h"
 #include "player_physics.h"
+#include "rumble.h"
 #include "session_state.h"
 #include "ui/hud.h"
 #include "vehicle/rover.h"
@@ -155,9 +156,22 @@ Refusal rare_refusal(Act act) {
     }
 }
 
+CraftCost rare_cost(Act act) {
+    switch (act) {
+        case Act::RepairSuit:
+        case Act::RepairRover: return get_suit_repair_cost();
+        case Act::Refine: return get_refine_cost();
+        case Act::MakeParts: return get_components_cost();
+        case Act::UpgradeModule: return aimed_module() ? get_module_upgrade_cost(aimed_module()->type) : CraftCost{};
+        case Act::UpgradeWeapon: return g_inventory[(int)Block::LaserPistol] > 0 ? get_weapon_upgrade_cost(weapon_level() + 1) : get_weapon_cost();
+        default: return {};
+    }
+}
+
 void do_rare(Act act) {
     if (const Refusal no = rare_refusal(act); !no.why.empty()) {
         ui::avisar(no.why, no.settled ? ui::TipoAviso::Info : ui::TipoAviso::Aviso);
+        rumble(Rumble::Denied);
         return;
     }
     switch (act) {
@@ -171,6 +185,7 @@ void do_rare(Act act) {
         case Act::RepairRover: rover::repair(); break;
         default: break;
     }
+    rumble(Rumble::Done);
 }
 
 void rare_actions_update(float dt) {
@@ -182,9 +197,11 @@ void craft_laser_pistol() {
     const CraftCost cost = get_weapon_cost();
     if (const Refusal no = missing(cost); !no.why.empty()) {
         ui::avisar(no.why, ui::TipoAviso::Aviso);
+        rumble(Rumble::Denied);
         return;
     }
     spend_cost(cost);
+    rumble(Rumble::Done);
     g_inventory[(int)Block::LaserPistol] = 1;
     ui::avisar("Pistola de laser pronta.");
     spawn_block_particles(Block::Metal, g_player.pos.x, g_player.pos.y, g_world->h);

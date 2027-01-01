@@ -9,10 +9,12 @@
 #include "game_state.h"
 #include "input.h"
 #include "inventory_crafting.h"     // g_selected
+#include "noise.h"                  // lerp
 #include "player_physics.h"
 #include "raylib_platform.h"
 #include "session_state.h"
 #include "terrain_surface.h"
+#include "ui/action_wheel.h"
 #include "ui_hud.h"                 // g_hud_pointer_over_button
 #include "vehicle/rover.h"
 #include "world.h"
@@ -33,6 +35,7 @@ struct AimCamera {
     bool active = false;
     float blend = 0.0f;                     // 0 câmera comum, 1 sobre o ombro
     float aside = 0.0f;                     // 0 centrada no jogador, 1 ao lado dele (controle)
+    float full_tilt = 0.0f;                 // há quantos segundos o analógico está no fim do curso
     float turn_yaw = 0.0f, turn_pitch = 0.0f;   // giro que falta para a transição terminar
     float pitch_before = 0.0f;
     float last_cooldown = 0.0f;
@@ -70,8 +73,9 @@ float heading_to(const Vec3& point) {
 }
 
 void begin_aim() {
-    // A vista gira para o que estava sob o cursor passar para o centro da tela.
-    const Vec3 target = aim_point();
+    // A vista gira para o que estava sob o cursor passar para o centro da tela; no controle, para a criatura ali perto.
+    Vec3 target = aim_point();
+    if (uses_pad()) aim_assist_pull(g_camera.position, vec3_sub(g_camera.target, g_camera.position), target);
     const Vec2 body = get_player_render_pos();
     const Vec3 pivot{body.x, get_player_render_y() + kPivotHeight, body.y};
     Vec3 forward = forward_of(g_camera.yaw, g_camera.pitch);
@@ -92,12 +96,15 @@ void end_aim() {
     input_capture_mouse(false);
 }
 
-// Com controle mira-se pelo centro da tela, bem onde fica o corpo do jogador: a câmera comum chega para a direita.
+// Com controle mira-se pelo centro da tela, bem onde fica o corpo do jogador: a câmera comum chega para a direita e, vista
+// de cima, também para a frente, para a mira não cair no próprio pé.
 void step_aside() {
-    if (s_aim.aside < 0.001f) return;
-    constexpr float kAside = 0.62f;
-    const Vec3 side = vec3_scale(right_of(vec3_sub(g_camera.target, g_camera.position)), kAside*s_aim.aside);
-    const Vec3 target = clear_way(g_camera.target, vec3_add(g_camera.target, side));
+    if (s_aim.aside <= 0.0f) return;
+    constexpr float kAside = 0.65f, kAhead = 1.2f, kFromPitch = 35.0f, kToPitch = 75.0f;
+    const float t = smoothstep01(0.0f, 1.0f, s_aim.aside);
+    const Vec3 shift = vec3_add(vec3_scale(right_of(vec3_sub(g_camera.target, g_camera.position)), kAside*t),
+                                vec3_scale(forward_of(g_camera.yaw, 0.0f), kAhead*t*smoothstep01(kFromPitch, kToPitch, g_camera.pitch)));
+    const Vec3 target = clear_way(g_camera.target, vec3_add(g_camera.target, shift));
     const Vec3 eye = clear_way(g_camera.position, vec3_add(g_camera.position, vec3_sub(target, g_camera.target)));
     g_camera.target = vec3_add(g_camera.target, vec3_sub(eye, g_camera.position));
     g_camera.position = eye;
@@ -116,11 +123,16 @@ bool aim_blocked(const Vec3& p, float margin) {
     return p.y <= terrain_rest_y(*g_world, p.x, p.z) + margin;
 }
 
+Vec3 aim_ray() {
+    if (uses_pad()) return vec3_normalize(vec3_sub(g_camera.target, g_camera.position));
+    const Vec2 cursor = mouse_position();
+    return get_mouse_ray_direction((int)cursor.x, (int)cursor.y, GetScreenWidth(), GetScreenHeight());
+}
+
 Vec3 aim_point() {
     constexpr float kRange = 40.0f, kStep = 0.25f;
-    const Vec2 cursor = act_pointer();
     const Vec3 eye = g_camera.position;
-    const Vec3 ray = get_mouse_ray_direction((int)cursor.x, (int)cursor.y, GetScreenWidth(), GetScreenHeight());
+    const Vec3 ray = aim_ray();
     float reach = creatures_ray_distance(eye, ray, kRange);     // a mesma conta do tiro
     for (float t = kStep; g_world && t < reach; t += kStep) {
         const Vec3 p = vec3_add(eye, vec3_scale(ray, t));
@@ -131,17 +143,17 @@ Vec3 aim_point() {
 
 void pad_camera_update(float dt) {
     if (!uses_pad()) return;
-    constexpr float kTurn = 175.0f, kTilt = 110.0f;     // graus por segundo no fim do curso
-    const Vec2 look = act_look();
-    const bool armed = g_selected == Block::LaserPistol && !rover::driving();
+    constexpr float kTurn = 150.0f, kFastTurn = 220.0f, kTilt = 100.0f;     // graus por segundo no fim do curso
+    constexpr float kFull = 0.99f, kHurry = 0.25f;                          // segurar no fim do curso acelera o giro
+    const Vec2 look = ui::roda_prende_a_vista() ? Vec2{} : act_look();
+    s_aim.full_tilt = vec2_length(look) >= kFull && !s_aim.active ? s_aim.full_tilt + dt : 0.0f;
     AimAssist help;
-    if (armed && g_settings.pad_aim_assist) {
-        const bool steering = vec2_length(look) + vec2_length(act_move()) > 0.0f;
-        help = aim_assist(g_camera.position, g_camera.yaw, g_camera.pitch, steering, dt);
-    }
-    const float rate = g_settings.pad_sensitivity*help.friction*(s_aim.active ? kAimSensitivity : 1.0f)*dt;
+    if (g_selected == Block::LaserPistol && !rover::driving())
+        help = aim_assist(g_camera.position, vec3_sub(g_camera.target, g_camera.position), s_aim.active);
+    const float turn = lerp(kTurn, kFastTurn, clamp01(s_aim.full_tilt/kHurry - 1.0f));
+    const float rate = g_settings.pad_sensitivity*help.friction*(s_aim.active ? kAimSensitivity*g_settings.pad_aim_sensitivity : 1.0f)*dt;
     const float up = g_settings.pad_invert_y ? -look.y : look.y;
-    g_camera.yaw += help.yaw - look.x*kTurn*rate;
+    g_camera.yaw += help.yaw - look.x*turn*rate;
     g_camera.pitch = std::clamp(g_camera.pitch + help.pitch - up*kTilt*rate, g_camera.min_pitch,
                                 s_aim.active ? kAimMaxPitch : g_camera.max_pitch);
 }
@@ -153,9 +165,10 @@ void aim_camera_update(float dt) {
     if (wanted && !s_aim.active) begin_aim();
     if (!wanted) end_aim();
     s_aim.blend = anim::approach_value(s_aim.blend, s_aim.active ? 1.0f : 0.0f, 0.065f, dt);
-    s_aim.aside = uses_pad() ? anim::approach_value(s_aim.aside, 1.0f, 0.12f, dt) : 0.0f;
+    constexpr float kAsideSeconds = 0.25f;
+    s_aim.aside = clamp01(s_aim.aside + (uses_pad() ? dt : -dt)/kAsideSeconds);
 
-    const float turn = anim::ease_rate(0.05f, dt);
+    const float turn = anim::ease_rate(uses_pad() ? 0.035f : 0.05f, dt);
     g_camera.yaw += s_aim.turn_yaw*turn;
     g_camera.pitch += s_aim.turn_pitch*turn;
     s_aim.turn_yaw -= s_aim.turn_yaw*turn;

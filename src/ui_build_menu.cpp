@@ -11,6 +11,7 @@
 #include "modules_building.h"
 #include "player_physics.h"
 #include "raylib_platform.h"
+#include "rumble.h"
 #include "session_state.h"
 #include "world.h"
 #include "ui/hud.h"             // avisar
@@ -471,7 +472,9 @@ bool update_build_menu_input() {
     g_tela.enter = enter;
     if (!confirmar) return true;
 
-    switch (construir_modulo(kBuildables[selecao()].type)) {
+    const ResultadoObra resultado = construir_modulo(kBuildables[selecao()].type);
+    rumble(resultado == ResultadoObra::Iniciada ? Rumble::Done : Rumble::Denied);
+    switch (resultado) {
         case ResultadoObra::Iniciada:    g_show_build_menu = false; break;
         case ResultadoObra::JaEmObra:    ui::avisar("Esse módulo já está em obra.", ui::TipoAviso::Aviso); break;
         case ResultadoObra::Bloqueada:   ui::avisar("Módulo bloqueado. Colete mais recursos.", ui::TipoAviso::Aviso); g_tela.pisca = 0.6f; break;

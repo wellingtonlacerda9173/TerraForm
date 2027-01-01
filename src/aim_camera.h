@@ -13,6 +13,8 @@ void aim_camera_update(float dt);       // uma vez por quadro, antes do moviment
 void aim_camera_apply();                // última coisa de update_camera_for_frame()
 bool aim_camera_active();
 
+// Para onde o jogador aponta, a partir da câmera: o cursor ou, com controle, o centro da tela.
+Vec3 aim_ray();
 // Onde a mira bate no mundo: criatura, chão ou, sem nada no caminho, um ponto a 40 m.
 Vec3 aim_point();
 // O ponto está a menos de `margin` do chão, da água ou de uma construção, ou dentro deles.

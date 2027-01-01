@@ -138,7 +138,7 @@ void send_all() {
 }  // namespace
 
 void rumble(Rumble event, float strength, int player) {
-    if (uses_pad(player))
+    if (uses_pad(player) && strength > 0.0f)
         s_hands[(size_t)player][(size_t)event] = {std::clamp(strength, 0.0f, 1.0f), kFeel[(size_t)event].seconds};
 }
 

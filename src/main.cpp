@@ -17,6 +17,7 @@
 #include "modules_building.h"
 #include "font.h"                // init_font/draw_text/estimate_text_w_px (font extraction stage)
 #include "save_load.h"           // save_game/load_game (save_load extraction stage)
+#include "ui/action_wheel.h"
 #include "ui/dial.h"
 #include "ui/map_screen.h"
 #include "minimap.h"             // fog of war, waypoints, minimap/world map render (minimap extraction stage)
@@ -1014,13 +1015,6 @@ static int input_screen() {
 }
 
 // ---- Mapa aberto ----
-static void open_world_map() {
-    g_minimap.world_map_open = true;
-    g_minimap.world_pan_x = g_player.pos.x;
-    g_minimap.world_pan_y = g_player.pos.y;
-    g_minimap.world_zoom = g_map_cfg.world_map_zoom;
-}
-
 static void update_world_map(float dt) {
     if (pressed(Act::Back) || pressed(Act::Pause)) g_minimap.world_map_open = false;
     if (uses_pad()) {
@@ -1111,7 +1105,7 @@ static void use_tools() {
     if (pressed(Act::SwapWeapon)) {
         if (g_inventory[(int)Block::LaserPistol] > 0) ui::alternar_arma();
         else craft_laser_pistol();
-        act_let_go();                           // o gatilho apertado nao passa de uma para a outra
+        for (const Act held : {Act::Use, Act::Aim}) act_let_go(held);   // o gatilho apertado nao passa de uma para a outra
     }
 }
 
@@ -1191,6 +1185,8 @@ static void update_meteors(float dt) {
             spawn_item_drop(Block::Iron, it->x, it->z, it->target_y + 0.3f);
             spawn_block_particles(Block::Iron, it->x, it->z, g_world->h);
             play_meteor_impact_sound();
+            constexpr float kFelt = 40.0f;      // o mesmo alcance do tremor da camera
+            rumble(Rumble::Quake, 1.0f - std::hypot(it->x - g_player.pos.x, it->z - g_player.pos.y) / kFelt);
             // Onda de choque na hora do impacto: reaproveita o efeito de poeira do pouso de
             // jetpack (ja aprovado pelo jogador), na intensidade maxima e ancorado no ponto
             // do impacto - de graca, sem sistema de particulas novo.
@@ -1235,6 +1231,7 @@ void update_game(float dt) {
         recompute_terraform_score(*g_world);
     }
 
+    ui::roda_atualizar(dt);
     read_presses();
     const bool f3_pressed = key_pressed(KEY_F3, g_prev_f3);
     const bool f4_pressed = key_pressed(KEY_F4, g_prev_f4);
@@ -1243,7 +1240,7 @@ void update_game(float dt) {
 
     if (pressed(Act::Map) && g_state == GameState::Playing) {
         if (g_minimap.world_map_open) g_minimap.world_map_open = false;
-        else open_world_map();
+        else ui::mapa_abrir();
     }
     if (g_minimap.world_map_open && g_state == GameState::Playing) {
         update_world_map(dt);
@@ -1342,6 +1339,7 @@ void update_game(float dt) {
     // contagem regressiva por frame; render_world() desenha enquanto > 0.
     g_physics.landing_dust_timer = std::max(0.0f, g_physics.landing_dust_timer - dt);
     camera_shake_update(dt);
+    if (g_player.jetpack_active) rumble(Rumble::Jet);
 
     ui::mostrador_teclas();
 
@@ -1484,6 +1482,15 @@ void update_game(float dt) {
                 return;
             }
         }
+    }
+
+    constexpr float kLowAir = 15.0f, kLowAirBeat = 2.0f;
+    static float low_air_beat = 0.0f;
+    SESSION_STATE(low_air_beat);
+    low_air_beat = g_oxygen < kLowAir && !rover::has_air() ? low_air_beat - dt : 0.0f;
+    if (low_air_beat < 0.0f) {
+        rumble(Rumble::LowAir);
+        low_air_beat = kLowAirBeat;
     }
 
     // Warnings when resources are empty (before damage starts)

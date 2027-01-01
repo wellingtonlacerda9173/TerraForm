@@ -39,6 +39,7 @@ void cone(float cx, float cy, float r, float graus, float abertura, Color cor, f
 void tri(float x0, float y0, float x1, float y1, float x2, float y2, Color cor, float a = 1.0f);
 void losango(float cx, float cy, float r, Color cor, float a = 1.0f, float borda = 0.0f);
 void imagem_cobrindo(Texture2D textura);
+void imagem(Texture2D textura, float x, float y, float w, float h, Color cor = kOsso);
 
 // ---- Icones (assets/ui/icons.png) ----
 void icone(const char* nome, float cx, float cy, float t, Color cor, float a = 1.0f);
