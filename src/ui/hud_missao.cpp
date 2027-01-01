@@ -105,13 +105,14 @@ void desenhar_escolha() {
     for (int i = 0; i < 2; ++i) {
         const float px = x + (i ? 270.0f : -270.0f);
         const bool s = e.sel == i;
-        tecla(std::to_string(i + 1), px, y + 20, s ? kLume : kOsso);
+        tecla(i ? "{opcao2}" : "{opcao1}", px, y + 20, s ? kLume : kOsso, 38);
         anel(px, y + 20, 29, 33, 0, 360, kOsso, 0.26f);
         if (s) anel(px, y + 20, 29, 33, 0, 360 * e.v, kLume, 1);
         txt(e.opcao[i], px, y + 86, {kTxItem, s ? kLume : kOsso, 0.5f});
         txt(e.detalhe[i], px, y + 118, {kTxApoio, kOsso2, 0.5f});
     }
     linha(x, y - 4, x, y + 110, 2, kOsso, 0.4f);
+    txt("Segure para escolher", x, y + 170, {kTxApoio, kOsso2, 0.5f});
 }
 
 void desenhar_cinema() {
@@ -127,8 +128,8 @@ void desenhar_cinema() {
     }
     if (c.pular < 0) return;
     const float x = vw() - kMargemHud - 24, y = vh() - h / 2;
-    const std::string s = "Segure para pular";
-    tecla("Espaço", x - medir(s, kTxApoio) - 66, y);
+    const std::string s = "Segure para pular", acao = "{cena}";
+    tecla(acao, x - medir(s, kTxApoio) - 28 - largura_tecla(acao) / 2, y);
     txt(s, x - 16, y + 7, {kTxApoio, kOsso2, 1});
     anel(x + 8, y, 10, 13, 0, 360, kOsso, 0.3f);
     anel(x + 8, y, 10, 13, 0, 360 * c.pular, kLume);

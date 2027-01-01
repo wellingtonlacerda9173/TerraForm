@@ -1,4 +1,6 @@
 #include "raylib_platform.h"
+#include "actions.h"
+#include "anim/spring.h"
 #include "gfx/gfx.h"
 #include "math_core.h"
 #include "noise.h"
@@ -15,6 +17,7 @@
 #include "modules_building.h"
 #include "font.h"                // init_font/draw_text/estimate_text_w_px (font extraction stage)
 #include "save_load.h"           // save_game/load_game (save_load extraction stage)
+#include "ui/action_wheel.h"
 #include "ui/dial.h"
 #include "ui/map_screen.h"
 #include "minimap.h"             // fog of war, waypoints, minimap/world map render (minimap extraction stage)
@@ -28,12 +31,14 @@
 #include "ui_menu.h"             // render_menus/update_menu_input (ui_menu extraction stage)
 #include "building_interaction.h" // update_mining_and_placement (building_interaction extraction stage)
 #include "ui_build_menu.h"        // render_build_menu/update_build_menu_input (menu de construcao)
-#include "input.h"                // key_down/key_pressed (input extraction stage)
+#include "rare_actions.h"
+#include "rumble.h"
+#include "input.h"                // key_pressed: so' as teclas de desenvolvimento
 #include "game_clock.h"           // game_frame_time/game_fps (relogio unico do jogo)
 #include "campaign/campaign.h"
 #include "campaign/campaign_props.h"
 #include "campaign/death.h"
-#include "creatures.h"            // update_creatures/creatures_draw/try_craft_laser_pistol
+#include "creatures.h"            // update_creatures/creatures_draw
 #include "audio.h"                // play_meteor_impact_sound
 #include "terrain/terrain.h"
 #include "base_interior.h"        // base_interior_draw (mobilia/plantas/teto das salas)
@@ -306,32 +311,11 @@ std::string g_physics_config_path = "physics_config.json";
 // and resets the selected block) now gets them from that header too, instead of its own
 // local extern declarations.
 
-// g_prev_lmb/g_prev_rmb/g_prev_e lost "static" here: building_interaction.cpp's
-// update_mining_and_placement() (the building_interaction extraction stage) needs external
-// linkage to read/write them from another translation unit - same pattern as
-// g_oxygen/g_water_res/etc. in textures.cpp.
-bool g_prev_lmb = false;
-bool g_prev_rmb = false;
-static bool g_prev_esc = false;
-static bool g_prev_enter = false;
-bool g_prev_e = false;  // Tecla de interacao (top-down)
+// Teclas de desenvolvimento: nao sao acao de jogador nenhum (actions.h) e nao existem no controle.
 static bool g_prev_f3 = false;
+static bool g_prev_f4 = false;
 static bool g_prev_f6 = false;
 static bool g_prev_f7 = false;
-static bool g_prev_h = false;
-static bool g_prev_tab = false;
-static bool g_prev_b = false;
-static bool g_prev_v = false;
-static bool g_prev_m = false;
-static bool g_prev_r = false;
-static bool g_prev_c = false;
-static bool g_prev_f = false; // Reparar traje (ver g_suit_integrity) - R ja e "remover waypoint" so com o mapa aberto
-static bool g_prev_g = false; // Refinar na Oficina (ver try_refine_at_workshop())
-static bool g_prev_n = false; // Fabricar Componentes na Oficina (ver try_fabricate_components())
-static bool g_prev_t = false; // Scanner (ver scan_for_points_of_interest(), minimap.cpp)
-static bool g_prev_f4 = false; // Debug de distribuicao geologica no mapa (ver g_geo_debug_mode)
-static bool g_prev_p = false; // Fabricar Pistola de Laser (ver try_craft_laser_pistol())
-static bool g_prev_u = false; // Aprimorar a Pistola de Laser (ver try_upgrade_weapon())
 
 // g_place_cd lost "static" here: building_interaction.cpp's update_mining_and_placement()
 // needs external linkage to read/write it from another translation unit - same pattern as
@@ -1006,12 +990,124 @@ void render_world(int win_w, int win_h) {
     // BeginDrawing()/EndDrawing(), which handles the buffer swap now.
 }
 
-// ============= Input State =============
-// key_down()/key_pressed() moved to input.h/.cpp (verbatim) - the input extraction stage.
-// input.h (included at the top of this file) supplies both declarations; update_game()
-// below still calls key_pressed() exactly as before, for every g_prev_<key> debounce
-// global, all of which stay right here (they are this function's own hotkey-polling state,
-// not part of the input module - see input.h for the full reasoning).
+// ============= Entrada =============
+// O que o jogador apertou neste quadro. Todas as acoes sao lidas em todo quadro: o que foi apertado numa tela nao
+// dispara na seguinte por ainda estar embaixo do dedo.
+static std::array<bool, (size_t)Act::Count> g_act_prev{}, g_act_edge{};
+SESSION_STATE(g_act_prev);
+SESSION_STATE(g_act_edge);
+
+static void read_presses() {
+    for (size_t i = 0; i < g_act_prev.size(); ++i) g_act_edge[i] = act_pressed((Act)i, g_act_prev[i]);
+}
+static bool pressed(Act act) { return g_act_edge[(size_t)act]; }
+
+// Quem recebe a entrada agora. Ao trocar, o botao que ficou apertado so' volta a valer depois de solto (actions.h).
+static int input_screen() {
+    if (g_state != GameState::Playing) return (int)g_state;
+    constexpr int kInGame = 100;
+    if (g_minimap.world_map_open) return kInGame;
+    if (g_show_build_menu) return kInGame + 1;
+    if (ui::campanha_escolhendo()) return kInGame + 2;
+    const campaign::Step* step = campaign::current_step();
+    if (step && step->kind == campaign::StepKind::Scene) return kInGame + 3;
+    return kInGame + (rover::driving() ? 4 : 5);
+}
+
+// ---- Mapa aberto ----
+static void update_world_map(float dt) {
+    if (pressed(Act::Back) || pressed(Act::Pause)) g_minimap.world_map_open = false;
+    if (uses_pad()) {
+        ui::mapa_com_controle(dt);
+        return;
+    }
+    const Vec2 way = act_move();
+    ui::mapa_mover(way.x, -way.y, dt);
+
+    // O clique direito remove o marcador sob o cursor (pedido do jogador). A tecla R tambem, e fora do mapa vale o centro.
+    int x = 0, y = 0;
+    const bool over_map = world_map_screen_to_tile(g_mouse_x, g_mouse_y, x, y);
+    if (g_mouse_left_clicked && over_map) add_waypoint(x, y);
+    if (g_mouse_right_clicked && over_map) remove_nearest_waypoint(x, y);
+    if (pressed(Act::MapUnmark)) {
+        if (over_map) remove_nearest_waypoint(x, y);
+        else remove_nearest_waypoint((int)g_minimap.world_pan_x, (int)g_minimap.world_pan_y);
+    }
+    if (pressed(Act::MapClear)) clear_all_waypoints();
+    g_mouse_left_clicked = g_mouse_right_clicked = false;
+}
+
+// ---- O corpo ----
+static PlayerPhysicsInput read_body() {
+    const float yaw = g_camera.yaw * (kPi / 180.0f);
+    const Vec2 forward{-std::sin(yaw), -std::cos(yaw)}, right{std::cos(yaw), -std::sin(yaw)};
+    const Vec2 push = act_move();
+
+    PlayerPhysicsInput body{};
+    body.move = {push.y * forward.x + push.x * right.x, push.y * forward.y + push.x * right.y};
+    body.has_move = body.move.x != 0.0f || body.move.y != 0.0f;
+    if (body.has_move) {
+        body.move = vec2_normalize(body.move);
+        body.pace = std::min(1.0f, vec2_length(push));
+    }
+    body.run = act_down(Act::Run);
+    body.jump_held = act_down(Act::Jump);
+    body.jump_pressed = body.jump_held && !g_physics.jump_was_held;
+    body.jump_released = !body.jump_held && g_physics.jump_was_held;
+    body.descend_held = act_down(Act::Descend);
+    g_physics.jump_was_held = body.jump_held;
+    return body;
+}
+
+// ---- Barra de elementos ----
+static void choose_element(float dt) {
+    if (ui::campanha_escolhendo()) return;      // 1, 2 e o direcional sao a resposta
+    const int slot = act_hotbar();
+    if (slot >= 0 && hud_elements_scroll() + slot < kElementSlotCount) {
+        g_selected = kElementSlots[hud_elements_scroll() + slot];
+        ui::hud_usou_barra();
+    }
+    static HoldRepeat back, ahead;
+    SESSION_STATE(back);
+    SESSION_STATE(ahead);
+    const int step = (int)ahead.step(act_down(Act::NextElement), dt) - (int)back.step(act_down(Act::PrevElement), dt);
+    if (step != 0) ui::trocar_elemento(step);
+}
+
+// ---- A pe' e ao volante ----
+// O clique do analogico troca entre perto, normal e longe, e a camera desliza ate' la'.
+static void update_camera_range(float dt) {
+    constexpr std::array<float, 3> kRanges{3.2f, 4.8f, 8.0f};
+    static float wanted = 0.0f;                 // 0 = ninguem pediu: fica a distancia da roda do mouse
+    SESSION_STATE(wanted);
+    if (pressed(Act::CameraRange)) {
+        const float now = wanted > 0.0f ? wanted : g_camera.distance;
+        const auto farther = std::find_if(kRanges.begin(), kRanges.end(), [now](float d) { return d > now + 0.1f; });
+        wanted = std::clamp(farther == kRanges.end() ? kRanges[0] : *farther, g_camera.min_distance, g_camera.max_distance);
+    }
+    if (wanted <= 0.0f) return;
+    g_camera.distance = anim::approach_value(g_camera.distance, wanted, 0.08f, dt);
+    if (std::fabs(g_camera.distance - wanted) > 0.01f) return;
+    g_camera.distance = wanted;
+    wanted = 0.0f;
+}
+
+static void use_tools() {
+    if (pressed(Act::Scanner)) scan_for_points_of_interest();
+    if (rover::driving()) return;               // ao volante, as outras teclas sao do rover ou precisam das maos
+
+    // So' com um modulo na mira: a tecla R solta no meio do nada nao diz coisa nenhuma.
+    const bool module_ahead = g_has_target && g_target_in_range && is_module(g_world->get(g_target_x, g_target_y));
+    if (pressed(Act::UpgradeModule) && module_ahead) do_rare(Act::UpgradeModule);
+    for (const Act act : {Act::RepairSuit, Act::Refine, Act::MakeParts, Act::UpgradeWeapon})
+        if (pressed(act)) do_rare(act);
+
+    if (pressed(Act::SwapWeapon)) {
+        if (g_inventory[(int)Block::LaserPistol] > 0) ui::alternar_arma();
+        else craft_laser_pistol();
+        for (const Act held : {Act::Use, Act::Aim}) act_let_go(held);   // o gatilho apertado nao passa de uma para a outra
+    }
+}
 
 // ============= Update =============
 // update_game() loses "static" here: win32_platform.cpp's WinMain() (the win32_platform
@@ -1089,6 +1185,8 @@ static void update_meteors(float dt) {
             spawn_item_drop(Block::Iron, it->x, it->z, it->target_y + 0.3f);
             spawn_block_particles(Block::Iron, it->x, it->z, g_world->h);
             play_meteor_impact_sound();
+            constexpr float kFelt = 40.0f;      // o mesmo alcance do tremor da camera
+            rumble(Rumble::Quake, 1.0f - std::hypot(it->x - g_player.pos.x, it->z - g_player.pos.y) / kFelt);
             // Onda de choque na hora do impacto: reaproveita o efeito de poeira do pouso de
             // jetpack (ja aprovado pelo jogador), na intensidade maxima e ancorado no ponto
             // do impacto - de graca, sem sistema de particulas novo.
@@ -1104,6 +1202,9 @@ static void update_meteors(float dt) {
 }
 
 void update_game(float dt) {
+    actions_update(input_screen(), dt);
+    menu_pad_news();
+    rumble_update(dt);
     if (g_state == GameState::Menu) {
         update_menu_input(dt);
         return;
@@ -1130,94 +1231,20 @@ void update_game(float dt) {
         recompute_terraform_score(*g_world);
     }
 
-    // Hotkey states
-    bool esc_pressed = key_pressed(KEY_ESCAPE, g_prev_esc);
-    bool enter_pressed = key_pressed(KEY_ENTER, g_prev_enter);
-    bool f3_pressed = key_pressed(KEY_F3, g_prev_f3);
-    bool f6_pressed = key_pressed(KEY_F6, g_prev_f6);
-    bool f7_pressed = key_pressed(KEY_F7, g_prev_f7);
-    bool h_pressed = key_pressed(KEY_H, g_prev_h);
-    bool tab_pressed = key_pressed(KEY_TAB, g_prev_tab);
-    bool b_pressed = key_pressed(KEY_B, g_prev_b);
-    bool m_pressed = key_pressed(KEY_M, g_prev_m);
-    bool r_pressed = key_pressed(KEY_R, g_prev_r);
-    bool c_key_pressed = key_pressed(KEY_C, g_prev_c);
-    bool f_pressed = key_pressed(KEY_F, g_prev_f);
-    bool g_pressed = key_pressed(KEY_G, g_prev_g);
-    bool n_pressed = key_pressed(KEY_N, g_prev_n);
-    bool t_pressed = key_pressed(KEY_T, g_prev_t);
-    bool p_pressed = key_pressed(KEY_P, g_prev_p);
-    bool u_pressed = key_pressed(KEY_U, g_prev_u);
-    bool f4_pressed = key_pressed(KEY_F4, g_prev_f4);
-    bool v_pressed = key_pressed(KEY_V, g_prev_v);   // transicao exterior<->interior (interiors.h)
-    
-    // === MAPA GRANDE (tecla M) ===
-    if (m_pressed && g_state == GameState::Playing) {
-        g_minimap.world_map_open = !g_minimap.world_map_open;
-        if (g_minimap.world_map_open) {
-            // Centralizar no jogador ao abrir
-            g_minimap.world_pan_x = g_player.pos.x;
-            g_minimap.world_pan_y = g_player.pos.y;
-            g_minimap.world_zoom = g_map_cfg.world_map_zoom;
-        }
-    }
-    
-    // Controles do mapa grande
-    if (g_minimap.world_map_open && g_state == GameState::Playing) {
-        // ESC fecha o mapa
-        if (esc_pressed) {
-            g_minimap.world_map_open = false;
-            g_prev_esc = true;  // Consumir o ESC para nao pausar
-        }
-        
-        const float dir_x = (float)(key_down(KEY_D) || key_down(KEY_RIGHT)) - (float)(key_down(KEY_A) || key_down(KEY_LEFT));
-        const float dir_y = (float)(key_down(KEY_S) || key_down(KEY_DOWN)) - (float)(key_down(KEY_W) || key_down(KEY_UP));
-        ui::mapa_mover(dir_x, dir_y, dt);
+    ui::roda_atualizar(dt);
+    read_presses();
+    const bool f3_pressed = key_pressed(KEY_F3, g_prev_f3);
+    const bool f4_pressed = key_pressed(KEY_F4, g_prev_f4);
+    const bool f6_pressed = key_pressed(KEY_F6, g_prev_f6);
+    const bool f7_pressed = key_pressed(KEY_F7, g_prev_f7);
 
-        // Clique para adicionar waypoint. A conversao tela->tile vive em minimap.cpp, junto do
-        // desenho do mapa - ver world_map_screen_to_tile(). Antes toda a geometria era re-derivada
-        // aqui, e as duas copias tinham divergido.
-        if (g_mouse_left_clicked) {
-            int world_x = 0, world_y = 0;
-            if (world_map_screen_to_tile(g_mouse_x, g_mouse_y, world_x, world_y)) {
-                add_waypoint(world_x, world_y);
-            }
-            g_mouse_left_clicked = false;
-        }
-        // Clique DIREITO remove o marcador sob o cursor. Pedido do jogador ("para limpar poderia
-        // ser um clique com lado direito do mouse") - e e' de fato mais direto que a tecla R, que
-        // exigia tirar a mao do mouse. O R continua funcionando, apontando pro mesmo lugar.
-        //
-        // Nao conflita com a colocacao de bloco em jogo: essa le IsMouseButtonDown direto, e o
-        // bloco do mapa-mundi retorna antes dela (return no fim deste if).
-        if (g_mouse_right_clicked) {
-            int rmx = 0, rmy = 0;
-            if (world_map_screen_to_tile(g_mouse_x, g_mouse_y, rmx, rmy)) {
-                remove_nearest_waypoint(rmx, rmy);
-            }
-            g_mouse_right_clicked = false;
-        }
-        
-        // R remove o marcador mais proximo do cursor
-        if (r_pressed) {
-            // Remove o marcador mais proximo do CURSOR, nao do centro da visao. A dica na tela diz
-            // "R=Remover", e apontar para o que se quer remover e' o que qualquer um espera - usar o
-            // centro do pan obrigava a arrastar o mapa ate centralizar no marcador antes de apagar.
-            int rx_tile = 0, ry_tile = 0;
-            if (world_map_screen_to_tile(g_mouse_x, g_mouse_y, rx_tile, ry_tile)) {
-                remove_nearest_waypoint(rx_tile, ry_tile);
-            } else {
-                remove_nearest_waypoint((int)g_minimap.world_pan_x, (int)g_minimap.world_pan_y);
-            }
-        }
-        
-        // C para limpar todos os waypoints
-        if (c_key_pressed) {
-            clear_all_waypoints();
-        }
-        
-        // Nao processar movimento do jogador enquanto mapa esta aberto
-        return;
+    if (pressed(Act::Map) && g_state == GameState::Playing) {
+        if (g_minimap.world_map_open) g_minimap.world_map_open = false;
+        else ui::mapa_abrir();
+    }
+    if (g_minimap.world_map_open && g_state == GameState::Playing) {
+        update_world_map(dt);
+        return;     // com o mapa aberto o jogador fica parado
     }
 
     // F3 alterna entre modos de debug: normal -> basico -> luzes do quadro -> normal
@@ -1238,25 +1265,21 @@ void update_game(float dt) {
     if (update_menu_input(dt)) return;
 
     // Playing state
-    
-    // ESC fecha menu de construcao ou pausa o jogo
-    if (esc_pressed) {
-        if (g_show_build_menu) {
-            g_show_build_menu = false;  // ESC fecha menu de construcao
-            return;
-        }
-        g_state = GameState::Paused;
+
+    if (pressed(Act::Pause)) {
+        if (g_show_build_menu) g_show_build_menu = false;
+        else g_state = GameState::Paused;
         return;
     }
-    
-    // Toggle build menu with Tab or B
-    if (tab_pressed || b_pressed) {
+
+    // No controle o mesmo botao mergulha.
+    const bool diving = uses_pad() && g_physics.in_water && !rover::driving();
+    if (pressed(Act::Build) && !diving) {
         g_show_build_menu = !g_show_build_menu;
         if (g_show_build_menu) {
             g_build_menu_selection = 0;
-            // Onboarding: dica ao abrir menu de construcao pela primeira vez
             if (!g_onboarding.shown_first_build_menu) {
-                show_tip("Enter", "Construir (W/S escolhem)", g_onboarding.shown_first_build_menu);
+                show_tip("{confirmar}", "<Construir (W/S escolhem)|Construir   {escolher} Escolher>", g_onboarding.shown_first_build_menu);
             }
         }
         return;
@@ -1273,21 +1296,8 @@ void update_game(float dt) {
     animation_clock_advance(dt);         // antes: na cena o dia para, a agua nao
     if (campaign::update(dt)) return;
 
-    // Return to base with H
-    if (h_pressed) {
-        if (const char* refusal = campaign::recall_refusal()) {
-            ui::avisar(refusal, ui::TipoAviso::Aviso);
-            return;
-        }
-        constexpr float kHunted = 40.0f;        // m
-        if (creatures_hunting_player(kHunted)) {
-            ui::avisar("Uma criatura está caçando você. Afaste-se para voltar à base.", ui::TipoAviso::Aviso);
-            return;
-        }
-        const bool with_rover = rover::driving();
-        spawn_player_at_base();
-        if (with_rover) rover::bring_home();
-        ui::avisar("Você voltou à base.");
+    if (pressed(Act::Recall)) {
+        do_rare(Act::Recall);
         return;
     }
 
@@ -1308,81 +1318,34 @@ void update_game(float dt) {
 
     // Update modules (energy/water/oxygen production, terraforming)
     update_modules(*g_world, dt);
+    rare_actions_update(dt);
     weather_update(dt);
     vegetation::update(dt);
 
-    // Hotbar: teclas 1-6 selecionam os 6 slots VISIVEIS da barra de elementos. A lista de
-    // elementos era duplicada aqui e em ui_hud.cpp; agora vem de kElementSlots (ui_hud.h), fonte
-    // unica - com rolagem, duas copias divergiriam na hora. Rolar a barra muda o que 1-6 fazem,
-    // que e' o comportamento esperado de barra rolavel.
-    {
-        int scroll = hud_elements_scroll();
-        for (int i = 0; i < kElementVisibleSlots; ++i) {
-            int idx = scroll + i;
-            if (idx >= kElementSlotCount) break;
-            // Durante a escolha da campanha, 1 e 2 sao a resposta.
-            if (key_down('1' + i) && !ui::campanha_escolhendo()) {
-                g_selected = kElementSlots[idx];
-                ui::hud_usou_barra();
-            }
-        }
-    }
-    
-    if (!rover::driving()) aim_camera_update(dt);
+    choose_element(dt);
+    update_camera_range(dt);
+    pad_camera_update(dt);
+    aim_camera_update(dt);     // tambem ao volante: e' ele que baixa a arma de quem entrou mirando
 
     // ============= MOVIMENTO 3D (TIMESTEP FIXO) =============
-    float cam_yaw_rad = g_camera.yaw * (kPi / 180.0f);
-    float cam_forward_x = -std::sin(cam_yaw_rad);
-    float cam_forward_z = -std::cos(cam_yaw_rad);
-    float cam_right_x = std::cos(cam_yaw_rad);
-    float cam_right_z = -std::sin(cam_yaw_rad);
-
-    float input_forward = 0.0f;
-    float input_right = 0.0f;
-    if (key_down(KEY_W) || key_down(KEY_UP)) input_forward += 1.0f;
-    if (key_down(KEY_S) || key_down(KEY_DOWN)) input_forward -= 1.0f;
-    if (key_down(KEY_A) || key_down(KEY_LEFT)) input_right -= 1.0f;
-    if (key_down(KEY_D) || key_down(KEY_RIGHT)) input_right += 1.0f;
-
-    Vec2 move_world = {
-        input_forward * cam_forward_x + input_right * cam_right_x,
-        input_forward * cam_forward_z + input_right * cam_right_z
-    };
-    bool has_input = (move_world.x != 0.0f || move_world.y != 0.0f);
-    if (has_input) move_world = vec2_normalize(move_world);
-
-    // VK_SHIFT has no direct raylib equivalent (raylib splits left/right shift).
-    bool run_key = key_down(KEY_LEFT_SHIFT) || key_down(KEY_RIGHT_SHIFT);
-    bool jump_held = key_down(KEY_SPACE);
-    bool jump_pressed = jump_held && !g_physics.jump_was_held;
-    bool jump_released = !jump_held && g_physics.jump_was_held;
-    g_physics.jump_was_held = jump_held;
-    bool descend_held = key_down(KEY_LEFT_CONTROL) || key_down(KEY_RIGHT_CONTROL);
-
-    PlayerPhysicsInput physics_input{};
-    physics_input.move = move_world;
-    physics_input.has_move = has_input;
-    physics_input.run = run_key;
-    physics_input.jump_pressed = jump_pressed;
-    physics_input.jump_held = jump_held;
-    physics_input.jump_released = jump_released;
-    physics_input.descend_held = descend_held;
-    if (!rover::driving()) step_player_physics(physics_input, dt);
-    if (rover::update(*g_world, dt, v_pressed)) v_pressed = false;
+    const PlayerPhysicsInput body = read_body();
+    if (!rover::driving()) step_player_physics(body, dt);
+    bool enter_or_exit = pressed(Act::EnterExit);
+    if (rover::update(*g_world, dt, enter_or_exit)) enter_or_exit = false;
     loose::update(*g_world, dt);
-    // Ao volante, estas teclas sao do rover ou precisam das maos.
-    if (rover::driving()) has_input = r_pressed = f_pressed = g_pressed = n_pressed = p_pressed = u_pressed = false;
+    const bool has_input = body.has_move && !rover::driving();
 
     // Poeira da rajada de pouso (ver g_physics.landing_dust_timer, player_physics.h) -
     // contagem regressiva por frame; render_world() desenha enquanto > 0.
     g_physics.landing_dust_timer = std::max(0.0f, g_physics.landing_dust_timer - dt);
     camera_shake_update(dt);
+    if (g_player.jetpack_active) rumble(Rumble::Jet);
 
     ui::mostrador_teclas();
 
     g_player.anim_frame += dt;
     g_player.is_moving = vec2_length(g_player.vel) > 0.15f;
-    if (g_player.is_moving) g_player.walk_timer += dt * (run_key ? 1.5f : 1.0f);
+    if (g_player.is_moving) g_player.walk_timer += dt * (body.run ? 1.5f : 1.0f) * body.pace;
     else g_player.walk_timer *= 0.9f;
 
     // walk_blend: 1 so' quando ha' input de movimento ativo, nao apenas velocidade residual -
@@ -1521,6 +1484,15 @@ void update_game(float dt) {
         }
     }
 
+    constexpr float kLowAir = 15.0f, kLowAirBeat = 2.0f;
+    static float low_air_beat = 0.0f;
+    SESSION_STATE(low_air_beat);
+    low_air_beat = g_oxygen < kLowAir && !rover::has_air() ? low_air_beat - dt : 0.0f;
+    if (low_air_beat < 0.0f) {
+        rumble(Rumble::LowAir);
+        low_air_beat = kLowAirBeat;
+    }
+
     // Warnings when resources are empty (before damage starts)
     // Increased interval from 3s to 5s to reduce spam
     static float warn_timer = 0.0f;
@@ -1531,7 +1503,7 @@ void update_game(float dt) {
 
         // Ao volante, F conserta o casco.
         if (g_suit_integrity <= 30.0f && !rover::driving()) {
-            ui::avisar("Traje danificado. Aperte F para reparar.", ui::TipoAviso::Aviso);
+            ui::avisar("Traje danificado. <Aperte F para reparar.|Segure {roda} e escolha Reparar o traje.>", ui::TipoAviso::Aviso);
         }
 
         const bool refilling = rover::has_air();
@@ -1549,15 +1521,15 @@ void update_game(float dt) {
             // independente da base (shown_low_oxygen - antes uma flag morta, nunca
             // disparada; agora tem um gatilho proprio distinto do de shown_return_to_base).
             if (!g_onboarding.shown_return_to_base) {
-                show_tip("H", "Voltar à base para respirar", g_onboarding.shown_return_to_base);
+                show_tip("{base}", "<Voltar à base para respirar|Segure e escolha Voltar à base>", g_onboarding.shown_return_to_base);
             } else if (!g_onboarding.shown_low_oxygen) {
-                show_tip("B", "Um Gerador de oxigênio te deixa ir longe", g_onboarding.shown_low_oxygen);
+                show_tip("{construir}", "Um Gerador de oxigênio te deixa ir longe", g_onboarding.shown_low_oxygen);
             }
         } else if (g_water_res < 15.0f && g_water_res > 0.0f) {
             ui::avisar("Pouca água. Construa um Extrator de água.", ui::TipoAviso::Aviso);
             // Onboarding: dica para agua baixa
             if (!g_onboarding.shown_low_water) {
-                show_tip("botão esquerdo", "Quebre gelo para ter água", g_onboarding.shown_low_water);
+                show_tip("{usar}", "Quebre gelo para ter água", g_onboarding.shown_low_water);
             }
         }
     }
@@ -1582,76 +1554,8 @@ void update_game(float dt) {
     // deposito/centro de pesquisa novo e' UMA linha lá - nao existe codigo por porta aqui.
     // Depois de update_mining_and_placement de proposito: a alcova de porta e' feita de blocos
     // is_base_structure (nao mineraveis), entao mirar nela nunca disputa com a mineracao.
-    interiors_update(v_pressed);
-
-    // Upgrade de modulo (tecla R, ver try_upgrade_module()) - so quando mirando um modulo
-    // ja construido em alcance, reaproveitando o mesmo raycast que update_mining_and_placement
-    // acabou de atualizar (g_has_target/g_target_x/y/g_target_in_range).
-    if (r_pressed && g_has_target && g_target_in_range) {
-        Block target_block = g_world->get(g_target_x, g_target_y);
-        if (is_module(target_block)) {
-            try_upgrade_module(g_target_x, g_target_y);
-        }
-    }
-
-    // Reparo do traje (tecla F, ver g_suit_integrity) - funciona em qualquer lugar, a
-    // qualquer momento (nao gatilhado so na base) de proposito: a tensao "upgrade (R) vs.
-    // reparo (F)" so existe se puder ser decidida na hora, minerando, sem um desvio ate a
-    // base diluir a escolha.
-    if (f_pressed) {
-        if (g_suit_integrity >= 100.0f) {
-            ui::avisar("O traje já está inteiro.");
-        } else {
-            CraftCost repair_cost = get_suit_repair_cost();
-            if (can_afford(repair_cost)) {
-                spend_cost(repair_cost);
-                g_suit_integrity = std::min(100.0f, g_suit_integrity + 25.0f);
-                ui::avisar("Traje reparado (+25%).");
-            } else {
-                ui::avisar("Faltam: " + ui::texto_falta(repair_cost), ui::TipoAviso::Aviso);
-            }
-        }
-    }
-
-    // Refino de Liga (tecla G, ver try_refine_at_workshop()) - so quando mirando uma
-    // Oficina ja construida em alcance, mesmo raycast reaproveitado do R/F acima.
-    if (g_pressed) {
-        if (g_has_target && g_target_in_range && g_world->get(g_target_x, g_target_y) == Block::Workshop) {
-            try_refine_at_workshop(g_target_x, g_target_y);
-        } else {
-            ui::avisar("Mire numa Oficina para refinar.", ui::TipoAviso::Aviso);
-        }
-    }
-
-    // Fabricar Componentes (tecla N, ver try_fabricate_components()). Mesmo padrao do G acima e o
-    // mesmo raycast: Components deixou de ser gerado como minerio no mundo, entao esta e' a fonte.
-    if (n_pressed) {
-        if (g_has_target && g_target_in_range && g_world->get(g_target_x, g_target_y) == Block::Workshop) {
-            try_fabricate_components(g_target_x, g_target_y);
-        } else {
-            ui::avisar("Mire numa Oficina para fabricar.", ui::TipoAviso::Aviso);
-        }
-    }
-
-    // Scanner (tecla T, ver scan_for_points_of_interest() em minimap.cpp) - funciona em
-    // qualquer lugar, a qualquer momento, mesmo espirito do F/G: informacao, nao custa
-    // recurso, so cooldown.
-    if (t_pressed) {
-        scan_for_points_of_interest();
-    }
-
-    // Tecla P: sem a pistola, fabrica em qualquer lugar; com ela, alterna ferramenta e pistola.
-    if (p_pressed) {
-        if (g_inventory[(int)Block::LaserPistol] > 0) ui::alternar_arma();
-        else try_craft_laser_pistol();
-    }
-
-    // Tecla U: aprimorar a Pistola de Laser (Mk I -> Mk II -> Mk III). Passa o alvo do raycast quando
-    // ele existe, mas try_upgrade_weapon tambem funciona sem alvo - obrigatorio, porque com a pistola
-    // equipada o raycast nem roda (ver o comentario da definicao em modules_building.cpp).
-    if (u_pressed) {
-        try_upgrade_weapon(g_target_x, g_target_y, g_has_target && g_target_in_range);
-    }
+    interiors_update(enter_or_exit);
+    use_tools();        // depois da mira: aprimorar, refinar e fabricar olham o alvo deste quadro
 
     // F4: cicla o overlay de debug de distribuicao geologica no mapa completo (M). Ferramenta de
     // desenvolvimento - ver g_geo_debug_mode em minimap.h.

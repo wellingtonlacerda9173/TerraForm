@@ -1,5 +1,6 @@
 #include "ui_menu.h"
 
+#include "actions.h"
 #include "campaign/campaign.h"
 #include "ui/hud.h"             // avisar
 #include "ui/menu_state.h"
@@ -12,6 +13,7 @@
 #include "math_core.h"
 #include "modules_building.h"
 #include "player_physics.h"
+#include "rumble.h"
 #include "save_load.h"
 #include "session_state.h"
 #include "win32_platform.h"
@@ -45,7 +47,7 @@ Tela tela_atual() {
     if (g_menu.carregamento >= 0.0f) return Tela::Carregamento;
     if (g_menu.config_no_titulo || g_state == GameState::Settings) return Tela::Configuracoes;
     if (g_menu.mundos_aberto) return Tela::Mundos;
-    if (g_state == GameState::Paused) return Tela::Pausa;
+    if (g_state == GameState::Paused) return g_menu.sem_controle ? Tela::SemControle : Tela::Pausa;
     if (g_state == GameState::Dead) return Tela::Morte;
     return Tela::Titulo;
 }
@@ -65,6 +67,10 @@ std::vector<ItemMenu> itens_da_tela(Tela tela) {
         return {{Acao::Retornar, "Voltar ao último ponto"}, {Acao::Carregar, "Carregar jogo"},
                 {Acao::MenuPrincipal, "Menu principal"}};
     }
+    if (tela == Tela::SemControle) {
+        return {{Acao::Continuar, g_menu.controle_voltou ? "Continuar" : "Continuar com teclado e mouse"},
+                {Acao::Configuracoes, "Configurações"}, {Acao::MenuPrincipal, "Menu principal"}};
+    }
     return {};
 }
 
@@ -79,13 +85,13 @@ std::vector<Ajuste> ajustes(int aba) {
     auto regua_ = [](const char* rotulo, const char* ajuda, float* f, float min, float max, float passo) {
         return Ajuste{rotulo, ajuda, {}, nullptr, nullptr, f, min, max, passo};
     };
-    if (aba == 0) {
+    if (aba == kAbaJogo) {
         return {
             opcao("Dificuldade", "Define o quanto Marte cobra de você.", {"Fácil", "Normal", "Difícil"}, &s.difficulty),
-            regua_("Sensibilidade da câmera", "Quanto mais marcas acesas, mais rápido a câmera gira.",
+            regua_("Sensibilidade do mouse", "Quanto mais marcas acesas, mais rápido o mouse gira a câmera.",
                    &s.camera_sensitivity, 0.06f, 0.50f, 0.02f),
-            chave("Inverter eixo vertical", "Mover o mouse para cima passa a olhar para baixo.", "Não", "Sim", &s.invert_y),
-            chave("Girar câmera sempre com o mouse", "Desligado, a câmera só gira com o botão do meio pressionado.",
+            chave("Inverter eixo vertical do mouse", "Mover o mouse para cima passa a olhar para baixo.", "Não", "Sim", &s.invert_y),
+            chave("Girar câmera sempre com o mouse", "Desligado, o mouse só gira a câmera com o botão do meio pressionado.",
                   "Desligado", "Ligado", &s.mouse_look_always),
             chave("Tremor de câmera", "A câmera treme com impactos fortes.", "Desligado", "Ligado", &s.camera_shake),
             chave("Interface na tela", "Automática mostra cada informação só quando ela importa.", "Automática",
@@ -93,7 +99,7 @@ std::vector<Ajuste> ajustes(int aba) {
             opcao("Legendas", "Tamanho das falas na tela.", {"Desligadas", "Normais", "Grandes"}, &s.subtitles),
         };
     }
-    if (aba == 1) {
+    if (aba == kAbaVideo) {
         return {
             opcao("Qualidade gráfica", "Muda a nitidez da imagem e o alcance das sombras.", {"Baixa", "Média", "Alta"},
                   &s.graphics_quality),
@@ -108,9 +114,9 @@ std::vector<Ajuste> ajustes(int aba) {
             regua_("Vinheta", "Escurece os cantos da tela.", &s.lighting_vignette_intensity, 0.0f, 0.6f, 0.05f),
         };
     }
-    if (aba == 2) {
+    if (aba == kAbaAudio) {
         // Passo de 2% no volume (pedido do jogador: os 10% de antes eram grossos demais).
-        const char* ajuda = "Cada marca vale 2%. Segure A ou D para ir mais rápido.";
+        const char* ajuda = "Cada marca vale 2%. Segure para ir mais rápido.";
         return {
             chave("Música", ajuda, "Desligada", "Ligada", &s.music_enabled),
             regua_("Volume da música", ajuda, &s.music_volume, 0.0f, 1.0f, 0.02f),
@@ -118,21 +124,38 @@ std::vector<Ajuste> ajustes(int aba) {
             regua_("Volume dos efeitos", ajuda, &s.sfx_volume, 0.0f, 1.0f, 0.02f),
         };
     }
+    if (aba == kAbaControle) {
+        return {
+            regua_("Sensibilidade da câmera", "Quanto mais marcas acesas, mais rápido o analógico direito gira a câmera.",
+                   &s.pad_sensitivity, 0.5f, 2.0f, 0.1f),
+            regua_("Sensibilidade ao mirar", "Vale com a pistola apontada. Mais baixa ajuda a acertar de longe.",
+                   &s.pad_aim_sensitivity, 0.5f, 2.0f, 0.1f),
+            chave("Inverter eixo vertical", "Com Sim, empurrar o analógico para cima passa a olhar para baixo.", "Não", "Sim",
+                  &s.pad_invert_y),
+            opcao("Ajuda de mira", "A mira freia sobre a criatura e puxa um pouco para ela. O tiro continua sendo seu.",
+                  {"Desligada", "Leve", "Forte"}, &s.pad_aim_assist),
+            regua_("Vibração", "Em 0% o controle não vibra. Ao mudar, ele dá uma amostra.", &s.pad_vibration, 0.0f, 1.0f, 0.1f),
+            regua_("Zona morta", "Se a câmera anda sozinha com o analógico solto, aumente até ela parar.", &s.pad_dead_zone,
+                   0.0f, 0.40f, 0.02f),
+            opcao("Desenho dos botões", "Troque se os botões na tela não forem os do seu controle.",
+                  {"Automático", "Xbox", "PlayStation"}, &s.pad_glyphs),
+        };
+    }
     return {};
 }
 
 namespace {
 
-// ---- Teclado: borda e repeticao (350 ms, depois a cada 80 ms; 30 ms apos 1,5 s) ----
-struct Tecla {
-    int codigo;
+// ---- Entrada: borda e repeticao (350 ms, depois a cada 80 ms; 30 ms apos 1,5 s) ----
+struct Toque {
+    Act acao;
     bool baixa = false;
     bool apertou = false;
     bool repete = false;
     float segurada = 0.0f, proxima = 0.0f;
 
     void ler(float dt) {
-        const bool agora = key_down(codigo);
+        const bool agora = act_down(acao);
         apertou = agora && !baixa;
         repete = apertou;
         if (apertou) {
@@ -149,14 +172,15 @@ struct Tecla {
     }
 };
 
-struct Teclado {
-    Tecla w{KEY_W}, s{KEY_S}, a{KEY_A}, d{KEY_D}, cima{KEY_UP}, baixo{KEY_DOWN}, esq{KEY_LEFT}, dir{KEY_RIGHT};
-    Tecla enter{KEY_ENTER}, esc{KEY_ESCAPE}, q{KEY_Q}, e{KEY_E}, del{KEY_DELETE}, f5{KEY_F5}, f9{KEY_F9};
+struct Entrada {
+    Toque cima{Act::Up}, baixo{Act::Down}, esquerda{Act::Left}, direita{Act::Right};
+    Toque confirmar{Act::Confirm}, voltar{Act::Back}, pausa{Act::Pause}, aba_antes{Act::TabLeft}, aba_depois{Act::TabRight};
+    Toque apagar{Act::Erase}, salvar{Act::QuickSave}, carregar{Act::QuickLoad};
     Vec2 mouse{};
     int arrastando = -1;     // linha cuja regua esta sendo arrastada
 };
-Teclado g_teclado;
-SESSION_STATE(g_teclado);
+Entrada g_entrada;
+SESSION_STATE(g_entrada);
 
 void avisar(const char* texto) {
     g_menu.aviso = texto;
@@ -215,6 +239,7 @@ void executar(Acao acao) {
         case Acao::Continuar:
             if (g_state == GameState::Paused) g_state = GameState::Playing;
             else carregar_mundo(mundo_mais_recente(g_menu.mundos) + 1);
+            g_menu.sem_controle = false;
             break;
         case Acao::Novo: abrir_mundos(true); break;
         case Acao::Carregar: abrir_mundos(false); break;
@@ -230,6 +255,7 @@ void executar(Acao acao) {
                 g_menu.confirmar = (int)acao;
                 break;
             }
+            g_menu.sem_controle = false;
             g_state = GameState::Menu;
             g_menu.foco_titulo = 0;
             g_menu.mundos = ler_mundos();
@@ -296,6 +322,7 @@ void definir_regua(const Ajuste& a, float v) {
     if (std::fabs(v - *a.f) < 1e-4f) return;
     *a.f = v;
     aplicar();
+    if (a.f == &g_settings.pad_vibration) rumble(Rumble::Sample);
 }
 
 void ajustar(const Ajuste& a, int sentido) {
@@ -308,6 +335,7 @@ int& foco_da_tela(Tela t) {
     if (t == Tela::Pausa) return g_menu.foco_pausa;
     if (t == Tela::Morte) return g_menu.foco_morte;
     if (t == Tela::Mundos) return g_menu.foco_mundo;
+    if (t == Tela::SemControle) return g_menu.foco_unico;
     return g_menu.foco_config[g_menu.aba];
 }
 
@@ -323,6 +351,8 @@ void mover_foco(Tela t, int novo) {
     foco = novo;
     g_menu.confirmar = -1;
     g_menu.segurando_apagar = 0.0f;
+    // A contagem nao passa para outro mundo: so' recomeca depois de soltar.
+    g_menu.apagar_travado = g_entrada.apagar.baixa;
 }
 
 void voltar(Tela t) {
@@ -331,6 +361,8 @@ void voltar(Tela t) {
         else g_state = GameState::Paused;
     } else if (t == Tela::Mundos) {
         g_menu.mundos_aberto = false;
+    } else if (t == Tela::SemControle) {
+        g_menu.sem_controle = false;    // para a pausa de sempre, de onde da' para salvar e sair
     } else if (t == Tela::Pausa) {
         g_state = GameState::Playing;
     }
@@ -347,16 +379,21 @@ void usar_mouse(Tela t) {
     const Vec2 m = mouse_position();
     const float s = (IsWindowReady() ? GetScreenHeight() : 1080) / 1080.0f * escala_menu();
     const Vec2 p{m.x / s, m.y / s};
-    const bool moveu = m.x != g_teclado.mouse.x || m.y != g_teclado.mouse.y;
-    g_teclado.mouse = m;
+    const bool moveu = m.x != g_entrada.mouse.x || m.y != g_entrada.mouse.y;
+    g_entrada.mouse = m;
     const bool clicou = g_mouse_left_clicked;
     g_mouse_left_clicked = false;
-    if (!mouse_button_down(MOUSE_BUTTON_LEFT)) g_teclado.arrastando = -1;
+    if (!mouse_button_down(MOUSE_BUTTON_LEFT)) g_entrada.arrastando = -1;
+    // Quem usa o controle nao ve a seta: um esbarrao no mouse nao pode levar o foco embora.
+    if (uses_pad()) {
+        g_entrada.arrastando = -1;
+        return;
+    }
 
     const std::vector<Ajuste> linhas = t == Tela::Configuracoes ? ajustes(g_menu.aba) : std::vector<Ajuste>{};
-    if (g_teclado.arrastando >= 0 && g_teclado.arrastando < (int)linhas.size()) {
+    if (g_entrada.arrastando >= 0 && g_entrada.arrastando < (int)linhas.size()) {
         for (const Area& a : g_areas) {
-            if (a.alvo != Alvo::Regua || a.indice != g_teclado.arrastando) continue;
+            if (a.alvo != Alvo::Regua || a.indice != g_entrada.arrastando) continue;
             const Ajuste& l = linhas[a.indice];
             definir_regua(l, l.min + std::clamp((p.x - a.r.x) / a.r.width, 0.0f, 1.0f) * (l.max - l.min));
         }
@@ -374,10 +411,11 @@ void usar_mouse(Tela t) {
     } else if (a->alvo == Alvo::Regua && a->indice < (int)linhas.size()) {
         mover_foco(t, a->indice);
         if (a->valor) ajustar(linhas[a->indice], a->valor);   // setas
-        else g_teclado.arrastando = a->indice;
+        else g_entrada.arrastando = a->indice;
     } else if (a->alvo == Alvo::Opcao) {
         mover_foco(t, a->indice);
         if (t == Tela::Configuracoes && a->indice < (int)linhas.size()) escolher_opcao(linhas[a->indice], a->valor);
+        if (t == Tela::Configuracoes && g_menu.aba == kAbaBotoes) g_menu.vista_botoes = a->valor;
         if (t == Tela::Mundos) {
             g_settings.difficulty = a->valor;
             aplicar();
@@ -419,11 +457,32 @@ void menu_preview_settings(int aba, int foco) {
     ui::g_menu.foco_config[aba] = foco;
 }
 
+void menu_pad_news() {
+    using namespace ui;
+    bool lost = false;
+    while (take_lost_pad() >= 0) lost = true;
+    const int news = take_pad_news();
+    if (news == 0) return;
+    if (lost && g_state == GameState::Playing) {
+        g_state = GameState::Paused;
+        g_menu.sem_controle = true;
+        g_menu.controle_voltou = false;
+        g_menu.foco_unico = 0;
+    } else if (g_menu.sem_controle && g_state != GameState::Playing) {
+        g_menu.controle_voltou = news > 0;
+        if (news > 0) act_take_pad();       // a tela ja' mostra o botao que continua
+    } else {
+        const char* texto = news > 0 ? "Controle conectado" : "Controle desconectado";
+        if (g_state == GameState::Playing) ui::avisar(texto, TipoAviso::Controle);
+        else avisar(texto);
+    }
+}
+
 bool update_menu_input(float dt) {
     using namespace ui;
-    Teclado& k = g_teclado;
-    for (Tecla* t : {&k.w, &k.s, &k.a, &k.d, &k.cima, &k.baixo, &k.esq, &k.dir, &k.enter, &k.esc, &k.q, &k.e, &k.del,
-                     &k.f5, &k.f9}) {
+    Entrada& e = g_entrada;
+    for (Toque* t : {&e.cima, &e.baixo, &e.esquerda, &e.direita, &e.confirmar, &e.voltar, &e.pausa, &e.aba_antes,
+                     &e.aba_depois, &e.apagar, &e.salvar, &e.carregar}) {
         t->ler(dt);
     }
     g_menu.aviso_tempo = std::max(0.0f, g_menu.aviso_tempo - dt);
@@ -432,6 +491,7 @@ bool update_menu_input(float dt) {
         // Ao pausar ou morrer de novo, o menu recomeca do primeiro item.
         g_menu.foco_pausa = g_menu.foco_morte = 0;
         g_menu.mundos_aberto = false;
+        g_menu.sem_controle = false;
         g_menu.tela_anterior = Tela::Titulo;
         g_menu.idade = 0.0f;
         return false;
@@ -446,6 +506,7 @@ bool update_menu_input(float dt) {
         g_menu.idade = 0.0f;
         g_menu.confirmar = -1;
         g_menu.segurando_apagar = 0.0f;
+        g_menu.apagar_travado = e.apagar.baixa;
         g_menu.aviso_tempo = g_menu.mundos_novo && tela == Tela::Mundos ? g_menu.aviso_tempo : 0.0f;
         g_menu.marca = (float)foco_da_tela(tela);
         g_areas.clear();
@@ -458,45 +519,47 @@ bool update_menu_input(float dt) {
         return true;
     }
 
-    if (k.esc.apertou) {
+    if (e.voltar.apertou || (tela == Tela::Pausa && e.pausa.apertou)) {
         voltar(tela);
         return true;
     }
     if (tela == Tela::Pausa) {
-        if (k.f5.apertou) salvar_mundo();
-        if (k.f9.apertou) {
+        if (e.salvar.apertou) salvar_mundo();
+        if (e.carregar.apertou) {
             // Destrutivo nunca no primeiro toque, tambem pelo atalho.
             constexpr int kF9 = 100;
             if (progresso_nao_salvo() && g_menu.confirmar != kF9) {
                 g_menu.confirmar = kF9;
-                avisar("O que não foi salvo se perde. F9 de novo para carregar.");
+                avisar("O que não foi salvo se perde. Confirme de novo para carregar.");
             } else {
                 carregar_mundo(g_menu.mundo_atual);
             }
             return true;
         }
     }
-    if (tela == Tela::Titulo && k.f9.apertou) {
+    if (tela == Tela::Titulo && e.carregar.apertou) {
         carregar_mundo(mundo_mais_recente(g_menu.mundos) + 1);
         return true;
     }
-    if (tela == Tela::Configuracoes && (k.q.apertou || k.e.apertou)) {
-        g_menu.aba = (g_menu.aba + (k.e.apertou ? 1 : kAbas - 1)) % kAbas;
+    if (tela == Tela::Configuracoes && (e.aba_antes.apertou || e.aba_depois.apertou)) {
+        g_menu.aba = (g_menu.aba + (e.aba_depois.apertou ? 1 : kAbas - 1)) % kAbas;
     }
 
     const int n = linhas_da_tela(tela);
     if (n > 0) {
-        const int passo = (k.s.repete || k.baixo.repete ? 1 : 0) - (k.w.repete || k.cima.repete ? 1 : 0);
+        const int passo = (e.baixo.repete ? 1 : 0) - (e.cima.repete ? 1 : 0);
         if (passo) mover_foco(tela, (foco_da_tela(tela) + passo + n) % n);
     }
-    const int lado = (k.d.repete || k.dir.repete ? 1 : 0) - (k.a.repete || k.esq.repete ? 1 : 0);
+    const int lado = (e.direita.repete ? 1 : 0) - (e.esquerda.repete ? 1 : 0);
 
-    if (tela == Tela::Configuracoes) {
+    if (tela == Tela::Configuracoes && g_menu.aba == kAbaBotoes) {
+        g_menu.vista_botoes = (g_menu.vista_botoes + lado + kVistasDeBotoes) % kVistasDeBotoes;
+    } else if (tela == Tela::Configuracoes) {
         const std::vector<Ajuste> linhas = ajustes(g_menu.aba);
         const int foco = foco_da_tela(tela);
         if (foco < (int)linhas.size()) {
             if (lado) ajustar(linhas[foco], lado);
-            else if (k.enter.apertou && !linhas[foco].opcoes.empty()) {
+            else if (e.confirmar.apertou && !linhas[foco].opcoes.empty()) {
                 escolher_opcao(linhas[foco], (valor_opcao(linhas[foco]) + 1) % (int)linhas[foco].opcoes.size());
             }
         }
@@ -507,14 +570,15 @@ bool update_menu_input(float dt) {
             g_settings.difficulty = std::clamp(g_settings.difficulty + lado, 0, 2);
             aplicar();
         }
-        // Apagar e' destrutivo: exige segurar Del.
-        g_menu.segurando_apagar = existe && k.del.baixa ? g_menu.segurando_apagar + dt : 0.0f;
+        // Apagar e' destrutivo: exige segurar.
+        if (!e.apagar.baixa) g_menu.apagar_travado = false;
+        g_menu.segurando_apagar = existe && e.apagar.baixa && !g_menu.apagar_travado ? g_menu.segurando_apagar + dt : 0.0f;
         if (g_menu.segurando_apagar >= kSegurarApagar) {
             apagar_mundo(i);
             g_menu.segurando_apagar = 0.0f;
         }
-        if (k.enter.apertou) confirmar_mundo();
-    } else if (k.enter.apertou) {
+        if (e.confirmar.apertou) confirmar_mundo();
+    } else if (e.confirmar.apertou) {
         const std::vector<ItemMenu> itens = itens_da_tela(tela);
         const int foco = foco_da_tela(tela);
         if (foco < (int)itens.size()) executar(itens[foco].acao);

@@ -2,22 +2,84 @@
 
 #include "hud_interno.h"
 
+#include "actions.h"
+#include "building_interaction.h"       // pad_aim
 #include "camera.h"
 #include "creatures.h"
 #include "inventory_crafting.h"
 #include "player_physics.h"
+#include "terrain_surface.h"
+#include "vehicle/rover.h"
+#include "world.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
+extern int g_place_x, g_place_y;
+extern float g_mine_progress;
+
 namespace ui {
+namespace {
+
+// So' o que se procura tem nome; solo comum, nunca.
+void nome_do_alvo(Block b, float x, float y) {
+    const bool modulo = is_module(b);
+    const std::string nome = modulo ? nome_do_modulo(b) : nome_do_elemento(b);
+    if (nome.empty()) return;
+    const float w = medir(nome, kTxApoio);
+    capsula(x - w / 2 - 30, y - 17, w + 48, 34);
+    icone(modulo ? icone_do_modulo(b) : elemento(b)->icone, x - w / 2 - 12, y, 24, cor_do_elemento(b));
+    txt(nome, x - w / 2 + 6, y + 7, {kTxApoio, kOsso, 0, 0, 1, false});
+}
+
+// Ao lado do bloco que vai ser colocado: o que o gatilho faz ou por que nao cabe.
+void legenda_do_bloco(const std::string& motivo) {
+    const float yaw = g_camera.yaw * (kPi / 180.0f);
+    float x = 0, y = 0;
+    if (!projetar({tile_center(g_place_x) + std::cos(yaw) * 0.72f, terrain_support_y(*g_world, tile_center(g_place_x), tile_center(g_place_y)) + 0.55f,
+                   tile_center(g_place_y) - std::sin(yaw) * 0.72f}, x, y)) return;
+    if (motivo.empty()) {
+        std::string nome = nome_do_elemento(g_selected);
+        if (!nome.empty()) nome[0] = (char)std::tolower((unsigned char)nome[0]);
+        capsula_de_teclas(x + 34, y, {{"{usar}", "Colocar " + nome}}, kOsso, false);
+        return;
+    }
+    capsula(x + 14, y - 18, medir(motivo, kTxApoio) + 58, 36, 0.78f);
+    icone("alerta", x + 36, y, 24, kAmbar);
+    txt(motivo, x + 56, y + 7, {kTxApoio, kAmbar, 0, 0, 1, false});
+}
+
+// Ferramenta na mao, no controle: o ponto no centro, o progresso em volta dele e o nome do que vale a pena.
+void desenhar_ferramenta(float x, float y) {
+    const PadAim& alvo = pad_aim();
+    disco(x, y, 4.6f, kTinta, 0.55f);
+    disco(x, y, 2.6f, kOsso);
+    if (alvo.ghost) {
+        legenda_do_bloco(alvo.refusal);
+        return;
+    }
+    if (!alvo.ring) return;
+    if (g_mine_progress > 0.0f) {
+        anel(x, y, 17, 31, 0, 360, kTinta, 0.34f);
+        aro(x, y, 24, 24, 6, aceso(g_mine_progress, 24, kLume, 1.0f, 0.34f), {0, 360, 3, 8, 11});
+    }
+    if (alvo.prize != Block::Air) nome_do_alvo(alvo.prize, x, y + 84);
+}
+
+}  // namespace
 
 void desenhar_mira() {
-    const float x = g_q.mx, y = g_q.my;
+    const float x = g_q.mira_x, y = g_q.mira_y;
+    const bool pistola = g_selected == Block::LaserPistol;
+    if (!pistola && uses_pad()) {
+        if (!rover::driving()) desenhar_ferramenta(x, y);
+        return;
+    }
     // Fora da pistola fica so' o ponto, para mirar a mineracao.
     disco(x, y, 3.2f, kTinta, 0.6f);
     disco(x, y, 2, kOsso);
-    if (g_selected != Block::LaserPistol) return;
+    if (!pistola) return;
     const float calor = laser_cooldown_fraction();
     const float abre = calor > 0.7f ? 3.0f : 0.0f;
     for (int i = 0; i < 4; ++i) {

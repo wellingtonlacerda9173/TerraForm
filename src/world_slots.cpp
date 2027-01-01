@@ -128,7 +128,7 @@ static void enter_fresh_world() {
 
     campaign::start_free_game();
     g_state = GameState::Playing;
-    show_tip("W A S D", "Andar. Espaço pula.", g_onboarding.shown_first_move);
+    show_tip("{andar}", "<Andar. Espaço pula.|Andar   {pular} Pular>", g_onboarding.shown_first_move);
 }
 
 void start_new_world(unsigned seed) {

@@ -1,16 +1,20 @@
+#include "action_text.h"
 #include "menu_state.h"
 #include "ui_canvas.h"
 
 #include "../ui_menu.h"
 
+#include "actions.h"
 #include "game_clock.h"
 #include "game_state.h"
+#include "input.h"
 #include "math_core.h"
 #include "player_physics.h"
 #include "user_paths.h"
 #include "version.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 
@@ -29,6 +33,7 @@ namespace ui {
 namespace {
 
 Texture2D g_fundo{};
+std::array<Texture2D, 2> g_desenho{};       // o controle em linhas brancas: Xbox e PlayStation
 
 // Arte dos menus fora do jogo.
 void fundo_titulo() {
@@ -80,7 +85,7 @@ void tela_titulo() {
     lista_de_itens(alt(520), itens, g_menu.foco_titulo, alt(72), descricao);
 
     txt(kGameVersion, vw() - kMargemHud, vh() - 54, {kTxRotulo, kOsso2, 1});
-    rodape({{"W S", "escolher"}, {"Enter", "confirmar"}});
+    rodape({{"{escolher}", "escolher"}, {"{confirmar}", "confirmar"}});
 }
 
 void linha_de_mundo(int i, float y, bool foco) {
@@ -100,13 +105,13 @@ void linha_de_mundo(int i, float y, bool foco) {
         txt(std::to_string(m.terraformacao) + "%", cx, y + 6, {kTxRotulo, kOsso, 0.5f});
         txt("Mundo " + std::to_string(i + 1), cx + 62, y - 2, {kTxItem, nome});
         const bool armado = g_menu.confirmar == i;
-        txt(armado ? aviso_de_perda("Enter de novo para carregar.") : dado_missao(m), cx + 62, y + 28,
+        txt(armado ? aviso_de_perda("Confirme de novo para carregar.") : dado_missao(m), cx + 62, y + 28,
             {kTxApoio, armado ? kAmbar : kOsso2});
         if (!armado) {
             txt("Sol " + std::to_string(m.sol), cx + 500, y + 7, {kTxApoio, kOsso2});
             txt(m.data, cx + 620, y + 7, {kTxApoio, kOsso2});
         }
-        if (foco && g_menu.segurando_apagar > 0.0f) {
+        if (foco && g_menu.segurando_apagar > 0.0f && !dicas_de_controle()) {   // no controle o anel enche no botao
             anel(cx, y, 44, 48, 0, 360 * g_menu.segurando_apagar / kSegurarApagar, kSinal);
         }
         return;
@@ -135,10 +140,16 @@ void tela_mundos(bool em_jogo) {
     txt(g_menu.mundos_novo ? "Novo mundo" : "Carregar mundo", 96, alt(130), {kTxTela});
     for (int i = 0; i < (int)g_menu.mundos.size(); ++i) linha_de_mundo(i, alt(250.0f + i * 122), i == g_menu.foco_mundo);
     if (g_menu.mundos_novo) {
-        rodape({{"W S", "escolher"}, {"A D", "dificuldade"}, {"Enter", "começar"}, {"Esc", "voltar"}});
+        rodape({{"{escolher}", "escolher"}, {"{ajustar}", "dificuldade"}, {"{confirmar}", "começar"}, {"{voltar}", "voltar"}});
     } else {
-        rodape({{"W S", "escolher"}, {"Enter", "carregar"}, {"Del", "segure para apagar"}, {"Esc", "voltar"}});
+        const float apagando = dicas_de_controle() ? g_menu.segurando_apagar / kSegurarApagar : 0.0f;
+        const std::string apagar = apagando > 0.0f ? "apagando Mundo " + std::to_string(g_menu.foco_mundo + 1) : "segure para apagar";
+        rodape({{"{escolher}", "escolher"}, {"{confirmar}", "carregar"}, {"{apagar}", apagar.c_str(), apagando}, {"{voltar}", "voltar"}});
     }
+}
+
+std::string descricao_ao_sair() {
+    return g_menu.confirmar == (int)Acao::MenuPrincipal ? aviso_de_perda("Confirme de novo para sair.") : "";
 }
 
 void tela_pausa() {
@@ -150,7 +161,7 @@ void tela_pausa() {
     txt(dado_etapa_atual(), 96, alt(170), {kTxApoio, kOsso2});
     txt(dado_missao_atual(), 96, alt(200), {kTxApoio, kOsso2});
     lista_de_itens(alt(300), itens_da_tela(Tela::Pausa), g_menu.foco_pausa, alt(66),
-                   g_menu.confirmar == (int)Acao::MenuPrincipal ? aviso_de_perda("Enter de novo para sair.") : "");
+                   descricao_ao_sair());
 
     const float cx = vw() - 330;
     medidor(cx, alt(310), alt(160), (int)g_terraform, "terraformado", false);
@@ -172,7 +183,22 @@ void tela_pausa() {
         num(quadro[i].valor, x, alt(700), {kTxCorpo, kOsso, 0.5f});
         txt(quadro[i].nome, x, alt(728), {kTxRotulo, kOsso2, 0.5f});
     }
-    rodape({{"W S", "escolher"}, {"Enter", "confirmar"}, {"Esc", "voltar ao jogo"}});
+    rodape({{"{escolher}", "escolher"}, {"{confirmar}", "confirmar"}, {"{voltar}", "voltar ao jogo"}});
+}
+
+// A partida parou porque o controle em uso se desligou.
+void tela_sem_controle() {
+    const bool voltou = g_menu.controle_voltou;
+    ret(0, 0, vw(), vh(), kTinta, 0.44f);
+    deg_h(0, 0, 1300, vh(), kTinta, 0.90f, 0);
+    const float cx = 190, cy = alt(250);
+    aro(cx, cy, 80, 60, 5, [voltou](int) { return voltou ? Marca{kLume, 1.0f} : Marca{kOsso, 0.34f}; }, {0, 360, 2.2f, 8, 13, false});
+    icone(voltou ? "jogo" : "controle_fora", cx, cy, 72, voltou ? kLume : kOsso);
+    txt(voltou ? "Controle de volta" : "Controle desconectado", 96, alt(432), {kTxTitulo});
+    txt(voltou ? "O jogo espera por você." : "O jogo está parado. Ligue o controle de novo para continuar.", 96, alt(478),
+        {kTxCorpo, kOsso2});
+    lista_de_itens(alt(580), itens_da_tela(Tela::SemControle), g_menu.foco_unico, alt(72), descricao_ao_sair());
+    rodape({{"{escolher}", "escolher"}, {"{confirmar}", "confirmar"}});
 }
 
 struct Comando {
@@ -180,7 +206,7 @@ struct Comando {
     const char* texto;
 };
 
-void quadro_de_controles() {
+void quadro_de_teclas() {
     static const Comando kTeclas[] = {
         {"W A S D", "Andar"}, {"Shift", "Correr"}, {"Espaço", "Pular; segure para o jato"}, {"Ctrl", "Descer"},
         {"#mouse_roda", "Botão do meio gira a câmera; roda aproxima"}, {"#mouse_esq", "Minerar ou atirar"},
@@ -245,13 +271,201 @@ void linha_de_ajuste(const Ajuste& a, int i, float y, float passo, bool foco) {
     area(96, y - alto * 0.5f, 480, alto, Alvo::Item, i);
 }
 
+// ---- Aba Controle: o teste ao vivo ----
+// O controle de quem joga ou, com o teclado em uso, o primeiro que estiver ligado. -1 = nenhum.
+int controle_ligado() {
+    if (pad_of() >= 0) return pad_of();
+    for (int pad = 0; pad < kPadCount; ++pad)
+        if (pad_connected(pad)) return pad;
+    return -1;
+}
+
+void teste_do_analogico(float cx, float cy, Vec2 curso, const char* nome) {
+    constexpr float r = 98.0f, kAlcance = 0.9f;
+    const float zona = g_settings.pad_dead_zone, apontado = std::atan2(curso.x, -curso.y) * RAD2DEG;
+    const bool vivo = vec2_length(curso) > zona;
+    const Color cor = vivo ? kLume : kOsso;
+    disco(cx, cy, r * 1.14f, kTinta, 0.60f);
+    anel(cx, cy, r * 1.14f - 1.4f, r * 1.14f, 0, 360, kOsso, 0.20f);
+    aro(cx, cy, r, 40, 10, [=](int i) {
+        const bool perto = vivo && std::fabs(std::remainder(i * 9.0f - apontado, 360.0f)) < 14.0f;
+        return perto ? Marca{kLume, 1.0f} : Marca{kOsso, 0.5f};
+    }, {0, 360, 2.2f, 8, 14, false});
+    disco(cx, cy, r * zona, kOsso, 0.16f);
+    anel(cx, cy, r * zona - 1, r * zona + 1, 0, 360, kOsso, 0.75f);
+    const float x = cx + curso.x * r * kAlcance, y = cy + curso.y * r * kAlcance;
+    linha(cx, cy, x, y, 2, cor, 0.7f);
+    disco(x, y, 9, kTinta, 0.8f);
+    disco(x, y, 6.5f, cor);
+    txt(nome, cx, cy + r * 1.14f + 32, {kTxApoio, kOsso2, 0.5f});
+}
+
+void teste_do_controle() {
+    if (vw() <= 1700.0f) return;
+    const float x = vw() - 96 - 516;
+    const int pad = controle_ligado();
+    if (pad < 0) {
+        icone("controle_fora", x + 250, 470, 96, kOsso2);
+        txt("Nenhum controle ligado", x + 250, 566, {kTxCorpo, kOsso, 0.5f});
+        txt("Ligue um a qualquer momento.", x + 250, 598, {kTxApoio, kOsso2, 0.5f});
+        return;
+    }
+    txt("TESTE AQUI", x, 326, {kTxRotulo, kOsso2, 0, 2});
+    teste_do_analogico(x + 112, 466, {pad_axis(pad, GAMEPAD_AXIS_LEFT_X), pad_axis(pad, GAMEPAD_AXIS_LEFT_Y)}, "Esquerdo");
+    teste_do_analogico(x + 388, 466, {pad_axis(pad, GAMEPAD_AXIS_RIGHT_X), pad_axis(pad, GAMEPAD_AXIS_RIGHT_Y)}, "Direito");
+    txt("Dentro do círculo do meio o jogo não sente nada.", x, 648, {kTxApoio, kOsso2});
+    constexpr int kGatilhos[2][2] = {{GAMEPAD_BUTTON_LEFT_TRIGGER_2, GAMEPAD_AXIS_LEFT_TRIGGER},
+                                     {GAMEPAD_BUTTON_RIGHT_TRIGGER_2, GAMEPAD_AXIS_RIGHT_TRIGGER}};
+    for (int i = 0; i < 2; ++i) {
+        const float y = 722.0f + i * 66, v = pad_axis(pad, kGatilhos[i][1]);
+        botao(kGatilhos[i][0], x + 18, y - 6, 34);
+        regua(x + 52, y + 4, 320, 20, 5, aceso(v, 20, kLume), 10, 18, 2.4f);
+        num(std::to_string((int)std::lround(v * 100)) + "%", x + 400, y + 4, {kTxApoio});
+    }
+}
+
+// ---- Aba Botões: o controle desenhado e, em volta, o que cada botão faz ----
+constexpr int kSul = GAMEPAD_BUTTON_RIGHT_FACE_DOWN, kLeste = GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, kOeste = GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
+              kNorte = GAMEPAD_BUTTON_RIGHT_FACE_UP, kL1 = GAMEPAD_BUTTON_LEFT_TRIGGER_1, kR1 = GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
+              kL2 = GAMEPAD_BUTTON_LEFT_TRIGGER_2, kR2 = GAMEPAD_BUTTON_RIGHT_TRIGGER_2, kL3 = GAMEPAD_BUTTON_LEFT_THUMB,
+              kR3 = GAMEPAD_BUTTON_RIGHT_THUMB, kView = GAMEPAD_BUTTON_MIDDLE_LEFT, kMenu = GAMEPAD_BUTTON_MIDDLE_RIGHT,
+              kCima = GAMEPAD_BUTTON_LEFT_FACE_UP, kBaixo = GAMEPAD_BUTTON_LEFT_FACE_DOWN;
+
+// Onde cada peça fica no desenho de 640 x 420, no Xbox e no PlayStation. Tamanho 0: já está nas linhas do desenho.
+struct Peca { int botao; Vector2 em[2]; float tamanho; };
+constexpr Peca kPecas[] = {
+    {kSul, {{464, 184}, {484, 186}}, 38}, {kLeste, {{500, 148}, {520, 150}}, 38}, {kOeste, {{428, 148}, {448, 150}}, 38},
+    {kNorte, {{464, 112}, {484, 114}}, 38}, {kAnalogicoE, {{176, 148}, {232, 238}}, 66}, {kAnalogicoD, {{392, 236}, {408, 238}}, 66},
+    {kCruz, {{248, 236}, {156, 150}}, 84}, {kView, {{286, 148}, {227, 94}}, 26}, {kMenu, {{354, 148}, {413, 94}}, 26},
+    {kL1, {{150, 74}, {150, 60}}, 0}, {kR1, {{490, 74}, {490, 60}}, 0}, {kL2, {{158, 26}, {146, 22}}, 0}, {kR2, {{482, 26}, {494, 22}}, 0},
+};
+Vector2 lugar_da_peca(int botao, int tipo) {
+    return std::find_if(std::begin(kPecas), std::end(kPecas), [botao](const Peca& p) { return p.botao == botao; })->em[tipo];
+}
+
+struct Funcao { int botao; const char* texto; };
+struct Grupo {
+    int peca;
+    float folga;                        // do centro da peça até onde a linha encosta
+    std::vector<Funcao> funcoes;
+};
+struct Vista {
+    const char* nome;
+    std::vector<Grupo> esquerda, direita;
+    const char* view;
+    const char* menu;
+};
+const Vista& vista_de_botoes(int i) {
+    static const Vista kVistas[kVistasDeBotoes] = {
+        {"A pé",
+         {{kL2, 20, {{kL2, "Mirar; posicionar o bloco"}}}, {kL1, 40, {{kL1, "Roda de ações (segurar)"}}},
+          {kAnalogicoE, 42, {{kAnalogicoE, "Andar"}, {kL3, "Correr"}}},
+          {kCruz, 46, {{kCima, "Olhar o pulso"}, {kCruzH, "Trocar de elemento"}, {kBaixo, "Scanner"}}}},
+         {{kR2, 20, {{kR2, "Minerar, atirar, colocar"}}}, {kR1, 40, {{kR1, "Ferramenta ou pistola"}}},
+          {kLeste, 24, {{kNorte, "Entrar e sair"}, {kLeste, "Construção; mergulhar"}, {kOeste, "Interagir (segurar)"}, {kSul, "Pular; jato (segurar)"}}},
+          {kAnalogicoD, 42, {{kAnalogicoD, "Olhar em volta"}, {kR3, "Distância da câmera"}}}},
+         "Mapa", "Pausa"},
+        {"No rover",
+         {{kL2, 20, {{kL2, "Frear; parado, dar ré"}}}, {kL1, 40, {{kL1, "Roda de ações (segurar)"}}},
+          {kAnalogicoE, 42, {{kAnalogicoEH, "Virar"}}}, {kCruz, 46, {{kCima, "Olhar o pulso"}, {kBaixo, "Scanner"}}}},
+         {{kR2, 20, {{kR2, "Acelerar"}}}, {kR1, 40, {{kR1, "Farol"}}},
+          {kLeste, 24, {{kNorte, "Sair do rover"}, {kLeste, "Construção"}, {kSul, "Freio de mão"}}},
+          {kAnalogicoD, 42, {{kAnalogicoD, "Olhar em volta"}, {kR3, "Distância da câmera"}}}},
+         "Mapa", "Pausa"},
+        {"Nos menus",
+         {{kL2, 20, {{kL2, "Afastar o mapa"}}}, {kL1, 40, {{kL1, "Aba anterior"}}},
+          {kAnalogicoE, 42, {{kAnalogicoE, "Escolher; mover o mapa"}}}, {kCruz, 46, {{kCruz, "Escolher e ajustar"}}}},
+         {{kR2, 20, {{kR2, "Aproximar o mapa"}}}, {kR1, 40, {{kR1, "Próxima aba"}}},
+          {kLeste, 24, {{kNorte, "Apagar (segurar)"}, {kLeste, "Voltar"}, {kOeste, "Remover marcador"}, {kSul, "Confirmar"}}}},
+         "Fechar o mapa", "Voltar ao jogo"},
+    };
+    return kVistas[i];
+}
+
+// Lugar e tamanho do desenho na tela: `k` leva das medidas dele para as da tela, `f` é quanto a tela o encolheu.
+struct Moldura { float x, y, k, f; int tipo; };
+
+void legenda_do_lado(const Moldura& m, std::vector<Grupo> grupos, float lado) {
+    const float passo = 48 * m.f, vao = 22 * m.f, texto = (kTxCorpo - 2) * m.f;
+    // De cima para baixo como no controle: assim as linhas nunca se cruzam.
+    std::sort(grupos.begin(), grupos.end(), [&](const Grupo& a, const Grupo& b) { return lugar_da_peca(a.peca, m.tipo).y < lugar_da_peca(b.peca, m.tipo).y; });
+    float alto = vao * (grupos.size() - 1);
+    for (const Grupo& g : grupos) alto += g.funcoes.size() * passo;
+    const float gx = lado < 0 ? m.x - 44 * m.f : m.x + 640 * m.k + 44 * m.f, kx = gx - lado * 30 * m.f;
+    float y = m.y + 210 * m.k - alto / 2 + passo / 2;
+    for (const Grupo& g : grupos) {
+        const float y0 = y, y1 = y + (g.funcoes.size() - 1) * passo, meio = (y0 + y1) / 2;
+        for (const Funcao& f : g.funcoes) {
+            botao(f.botao, gx, y, 34 * m.f);
+            txt(f.texto, gx + lado * 32 * m.f, y + 8 * m.f, {texto, kOsso, lado < 0 ? 1.0f : 0.0f});
+            y += passo;
+        }
+        if (g.funcoes.size() > 1) linha(kx, y0 - 14 * m.f, kx, y1 + 14 * m.f, 2, kOsso, 0.45f);
+        const Vector2 peca = lugar_da_peca(g.peca, m.tipo);
+        const float px = m.x + (peca.x + lado * g.folga) * m.k, py = m.y + peca.y * m.k, dobra = kx - lado * 16 * m.f;
+        linha(kx, meio, dobra, meio, 1.8f, kOsso, 0.45f);
+        linha(dobra, meio, px, py, 1.8f, kOsso, 0.45f);
+        disco(px, py, 3.4f, kOsso);
+        y += vao;
+    }
+}
+
+void legenda_de_cima(const Moldura& m, int codigo, const char* texto, float lado) {
+    const Vector2 peca = lugar_da_peca(codigo, m.tipo);
+    const float x = m.x + (320 + lado * 62) * m.k, y = m.y - 26 * m.f;
+    botao(codigo, x, y, 34 * m.f);
+    txt(texto, x + lado * 28 * m.f, y + 8 * m.f, {(kTxCorpo - 2) * m.f, kOsso, lado < 0 ? 1.0f : 0.0f});
+    linha(x, y + 21 * m.f, x, y + 34 * m.f, 1.8f, kOsso, 0.45f);
+    linha(x, y + 34 * m.f, m.x + peca.x * m.k, m.y + (peca.y - 14) * m.k, 1.8f, kOsso, 0.45f);
+}
+
+void quadro_de_botoes() {
+    float x = 96;
+    const float y = alt(300);
+    botao(kCruzH, x + 15, y, 30);
+    x += 52;
+    for (int i = 0; i < kVistasDeBotoes; ++i) {
+        const bool e = i == g_menu.vista_botoes;
+        anel(x + 9, y, 7.4f, 9.4f, 0, 360, e ? kLume : kOsso, e ? 1.0f : 0.6f);
+        if (e) disco(x + 9, y, 5, kLume);
+        const float w = txt(vista_de_botoes(i).nome, x + 28, y + 9, {kTxCorpo, e ? kOsso : kOsso2});
+        area(x, y - 24, 28 + w + 20, 48, Alvo::Opcao, 0, i);
+        x += 28 + w + 40;
+    }
+
+    const int tipo = pad_style() == PadStyle::PlayStation ? 1 : 0;
+    Texture2D& desenho = g_desenho[(size_t)tipo];
+    if (!desenho.id) {
+        desenho = LoadTexture((exe_dir() + "assets/ui/" + (tipo ? "controle_play.png" : "controle_xbox.png")).c_str());
+        GenTextureMipmaps(&desenho);
+        SetTextureFilter(desenho, TEXTURE_FILTER_TRILINEAR);
+    }
+    const float f = std::min({1.0f, vw() / 1560.0f, vh() / 1080.0f}), k = 1.12f * f;
+    const Moldura m{vw() / 2 - 320 * k, alt(424), k, f, tipo};
+    imagem(desenho, m.x, m.y, 640 * k, 420 * k);
+    for (const Peca& p : kPecas)
+        if (p.tamanho > 0) botao(p.botao, m.x + p.em[tipo].x * k, m.y + p.em[tipo].y * k, p.tamanho * k);
+    const Vista& v = vista_de_botoes(g_menu.vista_botoes);
+    legenda_do_lado(m, v.esquerda, -1);
+    legenda_do_lado(m, v.direita, 1);
+    legenda_de_cima(m, kView, v.view, -1);
+    legenda_de_cima(m, kMenu, v.menu, 1);
+}
+
+void lista_de_ajustes(const std::vector<Ajuste>& linhas) {
+    const float passo = alt(std::min(88.0f, std::floor(616.0f / linhas.size()))), topo = alt(310);
+    const int foco = g_menu.foco_config[g_menu.aba];
+    for (int i = 0; i < (int)linhas.size(); ++i) linha_de_ajuste(linhas[i], i, topo + i * passo, passo, i == foco);
+    if (foco < (int)linhas.size()) txt(linhas[foco].ajuda, 96, topo + linhas.size() * passo + alt(18), {kTxApoio, kOsso2});
+}
+
 void tela_configuracoes(bool em_jogo) {
     static const struct { const char* ic; const char* nome; } kNomesAbas[kAbas] = {
-        {"jogo", "Jogo"}, {"video", "Vídeo"}, {"audio", "Áudio"}, {"controles", "Controles"}};
-    const bool controles = g_menu.aba == 3;
+        {"engrenagem", "Jogo"}, {"video", "Vídeo"}, {"audio", "Áudio"}, {"jogo", "Controle"}, {"botoes", "Botões"}, {"controles", "Teclado"}};
+    const bool botoes = g_menu.aba == kAbaBotoes, larga = botoes || g_menu.aba == kAbaTeclado || g_menu.aba == kAbaControle;
     if (!em_jogo) fundo_titulo();
-    ret(0, 0, vw(), vh(), kTinta, 0.34f);
-    deg_h(0, 0, controles ? 2800.0f : 1720.0f, vh(), kTinta, 0.93f, 0);
+    ret(0, 0, vw(), vh(), kTinta, botoes ? 0.70f : 0.34f);
+    deg_h(0, 0, larga ? 2800.0f : 1720.0f, vh(), kTinta, 0.93f, 0);
     txt("Configurações", 96, alt(130), {kTxTela});
 
     float x = 96;
@@ -264,22 +478,24 @@ void tela_configuracoes(bool em_jogo) {
         if (e) regua(x, y + 38, w, 12, 12, [](int) { return Marca{kLume, 1}; }, 6, 6, 2.4f);
         else linha(x, y + 37, x + w, y + 37, 2, kOsso, 0.25f);
         area(x, y - 22, w, 60, Alvo::Aba, i);
-        x += w + 52;
+        x += w + 44;
     }
 
-    if (controles) {
-        quadro_de_controles();
-        rodape({{"Q E", "trocar de aba"}, {"Esc", "voltar"}});
+    const char* canto = "Tudo é salvo na hora";
+    if (botoes) {
+        quadro_de_botoes();
+        rodape({{"{abas}", "trocar de aba"}, {"{ajustar}", "a pé, no rover, nos menus"}, {"{voltar}", "voltar"}});
+        canto = controle_ligado() < 0 ? "Nenhum controle ligado"
+                : pad_style() == PadStyle::PlayStation ? "Controle PlayStation conectado" : "Controle Xbox conectado";
+    } else if (g_menu.aba == kAbaTeclado) {
+        quadro_de_teclas();
+        rodape({{"{abas}", "trocar de aba"}, {"{voltar}", "voltar"}});
     } else {
-        const std::vector<Ajuste> linhas = ajustes(g_menu.aba);
-        const float passo = alt(std::min(88.0f, std::floor(616.0f / linhas.size())));
-        const float topo = alt(310);
-        const int foco = g_menu.foco_config[g_menu.aba];
-        for (int i = 0; i < (int)linhas.size(); ++i) linha_de_ajuste(linhas[i], i, topo + i * passo, passo, i == foco);
-        if (foco < (int)linhas.size()) txt(linhas[foco].ajuda, 96, topo + linhas.size() * passo + alt(18), {kTxApoio, kOsso2});
-        rodape({{"Q E", "trocar de aba"}, {"W S", "escolher"}, {"A D", "ajustar"}, {"Esc", "voltar"}});
+        lista_de_ajustes(ajustes(g_menu.aba));
+        if (g_menu.aba == kAbaControle) teste_do_controle();
+        rodape({{"{abas}", "trocar de aba"}, {"{escolher}", "escolher"}, {"{ajustar}", "ajustar"}, {"{voltar}", "voltar"}});
     }
-    txt("Tudo é salvo na hora", vw() - 96, vh() - 55, {kTxApoio, kOsso2, 1});
+    txt(canto, vw() - 96, vh() - 55, {kTxApoio, kOsso2, 1});
 }
 
 void tela_morte() {
@@ -300,7 +516,7 @@ void tela_morte() {
     const int slot = g_menu.mundo_atual - 1;
     if (g_menu.foco_morte == 0 && slot < (int)g_menu.mundos.size()) ponto = dado_ponto_de_retorno(g_menu.mundos[slot]);
     lista_de_itens(alt(580), itens_da_tela(Tela::Morte), g_menu.foco_morte, alt(78), ponto);
-    rodape({{"W S", "escolher"}, {"Enter", "confirmar"}});
+    rodape({{"{escolher}", "escolher"}, {"{confirmar}", "confirmar"}});
 }
 
 void aviso_do_menu() {
@@ -315,16 +531,16 @@ void aviso_do_menu() {
 void desenhar_carregamento(int largura, int altura, float progresso) {
     static const char* kDicas[] = {
         "O aro do seu pulso é o seu ar. Quando as marcas ficam âmbar, comece a voltar.",
-        "Segure Q para ver o pulso: corpo, base e planeta.",
-        "Aperte H para voltar à base.",
+        "Segure {pulso} para ver corpo, base e planeta.",
+        "<Aperte {base} para voltar à base.|Segure {roda} e escolha Voltar à base.>",
         "Gelo vira água, e água vira oxigênio.",
-        "O scanner (T) aponta a jazida mais próxima.",
-        "Segure o botão do meio para girar a câmera.",
-        "No mapa, clique para marcar um lugar.",
+        "O scanner {scanner} aponta a jazida mais próxima.",
+        "<Segure o botão do meio para girar a câmera.|Clique o analógico direito para mudar a distância da câmera.>",
+        "<No mapa, clique para marcar um lugar.|No mapa, {marcar} marca um lugar.>",
         "Uma Oficina conserta os módulos avariados.",
         "Meteoro que cai deixa ferro na cratera.",
         "O frio não mata. A falta de ar, sim.",
-        "Aperte F para remendar o traje em qualquer lugar.",
+        "<Aperte {traje} para remendar o traje em qualquer lugar.|Segure {roda} para remendar o traje em qualquer lugar.>",
         "O jato gasta combustível. Guarde um pouco para descer.",
         "Bruto é lento. Ande em círculo e atire.",
         "Os registros da Aurora contam o que aconteceu."};
@@ -346,13 +562,15 @@ void desenhar_carregamento(int largura, int altura, float progresso) {
     txt(etapa, 96, y - 52, {kTxItem});
     num(std::to_string((int)std::lround(v * 100)) + "%", vw() - 96, y - 52, {kTxItem, kOsso, 1});
     icone("pulso", 110, y + 60, 28, kOsso2);
-    txt(kDicas[(int)(game_time() / 6.0) % 14], 138, y + 68, {kTxCorpo, kOsso2});
+    txt(kDicas[(size_t)(game_time() / 6.0) % std::size(kDicas)], 138, y + 68, {kTxCorpo, kOsso2});
     terminar();
 }
 
 void descarregar_fundo() {
-    if (g_fundo.id) UnloadTexture(g_fundo);
-    g_fundo = {};
+    for (Texture2D* t : {&g_fundo, &g_desenho[0], &g_desenho[1]}) {
+        if (t->id) UnloadTexture(*t);
+        *t = {};
+    }
 }
 
 }  // namespace ui
@@ -375,6 +593,7 @@ void render_menus(int win_w, int win_h) {
         case Tela::Pausa: tela_pausa(); break;
         case Tela::Configuracoes: tela_configuracoes(em_jogo); break;
         case Tela::Morte: tela_morte(); break;
+        case Tela::SemControle: tela_sem_controle(); break;
         case Tela::Carregamento: break;
     }
     aviso_do_menu();

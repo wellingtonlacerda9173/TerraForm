@@ -10,6 +10,7 @@
 
 #include "game_clock.h"
 #include "input.h"
+#include "physics/simulation.h"
 #include "save_load.h"
 #include "session_state.h"
 #include "user_paths.h"
@@ -83,6 +84,9 @@ static void reset_game() {
     remove_saved_worlds();
     delete g_world;
     g_world = nullptr;
+    // A fisica guarda donos de recurso e fica fora do SESSION_STATE: sem isto o jogador continua fora
+    // dos corpos depois de um teste que entra no rover.
+    physics::forget_world();
     session_state_restore();
     input_simulation_start();
     game_clock_use_fixed_step(1.0f / 60.0f);

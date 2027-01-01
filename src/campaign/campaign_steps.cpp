@@ -2,19 +2,20 @@
 
 #include "campaign/campaign_state.h"
 
+#include "actions.h"
 #include "audio.h"
 #include "campaign/campaign_act3.h"
 #include "campaign/colony.h"
 #include "camera.h"
 #include "creatures.h"
 #include "game_state.h"
-#include "input.h"
 #include "interiors.h"
 #include "inventory_crafting.h"
 #include "math_core.h"
 #include "modules_building.h"
 #include "player_physics.h"
 #include "raylib_platform.h"
+#include "rumble.h"
 #include "terrain_surface.h"
 #include "ui/hud.h"
 #include "world.h"
@@ -291,8 +292,8 @@ bool update_protect(const Step& step, float dt) {
 
 bool update_choice(const Step& step, float dt) {
     int held = -1;
-    if (key_down(KEY_ONE)) held = 0;
-    else if (key_down(KEY_TWO)) held = 1;
+    if (act_down(Act::OptionOne)) held = 0;
+    else if (act_down(Act::OptionTwo)) held = 1;
     if (held != g_run.option) g_run.option_hold = 0.0f;
     g_run.option = held;
     if (held >= 0) g_run.option_hold += dt / kChoiceSeconds;
@@ -304,7 +305,7 @@ bool update_choice(const Step& step, float dt) {
 }
 
 bool update_scene(const Step& step, float dt) {
-    if (key_down(KEY_SPACE)) g_run.skip += dt / kSkipSeconds;
+    if (act_down(Act::SkipScene)) g_run.skip += dt / kSkipSeconds;
     else g_run.skip = std::max(0.0f, g_run.skip - dt / kReleaseSeconds);
     g_run.line_time += dt;
     const std::string line = step.lines[(size_t)std::min(g_run.line, (int)step.lines.size() - 1)].text;
@@ -400,21 +401,21 @@ void step_entered(const Step& step) {
         g_progress.count = std::max(g_progress.count, std::min(g_inventory[(size_t)step.block], step.count));
         if (g_selected == Block::LaserPistol) ui::alternar_arma();   // com a pistola na mao nao se quebra gelo
         bool shown = false;
-        show_tip("botão esquerdo", "Segure para quebrar o gelo", shown);
+        show_tip("{usar}", "Segure para quebrar o gelo", shown);
     }
     if (is_guardian(step)) boss_reset();
     if (is_fight(step.kind)) g_selected = Block::LaserPistol;
     if (step.kind == StepKind::Build) {
         bool shown = false;
-        show_tip("B", "Abrir construção", shown);
+        show_tip("{construir}", "Abrir construção", shown);
     }
     if (step.by_scanner) {
         bool shown = false;
-        show_tip("T", "Usar o scanner: ele aponta o sinal por alguns segundos", shown);
+        show_tip("{scanner}", "Usar o scanner: ele aponta o sinal por alguns segundos", shown);
     }
     if (step.kind == StepKind::Interact && g_progress.mission == 0 && g_progress.step == 1) {
         bool shown = false;
-        show_tip("W A S D", "Andar. Segure o botão do meio para olhar em volta", shown);
+        show_tip("<{andar}|{olhar}>", "<Andar. Segure o botão do meio para olhar em volta|Olhar em volta>", shown);
     }
 }
 
@@ -427,7 +428,7 @@ void step_left(const Step& step) {
 }
 
 bool update_interactions(float dt) {
-    g_run.release_e = g_run.release_e && key_down(KEY_E);
+    g_run.release_e = g_run.release_e && act_down(Act::Interact);
     if (g_run.release_e) return false;
     const Mission& mission = mission_at(g_progress.mission);
     const Step& now = mission.steps[(size_t)g_progress.step];
@@ -461,19 +462,20 @@ bool update_interactions(float dt) {
     if (g_run.in_vehicle) {          // as maos estao no volante
         g_run.hold = 0.0f;
         g_run.hold_site = Site::None;
-        g_run.prompt = Prompt{(float)site(best_site).x, (float)site(best_site).z, "Sair do rover", 0.0f, "V"};
+        g_run.prompt = Prompt{(float)site(best_site).x, (float)site(best_site).z, "Sair do rover", 0.0f, "{entrar}"};
         return false;
     }
     if (best_site != g_run.hold_site) g_run.hold = 0.0f;
     g_run.hold_site = best_site;
     const float seconds = refill ? 0.9f : mission.steps[(size_t)best_step].seconds;
-    if (key_down(KEY_E)) g_run.hold += dt / std::max(0.05f, seconds);
+    if (act_down(Act::Interact)) g_run.hold += dt / std::max(0.05f, seconds);
     else g_run.hold = std::max(0.0f, g_run.hold - dt / kReleaseSeconds);
 
     const SitePos at = site(best_site);
     g_run.prompt = Prompt{(float)at.x, (float)at.z, refill ? "Pegar as peças que faltam" : mission.steps[(size_t)best_step].action,
                           std::min(1.0f, g_run.hold)};
     if (g_run.hold < 1.0f) return false;
+    rumble(Rumble::Done);
     g_run.hold = 0.0f;
     g_run.release_e = true;
     g_run.prompt.reset();

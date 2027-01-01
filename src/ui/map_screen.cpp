@@ -1,16 +1,19 @@
 #include "map_screen.h"
 
+#include "action_text.h"
 #include "map_texture.h"
 #include "menu_data.h"
 #include "menu_state.h"     // escala_menu
 #include "ui_canvas.h"
 
+#include "actions.h"
 #include "camera.h"
 #include "config_types.h"
 #include "minimap.h"
 #include "modules_building.h"
 #include "player_physics.h"
 #include "session_state.h"
+#include "vehicle/rover.h"
 #include "world.h"
 
 #include <algorithm>
@@ -29,6 +32,17 @@ SESSION_STATE(g_locais);
 
 constexpr float kPassoPorClique = 1.25f;
 constexpr float kPassoTela = 600.0f;   // px de referencia por segundo com W A S D
+constexpr float kSegurarLimpar = 1.5f;
+
+struct MapaNoControle {
+    bool marcar = false, remover = false, antes = false, depois = false;    // botoes no quadro anterior
+    bool indo = false;                 // desliza ate' `destino`
+    Vector2 destino{};
+    int parada = -1;                   // a ultima visitada ponto a ponto
+    float limpando = 0.0f;
+};
+MapaNoControle g_pad;
+SESSION_STATE(g_pad);
 
 void icone_no_mapa(const VistaMapa& v, float x, float y, const char* ic, float t, Color cor, const std::string& nome,
                    bool anel_de_missao = false, bool distancia = false) {
@@ -128,6 +142,8 @@ void pontos(const VistaMapa& v) {
         }
     }
     icone_no_mapa(v, g_base_x + 0.5f, g_base_y + 0.5f, "base", 30, kOsso, "Base");
+    if (const rover::Saved& r = rover::state(); r.placed && !rover::driving())
+        icone_no_mapa(v, r.pose.position.x, r.pose.position.z, "rover", 26, kOsso, v.k >= 1.5f ? "Rover" : "");
     // Com o mundo inteiro na tela os nomes se atropelam em volta da base: so' o da missao aparece.
     const bool nomes = g_minimap.world_zoom >= 2.0f;
     for (const LocalMapa& l : g_locais) {
@@ -187,7 +203,68 @@ void regua_de_zoom(const VistaMapa& v) {
     regua(x, y, w, 16, 4, [](int i) { return Marca{kOsso, i % 4 ? 0.5f : 0.9f}; }, 8, 15);
     tri(x + w * t - 7, y - 27, x + w * t + 7, y - 27, x + w * t, y - 17, kLume);
     num(std::to_string((int)std::lround(zoom)) + "×", x - 14, y, {kTxApoio, kOsso, 1});
-    icone("mouse_roda", x - 66, y - 8, 28, kOsso);
+    tecla("{zoom}", x - (dicas_de_controle() ? 87.0f : 66.0f), y - 8, kOsso, 28);
+}
+
+// Do mais importante ao menos. `todos`: tambem os lugares por onde nao se salta de ponto em ponto.
+std::vector<Vector2> pontos_do_mapa(bool todos) {
+    std::vector<Vector2> p;
+    for (const LocalMapa& l : g_locais)
+        if (l.missao) p.push_back({l.x + 0.5f, l.y + 0.5f});
+    p.push_back({g_base_x + 0.5f, g_base_y + 0.5f});
+    if (const rover::Saved& r = rover::state(); r.placed && !rover::driving()) p.push_back({r.pose.position.x, r.pose.position.z});
+    for (const MapWaypoint& w : g_minimap.waypoints)
+        if (w.visible) p.push_back({w.x + 0.5f, w.y + 0.5f});
+    for (const LocalMapa& l : g_locais)
+        if (todos && !l.missao) p.push_back({l.x + 0.5f, l.y + 0.5f});
+    return p;
+}
+
+bool no_centro(const VistaMapa& v, Vector2 ponto, float px) { return std::hypot(ponto.x - v.cx, ponto.y - v.cy) * v.k <= px; }
+
+void saltar(const VistaMapa& v, int sentido) {
+    const std::vector<Vector2> pontos = pontos_do_mapa(false);
+    const int n = (int)pontos.size();
+    const bool parado_nele = g_pad.parada >= 0 && g_pad.parada < n && (g_pad.indo || no_centro(v, pontos[g_pad.parada], 1.0f));
+    if (!parado_nele) g_pad.parada = sentido > 0 ? -1 : 0;
+    g_pad.parada = (g_pad.parada + sentido + n) % n;
+    g_pad.indo = true;
+    g_pad.destino = pontos[g_pad.parada];
+}
+
+// Com o analogico solto perto de um icone, o cursor encaixa nele.
+void encaixar(const VistaMapa& v) {
+    constexpr float kIma = 28.0f;
+    float perto = kIma;
+    for (const Vector2& p : pontos_do_mapa(true)) {
+        if (!no_centro(v, p, perto)) continue;
+        perto = std::hypot(p.x - v.cx, p.y - v.cy) * v.k;
+        g_pad.destino = p;
+        g_pad.indo = true;
+    }
+}
+
+void deslizar(const VistaMapa& v, float dt) {
+    const float parte = 1.0f - std::exp(-dt / 0.07f);
+    const bool chegou = no_centro(v, g_pad.destino, 0.5f);
+    g_minimap.world_pan_x = chegou ? g_pad.destino.x : v.cx + (g_pad.destino.x - v.cx) * parte;
+    g_minimap.world_pan_y = chegou ? g_pad.destino.y : v.cy + (g_pad.destino.y - v.cy) * parte;
+    g_pad.indo = !chegou;
+}
+
+void cursor_no_centro(const VistaMapa& v) {
+    const float cx = v.vw / 2, cy = v.vh / 2;
+    const std::vector<Vector2> pontos = pontos_do_mapa(true);
+    const bool num_icone = std::any_of(pontos.begin(), pontos.end(), [&](Vector2 p) { return no_centro(v, p, 1.0f); });
+    anel(cx, cy, 17, 31, 0, 360, kTinta, 0.45f);
+    aro(cx, cy, 24, 24, 6, [&](int) { return Marca{num_icone ? kLume : kOsso, 1.0f}; }, {0, 360, 2.6f, 7, 11});
+    disco(cx, cy, 5, kTinta, 0.8f);
+    disco(cx, cy, 3, kOsso);
+    const int m = (int)std::lround(std::hypot(v.cx - g_player.pos.x, v.cy - g_player.pos.y));
+    const std::string s = m > 0 ? std::to_string(m) + " m de você" : "Você está aqui";
+    const float w = medir(s, kTxApoio);
+    capsula(cx - w / 2 - 14, cy + 42, w + 28, 32, 0.78f);
+    txt(s, cx, cy + 65, {kTxApoio, kOsso, 0.5f, 0, 1, false});
 }
 
 }  // namespace
@@ -208,6 +285,7 @@ VistaMapa vista_do_mapa(int largura_px, int altura_px, float escala_ui) {
         v.cx = g_player.pos.x;
         v.cy = g_player.pos.y;
     }
+    if (uses_pad()) return v;           // o cursor e' o centro: ate' a borda do mundo tem de caber embaixo dele
     // No eixo em que o mundo cabe inteiro, fica centrado.
     if (g_world->w * v.k <= v.vw + 0.5f) v.cx = g_world->w * 0.5f;
     if (g_world->h * v.k <= v.vh + 0.5f) v.cy = g_world->h * 0.5f;
@@ -230,8 +308,43 @@ void mapa_zoom_no_cursor(float passos, Vector2 mouse_px, int largura_px, int alt
 void mapa_mover(float dir_x, float dir_y, float dt) {
     if (!g_world || (dir_x == 0.0f && dir_y == 0.0f)) return;
     const VistaMapa v = vista_do_mapa(1920, 1080, 1.0f);
-    g_minimap.world_pan_x = std::clamp(v.cx + dir_x * kPassoTela * dt / v.k, 0.0f, (float)g_world->w);
-    g_minimap.world_pan_y = std::clamp(v.cy + dir_y * kPassoTela * dt / v.k, 0.0f, (float)g_world->h);
+    constexpr float kCanto = 0.5f;      // (0, 0) quer dizer "centrado no jogador"
+    g_minimap.world_pan_x = std::clamp(v.cx + dir_x * kPassoTela * dt / v.k, kCanto, (float)g_world->w);
+    g_minimap.world_pan_y = std::clamp(v.cy + dir_y * kPassoTela * dt / v.k, kCanto, (float)g_world->h);
+}
+
+void mapa_abrir() {
+    g_minimap.world_map_open = true;
+    g_minimap.world_pan_x = g_player.pos.x;
+    g_minimap.world_pan_y = g_player.pos.y;
+    g_minimap.world_zoom = g_map_cfg.world_map_zoom;
+    g_pad = {};
+}
+
+void mapa_com_controle(float dt) {
+    if (!g_world) return;
+    constexpr float kPassosPorSegundo = 5.0f;
+    const int largura = GetScreenWidth(), altura = GetScreenHeight();
+    const float passos = (float)act_down(Act::MapIn) - (float)act_down(Act::MapOut);
+    if (passos != 0.0f) mapa_zoom_no_cursor(passos * kPassosPorSegundo * dt, {largura * 0.5f, altura * 0.5f}, largura, altura);
+
+    const Vec2 anda = act_move();
+    const bool parado = anda.x == 0.0f && anda.y == 0.0f;
+    mapa_mover(anda.x, -anda.y, dt);
+    const VistaMapa v = vista_do_mapa(largura, altura, escala_menu());
+    const int salto = (int)act_pressed(Act::MapNext, g_pad.depois) - (int)act_pressed(Act::MapPrev, g_pad.antes);
+    if (!parado) g_pad.indo = false;
+    if (salto != 0) saltar(v, salto);
+    else if (parado && !g_pad.indo) encaixar(v);
+    if (g_pad.indo) deslizar(v, dt);
+
+    const int x = (int)std::floor(v.cx), y = (int)std::floor(v.cy);
+    if (act_pressed(Act::MapMark, g_pad.marcar)) add_waypoint(x, y);
+    if (act_pressed(Act::MapUnmark, g_pad.remover)) remove_nearest_waypoint(x, y);
+
+    const float antes = g_pad.limpando;
+    g_pad.limpando = act_down(Act::MapClear) ? antes + dt : 0.0f;
+    if (antes < kSegurarLimpar && g_pad.limpando >= kSegurarLimpar) clear_all_waypoints();
 }
 
 void mapa_mundi_draw(int largura_px, int altura_px) {
@@ -254,8 +367,14 @@ void mapa_mundi_draw(int largura_px, int altura_px) {
 
     legenda();
     regua_de_zoom(v);
-    rodape({{"#mouse_esq", "marcar"}, {"#mouse_dir", "remover"}, {"W A S D", "mover"},
-            {"C", "limpar marcadores"}, {"M", "fechar"}});
+    if (dicas_de_controle()) {
+        cursor_no_centro(v);
+        rodape({{"{marcar}", "marcar"}, {"{desmarcar}", "remover"}, {"{mover}", "mover"}, {"{pontos}", "ponto a ponto"},
+                {"{limpar}", "segure para limpar", std::min(1.0f, g_pad.limpando / kSegurarLimpar)}, {"{voltar}", "fechar"}});
+    } else {
+        rodape({{"{marcar}", "marcar"}, {"{desmarcar}", "remover"}, {"{mover}", "mover"}, {"{limpar}", "limpar marcadores"},
+                {"{mapa}", "fechar"}});
+    }
     terminar();
 }
 

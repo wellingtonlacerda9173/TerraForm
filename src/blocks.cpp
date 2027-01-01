@@ -95,51 +95,51 @@ const char* block_name(Block b) {
         case Block::Dirt: return "Terra";
         case Block::Stone: return "Pedra";
         case Block::Sand: return "Areia";
-        case Block::Water: return "Agua";
+        case Block::Water: return "Água";
         case Block::Ice: return "Gelo";
         case Block::Snow: return "Neve";
         case Block::Wood: return "Madeira";
         case Block::Leaves: return "Folhas";
-        case Block::Coal: return "Carvao";
+        case Block::Coal: return "Carvão";
         case Block::Iron: return "Ferro";
         case Block::Copper: return "Cobre";
         case Block::Crystal: return "Cristal";
         case Block::Metal: return "Metal";
-        case Block::Organic: return "Organico";
+        case Block::Organic: return "Orgânico";
         case Block::Components: return "Componentes";
-        case Block::SolarPanel: return "Painel Solar";
-        case Block::EnergyGenerator: return "Gerador de Energia";
-        case Block::WaterExtractor: return "Extrator de Agua";
-        case Block::OxygenGenerator: return "Gerador de O2";
+        case Block::SolarPanel: return "Painel solar";
+        case Block::EnergyGenerator: return "Gerador de energia";
+        case Block::WaterExtractor: return "Extrator de água";
+        case Block::OxygenGenerator: return "Gerador de oxigênio";
         case Block::Greenhouse: return "Estufa";
-        case Block::CO2Factory: return "Fabrica de CO2";
+        case Block::CO2Factory: return "Fábrica de CO₂";
         case Block::Habitat: return "Habitat";
         case Block::Workshop: return "Oficina";
         case Block::TerraformerBeacon: return "Terraformador";
         case Block::RocketHull: return "Foguete";
-        case Block::RocketEngine: return "Motor do Foguete";
-        case Block::RocketWindow: return "Janela do Foguete";
-        case Block::RocketNose: return "Cone do Foguete";
-        case Block::RocketFin: return "Asa do Foguete";
-        case Block::RocketDoor: return "Porta do Foguete";
-        case Block::DomeGlass: return "Cupula";
-        case Block::DomeFrame: return "Moldura da Cupula";
+        case Block::RocketEngine: return "Motor do foguete";
+        case Block::RocketWindow: return "Janela do foguete";
+        case Block::RocketNose: return "Cone do foguete";
+        case Block::RocketFin: return "Asa do foguete";
+        case Block::RocketDoor: return "Porta do foguete";
+        case Block::DomeGlass: return "Cúpula";
+        case Block::DomeFrame: return "Moldura da cúpula";
         case Block::LandingPad: return "Plataforma";
-        case Block::BuildSlot: return "Slot de Construcao";
+        case Block::BuildSlot: return "Lugar de construção";
         case Block::PipeH: return "Tubo";
         case Block::PipeV: return "Tubo";
         case Block::Antenna: return "Antena";
         case Block::Lava: return "Lava";
-        case Block::RefinedAlloy: return "Liga Refinada";
-        case Block::LaserPistol: return "Pistola de Laser";
-        case Block::BaseFloor: return "Piso da Base";
+        case Block::RefinedAlloy: return "Liga refinada";
+        case Block::LaserPistol: return "Pistola de laser";
+        case Block::BaseFloor: return "Piso da base";
         case Block::PlanterBed: return "Canteiro";
         // Aparecem na linha "Alvo:" do HUD se o jogador mirar num movel - nome sensato, nao "?".
         case Block::FurnitureLow:
         case Block::FurnitureMid:
         case Block::FurnitureTall:
-        case Block::FurnitureHuge: return "Mobilia";
-        case Block::BaseShell: return "Estrutura da Base";
+        case Block::FurnitureHuge: return "Mobília";
+        case Block::BaseShell: return "Estrutura da base";
         case Block::Basalt: return "Basalto";
         default: return "?";
     }
@@ -150,7 +150,7 @@ const char* phase_name(TerraPhase p) {
         case TerraPhase::Frozen: return "Congelado";
         case TerraPhase::Warming: return "Aquecendo";
         case TerraPhase::Thawing: return "Degelo";
-        case TerraPhase::Habitable: return "Habitavel";
+        case TerraPhase::Habitable: return "Habitável";
         case TerraPhase::Terraformed: return "Terraformado";
         default: return "?";
     }

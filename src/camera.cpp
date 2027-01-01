@@ -10,6 +10,7 @@
 #include "session_state.h"
 #include "terrain_surface.h"
 #include "game_clock.h"
+#include "rumble.h"
 #include "vehicle/rover.h"
 
 // Globais de estado de jogo ainda definidas em main.cpp (extracao completa para
@@ -184,6 +185,7 @@ void camera_shake_update(float dt) {
 
 float camera_shake_amount() { return g_shake.amount; }
 void camera_shake_add(float amount) {
+    rumble(Rumble::Quake, amount);      // ajuste 'a parte: vale com o tremor da camera desligado
     if (g_settings.camera_shake) g_shake.amount = std::clamp(std::max(g_shake.amount, amount), 0.0f, 1.0f);
 }
 

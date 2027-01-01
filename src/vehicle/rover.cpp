@@ -1,17 +1,19 @@
 #include "vehicle/rover_internal.h"
 
+#include "actions.h"
 #include "camera.h"
 #include "campaign/campaign.h"
 #include "creatures.h"
 #include "game_state.h"
-#include "input.h"
 #include "interiors.h"
 #include "inventory_crafting.h"
 #include "loose_objects.h"
 #include "modules_building.h"
 #include "physics/simulation.h"
 #include "player_physics.h"
+#include "rare_actions.h"
 #include "raylib_platform.h"
+#include "rumble.h"
 #include "save_format.h"
 #include "session_state.h"
 #include "terrain_surface.h"
@@ -54,6 +56,7 @@ struct Rover {
     bool fresh = true;                          // acabou de ser posto: a queda ate' o chao nao conta como batida
     int settle_steps = 0;
     float ram_wait = 0.0f, stuck = 0.0f, stuck_wait = 0.0f, unstick_wait = 0.0f;
+    float halted = 0.0f;                        // segundos desde que deixou de andar para a frente
     bool warned_battery = false, warned_hull = false, warned_water = false;
     bool flat = false;                          // bateria acabou, e ainda nao voltou o bastante
     int modules_seen = -1;
@@ -143,7 +146,7 @@ void step_out() {
     stand_player_at(*g_world, out.x, out.y);
     g_player.rotation = g_player.target_rotation = facing;
     reset_player_physics_runtime(true);
-    g_physics.jump_was_held = key_down(KEY_SPACE);      // o freio de mao nao vira pulo
+    g_physics.jump_was_held = act_down(Act::Jump);      // o freio de mao nao vira pulo
 }
 
 // ============= Lugar =============
@@ -346,7 +349,11 @@ void before_step(World& world) {
     constexpr float kHarmless = 2.2f, kPerSpeed = 4.0f;
     constexpr int kSettle = 90;
     if (++r.settle_steps > kSettle) r.fresh = false;
-    if (const float hit = vec3_length(jolt); !r.fresh && hit > kHarmless) damage((hit - kHarmless)*kPerSpeed);
+    if (const float hit = vec3_length(jolt); !r.fresh && hit > kHarmless) {
+        constexpr float kHardest = 8.0f;
+        if (r.driving) rumble(Rumble::Crash, (hit - kHarmless)/(kHardest - kHarmless));
+        damage((hit - kHarmless)*kPerSpeed);
+    }
     r.last_velocity = velocity;
 
     const Vec3 ahead = v_forward(physics::pose(r.body).rotation);
@@ -362,13 +369,18 @@ void before_step(World& world) {
     input.brake = r.brake;
     input.hand_brake = r.hand_brake;
     if (r.driving) {
-        const float want = (float)(key_down(KEY_D) || key_down(KEY_RIGHT)) - (float)(key_down(KEY_A) || key_down(KEY_LEFT));
-        r.steer += std::clamp(want - r.steer, -rate, rate);
-        const float push = (float)(key_down(KEY_W) || key_down(KEY_UP)) - (float)(key_down(KEY_S) || key_down(KEY_DOWN));
+        const Vec2 wheel = act_drive();
+        r.steer += std::clamp(wheel.x - r.steer, -rate, rate);
+        const float push = wheel.y;
         r.throttle = r.brake = r.hand_brake = 0.0f;
-        constexpr float kRolling = 0.8f;
-        if (push*along < -kRolling) {
-            r.brake = 1.0f;                                 // contra o movimento, primeiro freia
+        constexpr float kRolling = 0.8f, kBeforeReverse = 0.25f;
+        r.halted = along > kRolling ? 0.0f : r.halted + physics::kStep;
+        // No gatilho esquerdo, frear e dar re' sao o mesmo gesto: entre um e outro ele para um instante.
+        const bool only_braking = uses_pad() && push < 0.0f && r.halted < kBeforeReverse;
+        if ((push > 0.0f ? along : -along) < -kRolling && push != 0.0f) {
+            r.brake = std::fabs(push);                      // contra o movimento, primeiro freia
+        } else if (only_braking) {
+            r.brake = 1.0f;
         } else if (push != 0.0f) {
             r.throttle = push;
             if (push < 0.0f && along < -kReverse) r.throttle = 0.0f;
@@ -376,7 +388,7 @@ void before_step(World& world) {
             r.brake = fast < kRolling ? 1.0f : 0.07f;       // solto, vai parando sozinho
             if (fast < kRolling) r.hand_brake = 1.0f;
         }
-        if (key_down(KEY_SPACE)) {
+        if (act_down(Act::Handbrake)) {
             r.throttle = 0.0f;
             r.hand_brake = 1.0f;
         }
@@ -384,7 +396,8 @@ void before_step(World& world) {
         constexpr float kFord = 1.15f;                      // agua acima do cubo das rodas afoga o motor
         const bool flooded = water_depth(world, at.x, at.z) > kFord;
         if (flooded) r.throttle = 0.0f;
-        if (flooded && !r.warned_water) ui::avisar("Água funda demais para o rover. Aperte R para voltar à margem.", ui::TipoAviso::Aviso);
+        if (flooded && !r.warned_water)
+            ui::avisar("Água funda demais para o rover. <Aperte R para voltar à margem.|Segure {roda} e escolha Desvirar o rover.>", ui::TipoAviso::Aviso);
         r.warned_water = flooded;
         input.throttle = r.throttle;
         input.brake = r.brake;
@@ -432,7 +445,9 @@ bool watch_flat() {
 }
 
 void warn_no_air() { ui::avisar("Rover sem bateria nem ar: o traje gasta oxigênio.", ui::TipoAviso::Critico); }
-void warn_no_hull() { ui::avisar("Rover sem casco: os golpes atingem você. Aperte F.", ui::TipoAviso::Critico); }
+void warn_no_hull() {
+    ui::avisar("Rover sem casco: os golpes atingem você. <Aperte F para reparar.|Segure {roda} e escolha Reparar o casco.>", ui::TipoAviso::Critico);
+}
 
 void use_battery(float dt) {
     Saved& s = s_rover.saved;
@@ -456,15 +471,9 @@ void use_battery(float dt) {
     ui::avisar("Bateria do rover acabando. Ela recarrega perto da base.", ui::TipoAviso::Aviso);
 }
 
-// Capotado, atolado ou no fundo d'agua: poe em pe' no lugar seguro mais perto.
-void unstick(const World& world) {
+void put_upright(const World& world) {
     if (s_rover.unstick_wait > 0.0f) return;
     const Vec3 at = s_rover.saved.pose.position;
-    constexpr float kSlow = 2.0f;
-    if (vec3_length(physics::velocity(s_rover.body)) > kSlow) {
-        ui::avisar("Pare o rover antes.", ui::TipoAviso::Aviso);
-        return;
-    }
     const float degrees = heading();
     physics::Pose pose;
     // Sai do buraco e da agua, mas nao atravessa parede nem ganha altura.
@@ -478,24 +487,7 @@ void unstick(const World& world) {
         s_rover.stuck_wait = 0.0f;
         return;
     }
-    ui::avisar("Não há lugar firme por perto. Aperte H para voltar à base.", ui::TipoAviso::Aviso);
-}
-
-void repair() {
-    Saved& s = s_rover.saved;
-    if (s.hull >= 100.0f) {
-        ui::avisar("O casco já está inteiro.");
-        return;
-    }
-    const CraftCost cost = get_suit_repair_cost();
-    if (!can_afford(cost)) {
-        ui::avisar("Faltam: " + ui::texto_falta(cost), ui::TipoAviso::Aviso);
-        return;
-    }
-    spend_cost(cost);
-    s.hull = std::min(100.0f, s.hull + 25.0f);
-    if (s.hull > 35.0f) s_rover.warned_hull = false;
-    ui::avisar("Casco reparado (+25%).");
+    ui::avisar("Não há lugar firme por perto. <Aperte H para voltar à base.|Segure {roda} e escolha Voltar à base.>", ui::TipoAviso::Aviso);
 }
 
 // Algo nasceu onde ele esta': vai para o lugar livre mais perto, sem cair em cima de quem esta' a pe'.
@@ -535,15 +527,15 @@ void clear_new_module(const World& world) {
 
 void watch_for_trouble(float dt) {
     Rover& r = s_rover;
-    const float up = physics::rotate(r.saved.pose.rotation, {0.0f, 1.0f, 0.0f}).y;
-    constexpr float kTipped = 0.45f, kStill = 0.35f;
+    constexpr float kStill = 0.35f;
     const bool still = vec3_length(physics::velocity(r.body)) < kStill;
-    const bool trouble = still && (up < kTipped || (r.throttle != 0.0f));
+    const bool trouble = still && (tipped() || (r.throttle != 0.0f));
     r.stuck = trouble ? r.stuck + dt : 0.0f;
     r.stuck_wait = std::max(0.0f, r.stuck_wait - dt);
     if (r.stuck < kStuckSeconds || r.stuck_wait > 0.0f) return;
     r.stuck_wait = 7.0f;
-    ui::avisar(up < kTipped ? "O rover tombou. Aperte R para desvirar." : "O rover está preso. Aperte R para soltar.", ui::TipoAviso::Aviso);
+    ui::avisar(tipped() ? "O rover tombou. <Aperte R para desvirar.|Segure {roda} e escolha Desvirar o rover.>"
+                        : "O rover está preso. <Aperte R para soltar.|Segure {roda} e escolha Soltar o rover.>", ui::TipoAviso::Aviso);
 }
 
 void carry_player() {
@@ -674,7 +666,7 @@ void damage(float amount) {
     constexpr float kWorrying = 30.0f;
     if (s.hull > kWorrying || s_rover.warned_hull || !s_rover.driving) return;
     s_rover.warned_hull = true;
-    ui::avisar("Casco do rover avariado. Aperte F para reparar.", ui::TipoAviso::Aviso);
+    ui::avisar("Casco do rover avariado. <Aperte F para reparar.|Segure {roda} e escolha Reparar o casco.>", ui::TipoAviso::Aviso);
 }
 
 bool takes_heat(float dt) {
@@ -683,7 +675,7 @@ bool takes_heat(float dt) {
     return true;
 }
 
-// ============= Entrar e sair =============
+// ============= Ao alcance =============
 
 bool in_reach() {
     if (s_rover.driving || !s_rover.saved.placed || g_player.hp <= 0) return false;
@@ -691,19 +683,48 @@ bool in_reach() {
     return distance_to_hull(g_player.pos) < kReach && std::fabs(g_player.pos_y - (s_rover.saved.pose.position.y - kModelDrop)) < 2.5f;
 }
 
-namespace {
-constexpr float kFarFromHome = 60.0f;
-
-// Na vaga, com o rover largado longe: V o traz de volta.
-bool can_call() {
-    if (s_rover.driving || !s_rover.saved.placed || !available() || !s_rover.parking_known) return false;
-    if (std::hypot(s_rover.parking.x - g_player.pos.x, s_rover.parking.y - g_player.pos.y) > 4.0f) return false;
+// Na vaga, com o rover largado longe, da' para traze-lo de volta.
+const char* call_refusal() {
+    constexpr float kAtParking = 4.0f, kFarFromHome = 60.0f;
+    if (!available()) return "O rover ainda não chegou.";
+    if (!s_rover.saved.placed || !s_rover.parking_known) return "Vá até a vaga do rover, na base.";
     const Vec3 at = s_rover.saved.pose.position;
-    return std::hypot(at.x - s_rover.parking.x, at.z - s_rover.parking.y) > kFarFromHome;
+    if (std::hypot(s_rover.parking.x - g_player.pos.x, s_rover.parking.y - g_player.pos.y) > kAtParking) return "Vá até a vaga do rover, na base.";
+    return s_rover.driving || std::hypot(at.x - s_rover.parking.x, at.z - s_rover.parking.y) <= kFarFromHome ? "O rover já está aqui perto." : nullptr;
 }
-}  // namespace
 
-const char* prompt() { return in_reach() ? "Entrar no rover" : can_call() ? "Chamar o rover" : nullptr; }
+void call() {
+    bring_home();
+    ui::avisar("O rover voltou para a vaga.");
+}
+
+const char* prompt() { return in_reach() ? "Entrar no rover" : call_refusal() ? nullptr : "Chamar o rover"; }
+
+// ============= Socorro =============
+
+bool rolling() {
+    constexpr float kSlow = 2.0f;
+    return vec3_length(physics::velocity(s_rover.body)) > kSlow;
+}
+
+bool tipped() {
+    constexpr float kTipped = 0.45f;
+    return physics::rotate(s_rover.saved.pose.rotation, {0.0f, 1.0f, 0.0f}).y < kTipped;
+}
+
+bool stuck() { return s_rover.stuck_wait > 0.0f && !tipped(); }
+
+void unstick() { put_upright(*g_world); }
+
+void repair() {
+    Saved& s = s_rover.saved;
+    spend_cost(get_suit_repair_cost());
+    s.hull = std::min(100.0f, s.hull + 25.0f);
+    if (s.hull > 35.0f) s_rover.warned_hull = false;
+    ui::avisar("Casco reparado (+25%).");
+}
+
+// ============= Entrar e sair =============
 
 bool enter() {
     if (!g_world || !ensure_body(*g_world)) return false;
@@ -715,11 +736,11 @@ bool enter() {
     r.warned_battery = r.warned_hull = false;
     physics::wake(r.body);
     campaign::on_vehicle(true);
-    show_tip("W A S D", "Dirigir. Espaço freia, L acende o farol, V sai", g_onboarding.shown_rover);
+    show_tip("<W A S D|{acelerar}>", "<Dirigir. Espaço freia, L acende o farol, V sai|Acelerar   {frear} Frear   {farol} Farol   {entrar} Sair>",
+             g_onboarding.shown_rover);
     if (watch_flat()) warn_no_air();
     if (r.saved.hull <= 0.0f) warn_no_hull();
-    const float up = physics::rotate(r.saved.pose.rotation, {0.0f, 1.0f, 0.0f}).y;
-    if (up < 0.45f) unstick(*g_world);
+    if (tipped() && !rolling()) unstick();
     carry_player();
     return true;
 }
@@ -769,18 +790,19 @@ bool update(World& world, float dt, bool use_pressed) {
         used = true;
     } else if (use_pressed && in_reach()) {
         used = enter();
-    } else if (use_pressed && can_call()) {
-        bring_home();
-        ui::avisar("O rover voltou para a vaga.");
+    } else if (use_pressed && !call_refusal()) {
+        call();
         used = true;
     }
 
-    const bool lights = key_pressed(KEY_L, r.prev_l), right_up = key_pressed(KEY_R, r.prev_r), fix = key_pressed(KEY_F, r.prev_f);
+    const bool lights = act_pressed(Act::Headlight, r.prev_l), right_up = act_pressed(Act::RightRover, r.prev_r), fix = act_pressed(Act::RepairRover, r.prev_f);
     r.unstick_wait = std::max(0.0f, r.unstick_wait - dt);
     if (r.driving) {
         if (lights) r.saved.lights = !r.saved.lights;
-        if (right_up) unstick(world);
-        if (fix) repair();
+        if (right_up) do_rare(Act::RightRover);
+        if (fix) do_rare(Act::RepairRover);
+        constexpr float kTopSpeed = 13.0f;
+        rumble(Rumble::Road, std::fabs(speed())/kTopSpeed);
     }
 
     physics::set_player_present(!r.driving);

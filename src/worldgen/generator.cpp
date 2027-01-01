@@ -30,7 +30,7 @@ void write_to_world(const Surface& surface, const Layout& layout, World& world, 
 void generate(World& world, const TerrainConfig& config, int workers) {
     world.sea_level = (int)config.sea_height;
 
-    report_world_loading("Formando montanhas e vulcoes", 0.05f);
+    report_world_loading("Formando montanhas e vulcões", 0.05f);
     const Layout layout = make_layout(world.seed, world.w, world.h, config.mountain_height, config.volcano_height);
     Terrain terrain(layout);
     lay_plains(terrain, layout, workers);
@@ -38,7 +38,7 @@ void generate(World& world, const TerrainConfig& config, int workers) {
     add_volcanoes(terrain, layout, workers);
     add_mesas(terrain, layout, workers);
 
-    report_world_loading("Abrindo o canion", 0.25f);
+    report_world_loading("Abrindo o cânion", 0.25f);
     carve_canyon(terrain, layout, config.canyon_depth, workers);
     stamp_crater(terrain, layout.great_crater, layout.seed);
     for (const Crater& crater : layout.craters) stamp_crater(terrain, crater, layout.seed);
@@ -65,7 +65,7 @@ void generate(World& world, const TerrainConfig& config, int workers) {
     refine_height(surface, terrain, layout, lake_levels, workers);
     lay_soil(surface, terrain, layout, workers);
 
-    report_world_loading("Distribuindo minerios", 0.90f);
+    report_world_loading("Distribuindo minérios", 0.90f);
     place_ore(surface, terrain, layout, config.ore_coverage);
     scatter_rocks(surface, terrain, layout, workers);
     place_wrecks(surface, layout);

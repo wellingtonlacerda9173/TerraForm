@@ -1,5 +1,9 @@
 #pragma once
 
+#include "blocks.h"
+
+#include <string>
+
 // ============= Building Interaction (Build Menu / Mining / Placement) =============
 // Extracted verbatim from main.cpp - the "building_interaction" seam of the refactor plan,
 // covering two areas of render_world()/update_game():
@@ -43,3 +47,16 @@
 // GetCursorPos/ScreenToClient/GetClientRect - now GetMousePosition()/GetScreenWidth()/
 // GetScreenHeight() supply the same information with no window handle needed.
 void update_mining_and_placement(float dt);
+
+// Usando o que esta' na mao: minera com a ferramenta, atira com a pistola.
+bool using_tool(int player = 0);
+
+// Mira sem cursor: com controle o centro da tela escolhe a coluna, e o jogo mostra qual e'.
+struct PadAim {
+    bool ring = false;              // ferramenta na mao: anel no chao em volta do alvo
+    float x = 0.0f, z = 0.0f;       // centro do anel, que desliza ate' o alvo
+    Block prize = Block::Air;       // o que ha' de valor ali (elemento ou modulo); Air = chao comum
+    bool ghost = false;             // gatilho de mira segurado: o bloco que vai ser colocado
+    std::string refusal;            // por que ele nao cabe; vazio = cabe
+};
+const PadAim& pad_aim();

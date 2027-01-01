@@ -103,7 +103,7 @@ void prepare_module_building() {
     const Block types[] = {Block::Habitat, Block::EnergyGenerator, Block::TerraformerBeacon, Block::Greenhouse};
     const float done[] = {0.08f, 0.40f, 0.65f, 0.92f};
     for (int i = 0; i < 4; ++i) {
-        g_build_slots.push_back({at.x - 3 + 2 * i, at.z, Block::Air, "Slot"});
+        g_build_slots.push_back({at.x - 3 + 2 * i, at.z, Block::Air});
         g_construction_queue.push_back({types[i], (int)g_build_slots.size() - 1, 4000.0f * (1.0f - done[i]), 4000.0f, true});
     }
     look({at.x, at.z - 3}, 0.0f, 14.0f, 3.6f, kAfternoon);

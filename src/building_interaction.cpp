@@ -8,8 +8,11 @@
 #include "config_types.h"       // MiningConfig/PlayerVisualConfig (types of the extern globals below)
 #include "world.h"
 #include "camera.h"
+#include "actions.h"
+#include "aim_camera.h"
+#include "anim/spring.h"
 #include "game_state.h"
-#include "input.h"
+#include "rumble.h"
 #include "session_state.h"
 #include "player_physics.h"
 #include "items_particles.h"
@@ -47,8 +50,8 @@
 // g_player_visual_cfg were already non-static in main.cpp (needed by other extracted
 // modules already) - this file just adds its own extern declarations for them too.
 //
-// g_has_place_target/g_place_x/g_place_y/g_place_in_range/g_place_cd/g_prev_lmb/
-// g_prev_rmb/g_prev_e/g_mine_block_x/g_mine_block_y/g_mine_progress/g_mine_hits/
+// g_has_place_target/g_place_x/g_place_y/g_place_in_range/g_place_cd/
+// g_mine_block_x/g_mine_block_y/g_mine_progress/g_mine_hits/
 // g_mine_hit_timer lost "static" in main.cpp for this stage: they used to be touched only
 // by update_game()'s own mining/placement code (now moved here), so this is the first
 // cross-translation-unit use of each - same reasoning as every other "lost static" comment
@@ -71,9 +74,6 @@ extern int g_place_x;
 extern int g_place_y;
 extern bool g_place_in_range;
 extern float g_place_cd;
-extern bool g_prev_lmb;
-extern bool g_prev_rmb;
-extern bool g_prev_e;
 extern int g_mine_block_x;
 extern int g_mine_block_y;
 extern float g_mine_progress;
@@ -83,12 +83,6 @@ extern float g_terraform;
 extern bool g_surface_dirty;
 extern MiningConfig g_mining_cfg;
 extern PlayerVisualConfig g_player_visual_cfg;
-
-// key_down() stays defined in main.cpp (input polling - out of scope for this stage), but
-// both functions below call it, so it lost the "static" it had in main.cpp. Plain forward
-// declaration here, same pattern as add_alert()/update_shooting_stars() in
-// modules_building.cpp.
-bool key_down(int vk);
 
 // kBaseEnergyMax/kBaseWaterMax/kBaseOxygenMax/kBaseFoodMax/kBaseIntegrityMax are
 // compile-time literals (not mutable state) defined in main.cpp; kept here as this file's
@@ -217,6 +211,124 @@ static bool placeable_tile_for_place(Block b) {
 // (kBuildables, modules_building.h) e nenhuma das duas a redeclara.
 
 // ============= Mining / placement raycast + actions =============
+// Clicar num botao redondo da HUD nao pode minerar, construir nem disparar (ver ui_hud.h); a tecla de
+// interagir, com um lugar da missao ao alcance, e' da missao.
+bool using_tool(int player) {
+    return (act_down(Act::Use, player) && !g_hud_pointer_over_button) ||
+           (act_down(Act::UseKey, player) && !campaign::interact_in_reach());
+}
+
+// Um elemento por clique. No controle, o gatilho esquerdo mostra e o direito coloca, repetindo enquanto segurado;
+// `armed`: apertado antes de mostrar, ele so' vale depois de solto.
+static bool wants_to_place(bool showing, float dt) {
+    constexpr float kRepeat = 0.25f;
+    static bool held = false, armed = false;
+    static float again = 0.0f;
+    SESSION_STATE(held);
+    SESSION_STATE(armed);
+    SESSION_STATE(again);
+    const bool pad = uses_pad(), before = held;
+    held = act_down(pad ? Act::Use : Act::Place);
+    if (!pad) return held && !before;
+    armed = showing && held && (armed || !before);
+    again = std::max(0.0f, again - dt);
+    if (!armed || (before && again > 0.0f)) return false;
+    again = kRepeat;
+    return true;
+}
+
+static constexpr float kReach = 4.2f;       // alcance de interacao (minerar/colocar)
+
+static bool overlaps_player(int tx, int tz) {
+    return tile_max(tx) > g_player.pos.x - g_player.w * 0.5f && tile_min(tx) < g_player.pos.x + g_player.w * 0.5f &&
+           tile_max(tz) > g_player.pos.y - g_player.h * 0.5f && tile_min(tz) < g_player.pos.y + g_player.h * 0.5f;
+}
+
+// ============= Mira sem cursor (docs/design/controle-e-cooperativo.md, 1.4) =============
+static PadAim s_pad_aim;
+SESSION_STATE(s_pad_aim);
+const PadAim& pad_aim() { return s_pad_aim; }
+
+static Block column_top(int tx, int tz) {
+    const int stack = g_world->stack_height_at(tx, tz);
+    if (stack > 0) return g_world->stack_block_at(tx, tz, stack - 1);
+    const Block top = g_world->get(tx, tz);
+    return top == Block::Air ? surface_block_at(*g_world, tx, tz) : top;
+}
+
+static int drop_in(int tx, int tz) {
+    for (int i = 0; i < (int)g_drops.size(); ++i)
+        if (world_to_tile(g_drops[(size_t)i].x) == tx && world_to_tile(g_drops[(size_t)i].z) == tz) return i;
+    return -1;
+}
+
+// O que se procura ganha do chao comum: item caido, minerio e cristal, gelo, modulo.
+static int worth(int tx, int tz) {
+    if (drop_in(tx, tz) >= 0) return 4;
+    switch (const Block b = column_top(tx, tz)) {
+        case Block::Coal:
+        case Block::Iron:
+        case Block::Copper:
+        case Block::Crystal:
+        case Block::Metal: return 3;
+        case Block::Ice: return 2;
+        default: return is_module(b) ? 1 : 0;
+    }
+}
+
+static std::string place_refusal() {
+    if (g_inventory[(int)g_selected] <= 0) return std::string("Acabou: ") + ui::nome_do_elemento(g_selected) + ".";
+    if (!g_has_place_target) return "Não cabe aqui.";
+    if (overlaps_player(g_place_x, g_place_y)) return "Você está em cima.";
+    if (g_world->stack_height_at(g_place_x, g_place_y) >= World::kMaxStackExtra) return "Não dá para empilhar mais.";
+    return {};
+}
+
+// `seen` e' o ponto do mundo no centro da tela. Longe demais, vale a coluna logo 'a frente do jogador: minerar nunca
+// falha por se olhar para o horizonte. Perto dele, o que tem valor puxa a mira; a camera nao se mexe.
+static void aim_without_cursor(Vec2 seen, bool saw, float dt) {
+    constexpr float kAhead = 3.0f, kPull = 0.35f, kSlide = 0.02f;
+    const Vec2 body = g_player.pos;
+    const auto away = [&](int tx, int tz) { return std::hypot(tile_center(tx) - body.x, tile_center(tz) - body.y); };
+    if (!saw || away(world_to_tile(seen.x), world_to_tile(seen.y)) > kReach) {
+        const float yaw = g_camera.yaw * (kPi / 180.0f);
+        seen = {body.x - std::sin(yaw) * kAhead, body.y - std::cos(yaw) * kAhead};
+    }
+    int x = world_to_tile(seen.x), z = world_to_tile(seen.y);
+    if (!g_world->in_bounds(x, z)) {
+        s_pad_aim = {};
+        return;
+    }
+    int best = worth(x, z);
+    for (int tz = z - 1, cx = x, cz = z; tz <= cz + 1; ++tz)
+        for (int tx = cx - 1; tx <= cx + 1; ++tx) {
+            const float gap = std::hypot(std::max(0.0f, std::fabs(seen.x - tile_center(tx)) - 0.5f),
+                                         std::max(0.0f, std::fabs(seen.y - tile_center(tz)) - 0.5f));
+            if (gap > kPull || !g_world->in_bounds(tx, tz) || away(tx, tz) > kReach || worth(tx, tz) <= best) continue;
+            best = worth(tx, tz);
+            x = tx;
+            z = tz;
+        }
+
+    const Block top = g_world->get(x, z);
+    g_target_x = g_place_x = x;
+    g_target_y = g_place_y = z;
+    g_has_target = g_target_in_range = true;
+    g_has_place_target = g_place_in_range = !is_base_structure(top) && !is_module(top);
+    g_place_is_stack = g_has_place_target && !placeable_tile(top);
+    g_target_drop = drop_in(x, z);
+
+    PadAim& aim = s_pad_aim;
+    const Vec2 to = g_target_drop >= 0 ? Vec2{g_drops[(size_t)g_target_drop].x, g_drops[(size_t)g_target_drop].z}
+                                       : Vec2{tile_center(x), tile_center(z)};
+    aim.x = aim.ring ? anim::approach_value(aim.x, to.x, kSlide, dt) : to.x;
+    aim.z = aim.ring ? anim::approach_value(aim.z, to.y, kSlide, dt) : to.y;
+    aim.ring = !act_down(Act::Run);
+    aim.prize = g_target_drop >= 0 ? g_drops[(size_t)g_target_drop].item : best > 0 ? column_top(x, z) : Block::Air;
+    aim.ghost = act_down(Act::Aim);
+    aim.refusal = aim.ghost ? place_refusal() : "";
+}
+
 // Extracted verbatim from update_game() (original lines ~2440-2899): mouse targeting,
 // the mining/placement raycast (using the named helpers above instead of local lambdas),
 // the mining action (progress/hits/particles/block breaking/drops), item pickup, the
@@ -226,23 +338,16 @@ void update_mining_and_placement(float dt) {
     if (rover::driving()) {
         g_has_target = g_target_in_range = g_has_place_target = g_place_in_range = g_place_is_stack = false;
         g_target_drop = -1;
+        s_pad_aim = {};
         update_item_drops(dt);
         return;
     }
-
-    // Mouse targeting (raylib: mouse position is already client-area-relative, no HWND needed)
-    Vec2 cursor = mouse_position();
-
-    int win_w = GetScreenWidth();
-    int win_h = GetScreenHeight();
 
     // Atualizar camera antes do targeting, para a mira (+) do centro bater com o raycast.
     update_camera_for_frame();
 
     // ============= TARGETING 3D (Estilo Minicraft) =============
-    // A mira (+) segue o mouse; fazemos raycast a partir da camera na direcao do mouse.
-    const float kReach = 4.2f; // alcance de interacao (minerar/colocar)
-
+    // A mira (+) segue o mouse (com controle, o centro da tela); o raycast parte da camera nessa direcao.
     g_has_target = false;
     g_target_in_range = false;
     g_has_place_target = false;
@@ -250,9 +355,8 @@ void update_mining_and_placement(float dt) {
     g_place_is_stack = false;
     g_target_drop = -1;
 
-    // Ray da camera (mira) - agora baseado na posicao do mouse
     Vec3 ray_o = g_camera.position;
-    Vec3 ray_d = get_mouse_ray_direction(cursor.x, cursor.y, win_w, win_h);
+    Vec3 ray_d = aim_ray();
     float ray_max = std::clamp(g_camera.effective_distance + kReach + 3.0f, 8.0f, 55.0f);
 
     // Pistola de Laser equipada: dispara em vez de minerar/construir - intercepta ANTES de
@@ -265,6 +369,7 @@ void update_mining_and_placement(float dt) {
         // simplesmente nunca eram coletados (bug real reportado pelo jogador). Mineracao/
         // construcao/mira de bloco continuam puladas de proposito (nao faz sentido mirar um
         // bloco com a arma na mao) - so' a coleta de item precisa continuar rodando.
+        s_pad_aim = {};
         update_item_drops(dt);
         return;
     }
@@ -302,6 +407,8 @@ void update_mining_and_placement(float dt) {
 
     int last_place_x = -1;
     int last_place_y = -1;
+    Vec2 seen{};
+    bool saw = false;
 
     // Caminha pelo raio: em cada coluna nova testa a caixa do objeto; em cada ponto, o solo. O alvo e' a
     // coluna do ponto atingido - na parede de um buraco, a metade de cima e' da coluna alta e a de baixo e'
@@ -330,6 +437,8 @@ void update_mining_and_placement(float dt) {
         g_target_x = tx;
         g_target_y = tz;
         g_has_target = true;
+        seen = {p.x, p.z};
+        saw = true;
 
         float dx = tile_center(g_target_x) - g_player.pos.x;
         float dz = tile_center(g_target_y) - g_player.pos.y;
@@ -360,7 +469,7 @@ void update_mining_and_placement(float dt) {
         }
 
         if (!g_onboarding.shown_first_mine && is_mineable(b)) {
-            show_tip("botão esquerdo", "Segure para minerar", g_onboarding.shown_first_mine);
+            show_tip("{usar}", "Segure para minerar", g_onboarding.shown_first_mine);
         }
         break;
     }
@@ -411,22 +520,15 @@ void update_mining_and_placement(float dt) {
         }
     }
 
+    if (uses_pad()) aim_without_cursor(seen, saw, dt);
+    else s_pad_aim = {};
+
     // Cooldowns (apenas colocacao)
     if (g_place_cd > 0.0f) g_place_cd -= dt;
 
-    // VK_LBUTTON/VK_RBUTTON are not keyboard keys in raylib - key_down()/IsKeyDown() has no
-    // equivalent for them (it only worked before because GetAsyncKeyState happens to accept
-    // mouse VK codes too). Use IsMouseButtonDown() directly for just these 2 sites.
-    // !g_hud_pointer_over_button: clicar num botao redondo da HUD nao pode minerar/construir no mundo,
-    // pelo mesmo motivo que nao pode disparar (ver ui_hud.h).
-    bool lmb = mouse_button_down(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button;
-    bool rmb = mouse_button_down(MOUSE_BUTTON_RIGHT);
-
-    bool e_key = key_down(KEY_E) && !campaign::interact_in_reach();
-    g_prev_e = e_key;
-
-    // Mining com progresso (segurar LMB ou E)
-    bool mine_input = (lmb || e_key);
+    // Mining com progresso (segurar). Com o gatilho esquerdo apertado, o direito coloca em vez de minerar.
+    const bool showing = uses_pad() && act_down(Act::Aim);
+    bool mine_input = using_tool() && !showing;
     bool has_mine_target = g_has_target && g_target_in_range && g_world->in_bounds(g_target_x, g_target_y);
     int target_stack_h = has_mine_target ? g_world->stack_height_at(g_target_x, g_target_y) : 0;
     Block mine_block;
@@ -492,6 +594,7 @@ void update_mining_and_placement(float dt) {
 
             // Impacto visivel por hit.
             g_player.mine_anim = std::max(g_player.mine_anim, g_player_visual_cfg.mine_impact_amp);
+            rumble(Rumble::Dig);
             // Beep(880, 1) removed (raylib migration): Win32's Beep() has no raylib
             // equivalent without loading an actual audio asset/device (InitAudioDevice +
             // LoadSound), which is out of scope here - the visual feedback above (mine_anim
@@ -542,6 +645,7 @@ void update_mining_and_placement(float dt) {
         if (g_mine_hits >= req_hits || g_mine_progress >= 0.999f) {
             Block b = mine_block;
             spawn_block_particles(b, tile_center(g_target_x), tile_center(g_target_y), g_world->h);
+            rumble(Rumble::Break);
 
             if (target_stack_h > 0) {
                 // Bloco empilhado (torre/parede construida pelo jogador): remove so o topo
@@ -673,24 +777,14 @@ void update_mining_and_placement(float dt) {
         g_mine_hit_timer = 0.0f;
     }
 
-    g_prev_lmb = lmb;
-
-    // Placing (RMB)
-    if (rmb && !g_prev_rmb && g_has_place_target && g_place_in_range && g_place_cd <= 0.0f) {
+    // Placing
+    const bool place_input = wants_to_place(showing, dt);
+    if (place_input && !s_pad_aim.refusal.empty()) {
+        rumble(Rumble::Denied);                 // o motivo esta' escrito ao lado do bloco
+    } else if (place_input && g_has_place_target && g_place_in_range && g_place_cd <= 0.0f) {
         Block cur = g_world->get(g_place_x, g_place_y);
         if (placeable_tile_for_place(cur)) {
-            // Check player collision
-            float pl = g_player.pos.x - g_player.w * 0.5f;
-            float pr = g_player.pos.x + g_player.w * 0.5f;
-            float pt = g_player.pos.y - g_player.h * 0.5f;
-            float pb = g_player.pos.y + g_player.h * 0.5f;
-            float tl = tile_min(g_place_x);
-            float tr = tile_max(g_place_x);
-            float tf = tile_min(g_place_y);
-            float tb = tile_max(g_place_y);
-            bool overlaps_player = !(tr <= pl || tl >= pr || tb <= pt || tf >= pb);
-
-            if (!overlaps_player) {
+            if (!overlaps_player(g_place_x, g_place_y)) {
                 if (is_module(g_selected)) {
                     // Check if module is unlocked first
                     if (!is_unlocked(g_selected)) {
@@ -774,23 +868,13 @@ void update_mining_and_placement(float dt) {
             // Empilhamento: alvo ja e solido (recusado por placeable_tile_for_place acima),
             // mas a coluna ainda tem espaco na pilha - empilha em cima em vez de recusar.
             // Modulos ficam de fora de proposito (nao empilham nesta v1).
-            float pl = g_player.pos.x - g_player.w * 0.5f;
-            float pr = g_player.pos.x + g_player.w * 0.5f;
-            float pt = g_player.pos.y - g_player.h * 0.5f;
-            float pb = g_player.pos.y + g_player.h * 0.5f;
-            float tl = tile_min(g_place_x);
-            float tr = tile_max(g_place_x);
-            float tf = tile_min(g_place_y);
-            float tb = tile_max(g_place_y);
-            bool overlaps_player = !(tr <= pl || tl >= pr || tb <= pt || tf >= pb);
-            if (!overlaps_player && g_world->stack_push(g_place_x, g_place_y, g_selected)) {
+            if (!overlaps_player(g_place_x, g_place_y) && g_world->stack_push(g_place_x, g_place_y, g_selected)) {
                 g_inventory[(int)g_selected]--;
                 g_surface_dirty = true;
                 g_place_cd = 0.12f;
             }
         }
     }
-    g_prev_rmb = rmb;
 
     // Atualizar drops e coletar por proximidade
     update_item_drops(dt);

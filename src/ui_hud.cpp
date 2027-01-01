@@ -27,9 +27,9 @@ bool g_hide_hud = false;
 static void debug_texto(int win_h) {
     if (g_debug) {
             char buf[256];
-            snprintf(buf, sizeof(buf), "XZ: %.1f,%.1f  Y: %.2f  Chao: %.1f  %s  Mat: %s  VelXY: %.2f",
+            snprintf(buf, sizeof(buf), "XZ: %.1f,%.1f  Y: %.2f  Chão: %.1f  %s  Mat: %s  VelXY: %.2f",
                 g_player.pos.x, g_player.pos.y, g_player.pos_y, g_player.ground_height,
-                g_player.on_ground ? "NO CHAO" : "NO AR",
+                g_player.on_ground ? "NO CHÃO" : "NO AR",
                 g_physics.terrain_name.c_str(),
                 vec2_length(g_player.vel));
             draw_text(20.0f, win_h - 136.0f, buf, 0.85f, 0.85f, 0.90f, 0.95f);

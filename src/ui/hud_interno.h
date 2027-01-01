@@ -59,7 +59,8 @@ extern HudEstado g_hud;
 struct Quadro {
     float dt = 0;
     float margem = 0;          // faixa lateral vazia acima de 2,4:1
-    float mx = -1000, my = -1000;
+    float mx = -1000, my = -1000;           // o cursor sobre a HUD; com controle nao ha' cursor
+    float mira_x = -1000, mira_y = -1000;   // para onde se mira: o cursor ou, com controle, o centro
     bool clique = false;
     int largura = 0, altura = 0;
 };
@@ -99,7 +100,12 @@ void placa(float x, float y, const char* ic, const Placa& p);
 struct Elemento { Block bloco; const char* nome; const char* icone; Color cor; };
 const Elemento* elemento(Block b);
 const char* icone_do_modulo(Block b);
-std::string milhar(float v, int casas);   // virgula decimal
+struct Parcela { Block bloco; int quanto; };
+std::vector<Parcela> parcelas(const CraftCost& custo);     // so' o que custa alguma coisa
+
+struct Tecla { std::string tecla, texto; };         // tecla: um marcador de acao (action_text.h), ou nada
+// Capsula com uma ou mais teclas lado a lado; x,y e' o centro da primeira tecla.
+void capsula_de_teclas(float x, float y, const std::vector<Tecla>& itens, Color cor, bool centrar);
 
 void desenhar_satelites();
 void desenhar_rastreador(const Objetivo& o);

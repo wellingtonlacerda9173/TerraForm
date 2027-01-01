@@ -2,6 +2,14 @@
 setlocal
 cd /d "%~dp0"
 
+rem Aberto com dois cliques a janela some ao terminar: so' nesse caso espera uma tecla.
+set "LINHA=%cmdcmdline:"=%"
+call :principal
+set "RESULTADO=%errorlevel%"
+if /i "%LINHA%"=="%ComSpec% /c %~f0 " pause
+exit /b %RESULTADO%
+
+:principal
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" goto sem_vs
 set "VS="
