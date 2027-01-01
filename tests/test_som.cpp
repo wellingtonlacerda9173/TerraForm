@@ -5,17 +5,36 @@
 
 #include "audio.h"
 #include "audio/system.h"
+#include "camera.h"
+#include "creatures.h"
 #include "game_state.h"
+#include "input.h"
+#include "interiors.h"
+#include "inventory_crafting.h"
+#include "modules_building.h"
+#include "player_physics.h"
+#include "raymath.h"
 #include "rumble.h"
+#include "terrain_surface.h"
+#include "weather.h"
+#include "win32_platform.h"
+#include "world.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <set>
+#include <thread>
+
+extern int g_base_x, g_base_y;
+extern float g_day_time;
 
 using namespace audio;
 
@@ -24,6 +43,26 @@ namespace {
 constexpr float kDt = 1.0f/60.0f;
 constexpr int kFrame = kRate/60;
 
+// O que passou pelos ouvidos: energia, pico e o maior degrau entre duas amostras seguidas, que e' o estalo.
+struct Heard {
+    double sum[2] = {};
+    size_t frames = 0;
+    float peak = 0.0f, jump = 0.0f, last[2] = {};
+
+    void add(const std::vector<float>& stereo) {
+        for (size_t i = 0; i < stereo.size(); ++i) {
+            const float v = stereo[i];
+            sum[i & 1] += (double)v*v;
+            peak = std::max(peak, std::fabs(v));
+            if (frames + i/2 > 0) jump = std::max(jump, std::fabs(v - last[i & 1]));
+            last[i & 1] = v;
+        }
+        frames += stereo.size()/2;
+    }
+    double level(int side) const { return std::sqrt(sum[side]/(double)frames); }
+    double level() const { return std::sqrt((sum[0] + sum[1])/(2.0*(double)frames)); }
+};
+
 Scene walking() {
     Scene s;
     s.atmosphere = 0.5f;
@@ -31,11 +70,11 @@ Scene walking() {
     return s;
 }
 
-struct Sound {
+struct Speaker {
     System system;
     std::vector<float> buffer = std::vector<float>((size_t)kFrame*2);
 
-    explicit Sound(float music = 0.0f, float sfx = 1.0f) {
+    explicit Speaker(float music = 0.0f, float sfx = 1.0f) {
         system.start(true);
         system.volumes(music, sfx);
     }
@@ -53,9 +92,86 @@ struct Sound {
         }
         return std::sqrt(sum/(frames*(double)buffer.size()));
     }
+    // O mesmo com o jogo parado: a placa puxa som, e ninguem chama update().
+    Heard alone(float seconds) {
+        Heard heard;
+        for (int i = 0; i < (int)std::lround(seconds/kDt); ++i) {
+            system.render(buffer.data(), kFrame);
+            heard.add(buffer);
+        }
+        return heard;
+    }
 };
 
-void walk(Sound& sound, Scene scene, float seconds) {
+// So' o mixer, com ondas inventadas.
+struct Bench {
+    Mixer mixer;
+    std::vector<float> buffer = std::vector<float>((size_t)kFrame*2);
+
+    Heard run(float seconds) {
+        Heard heard;
+        for (int i = 0; i < (int)std::lround(seconds/kDt); ++i) {
+            mixer.send(kDt);
+            mixer.render(buffer.data(), kFrame);
+            heard.add(buffer);
+        }
+        return heard;
+    }
+};
+
+Clip tone(float hz, float seconds) {
+    Clip clip;
+    clip.frames = (int)(seconds*(float)kRate);
+    for (int i = 0; i < clip.frames; ++i) clip.samples.push_back((int16_t)(16000.0f*std::sin(6.2831853f*hz*(float)i/(float)kRate)));
+    return clip;
+}
+
+// O som do jogo inteiro, pedido por audio.h como o resto do jogo pede, sem placa.
+struct Game {
+    System& system = start_without_card();
+    std::vector<float> buffer = std::vector<float>((size_t)kFrame*2);
+
+    Game() { apply_audio_settings(1.0f, true, 1.0f, true); }
+    ~Game() {
+        shutdown_game_audio();
+        apply_audio_settings(0.6f, true, 0.8f, true);
+    }
+    Game(const Game&) = delete;
+    Game& operator=(const Game&) = delete;
+
+    Heard play(float seconds) {
+        Heard heard;
+        for (int i = 0; i < (int)std::lround(seconds/kDt); ++i) {
+            update_game_audio(kDt);
+            system.render(buffer.data(), kFrame);
+            heard.add(buffer);
+        }
+        return heard;
+    }
+    // Que marco esta' tocando.
+    MusicCue milestone() const {
+        const int track = system.music().playing();
+        return track < 0 ? MusicCue::None : tracks()[(size_t)track].cue;
+    }
+};
+
+// Planicie de verdade, com o jogador em pe' no meio, de dia e longe da base.
+constexpr int kField = 320, kMiddle = 90;
+void field() {
+    delete g_world;
+    g_world = new World(kField, kField, 1, false);
+    for (int z = 0; z < kField; ++z)
+        for (int x = 0; x < kField; ++x) {
+            g_world->set_ground(x, z, Block::Dirt);
+            g_world->set_height(x, z, 400);
+        }
+    g_base_x = g_base_y = -4000;
+    g_day_time = 0.5f*kDayLength;
+    g_state = GameState::Playing;
+    teleport_player_to(kMiddle, kMiddle);
+}
+
+void walk(Speaker& sound, Scene scene, float seconds) {
     for (int i = 0; i < (int)(seconds/kDt); ++i) {
         const bool left = i/18 % 2 == 0;
         scene.planted = {left, !left};
@@ -119,22 +235,84 @@ TEST(som, todo_arquivo_citado_existe_e_abre) {
 
 // ============= Passos e vozes =============
 TEST(som, passo_troca_com_o_material) {
-    Sound sound;
-    std::set<Sfx> used;
-    for (const Ground ground : {Ground::Sand, Ground::Rock, Ground::Ice, Ground::Metal, Ground::Water, Ground::Grass}) {
+    const std::pair<Ground, Sfx> expected[] = {{Ground::Sand, Sfx::StepSand}, {Ground::Rock, Sfx::StepRock}, {Ground::Ice, Sfx::StepIce},
+                                               {Ground::Metal, Sfx::StepMetal}, {Ground::Water, Sfx::StepWater}, {Ground::Grass, Sfx::StepGrass}};
+    for (const auto& [ground, mine] : expected) {
         CASE("chao " << (int)ground);
+        CHECK_EQ(step_sound(ground), mine);
+        Speaker sound;
         Scene scene = walking();
         scene.ground = ground;
-        const Sfx mine = step_sound(ground);
-        CHECK(used.insert(mine).second);
-        CHECK_EQ(sound.system.voices().last_variation(mine), 0);
         walk(sound, scene, 2.0f);
-        CHECK(sound.system.voices().last_variation(mine) > 0);
+        for (const auto& [other, step] : expected) CHECK_EQ(sound.system.voices().last_variation(step) > 0, step == mine);
+    }
+    CHECK_EQ(std::string(info(Sfx::StepSand).file), "step_sand");
+    CHECK_EQ(std::string(info(Sfx::StepMetal).file), "step_metal");
+}
+
+// ============= Cada bicho e cada pistola =============
+TEST(som, voz_de_cada_criatura) {
+    // Rastejador, Espreitador, Bruto, Alfa, Guardiao: o tom da gravacao para o tom da ficha (creatures/data.cpp).
+    constexpr float kThroat[] = {1.197f, 0.970f, 0.751f, 0.644f, 0.486f};
+    for (int i = 0; i < 5; ++i) {
+        CASE(enemy_archetype((EnemyType)i).name);
+        CHECK_NEAR(throat(enemy_archetype((EnemyType)i).sound_pitch), kThroat[i], 0.002f);
+    }
+    CHECK(throat(0.0f) > 0.1f);
+
+    const Pick alpha = howl_of(1.0f), guardian = howl_of(0.45f);        // como combat.cpp e boss.cpp pedem
+    CHECK_EQ(alpha.sound, Sfx::CreatureHowl);
+    CHECK_NEAR(alpha.pitch, 1.0f, 0.001f);
+    CHECK_EQ(guardian.sound, Sfx::GuardianRoar);
+    CHECK_NEAR(guardian.pitch, 1.0f, 0.001f);
+    CHECK_EQ(howl_of(0.6f).sound, Sfx::CreatureHowl);
+
+    const Pick slam = stomp_of(0.55f), walk_by = stomp_of(1.8f);
+    CHECK_EQ(slam.sound, Sfx::GuardianStep);
+    CHECK_NEAR(slam.pitch, 0.865f, 0.001f);
+    CHECK_EQ(walk_by.sound, Sfx::CreatureStep);
+    CHECK_NEAR(walk_by.pitch, 1.0f, 0.001f);
+    CHECK_EQ(stomp_of(1.49f).sound, Sfx::GuardianStep);
+    CHECK_EQ(stomp_of(1.5f).sound, Sfx::CreatureStep);
+}
+
+TEST(som, tiro_de_cada_pistola) {
+    const std::pair<int, Sfx> expected[] = {{0, Sfx::Laser1}, {1, Sfx::Laser1}, {2, Sfx::Laser2}, {3, Sfx::Laser3}, {9, Sfx::Laser3}};
+    for (const auto& [level, sound] : expected) {
+        CASE("nivel " << level);
+        CHECK_EQ(laser_of(level).sound, sound);
+        CHECK_EQ(laser_of(level).pitch, 1.0f);
     }
 }
 
+TEST(som, o_que_vibra_tambem_soa) {
+    Pick pick{};
+    float volume = 0.0f;
+    const std::pair<Rumble, Sfx> expected[] = {{Rumble::Dig, Sfx::ToolHit}, {Rumble::Break, Sfx::RockBreak}, {Rumble::Done, Sfx::UiConfirm},
+                                               {Rumble::Denied, Sfx::UiDenied}, {Rumble::LowAir, Sfx::UiWarning}};
+    for (const auto& [event, sound] : expected) {
+        CASE("vibracao " << (int)event);
+        REQUIRE(feel_of(event, 0.2f, pick, volume));
+        CHECK_EQ(pick.sound, sound);
+        CHECK_EQ(pick.pitch, 1.0f);
+        CHECK_EQ(volume, 1.0f);
+    }
+    REQUIRE(feel_of(Rumble::Crash, 0.0f, pick, volume));
+    CHECK_EQ(pick.sound, Sfx::RoverCrash);
+    CHECK_NEAR(pick.pitch, 1.1f, 0.001f);
+    CHECK_NEAR(volume, 0.3f, 0.001f);
+    REQUIRE(feel_of(Rumble::Crash, 1.0f, pick, volume));
+    CHECK_NEAR(pick.pitch, 0.9f, 0.001f);       // batida forte: mais grave e mais alta
+    CHECK_NEAR(volume, 1.0f, 0.001f);
+    CHECK(!feel_of(Rumble::Quake, 0.3f, pick, volume));
+    REQUIRE(feel_of(Rumble::Quake, 0.8f, pick, volume));
+    CHECK_EQ(pick.sound, Sfx::Rumble);
+    CHECK_NEAR(volume, 0.8f, 0.001f);
+    for (const Rumble own : {Rumble::Shot, Rumble::Hit, Rumble::Hurt, Rumble::Land, Rumble::Jet, Rumble::Road}) CHECK(!feel_of(own, 1.0f, pick, volume));
+}
+
 TEST(som, passo_nao_repete_a_gravacao) {
-    Sound sound;
+    Speaker sound;
     int last = 0;
     for (int i = 0; i < 60; ++i) {
         for (int k = 0; k < 20; ++k) sound.step(walking());
@@ -146,7 +324,7 @@ TEST(som, passo_nao_repete_a_gravacao) {
 }
 
 TEST(som, limite_de_vozes) {
-    Sound sound;
+    Speaker sound;
     const Scene scene = walking();
     for (int burst = 0; burst < 40; ++burst) {
         for (int s = 0; s < (int)Sfx::Count; ++s) sound.system.play((Sfx)s, 0.5f);
@@ -155,7 +333,7 @@ TEST(som, limite_de_vozes) {
         for (int s = 0; s < (int)Sfx::Count; ++s) CHECK_LE(sound.system.voices().playing((Sfx)s), info((Sfx)s).limit);
     }
     // Com tudo ocupado por coisa pequena, o que importa ainda entra.
-    Sound crowd;
+    Speaker crowd;
     for (int burst = 0; burst < 12; ++burst) {
         for (const Sfx small : {Sfx::StepSand, Sfx::StepRock, Sfx::StepIce, Sfx::StepMetal, Sfx::StepWater, Sfx::StepGrass, Sfx::CreatureStep, Sfx::Steam, Sfx::Spark})
             crowd.system.play(small);
@@ -186,7 +364,7 @@ TEST(som, distancia_e_lado) {
     CHECK(left.left > 1.3f*left.right);
     CHECK(left.right > 0.0f);                   // nenhum ouvido fica surdo
 
-    Sound sound;
+    Speaker sound;
     const Source far_away{500.0f, 0.0f, 0.0f, true};
     sound.step(walking());
     CHECK(!sound.system.play(Sfx::CreatureAlert, 1.0f, 1.0f, &far_away));
@@ -209,7 +387,7 @@ TEST(som, abafado_atras_da_parede_e_na_agua) {
     Scene storm = walking();
     storm.storm = 0.5f;
     storm.wind = 1.0f;
-    Sound sound;
+    Speaker sound;
     sound.listen(storm, 5.0f);
     const double outside = sound.listen(storm, 20.0f);
     storm.in_base = storm.ear.indoors = true;
@@ -238,6 +416,144 @@ TEST(som, ambiente_segue_o_lugar) {
     CHECK_EQ(level(Loop::BaseHum), 1.0f);
 }
 
+TEST(som, pausa_e_morte_calam_o_mundo) {
+    Scene loud = walking();
+    loud.wind = 0.9f;
+    loud.driving = true;
+    loud.on_foot = false;
+    loud.rover_speed = 9.0f;
+    loud.water = {4.0f, 0.0f, 0.0f, true};
+    for (const bool death : {false, true}) {
+        CASE((death ? "morte" : "pausa"));
+        Speaker sound;
+        const double before = (sound.listen(loud, 6.0f), sound.listen(loud, 1.0f));
+        Scene quiet = loud;
+        (death ? quiet.dead : quiet.paused) = true;
+        sound.listen(quiet, 0.6f);
+        CHECK_LE(sound.listen(quiet, 2.0f), 1e-5);
+        for (int i = 0; i < (int)Loop::Count; ++i) CHECK(!sound.system.voices().playing((Loop)i));
+        CHECK_EQ(sound.system.voices().playing(Sfx::RoverStop), 0);
+        sound.listen(loud, 4.0f);               // e volta aos poucos
+        CHECK(sound.listen(loud, 1.0f) > 0.6*before);
+    }
+}
+
+TEST(som, interface_sem_sala_nem_agua) {
+    // Com o mundo calado pela pausa, so' o som da tela se ouve: tem de ser o mesmo sinal em qualquer lugar.
+    const auto heard = [](bool base, bool water) {
+        Speaker sound;
+        Scene scene = walking();
+        scene.paused = true;
+        scene.in_base = scene.ear.indoors = base;
+        scene.submerged = scene.ear.underwater = water;
+        sound.step(scene);
+        for (const Sfx ui : {Sfx::UiConfirm, Sfx::Radio, Sfx::UiWarning}) CHECK(sound.system.play(ui));
+        return sound.listen(scene, 2.0f);
+    };
+    const double open = heard(false, false);
+    CHECK(open > 0.001);
+    CHECK_EQ(heard(true, false), open);
+    CHECK_EQ(heard(false, true), open);
+}
+
+// ============= O jogo de verdade =============
+TEST(som, cena_lida_do_mundo) {
+    field();
+    const auto ground_is = [](Block block, Ground ground) {
+        g_world->set_ground(kMiddle, kMiddle, block);
+        CHECK_EQ(read_scene().ground, ground);
+    };
+    ground_is(Block::Ice, Ground::Ice);
+    ground_is(Block::Stone, Ground::Rock);
+    ground_is(Block::Dirt, Ground::Sand);
+    g_physics.in_water = true;
+    CHECK_EQ(read_scene().ground, Ground::Water);
+    g_physics.in_water = false;
+
+    // O que a camera mostra 'a direita soa 'a direita, para onde quer que ela olhe.
+    for (const float yaw : {0.0f, 37.0f, 90.0f, 200.0f, 315.0f}) {
+        CASE("camera a " << yaw);
+        g_camera.yaw = yaw;
+        update_camera_for_frame();
+        const Vector3 look{g_camera.target.x - g_camera.position.x, 0.0f, g_camera.target.z - g_camera.position.z};
+        const Vector3 right = Vector3Normalize(Vector3CrossProduct(look, {0.0f, 1.0f, 0.0f}));
+        const Ear ear = read_scene().ear;
+        for (const float side : {-1.0f, 1.0f}) {
+            const Shape shape = hear(ear, ear.x + 8.0f*side*right.x, ear.y, ear.z + 8.0f*side*right.z, {4.0f, 40.0f}, true, 1.0f, 1.0f);
+            CHECK(side > 0.0f ? shape.right > 2.0f*shape.left : shape.left > 2.0f*shape.right);
+        }
+    }
+
+    CHECK(!read_scene().night);
+    g_day_time = 0.0f;
+    CHECK(read_scene().night);
+    g_day_time = 0.5f*kDayLength;
+    for (const auto& [state, title, paused, dead] : {std::tuple{GameState::Menu, true, false, false}, {GameState::Paused, false, true, false},
+                                                     {GameState::Settings, false, true, false}, {GameState::Dead, false, false, true}, {GameState::Playing, false, false, false}}) {
+        g_state = state;
+        const Scene scene = read_scene();
+        CHECK(scene.title == title && scene.paused == paused && scene.dead == dead);
+    }
+
+    int x = 0, z = 0;
+    CHECK(!read_scene().in_base);
+    interior_district_center(x, z);
+    teleport_player_to(x, z);
+    const Scene home = read_scene();
+    CHECK(home.in_base && home.ear.indoors);
+    CHECK_EQ(home.ground, Ground::Metal);
+}
+
+TEST(som, agua_perto_e_achada_no_mundo) {
+    field();
+    const auto look = [] {                      // a busca da' a volta em meio segundo
+        Scene scene;
+        for (int i = 0; i < 70; ++i) scene = read_scene();
+        return scene;
+    };
+    const auto flood = [](int from, int to) {
+        for (int z = 1; z < kField - 1; ++z)
+            for (int x = from; x < to; ++x) g_world->set_ground(x, z, Block::Water);
+    };
+    CHECK(!look().water.on);
+    flood(kMiddle + 10, kMiddle + 15);          // um rio passando ao lado
+    const Scene river = look();
+    REQUIRE(river.water.on);
+    CHECK_NEAR(river.water.x, (float)kMiddle + 10.5f, 2.0f);
+    CHECK(river.flow > 0.9f);
+    flood(kMiddle + 3, kField - 1);             // a beira de um lago
+    const Scene lake = look();
+    REQUIRE(lake.water.on);
+    CHECK_NEAR(lake.water.x, (float)kMiddle + 4.0f, 2.0f);
+    CHECK_LE(lake.flow, 0.1f);
+    for (int z = 1; z < kField - 1; ++z)
+        for (int x = kMiddle; x < kField - 1; ++x) g_world->set_ground(x, z, Block::Dirt);
+    CHECK(!look().water.on);
+}
+
+TEST(som, impacto_do_laser_vem_de_onde_bateu) {
+    Game game;
+    const auto right_over_left = [&](float away) {
+        field();
+        g_camera.yaw = 0.0f;
+        const Scene scene = read_scene();
+        REQUIRE(scene.ear.right_x > 0.99f);
+        game.play(1.0f);
+        const Vector3 from{scene.ear.x, scene.ear.y + 1.6f, scene.ear.z}, to{scene.ear.x + away, scene.ear.y, scene.ear.z};
+        const Vector3 way = Vector3Normalize(Vector3Subtract(to, from));
+        for (int i = 0; i < 60; ++i) update_creatures(kDt);     // a pistola esfria do tiro anterior
+        simulate_mouse_button(MOUSE_BUTTON_LEFT, true);
+        try_fire_laser_pistol({from.x, from.y, from.z}, {way.x, way.y, way.z}, kDt);
+        simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
+        CHECK_EQ(game.system.voices().playing(Sfx::LaserHit), 1);
+        const Heard shot = game.play(0.25f);
+        return shot.level(1)/shot.level(0);
+    };
+    creatures_set_wild_spawns(false);
+    const double right = right_over_left(12.0f), left = right_over_left(-12.0f);
+    CHECK(right > 1.1*left);
+}
+
 // ============= Musica =============
 TEST(som, titulo_sem_musica) {
     Listener music;
@@ -245,7 +561,7 @@ TEST(som, titulo_sem_musica) {
     title.title = true;
     CHECK_EQ(music.wait_start(title, 900.0f), -1.0f);
 
-    Sound sound(1.0f, 1.0f);
+    Speaker sound(1.0f, 1.0f);
     Scene scene;
     scene.title = true;
     const double heard = sound.listen(scene, 6.0f);
@@ -370,7 +686,7 @@ TEST(som, marcos_da_historia) {
     REQUIRE(music.wait_start({}, 30.0f) >= 0.0f);
     CHECK_EQ(mood_of(music.director.playing()), Mood::Milestone);
 
-    Sound sound(1.0f, 1.0f);                    // farol aceso na historia vira o tema, sem a campanha pedir
+    Speaker sound(1.0f, 1.0f);                    // farol aceso na historia vira o tema, sem a campanha pedir
     Scene scene = walking();
     sound.step(scene);
     sound.step(scene);
@@ -381,8 +697,125 @@ TEST(som, marcos_da_historia) {
     CHECK_EQ((int)tracks()[(size_t)sound.system.music().playing()].cue, (int)MusicCue::Beacon);
 }
 
+TEST(som, marco_sobre_marco) {
+    const auto cue_of = [](const Listener& music) { return music.director.playing() < 0 ? MusicCue::None : tracks()[(size_t)music.director.playing()].cue; };
+    for (const MusicCue cue : {MusicCue::MissionDone, MusicCue::Beacon, MusicCue::FirstRain, MusicCue::Credits}) {
+        CASE("o mesmo marco " << (int)cue);     // religar os tres postes e' o mesmo marco tres vezes
+        Listener music;
+        music.director.cue(cue);
+        music.step({});
+        REQUIRE(cue_of(music) == cue);
+        for (int i = 0; i < 100; ++i) {
+            if (i % 30 == 0) music.director.cue(cue);
+            music.step({});
+            CHECK(!music.order.change);
+        }
+    }
+    for (const MusicCue large : {MusicCue::Beacon, MusicCue::FirstRain, MusicCue::Credits}) {
+        CASE("missao cumprida durante o marco " << (int)large);
+        Listener music;
+        music.director.cue(large);
+        music.step({});
+        music.director.cue(MusicCue::MissionDone);
+        for (int i = 0; i < 200; ++i) {
+            music.step({});
+            CHECK(!music.order.change);
+        }
+        CHECK(music.wait_start({}, 400.0f) > 0.0f);
+        CHECK_EQ(mood_of(music.director.playing()), Mood::Explore);     // nem tocou depois, atrasada
+
+        Listener waiting;                       // os dois esperando o chefe cair: fica o maior
+        Moment boss;
+        boss.boss = true;
+        waiting.step(boss);
+        waiting.director.cue(large);
+        waiting.director.cue(MusicCue::MissionDone);
+        for (int i = 0; i < 20; ++i) waiting.step(boss);
+        waiting.step({});
+        CHECK_EQ(cue_of(waiting), large);
+    }
+    Listener music;                             // ao contrario, o maior entra por cima
+    music.director.cue(MusicCue::MissionDone);
+    music.step({});
+    music.director.cue(MusicCue::Beacon);
+    music.step({});
+    CHECK_EQ(cue_of(music), MusicCue::Beacon);
+}
+
+TEST(som, missao_cumprida_logo_depois_da_luta) {
+    Listener music;
+    music.length = 200.0f;
+    REQUIRE(music.wait_start(fight(), 5.0f) >= 0.0f);
+    music.director.cue(MusicCue::MissionDone);
+    for (int i = 0; i < 40; ++i) {              // com bicho em volta ela espera
+        music.step(fight());
+        CHECK(!music.order.change);
+    }
+    const float waited = music.wait_start({}, 30.0f);
+    REQUIRE(waited > 0.0f);
+    CHECK_LE(waited, 0.25f);
+    CHECK_EQ((int)tracks()[(size_t)music.director.playing()].cue, (int)MusicCue::MissionDone);
+    for (int i = 0; i < 150; ++i) {             // e o resto da luta nao volta por cima dela
+        music.step({});
+        CHECK(!music.order.change);
+    }
+}
+
+TEST(som, clima_lembra_a_ultima_faixa_dele) {
+    Listener music;
+    int last = -1;
+    for (int i = 0; i < 24; ++i) {              // entre uma luta e outra toca a faixa calma, que nao pode apagar a memoria
+        REQUIRE(music.wait_start(fight(), 5.0f) >= 0.0f);
+        CHECK(music.director.playing() != last);
+        last = music.director.playing();
+        REQUIRE(mood_of(last) == Mood::Tension);
+        do REQUIRE(music.wait_start({}, 400.0f) >= 0.0f); while (mood_of(music.director.playing()) != Mood::Explore);
+    }
+}
+
+// A primeira chuva e' da historia: o clima so' chove, e quem chama diz que e' a primeira daquele mundo.
+TEST(som, primeira_chuva_e_de_quem_chama) {
+    Game game;
+    for (int world = 0; world < 2; ++world) {
+        CASE("mundo " << world);                // os dois na mesma execucao
+        field();
+        weather_reset();
+        weather_request(Weather::Rain, 20.0f);
+        for (int i = 0; i < 300; ++i) {
+            weather_update(kDt);
+            game.play(kDt);
+            CHECK_EQ(game.milestone(), MusicCue::None);
+        }
+        audio_first_rain();
+        game.play(0.1f);
+        CHECK_EQ(game.milestone(), MusicCue::FirstRain);
+        g_state = GameState::Menu;
+        game.play(1.0f);
+        CHECK_EQ(game.system.music().playing(), -1);
+    }
+}
+
+TEST(som, fala_espera_a_pausa_e_o_mapa) {
+    for (const bool map : {false, true}) {
+        CASE((map ? "mapa" : "pausa"));
+        Speaker sound(1.0f, 1.0f);
+        const Scene scene = walking();
+        sound.listen(scene, 1.0f);
+        const float full = sound.system.bus_gain(Bus::Music);
+        sound.system.speech(6.0f, true);
+        sound.listen(scene, 2.0f);
+        Scene stopped = scene;
+        (map ? stopped.panel : stopped.paused) = true;
+        sound.listen(stopped, 20.0f);           // o radio do HUD fica onde estava
+        sound.listen(scene, 2.0f);
+        CHECK_LE(sound.system.bus_gain(Bus::Music), 0.5f*full);
+        sound.listen(scene, 5.0f);
+        CHECK_NEAR(sound.system.bus_gain(Bus::Music), full, 0.01f);
+    }
+}
+
 TEST(som, baixa_na_fala_e_na_pausa) {
-    Sound sound(1.0f, 1.0f);
+    Speaker sound(1.0f, 1.0f);
     const Scene scene = walking();
     sound.listen(scene, 1.0f);
     const float full = sound.system.bus_gain(Bus::Music), world = sound.system.bus_gain(Bus::Ambience);
@@ -408,7 +841,7 @@ TEST(som, configuracoes_respeitadas) {
     busy.wind = 1.0f;
     busy.jet = true;
     const auto level = [&](float music, float sfx) {
-        Sound sound(music, sfx);
+        Speaker sound(music, sfx);
         sound.system.cue(MusicCue::Beacon);
         sound.listen(busy, 1.0f);
         return sound.listen(busy, 2.0f);
@@ -440,7 +873,7 @@ TEST(som, sem_placa_toda_chamada_e_aceita) {
 TEST(som, recursos_liberados) {
     REQUIRE(Stream::alive() == 0);
     for (int i = 0; i < 2; ++i) {
-        Sound sound(1.0f, 1.0f);
+        Speaker sound(1.0f, 1.0f);
         Scene scene = walking();
         for (const MusicCue cue : {MusicCue::Beacon, MusicCue::FirstRain, MusicCue::Credits}) {
             sound.system.cue(cue);
@@ -461,7 +894,7 @@ TEST(som, recursos_liberados) {
 
 TEST(som, sorteio_do_jogo_intacto) {
     const uint32_t before = rng_next_u32();
-    Sound sound(1.0f, 1.0f);
+    Speaker sound(1.0f, 1.0f);
     Scene storm = walking();
     storm.storm = storm.wind = storm.rain = 1.0f;
     walk(sound, storm, 20.0f);
@@ -473,7 +906,7 @@ TEST(som, sorteio_do_jogo_intacto) {
 }
 
 TEST(som, nenhum_estalo_ao_trocar_de_cena) {
-    Sound sound(1.0f, 1.0f);
+    Speaker sound(1.0f, 1.0f);
     Scene scene = walking();
     scene.wind = 0.6f;
     scene.driving = true;
@@ -496,8 +929,221 @@ TEST(som, nenhum_estalo_ao_trocar_de_cena) {
     CHECK_LE(jump, 0.35f);
 }
 
+TEST(som, nenhum_estalo_ao_trocar_de_musica) {
+    const std::string march = sound_path("music/chefe_marcha");
+    Bench bench;
+    bench.mixer.music(0, Stream::open(march), 0.05f);
+    bench.run(1.0f);
+    const float natural = bench.run(8.0f).jump;
+    float worst = 0.0f;
+    for (int i = 0; i < 40; ++i) {              // a faixa nova entra na mesma casa enquanto a velha ainda some
+        bench.mixer.stop_music(0, 8.0f);
+        bench.run(0.1f);
+        bench.mixer.music(0, Stream::open(march), 0.05f);
+        worst = std::max(worst, bench.run(0.5f + 0.01f*(float)i).jump);
+    }
+    CHECK(natural > 0.0f);
+    CHECK_LE(worst, 1.3f*natural);
+}
+
+TEST(som, sair_da_base_deixa_o_eco_morrer) {
+    const Clip knock = tone(330.0f, 0.1f);
+    Shape wet;
+    wet.room = 1.0f;
+    Bench bench;
+    bench.mixer.room(1.3f, 0.45f);
+    bench.run(0.2f);
+    bench.mixer.play(0, &knock, Bus::Effects, wet, false, 0.0f);
+    bench.run(0.3f);                            // o toque acabou: o que se ouve e' so' a sala
+    const Heard inside = bench.run(0.1f);
+    REQUIRE(inside.level() > 0.005);
+    bench.mixer.room(0.0f, 0.45f);
+    const Heard leaving = bench.run(0.1f);
+    CHECK(leaving.level() > 0.3*inside.level());
+    CHECK_LE(leaving.jump, 1.5f*inside.jump);
+    bench.run(3.0f);
+    CHECK_EQ(bench.run(0.2f).peak, 0.0f);
+    bench.mixer.room(1.3f, 0.45f);
+    CHECK_EQ(bench.run(2.0f).peak, 0.0f);       // nada da visita anterior
+}
+
+// Minimizado, a raylib prende o laco do jogo e a placa continua pedindo som.
+TEST(som, jogo_parado_cala_e_a_faixa_espera) {
+    Scene scene = walking();
+    scene.jet = scene.digging = true;
+    scene.wind = 0.8f;
+    Speaker world;
+    world.listen(scene, 3.0f);
+    const double loud = world.listen(scene, 1.0f);
+    CHECK(world.alone(0.4f).level() > 0.5*loud);        // um engasgo do jogo nao cala nada
+    const Heard fading = world.alone(0.7f);
+    CHECK_LE(fading.jump, 0.3f);
+    CHECK_EQ(world.alone(30.0f).peak, 0.0f);
+    const double back = (world.listen(scene, 0.5f), world.listen(scene, 1.0f));
+    CHECK(back > 0.7*loud && back < 1.4*loud);
+
+    Speaker music(1.0f, 0.0f);
+    music.system.cue(MusicCue::MissionDone);
+    music.listen(walking(), 1.0f);
+    const int track = music.system.music().playing();
+    REQUIRE(track >= 0);
+    music.alone(Stream::open(sound_path(std::string("music/") + tracks()[(size_t)track].file))->seconds() + 5.0f);
+    music.listen(walking(), 0.5f);
+    CHECK_EQ(music.system.music().playing(), track);
+    CHECK(music.listen(walking(), 2.0f) > 0.01);        // a faixa esperou, como o diretor pensa
+}
+
+// A placa some (fone desligado) e o jogo segue mandando ordens que ninguem le.
+TEST(som, placa_sumida_nao_acumula) {
+    Speaker sound(1.0f, 1.0f);
+    const Scene scene = walking();
+    sound.listen(scene, 1.0f);
+    constexpr MusicCue kCues[] = {MusicCue::Beacon, MusicCue::FirstRain, MusicCue::Credits};
+    int most = 0;
+    for (int i = 0; i < 60*60; ++i) {
+        if (i % 90 == 0) sound.system.cue(kCues[i/90 % 3]);
+        sound.system.update(kDt, scene);
+        most = std::max(most, Stream::alive());
+    }
+    CHECK_LE(most, 2*kDecks + 1);               // as que o som tem na mao, as do correio e a que acabou de abrir
+    CHECK(sound.listen(scene, 1.0f) > 0.001);
+    CHECK_LE(Stream::alive(), kDecks);
+
+    const Clip beep = tone(440.0f, 2.0f);
+    Shape left, right;
+    left.right = right.left = 0.0f;
+    Bench bench;
+    for (int v = 0; v < kOneShots; ++v) bench.mixer.play(v, &beep, Bus::Effects, left, false, 0.0f);
+    bench.mixer.play(kOneShots, &beep, Bus::Ambience, left, true, 0.0f);
+    for (int i = 0; i < 120; ++i) {
+        bench.mixer.shape(kOneShots, right);
+        bench.mixer.send(kDt);
+    }
+    bench.mixer.play(3, &beep, Bus::Effects, right, false, 0.0f);
+    bench.run(0.5f);
+    const Heard later = bench.run(0.5f);
+    CHECK_LE(later.level(0), 1e-4);             // os toques velhos nao soaram; o laco obedeceu ao ultimo ajuste
+    CHECK(later.level(1) > 0.3);
+}
+
+// O jogo manda por uma linha e a placa puxa por outra, com troca de faixa o tempo todo e o fim no meio de tudo.
+TEST(som, duas_linhas_ao_mesmo_tempo) {
+    REQUIRE(Stream::alive() == 0);
+    for (int round = 0; round < 2; ++round) {
+        System system;
+        system.start(false);
+        system.volumes(1.0f, 1.0f);
+        std::atomic<bool> closing{false};
+        std::atomic<int> broken{0}, sounding{0};
+        std::thread card([&] {
+            std::vector<float> buffer(2*441);
+            while (!closing) {
+                system.render(buffer.data(), 441);
+                float peak = 0.0f;
+                for (const float v : buffer) {
+                    if (!(std::fabs(v) <= 1.0f)) ++broken;
+                    peak = std::max(peak, std::fabs(v));
+                }
+                sounding += peak > 0.01f;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        });
+        constexpr MusicCue kCues[] = {MusicCue::Beacon, MusicCue::FirstRain, MusicCue::Credits, MusicCue::MissionDone};
+        Scene scene = walking();
+        scene.wind = 1.0f;
+        int opened = 0;
+        const auto from = std::chrono::steady_clock::now();
+        for (int i = 0; std::chrono::steady_clock::now() - from < std::chrono::seconds(3); ++i) {
+            if (i % 25 == 0) system.cue(kCues[i/25 % 4]);
+            scene.in_base = scene.ear.indoors = i/60 % 2 == 1;
+            scene.paused = i/40 % 7 == 6;
+            scene.boss = i/300 % 3 == 2;
+            scene.jet = i/17 % 2 == 0;
+            system.play((Sfx)(i % (int)Sfx::Count));
+            system.update(kDt, scene);
+            opened = std::max(opened, Stream::alive());
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        system.cue(MusicCue::Beacon);           // fecha com uma faixa soando e outra abrindo
+        scene.boss = scene.paused = false;
+        system.update(kDt, scene);
+        closing = true;                         // a raylib solta a placa antes, como em shutdown_game_audio()
+        card.join();
+        CHECK_EQ((int)broken, 0);
+        CHECK(sounding > 20);
+        CHECK(opened >= 1 && opened <= 2*kDecks + 2);
+    }
+    CHECK_EQ(Stream::alive(), 0);
+}
+
+// ============= Arquivo estragado e placa =============
+namespace {
+
+// A ultima pagina do OGG passa a dizer que o som tem `frames` quadros, com a conta de conferencia refeita.
+std::vector<uint8_t> restate(std::vector<uint8_t> ogg, uint64_t frames) {
+    size_t page = 0;
+    for (size_t i = 0; i + 27 < ogg.size(); ++i)
+        if (std::memcmp(&ogg[i], "OggS", 4) == 0) page = i;
+    size_t size = 27 + ogg[page + 26];
+    for (size_t s = 0; s < ogg[page + 26]; ++s) size += ogg[page + 27 + s];
+    for (size_t b = 0; b < 8; ++b) ogg[page + 6 + b] = (uint8_t)(frames >> 8*b);
+    for (size_t b = 0; b < 4; ++b) ogg[page + 22 + b] = 0;
+    uint32_t sum = 0;
+    for (size_t i = page; i < page + size; ++i) {
+        sum ^= (uint32_t)ogg[i] << 24;
+        for (int bit = 0; bit < 8; ++bit) sum = sum & 0x80000000u ? sum << 1 ^ 0x04C11DB7u : sum << 1;
+    }
+    for (size_t b = 0; b < 4; ++b) ogg[page + 22 + b] = (uint8_t)(sum >> 8*b);
+    return ogg;
+}
+
+}  // namespace
+
+TEST(som, ogg_estragado_nao_derruba_a_carga) {
+    const std::vector<uint8_t> good = read_file(sound_path("ui_confirm"));
+    Clip clip;
+    REQUIRE(decode(good, clip));
+    Clip same;
+    CHECK(decode(restate(good, (uint64_t)clip.frames), same));          // a pagina refeita vale: so' o numero estraga
+    CHECK_EQ(same.frames, clip.frames);
+    Clip huge;
+    CHECK(!decode(restate(good, 0xFFFFFFF0u), huge));                   // pedia ate' 17 GB
+    CHECK_EQ(huge.samples.capacity(), (size_t)0);
+
+    const std::string path = test_data_dir() + "estragado.ogg";
+    const auto write = [&](const std::vector<uint8_t>& bytes) {
+        std::ofstream(path, std::ios::binary).write((const char*)bytes.data(), (std::streamsize)bytes.size());
+    };
+    write(good);
+    CHECK(Stream::open(path) != nullptr);
+    write(restate(good, 0xFFFFFFF0u));
+    CHECK(Stream::open(path) == nullptr);       // uma faixa de 27 horas calaria a musica do jogo inteiro
+    write({good.begin(), good.begin() + 40});
+    CHECK(Stream::open(path) == nullptr);
+    CHECK(read_file(test_data_dir()).empty());
+    CHECK_EQ(Stream::alive(), 0);
+}
+
+TEST(som, volume_da_placa_desconta_a_raylib) {
+    // MixAudioFrames (raudio.c) com o lado no meio, que e' como a raylib cria toda saida.
+    constexpr float kPan = 0.5f, kRaylib = 0.5f*kPan*(3.0f - kPan*kPan);
+    CHECK_NEAR(kCardGain*kRaylib, 1.0f, 1e-5f);
+    Speaker sound(1.0f, 1.0f);
+    for (int i = 0; i < 12; ++i) sound.system.play(Sfx::Explosion);
+    for (int s = 0; s < (int)Sfx::Count; ++s) sound.system.play((Sfx)s);
+    sound.step(walking());
+    Heard loud;
+    for (int i = 0; i < 60; ++i) {
+        sound.step(walking());
+        loud.add(sound.buffer);
+    }
+    CHECK(loud.peak > 0.7f);
+    // O limitador segura em 0,89 e, enquanto se recupera, deixa passar um tico a mais. O alto-falante recebe so' isso.
+    CHECK_LE(loud.peak*kCardGain*kRaylib, 0.92f);
+}
+
 TEST(som, custo_por_quadro) {
-    Sound sound(1.0f, 1.0f);
+    Speaker sound(1.0f, 1.0f);
     Scene scene = walking();
     scene.wind = scene.storm = scene.rain = 1.0f;
     scene.water = scene.lava = scene.volcano = scene.machine = {6.0f, 0.0f, 0.0f, true};
@@ -505,6 +1151,7 @@ TEST(som, custo_por_quadro) {
     scene.rover_speed = 10.0f;
     scene.threat = 2.0f;
     // {quadro do jogo, linha do som}, em ms. Vale o decimo mais rapido: a maquina de testes divide a CPU com outros.
+    double late = 1e9;                          // p99 da linha do som, na menos atrapalhada das rodadas
     const auto cost = [&](bool crowded) {
         std::array<std::vector<double>, 2> spent;
         for (int i = 0; i < 600; ++i) {
@@ -518,7 +1165,8 @@ TEST(som, custo_por_quadro) {
             spent[1].push_back(std::chrono::duration<double, std::milli>(end - middle).count());
         }
         for (auto& list : spent) std::sort(list.begin(), list.end());
-        std::printf("      %s: jogo %.3f ms, linha do som %.3f ms (mediana %.3f)\n", crowded ? "todas as vozes" : "andando", spent[0][60], spent[1][60], spent[1][300]);
+        std::printf("      %s: jogo %.3f ms, linha do som %.3f ms (mediana %.3f, p99 %.3f)\n", crowded ? "todas as vozes" : "andando", spent[0][60], spent[1][60], spent[1][300], spent[1][594]);
+        late = std::min(late, spent[1][594]);
         return std::array<double, 2>{spent[0][60], spent[1][60]};
     };
     sound.listen(scene, 2.0f);
@@ -530,6 +1178,8 @@ TEST(som, custo_por_quadro) {
     CHECK_LE(common[0] + common[1], 0.3);
     CHECK_LE(worst[0], 0.3);
     CHECK_LE(worst[1], 3.0);                    // tudo ao mesmo tempo nao acontece no jogo: so' pega uma piora grosseira
+    for (int i = 0; i < 4 && late > 5.0; ++i) cost(false);      // a maquina pode estar ocupada com outra coisa
+    CHECK_LE(late, 5.0);                        // a placa pede 10 ms por vez: passou disso, falha o som
 #endif
 }
 
@@ -558,7 +1208,7 @@ struct Recorder {
 template <class Play>
 void record(const char* name, Play play) {
     CASE(name);
-    Sound sound(0.6f, 0.8f);                    // os volumes de fabrica
+    Speaker sound(0.6f, 0.8f);                    // os volumes de fabrica
     Recorder tape;
     Scene scene = walking();
     sound.step(scene);
