@@ -4,6 +4,7 @@
 #include "user_paths.h"
 
 #include <array>
+#include <exception>
 
 namespace audio {
 
@@ -110,6 +111,15 @@ std::string file_of(const SfxInfo& about, int variation) {
     return about.variations > 1 ? std::string(about.file) + "_" + std::to_string(variation + 1) : about.file;
 }
 
+// Roda na linha de carga, onde uma excecao solta fecha o jogo: o arquivo que falhar fica mudo, e os outros carregam.
+void load_clip(const std::string& file, Clip& out) {
+    try {
+        if (decode(read_file(sound_path(file)), out)) return;
+    } catch (const std::exception&) {
+    }
+    out = Clip{};
+}
+
 }  // namespace
 
 const SfxInfo& info(Sfx sound) { return kSfx[(size_t)sound]; }
@@ -130,10 +140,10 @@ void Bank::load() {
     for (const SfxInfo& about : kSfx) {
         std::vector<Clip>& clips = m_sfx[(size_t)about.id];
         clips.assign((size_t)about.variations, {});
-        for (int v = 0; v < about.variations && !m_cancel; ++v) decode(read_file(sound_path(file_of(about, v))), clips[(size_t)v]);
+        for (int v = 0; v < about.variations && !m_cancel; ++v) load_clip(file_of(about, v), clips[(size_t)v]);
     }
     for (const LoopInfo& about : kLoopTable)
-        if (!m_cancel) decode(read_file(sound_path(about.file)), m_loops[(size_t)about.id]);
+        if (!m_cancel) load_clip(about.file, m_loops[(size_t)about.id]);
     m_ready = !m_cancel;
 }
 
