@@ -217,23 +217,34 @@ TEST(ato3, rio_nasce_desce_e_nao_isola_ninguem) {
                     0.25f * (float)(river.front().level - river.back().level), ms, count_ground(site(Site::FrozenLake), 100, Block::Ice));
         // Agua no leito inteiro; dos dois lados a praia no nivel dela e, atras, o barranco.
         int wet = 0, low_banks = 0;
-        const auto dry_below = [&](const RiverNode& n, float dx, float dz, int level) {
-            const int x = n.x + (int)std::lround(dx), z = n.z + (int)std::lround(dz);
-            return g_world->get_ground(x, z) != Block::Water && !on_lake((float)x, (float)z) && g_world->height_at(x, z) < level;
+        // Do meio do rio para fora, ate' a agua acabar: o leito tem de 2,5 a 8,5 m de cada lado, e distancia fixa nao serve.
+        const auto leaks = [&](const RiverNode& n, float dx, float dz) {
+            constexpr float kLevee = 3.5f, kFarthest = 14.0f;
+            int water = n.level;
+            float edge = 0.0f;
+            for (float d = 0.0f; d <= kFarthest; d += 0.5f) {
+                const int x = n.x + (int)std::lround(d * dx), z = n.z + (int)std::lround(d * dz), height = g_world->height_at(x, z);
+                if (on_lake((float)x, (float)z)) return false;
+                if (g_world->get_ground(x, z) == Block::Water) {
+                    water = height;
+                    edge = d;
+                } else if (height != water) {
+                    return height < water;          // desce antes do barranco: a agua vazaria por ali
+                } else if (d - edge > kLevee) {
+                    return true;                    // praia sem barranco atras
+                }
+            }
+            return true;
         };
         for (size_t i = 0; i < river.size(); ++i) {
             const RiverNode &n = river[i], &behind = river[i - std::min<size_t>(i, 4)], &ahead = river[std::min(i + 4, river.size() - 1)];
             wet += g_world->get_ground(n.x, n.z) == Block::Water;
-            // Medido atravessado ao curso: na diagonal, um ponto a 6 m ainda cai na praia.
             const float along_x = (float)(ahead.x - behind.x), along_z = (float)(ahead.z - behind.z), length = std::hypot(along_x, along_z);
-            for (const float side : {-1.0f / length, 1.0f / length}) {
-                low_banks += dry_below(n, 4.0f * side * along_z, -4.0f * side * along_x, n.level);
-                low_banks += dry_below(n, 5.7f * side * along_z, -5.7f * side * along_x, n.level + 1);      // no meio do barranco, entre a praia e o fim do aterro
-            }
+            for (const float side : {-1.0f / length, 1.0f / length}) low_banks += leaks(n, side * along_z, -side * along_x);
         }
         CHECK_GE(wet, (int)river.size() * 95 / 100);
-        std::printf("        margem baixa em %d de %d pontos\n", low_banks, 4 * (int)river.size());
-        CHECK_LE(low_banks, (int)river.size() * 9 / 50);
+        std::printf("        margem baixa em %d de %d travessias\n", low_banks, 2 * (int)river.size());
+        CHECK_LE(low_banks, (int)river.size() * 2 / 25);
         CHECK_LE(count_ground(site(Site::FrozenLake), 30, Block::Ice), 0);
         const WalkField walk = walk_from(*g_world, g_base_x, g_base_y + 34);
         for (const Site s : {Site::Nest, Site::Volcano, Site::Vesper, Site::Peak, Site::Ruins, Site::Lighthouse1, Site::Lighthouse2, Site::Lighthouse3, Site::Seeder, Site::Aurora}) {
