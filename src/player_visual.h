@@ -23,3 +23,5 @@ struct PlayerLights {
 PlayerLights player_visual_lights();
 
 float player_visual_stride();           // fase do passo, 0..1; 0 = o pé esquerdo toca o chão
+bool player_visual_planted(int foot);   // 0 esquerdo, 1 direito: apoiado no chão neste quadro
+float player_visual_run();              // 0 andando, 1 correndo
