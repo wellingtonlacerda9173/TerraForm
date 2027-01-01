@@ -4,7 +4,7 @@
 
 #include <string>
 
-enum class DeathCause { Oxygen, Thirst, Creature, Lava, Fall, Base, Heat, Blast };
+enum class DeathCause { Oxygen, Thirst, Creature, Lava, Fall, Base, Heat, Blast, Bomb };
 
 void player_died(DeathCause cause, const char* killer = nullptr);   // killer: nome da criatura
 std::string death_text(int meters_from_base);

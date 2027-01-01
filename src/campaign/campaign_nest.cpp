@@ -27,7 +27,8 @@ constexpr float kBlastReach = 19.0f;
 constexpr uint32_t kAllNests = (1u << kNests) - 1u;
 
 float away(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
-bool in_act() { return has(kAct3Ready) && g_progress.mission >= kThawMission && site(Site::Nest).valid(); }
+// Os ninhos aparecem e barram o jogador desde que o chao deles fica pronto: valem como alvo desde ai'.
+bool in_act() { return has(kAct3Ready) && site(Site::Nest).valid(); }
 
 CreatureNest* nest_at(const NestSpot& spot) {
     for (CreatureNest& nest : g_creature_nests)

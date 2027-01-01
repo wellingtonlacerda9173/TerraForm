@@ -271,12 +271,17 @@ void restart_protect() {
 
 bool update_protect(const Step& step, float dt) {
     const SitePos object = site(step.site);
-    creatures_set_target({(float)object.x, (float)object.z, 1.3f, probe_hit});
     if (g_run.object_life <= 0.0f) {
         restart_protect();
         return false;
     }
-    if (distance_to(object) > kGuardReach) g_progress.timer = std::max(0.0f, g_progress.timer - dt);     // sem guarda ela nao fura
+    // Posto abandonado: o tempo para, ninguem nasce e a sonda nao apanha.
+    if (distance_to(object) > kGuardReach) {
+        creatures_clear_target();
+        g_progress.timer = std::max(0.0f, g_progress.timer - dt);
+        return false;
+    }
+    creatures_set_target({(float)object.x, (float)object.z, 1.3f, probe_hit});
     update_waves(step, dt);
     g_progress.wave = std::min(g_progress.wave, (int)step.waves.size() - 1);      // enquanto durar, elas nao param de vir
     return g_progress.timer >= step.seconds;
