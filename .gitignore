@@ -7,7 +7,7 @@
 *.obj
 *.pdb
 *.ilk
-*.exe
+
 *.exp
 *.lib
 *.tlog/
@@ -31,6 +31,3 @@ cmake_install.cmake
 
 # Cache do Python
 __pycache__/
-
-# Versao pronta para jogar, montada pelo build.bat
-/Jogo/
