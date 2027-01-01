@@ -7,6 +7,10 @@
 
 namespace terrain {
 
+// Quando cada bloco do mundo desta montagem surgiu: quem já estava na anterior guarda a hora, o resto brota agora.
+std::vector<double> sprout_times(const std::vector<PlantSpot>& old, const std::vector<double>& old_since,
+                                 const std::vector<PlantSpot>& spots, double now);
+
 // Plantas em lote: um desenho por espécie e nível de detalhe. O capim vai em fatias prontas da célula; o resto é
 // escolhido um a um. O crescimento, o vento e a passagem entre níveis são contas do shader (plant.glsl).
 class PlantDraw {

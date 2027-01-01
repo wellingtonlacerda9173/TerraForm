@@ -70,6 +70,7 @@ struct Progress {
     float eruption = 0.0f;                    // segundos desde que o nucleo saiu; 0 = vulcao quieto
     uint32_t nests = 0;                       // um bit por ninho destruido
     std::vector<RiverNode> river;
+    float object_life = 1.0f;                 // vida do objeto protegido, como foi gravada (em jogo vale a de Run)
 };
 
 const Progress& progress();

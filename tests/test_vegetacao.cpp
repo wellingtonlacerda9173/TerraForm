@@ -8,6 +8,7 @@
 #include "player_physics.h"
 #include "save_data.h"
 #include "modules_building.h"
+#include "terrain/plant_draw.h"
 #include "terrain/plants.h"
 #include "terrain/rocks.h"
 #include "terrain_surface.h"
@@ -121,7 +122,10 @@ TEST(vegetacao, crescimento_do_planeta_e_gradual) {
     // Quem carrega um mundo ja' verde o encontra verde, e o mundo seguinte nao herda nada.
     set_climate(16.0f, 62.0f);
     start_world_from_copy(real_world());
-    vegetation::update(0.0f);
+    CHECK_EQ(vegetation::growth().planet, vegetation::target_for(g_phase, g_temperature, g_atmosphere));
+    start_world_from_copy(real_world());
+    set_climate(16.0f, 62.0f);
+    REQUIRE(vegetation::target_for(g_phase, g_temperature, g_atmosphere) > 0.0f);
     CHECK_EQ(vegetation::growth().planet, vegetation::target_for(g_phase, g_temperature, g_atmosphere));
 }
 
@@ -265,21 +269,40 @@ TEST(vegetacao, objetos_da_campanha_vagas_e_rover_ficam_livres) {
     for (const BuildSlotInfo& slot : g_build_slots) discs.push_back({(float)slot.x, (float)slot.y, 2.0f});
 
     const std::vector<KeepClear> zones = vegetation::keep_clear();
-    int inside = 0;
+    int inside = 0, bare = 0;
     for (const Disc& disc : discs) {
         CASE("em " << disc.x << ", " << disc.z);
         int here = 0;
         for (int bz = (int)(disc.z - disc.radius)/kBlockTiles; bz <= (int)(disc.z + disc.radius)/kBlockTiles; ++bz) {
             for (int bx = (int)(disc.x - disc.radius)/kBlockTiles; bx <= (int)(disc.x + disc.radius)/kBlockTiles; ++bx) {
-                const Plants plants = plants_of(*g_world, bx, bz, true, zones);
+                const Plants plants = plants_of(*g_world, bx, bz, true, zones), open = plants_of(*g_world, bx, bz, true);
                 for (const auto* list : {&plants.carpet, &plants.loose})
                     for (const PlantSpot& s : *list) here += std::hypot(s.x - disc.x, s.z - disc.z) < disc.radius;
+                for (const auto* list : {&open.carpet, &open.loose})
+                    for (const PlantSpot& s : *list) bare += std::hypot(s.x - disc.x, s.z - disc.z) < disc.radius;
             }
         }
         CHECK_EQ(here, 0);
         inside += here;
     }
     CHECK_EQ(inside, 0);
+    CHECK_GE(bare, 100);                        // sem as zonas, ali nasceria planta
+}
+
+// Folha na agua sai do centro da coluna: remontar o bloco nao pode tomar a que ja' estava por uma nova.
+TEST(vegetacao, folha_na_agua_nao_rebrota_ao_remontar) {
+    World world = make_world();
+    for (int x = 44; x < 57; ++x) world.set(x, 50, Block::Leaves);
+    const std::vector<PlantSpot> old = plants_of(world, 1, 1, false).blocks;
+    REQUIRE(old.size() == 13);
+    const std::vector<double> born(old.size(), 3.0);
+    // Uma some e outra nasce: as que ficam guardam a hora.
+    world.set(44, 50, Block::Air);
+    world.set(57, 50, Block::Leaves);
+    const std::vector<PlantSpot> now = plants_of(world, 1, 1, false).blocks;
+    REQUIRE(now.size() == 13);
+    const std::vector<double> since = sprout_times(old, born, now, 20.0);
+    CHECK_EQ(std::count(since.begin(), since.end(), 20.0), 1);
 }
 
 TEST(vegetacao, base_e_caminho_das_portas_ficam_livres) {
@@ -422,7 +445,6 @@ TEST(vegetacao, farol_faz_brotar_em_volta_com_raio_que_cresce) {
     CHECK_EQ(vegetation::growth_at(vegetation::growth(), 2000.0f, 700.0f), 0.0f);
 
     start_world_from_copy(real_world());
-    vegetation::update(0.0f);
     CHECK(!vegetation::growth().any());
 }
 

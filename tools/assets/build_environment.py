@@ -21,8 +21,7 @@ from mesh import read_glb
 
 ASSETS = Path(__file__).resolve().parents[2] / "assets"
 LIMITS = {"stone": (300, 600, 120), "other": (2500, 600, 120)}
-DIMENSIONS = {"boulder": (1.2, 3.55), "outcrop": (5, 12.1), "stone": (0.15, 0.51), "crate": (0.4, 1.3),
-              "barrel": (0.5, 1.2), "container": (5.5, 6.5), "debris": (1.5, 4.5)}
+DIMENSIONS = {"boulder": (1.2, 3.55), "stone": (0.15, 0.51)}
 
 
 def seam_ratio(data):
@@ -84,16 +83,9 @@ def credits(cache: Cache, assets: Path):
              "| Arquivo final | Nome original | Autor | URL | Licenca |", "|---|---|---|---|---|"]
     for folder, specs in (("terrain", textures.TERRAIN), ("build", textures.BUILD)):
         for name, spec in specs.items():
-            for key in ("source", "veins"):
-                if key in spec:
-                    lines.append(row(f"textures/{folder}/{name}_albedo.jpg, _nrh.png", spec[key]))
+            lines.append(row(f"textures/{folder}/{name}_albedo.jpg, _nrh.png", spec["source"]))
     for name, spec in props.PROPS.items():
-        file = f"models/props/{name}.glb"
-        if "source" in spec:
-            lines.append(row(file, ("ph", spec["source"])))
-        else:
-            lines.append(f"| {file} | gerado por codigo (procedural.py), usa materiais de textures/build | "
-                         "projeto TerraForm | - | CC0 1.0 |")
+        lines.append(row(f"models/props/{name}.glb", ("ph", spec["source"])))
     # As bibliotecas do jogo sao escritas a mao no fim do arquivo.
     target = assets / "CREDITS.md"
     old = target.read_text(encoding="utf8") if target.exists() else ""

@@ -311,7 +311,8 @@ bool ensure_body(const World& world) {
 void place_campaign_obstacles(const World& world) {
     const std::vector<campaign::Obstacle> solids = campaign::obstacles();
     uint32_t key = (uint32_t)solids.size();
-    for (const campaign::Obstacle& o : solids) key = key*31u + (uint32_t)std::lround(o.x*8.0f)*7u + (uint32_t)std::lround(o.z*8.0f);
+    for (const campaign::Obstacle& o : solids)
+        key = (key*31u + (uint32_t)std::lround(o.x*8.0f)*7u + (uint32_t)std::lround(o.z*8.0f))*31u + (uint32_t)std::lround(o.radius*8.0f);
     if (s_rover.obstacles == key && s_rover.obstacles_world == physics::generation()) return;
     s_rover.obstacles = key;
     s_rover.obstacles_world = physics::generation();

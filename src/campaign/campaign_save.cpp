@@ -40,6 +40,7 @@ void write(SaveWriter& out) {
     out.put(p.nests);
     out.put((uint16_t)p.river.size());
     for (const RiverNode& node : p.river) out.put(node);
+    out.put(g_run.object_life);
 }
 
 static void read_act_three(SaveReader& in, Progress& p) {
@@ -76,6 +77,7 @@ std::optional<Progress> read(SaveReader& in) {
     }
     if (in.left() >= sizeof(p.burst)) in.get(p.burst);
     if (in.left() >= sizeof(p.thaw)) read_act_three(in, p);
+    if (in.left() >= sizeof(p.object_life)) in.get(p.object_life);
     if (!in.ok() || p.mission < 0 || p.mission > (int)missions().size() || p.step < 0) return std::nullopt;
     return p;
 }
@@ -100,9 +102,12 @@ void restore(const Progress& saved) {
     }
     if (story()) prepare_ground();
     prepare_act_three();
+    // Pavio aceso volta ao comeco: salvar colado na carga, no fim da contagem, prenderia o save em morte certa.
+    if (g_progress.fuse > 0.0f && !has(kNestsBlown)) plant_charge();
     if (const Mission* mission = current_mission()) {
         g_progress.step = std::min(g_progress.step, (int)mission->steps.size() - 1);
         step_entered(*current_step());
+        g_run.object_life = saved.object_life;     // carregar nao conserta a sonda
     }
     refresh_map();
 }

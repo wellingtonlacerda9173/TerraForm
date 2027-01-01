@@ -45,6 +45,8 @@ const std::vector<Floe>& lake_floes();     // os pedacos que sobram boiando a pa
 std::vector<RiverNode> trace_river(const World& world, SitePos probe);     // vazio = nao ha' por onde
 int river_front();                         // ate' que metro do rio a agua ja' chegou
 
+float river_foam_y(const RiverNode& node);   // altura, em metros, da espuma sobre aquele trecho
+
 // ---- Ninhos ----
 constexpr int kNests = 4;
 constexpr float kFuseSeconds = 12.0f, kSmokeSeconds = 45.0f;

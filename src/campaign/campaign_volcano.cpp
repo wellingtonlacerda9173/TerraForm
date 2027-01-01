@@ -129,7 +129,7 @@ void land(const Bomb& bomb) {
         return;
     }
     g_player.hp = std::max(0, g_player.hp - scaled_damage(14));
-    if (g_player.hp == 0) player_died(DeathCause::Heat);
+    if (g_player.hp == 0) player_died(DeathCause::Bomb);
 }
 
 void update_bombs(float dt) {

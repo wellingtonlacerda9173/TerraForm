@@ -1,11 +1,11 @@
-"""Exportação GLB no formato que o carregador do raylib 5.5 aceita, mais o JSON de encaixes.
+"""Exportação GLB no formato que o carregador do raylib 5.5 aceita.
 
 O que o raylib exige (rmodels.c, LoadGLTF):
 - um skin só; a pose de ligação sai da transformação dos nós, não das matrizes inversas;
 - a transformação do nó da malha é aplicada aos vértices, então ela fica na identidade;
 - índices de 16 bits e, portanto, menos de 65536 vértices por malha;
 - nome de malha não é guardado: o nível de detalhe é a posição (0 = lod0, 1 = lod1);
-- nó que não é osso é descartado: por isso os encaixes também saem em `<nome>.sockets.json`.
+- os encaixes são nós filhos do osso, fora do skin; o jogo os lê direto do GLB.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def _lista(v, casas=7):
 
 
 def exportar(caminho, esq: Esqueleto, malhas):
-    """Grava `caminho` (.glb) e, ao lado, `<nome>.sockets.json`."""
+    """Grava `caminho` (.glb)."""
     caminho = Path(caminho)
     caminho.parent.mkdir(parents=True, exist_ok=True)
     b = _Binario()
@@ -116,18 +116,6 @@ def exportar(caminho, esq: Esqueleto, malhas):
         f.write(struct.pack("<III", 0x46546C67, 2, 12 + 8 + len(texto) + 8 + len(dados)))
         f.write(struct.pack("<II", len(texto), 0x4E4F534A) + texto)
         f.write(struct.pack("<II", len(dados), 0x004E4942) + dados)
-    if esq.encaixes:
-        gravar_encaixes(caminho.with_suffix(".sockets.json"), caminho.name, esq)
-
-
-def gravar_encaixes(caminho, modelo, esq: Esqueleto):
-    itens = []
-    for e in esq.encaixes:
-        t, R = esq.local(e)
-        itens.append({"name": e.nome, "bone": e.osso, "bone_index": esq.indice(e.osso),
-                      "position": _lista(t, 5), "rotation": _lista(quaternio(R), 6), **e.extras})
-    linhas = ",\n".join("    " + json.dumps(i, ensure_ascii=False) for i in itens)
-    Path(caminho).write_text(f'{{\n  "model": "{modelo}",\n  "sockets": [\n{linhas}\n  ]\n}}\n', encoding="utf-8")
 
 
 def ler(caminho):
