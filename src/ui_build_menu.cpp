@@ -396,7 +396,7 @@ bool rato_na_tela() {
     const bool clique = g_mouse_left_clicked;
     g_tela.rato = p;
     g_mouse_left_clicked = false;
-    if (!moveu && !clique) return false;
+    if (uses_pad() || (!moveu && !clique)) return false;     // no controle, um esbarrao no mouse nao leva o foco
 
     for (int c = 0; c < kBuildCategoryCount; ++c) {
         if (x >= 96 && x <= 470 && std::fabs(y - (kCatY + c * kCatPasso)) <= kCatPasso * 0.5f) {
