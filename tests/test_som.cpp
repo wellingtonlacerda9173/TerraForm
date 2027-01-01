@@ -1107,6 +1107,7 @@ TEST(som, ogg_estragado_nao_derruba_a_carga) {
     CHECK(decode(restate(good, (uint64_t)clip.frames), same));          // a pagina refeita vale: so' o numero estraga
     CHECK_EQ(same.frames, clip.frames);
     Clip huge;
+    CHECK(!decode(restate(good, (uint64_t)((kMaxClipSeconds + 1)*kRate)), huge));
     CHECK(!decode(restate(good, 0xFFFFFFF0u), huge));                   // pedia ate' 17 GB
     CHECK_EQ(huge.samples.capacity(), (size_t)0);
 
