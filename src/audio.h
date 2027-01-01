@@ -20,6 +20,10 @@ void apply_audio_settings(float music_volume, bool music_enabled, float sfx_volu
 enum class MusicCue : uint8_t { None, MissionDone, Beacon, FirstRain, Credits };
 void play_music_cue(MusicCue cue);
 
+// O tema da primeira chuva DESTE mundo. Quem chama garante que e' a primeira, e chama uma vez so', no quadro em que grava
+// isso no save: o som e o clima nao guardam nada de um mundo para o outro.
+void audio_first_rain();
+
 // Comecou uma fala de `seconds`: a musica abaixa ate' ela terminar. `radio`: abre com o toque do comunicador.
 void audio_speech(float seconds, bool radio);
 

@@ -14,8 +14,9 @@ namespace {
 struct Output {
     audio::System system;
     AudioStream stream{};
+    bool card = false;
 };
-std::unique_ptr<Output> s_output;               // nulo = sem placa: nada toca
+std::unique_ptr<Output> s_output;               // nulo = sem som: nada toca
 
 struct Volumes { float music = 0.6f, sfx = 0.8f; };
 Volumes s_volumes;
@@ -40,21 +41,34 @@ void play(audio::Pick pick, float strength) { play(pick.sound, strength, pick.pi
 
 }  // namespace
 
+static void start_system(bool wait) {
+    s_output = std::make_unique<Output>();
+    s_output->system.start(wait);
+    s_output->system.volumes(s_volumes.music, s_volumes.sfx);
+}
+
 void init_game_audio() {
     InitAudioDevice();
     if (!IsAudioDeviceReady()) return;
-    s_output = std::make_unique<Output>();
-    s_output->system.start(false);
-    s_output->system.volumes(s_volumes.music, s_volumes.sfx);
+    start_system(false);
+    s_output->card = true;
     s_output->stream = LoadAudioStream((unsigned)audio::kRate, 32, 2);
+    SetAudioStreamVolume(s_output->stream, audio::kCardGain);
     SetAudioStreamCallback(s_output->stream, feed);
     PlayAudioStream(s_output->stream);
 }
 
+audio::System& audio::start_without_card() {
+    start_system(true);
+    return s_output->system;
+}
+
 void shutdown_game_audio() {
     if (!s_output) return;
-    UnloadAudioStream(s_output->stream);        // dai' em diante a placa nao chama mais feed()
-    CloseAudioDevice();
+    if (s_output->card) {
+        UnloadAudioStream(s_output->stream);    // dai' em diante a placa nao chama mais feed()
+        CloseAudioDevice();
+    }
     s_output.reset();
 }
 
@@ -70,6 +84,8 @@ void apply_audio_settings(float music_volume, bool music_enabled, float sfx_volu
 void play_music_cue(MusicCue cue) {
     if (s_output) s_output->system.cue(cue);
 }
+
+void audio_first_rain() { play_music_cue(MusicCue::FirstRain); }
 
 void audio_speech(float seconds, bool radio) {
     if (s_output) s_output->system.speech(seconds, radio);

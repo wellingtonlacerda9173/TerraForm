@@ -38,18 +38,13 @@ struct State {
 State s_state;
 SESSION_STATE(s_state);
 
-// A virada do tempo. O que dura (vento, tempestade, chuva) o ambiente segue sozinho.
-bool s_rained = false;
-SESSION_STATE(s_rained);
-
+// A virada do tempo. O que dura (vento, tempestade, chuva) o ambiente segue sozinho. Se esta chuva e' a primeira do mundo,
+// quem sabe e' a campanha (audio_first_rain): o clima nao vai para o save.
 enum class Cue { WindRises, StormSeen, StormHits, RainStarts, Clears };
 void play_cue(Cue cue) {
     if (cue == Cue::WindRises || cue == Cue::StormSeen) play_world_sound(WorldSound::Gust, 0.7f);
     if (cue == Cue::StormHits) play_world_sound(WorldSound::Gust);
-    if (cue != Cue::RainStarts) return;
-    play_world_sound(WorldSound::Thunder);
-    if (!s_rained) play_music_cue(MusicCue::FirstRain);
-    s_rained = true;
+    if (cue == Cue::RainStarts) play_world_sound(WorldSound::Thunder);
 }
 
 float along(Vec2 p, Vec2 heading) { return p.x*heading.x + p.y*heading.y; }
