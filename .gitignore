@@ -7,7 +7,7 @@
 *.obj
 *.pdb
 *.ilk
-*.exe
+
 *.exp
 *.lib
 *.tlog/
