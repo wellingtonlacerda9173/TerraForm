@@ -7,7 +7,7 @@ namespace terrain {
 
 // Unidade de textura de cada mapa. A 0 é do lote da raylib e a 15 é a sombra (gfx/internal.h).
 enum MapUnit { kAlbedoUnit = 1, kReliefUnit, kNoiseUnit, kWaveUnit, kSurfaceUnit, kSoilAUnit, kSoilBUnit, kFloorUnit,
-               kStoneColorUnit, kStoneNormalUnit };
+               kStoneColorUnit, kStoneNormalUnit, kPlantUnit };
 
 struct Materials {
     unsigned albedo = 0, relief = 0, noise = 0, wave = 0;
@@ -22,6 +22,7 @@ struct Materials {
 struct Program {
     Shader shader{};
     int mvp = -1, level = -1, slide = -1, copy = -1, thaw = -1, water_fade = -1;
+    int growth = -1, patches = -1, lod = -1, wind = -1, walker = -1;       // das plantas
 
     void load(const char* vertex, const char* fragment);
     void unload();

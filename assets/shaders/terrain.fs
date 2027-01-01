@@ -1,6 +1,7 @@
 #version 330
 #include "lighting.glsl"
 #include "terrain_water.glsl"
+#include "growth.glsl"
 // Solo. O que ele é (areia, neve, gelo...) e para onde aponta vêm de mapas do mundo inteiro, iguais em
 // qualquer nível de malha: trocar de nível não muda cor nem luz.
 
@@ -151,6 +152,19 @@ void main()
     drift = smoothstep(0.38, 0.62, drift + 0.9*(broad.r - 0.5) + 0.7*(grain.r - 0.5))*step(0.02, drift);
     a.r = min(mix(a.r, drift, 0.85), max(1.0 - a.g - a.b - a.a - dot(b, vec4(1.0)), 0.0));
     float bare = max(1.0 - dot(a, vec4(1.0)) - dot(b, vec4(1.0)), 0.0);
+    // Vegetação: o tapete de perto são plantas de verdade; este verde é o chão entre elas e tudo o que está longe.
+    // As contas são as de plants.cpp, com o mesmo ruído. `green` sobe devagar, em vários metros; quem faz a borda é
+    // `turf`, em tufos, mais abaixo.
+    float green = b.g;
+    if (uGrowth + uPatches[0].z + uPatches[1].z + uPatches[2].z + uPatches[3].z > 0.0)
+    {
+        float moist = 0.6*broad.g + 0.4*grain.g + 0.42*b.b;
+        float rich = bare + b.b + 0.25*a.r + 0.2*a.g + 0.12*b.r;
+        float high = 1.0 - 0.94*smoothstep(14.0, 75.0, world.y - 92.0);
+        float ripe = smoothstep(-0.06, 0.46, growth_at(p) - 0.62*(1.0 - moist));
+        green += rich*high*smoothstep(0.74, 0.92, n.y)*ripe*mix(0.24, 1.0, smoothstep(0.24, 0.66, moist))*(1.0 - smoothstep(0.1, 0.6, surface.a));
+        green = min(green, 1.0);
+    }
     float cliff = smoothstep(0.845, 0.735, n.y + 0.10*(grain.b - 0.5));     // rocha à mostra acima de uns 38 graus
     // Terraformação: o regolito vira terra e barro em manchas que crescem com o degelo.
     float alive = bare*smoothstep(0.0, 0.3, uThaw*1.25 - 0.75*broad.g - 0.25*grain.r);
@@ -165,24 +179,44 @@ void main()
     rank(SNOW, a.b*(1.0 - smoothstep(0.55, 1.1, uThaw + 0.4*grain.r)*0.45));
     rank(ICE, a.a);
     rank(BASALT, b.r + b.a);
-    rank(GRASS, b.g);
 
     float frozen = a.a*(1.0 - b.a), wall = cliff*(1.0 - b.a)*(1.0 - 0.8*a.a);
     place_material(p, dist, crumbs.r*0.6 + grain.r*0.4);
     Material m = Material(vec3(0.0), vec2(0.0), 0.9, 0.5);
+    float turf = 0.0;
     if (wall < 0.99)
     {
-        m = material(first);
-        float share = max(w2 - w3, 0.0)/max(w1 + w2 - 2.0*w3, 1e-4);
-        if (share > 0.17)       // abaixo disso a mistura pela altura só passa de zero em pedra isolada
+        // A relva entra em tufos, por cima do que houver; antes dela a terra escurece e puxa para o oliva.
+        turf = green > 0.0 ? smoothstep(-0.30, 0.30, green - 0.10 - 0.80*(0.65*crumbs.r + 0.35*grain.b)) : 0.0;
+        if (turf < 0.98)
         {
-            Material other = material(second);
-            float k = smoothstep(0.32, 0.68, share + 1.7*(other.height - m.height)*share*(1.0 - share));
-            m.albedo = mix(m.albedo, other.albedo, k);
-            m.tilt = mix(m.tilt, other.tilt, k);
-            m.roughness = mix(m.roughness, other.roughness, k);
-            m.height = mix(m.height, other.height, k);
+            m = material(first);
+            float share = max(w2 - w3, 0.0)/max(w1 + w2 - 2.0*w3, 1e-4);
+            if (share > 0.17)       // abaixo disso a mistura pela altura só passa de zero em pedra isolada
+            {
+                Material other = material(second);
+                float k = smoothstep(0.32, 0.68, share + 1.7*(other.height - m.height)*share*(1.0 - share));
+                m.albedo = mix(m.albedo, other.albedo, k);
+                m.tilt = mix(m.tilt, other.tilt, k);
+                m.roughness = mix(m.roughness, other.roughness, k);
+                m.height = mix(m.height, other.height, k);
+            }
+            float humus = smoothstep(0.0, 0.55, green);
+            m.albedo = mix(m.albedo, vec3(dot(m.albedo, vec3(0.50)))*vec3(1.12, 0.96, 0.54), 0.60*humus);
+            m.roughness = mix(m.roughness, 1.0, 0.7*humus);
         }
+        if (turf > 0.02)
+        {
+            Material grass = material(GRASS);
+            turf = turf >= 0.98 ? 1.0 : smoothstep(0.12, 0.88, turf + 1.5*(grass.height - m.height)*turf*(1.0 - turf));
+            // Do verde fechado das baixadas ao palha das manchas secas.
+            grass.albedo *= mix(vec3(1.10, 0.96, 0.80), vec3(0.80, 0.86, 0.78), smoothstep(0.30, 0.70, 0.6*broad.g + 0.4*grain.g));
+            m.albedo = mix(m.albedo, grass.albedo, turf);
+            m.tilt = mix(m.tilt, grass.tilt, turf);
+            m.roughness = mix(m.roughness, 1.0, turf);      // folhagem não reflete o sol como areia molhada
+            m.height = mix(m.height, grass.height, turf);
+        }
+        else turf = 0.0;
     }
     vec3 bent = normalize(vec3(n.x + m.tilt.x*n.y, n.y, n.z + m.tilt.y*n.y));
 
@@ -227,7 +261,7 @@ void main()
     float tone = mix(0.52, 1.18, smoothstep(0.15, 0.85, 0.55*broad.g + 0.45*fragRegion.r))*mix(0.88, 1.10, grain.g);
     vec3 warm = mix(vec3(0.74, 0.55, 0.46), vec3(0.68, 0.64, 0.62), fragRegion.g*0.65 + broad.b*0.35);
     warm *= mix(vec3(1.0), vec3(1.22, 1.30, 1.42), a.r);     // areia clara
-    float mineral = 1.0 - max(max(a.b, a.a), 0.85*b.g);     // neve, gelo e grama não têm cor de poeira
+    float mineral = 1.0 - max(max(a.b, a.a), 0.85*turf);     // neve, gelo e grama não têm cor de poeira
     m.albedo *= mix(vec3(1.0), tone*warm, mineral);
 
     Surface s;

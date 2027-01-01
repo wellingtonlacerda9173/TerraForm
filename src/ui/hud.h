@@ -36,6 +36,7 @@ struct Escolha {
 };
 struct Cinema { std::string fala; float pular = -1.0f; };
 struct Ondas { int n = 1, de = 1, restantes = 0; float v = 1.0f; };
+struct Medidor { std::string icone, rotulo, texto; float v = 1.0f; bool alarme = false; };    // vida de um objeto, calor no traje
 struct Chefe { std::string nome; float vida = 1.0f; int fase = 1; };
 struct PainelRover { int kmh = 0, bateria = 100, casco = 100; float autonomia_km = 0.0f; bool farol = false; };
 
@@ -44,6 +45,7 @@ void campanha_anuncio(const Anuncio& anuncio);      // entra na fila; espera o c
 void campanha_escolha(const Escolha* escolha);      // nullptr apaga; idem abaixo
 void campanha_cinema(const Cinema* cena);
 void campanha_ondas(const Ondas* ondas);
+void campanha_medidor(const Medidor* medidor);
 void campanha_chefe(const Chefe* chefe);
 void campanha_rover(const PainelRover* rover);
 bool campanha_escolhendo();                         // as teclas 1-6 ficam com a escolha

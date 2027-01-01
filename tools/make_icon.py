@@ -1,4 +1,4 @@
-"""Gera assets/icon.ico e os PNGs soltos - o planeta de TERRAFORMA.
+"""Gera assets/icon.ico - o planeta de TERRAFORMA.
 
 Substitui o antigo tools/make_icon.ps1, que desenhava dois hemisferios de cor CHAPADA com um
 corte no meio: um disco bicolor com sombreado esferico, e nada mais. O pedido foi um mundo
@@ -25,6 +25,7 @@ tamanhos: garante que os quatro sejam a MESMA imagem, e nao quatro desenhos pare
 Rodar:  python tools/make_icon.py
 """
 
+import io
 import os
 import struct
 import numpy as np
@@ -229,11 +230,9 @@ def main():
     pngs = []
     for s in SIZES:
         img = big.resize((s, s), Image.LANCZOS)
-        p = os.path.join(OUT_DIR, "icon_%d.png" % s)
-        img.save(p)
-        with open(p, "rb") as fh:
-            pngs.append((s, fh.read()))
-        print("  icon_%d.png" % s)
+        buffer = io.BytesIO()
+        img.save(buffer, "PNG")
+        pngs.append((s, buffer.getvalue()))
 
     ico = os.path.join(OUT_DIR, "icon.ico")
     write_ico(ico, pngs)

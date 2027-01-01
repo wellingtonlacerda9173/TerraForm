@@ -25,6 +25,8 @@ struct Noise { float x, z, radius; };
 std::vector<Noise> s_noises;
 float s_grace = 0.0f, s_time = 0.0f;
 bool s_player_sheltered = false;
+CreatureTarget s_target;
+SESSION_STATE(s_target);
 SESSION_STATE(s_noises);
 SESSION_STATE(s_player_sheltered);
 SESSION_STATE(s_grace);
@@ -379,7 +381,33 @@ void hunt_alpha(Creature& c, float dt) {
     walk_to(c, mind.known_x + ring*std::cos(around), mind.known_z + ring*std::sin(around), a.chase_speed, dt);
 }
 
+// ---- Objeto da missao: chega, encosta e bate ate' alguem impedir. ----
+void hunt_object(Creature& c, float dt) {
+    const EnemyArchetype& a = enemy_archetype(c.type);
+    const float d = distance_to(c, s_target.x, s_target.z) - s_target.radius, reach = habits_of(c.type).radius + 0.9f;
+    if (d < reach && c.melee_wait <= 0.0f && facing(c, s_target.x, s_target.z) > 0.5f) {
+        start_attack(c, Act::Strike, a.attack_windup, 0.16f, 0.45f);
+        c.attack.at_object = true;
+        c.attack.aim_x = s_target.x;
+        c.attack.aim_z = s_target.z;
+        c.melee_wait = a.attack_cooldown + random_between(0.2f, 0.7f);
+        return;
+    }
+    // Cada uma pelo seu lado, para nao se empilharem.
+    const float side = std::atan2(c.z - s_target.z, c.x - s_target.x) + 0.15f*c.mind.side, ring = s_target.radius + 0.6f*reach;
+    if (d < 0.8f*reach) stand(c, dt);
+    else steer_to(c, s_target.x + ring*std::cos(side), s_target.z + ring*std::sin(side), a.chase_speed, dt);
+    turn_to(c, d < 3.0f ? yaw_to(c, s_target.x, s_target.z) : c.mind.way, a.turn_rate, dt);
+}
+
 }  // namespace
+
+const CreatureTarget& mission_target() { return s_target; }
+
+bool after_object(const Creature& c) {
+    if (!s_target.hit || !c.mission || c.mind.leaving || c.mind.angry > 0.0f) return false;
+    return (c.type == EnemyType::Crawler || c.type == EnemyType::Brute) && (player_hidden() || player_distance(c) > 4.5f);
+}
 
 bool player_hidden() { return s_grace > 0.0f; }
 
@@ -416,7 +444,7 @@ bool watch_trapped(Creature& c, float dt) {
     constexpr float kPatience = 20.0f, kBudged = 4.0f;
     Mind& mind = c.mind;
     if (mind.mood == Mood::Flee) return false;
-    if (mind.mood != Mood::Hunt || mind.sees || s_player_sheltered) {
+    if (after_object(c) || mind.mood != Mood::Hunt || mind.sees || s_player_sheltered) {
         mind.trapped = 0.0f;
         return false;
     }
@@ -444,6 +472,7 @@ void think(Creature& c, float dt) {
         mind.home_z = c.z;
     }
     mind.mood_time += dt;
+    mind.angry = std::max(0.0f, mind.angry - dt);
     perceive(c, dt);
     const bool fighting = !mind.leaving && (mind.mood == Mood::Hunt || mind.mood == Mood::Flee);
     c.state = fighting ? Creature::State::Chasing : Creature::State::Wandering;
@@ -452,7 +481,7 @@ void think(Creature& c, float dt) {
         stand(c, dt);
         return;
     }
-    if (player_hidden() && c.attack.act != Act::None && c.attack.stage == Attack::Stage::Wind) cancel_attack(c);
+    if (player_hidden() && !c.attack.at_object && c.attack.act != Act::None && c.attack.stage == Attack::Stage::Wind) cancel_attack(c);
     if (advance_attack(c, dt)) return;
     switch (mind.mood) {
         case Mood::Roam:        roam(c, dt); break;
@@ -460,6 +489,10 @@ void think(Creature& c, float dt) {
         case Mood::Search:      investigate(c, dt); break;
         case Mood::Flee:        flee(c, dt); break;
         case Mood::Hunt:
+            if (after_object(c)) {
+                hunt_object(c, dt);
+                break;
+            }
             switch (c.type) {
                 case EnemyType::Crawler: hunt_crawler(c, dt); break;
                 case EnemyType::Stalker: hunt_stalker(c, dt); break;
@@ -531,6 +564,13 @@ void brain_reset() {
 }
 
 }  // namespace creatures
+
+void creatures_set_target(const CreatureTarget& target) { creatures::s_target = target; }
+void creatures_scatter(float x, float z, float radius) {
+    for (Creature& c : g_creatures)
+        if (std::hypot(c.x - x, c.z - z) < radius) creatures::send_away(c);
+}
+void creatures_clear_target() { creatures::s_target = {}; }
 
 void notify_player_respawned() { creatures::s_grace = creatures::kRespawnGrace; }
 

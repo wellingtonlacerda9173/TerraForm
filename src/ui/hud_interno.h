@@ -37,6 +37,7 @@ struct HudEstado {
     std::optional<Escolha> escolha;
     std::optional<Cinema> cinema;
     std::optional<Ondas> ondas;
+    std::optional<Medidor> medidor;
     std::optional<Chefe> chefe;
     std::optional<PainelRover> rover;
 
@@ -121,6 +122,7 @@ void desenhar_anuncio();
 void desenhar_escolha();
 void desenhar_cinema();
 void desenhar_ondas();
+void desenhar_medidor();
 void desenhar_chefe();
 void desenhar_rover();
 

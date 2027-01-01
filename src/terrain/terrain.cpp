@@ -8,6 +8,7 @@
 #include "terrain/gpu_clock.h"
 #include "terrain/lava_fx.h"
 #include "terrain/materials.h"
+#include "terrain/plant_draw.h"
 #include "terrain/rock_draw.h"
 #include "terrain/schedule.h"
 #include "terrain/workers.h"
@@ -91,6 +92,7 @@ public:
     void draw(gfx::Pass pass);
     Cost take_cost();
     Stats stats;
+    bool plants_shown = true;
 
 private:
     void adopt(const World& world);
@@ -131,9 +133,15 @@ private:
     Program m_ground, m_water, m_shadow, m_plain;
     LavaFx m_lava_fx;
     RockDraw m_rocks;
+    PlantDraw m_plants;
+    bool m_wild = false;                    // as malhas de perto já vêm com vegetação
+    std::vector<KeepClear> m_keep_clear;
+    double m_now = 0.0;
     GpuClock m_clock;
     std::vector<double> m_cpu;              // ms por quadro: atualizar e enviar os três passes
     double m_cpu_now = 0.0;
+    std::vector<double> m_plants_cpu;       // só as plantas, já contadas em m_cpu
+    double m_plants_cpu_now = 0.0;
     size_t m_bytes = 0;                     // malhas do solo, mapas e materiais
     bool m_loaded = false, m_textured = false;
     unsigned m_vertex_arrays[2] = {}, m_buffers[2] = {}, m_indices = 0;     // [0] perto, [1] longe
@@ -170,6 +178,7 @@ Renderer::~Renderer() {
     m_materials.unload();
     m_lava_fx.unload();
     m_rocks.unload();
+    m_plants.unload();
     m_clock.unload();
     for (Cell& cell : m_cells) upload_water(cell, {});
     for (Program* program : {&m_ground, &m_water, &m_shadow, &m_plain}) program->unload();
@@ -227,6 +236,8 @@ void Renderer::adopt(const World& world) {
     m_smoking.reset();
     m_cells.assign((size_t)m_schedule.count(), Cell{});
     m_rocks.resize(m_schedule.count());
+    m_plants.resize(m_schedule.count());
+    m_wild = false;
     m_quality = -1;
     const int width = m_schedule.columns()*kBlockTiles, height = m_schedule.rows()*kBlockTiles;
     create_maps(width, height);
@@ -250,6 +261,7 @@ void Renderer::resize_detail(int quality) {
         m_cells[(size_t)i].slot = -1;
         upload_water(m_cells[(size_t)i], {});
         m_rocks.clear(i);
+        m_plants.clear(i);
         m_schedule.forget_detail(i);
     }
     glBindBuffer(GL_ARRAY_BUFFER, m_buffers[0]);
@@ -273,6 +285,7 @@ void Renderer::release_detail(int block) {
     drop(m_detailed, block);
     upload_water(cell, {});
     m_rocks.clear(block);
+    m_plants.clear(block);
     m_schedule.forget_detail(block);
 }
 
@@ -297,7 +310,7 @@ void Renderer::upload_water(Cell& cell, const std::vector<GroundVertex>& vertice
 void Renderer::submit(const World& world, Vec2 eye, int limit) {
     for (const Schedule::Job& job : m_schedule.next(eye, detail_radius(), limit - m_workers.in_flight())) {
         auto region = std::make_unique<Region>(world, job.block % m_schedule.columns(), job.block / m_schedule.columns());
-        m_workers.submit({job.block, job.version, job.detail, std::move(region)});
+        m_workers.submit({job.block, job.version, job.detail, std::move(region), m_wild, m_keep_clear});
     }
 }
 
@@ -375,6 +388,7 @@ void Renderer::accept(Result& result, Vec2 eye) {
         upload(m_buffers[0], cell.slot, result.fine_ground);
         upload_water(cell, result.water);
         m_rocks.set(result.block, result.outcrops, std::move(result.stones));
+        m_plants.set(result.block, std::move(result.plants), m_now);
         cell.low = std::min(cell.low, result.fine_ground.low);
         cell.high = std::max(cell.high, result.fine_ground.high);
     }
@@ -391,6 +405,8 @@ void Renderer::accept(Result& result, Vec2 eye) {
 void Renderer::update(const World& world, Vector3 eye, const Look& look) {
     if (m_cpu.size() < 256) m_cpu.push_back(m_cpu_now);
     m_cpu_now = 0.0;
+    if (m_plants_cpu.size() < 256) m_plants_cpu.push_back(m_plants_cpu_now);
+    m_plants_cpu_now = 0.0;
     const CpuSpan span(m_cpu_now);
     m_clock.next_frame();
     m_eye = eye;
@@ -403,11 +419,20 @@ void Renderer::update(const World& world, Vector3 eye, const Look& look) {
         m_ground.load("terrain.vs", "terrain.fs");
         m_water.load("terrain_water.vs", "terrain_water.fs");
         m_rocks.load();
+        m_plants.load();
         m_textured = m_materials.load() && m_ground.ready() && m_water.ready() && m_shadow.ready();
     }
     const Vec2 at{eye.x, eye.z};
     const bool new_world = m_identity != world.identity.number;
     if (new_world) adopt(world);
+    m_now = animation_cycle(1.0, 1e6);
+    if (m_wild || look.growth.any()) {
+        // A primeira planta do planeta, ou um lugar da campanha que mudou: os blocos já montados voltam à fila.
+        std::vector<KeepClear> keep_clear = vegetation::keep_clear();
+        if (!m_wild || keep_clear != m_keep_clear) m_schedule.refresh_detail();
+        m_keep_clear = std::move(keep_clear);
+        m_wild = true;
+    }
     resize_detail(look.quality);
     release_far_detail(at);
 
@@ -516,6 +541,11 @@ void Renderer::each_copy(const Program& program, const Draw& draw) {
 
 void Renderer::draw_ground(const Program& program, bool shadow) {
     glUniform1f(program.thaw, m_look.thaw);
+    if (!shadow) {
+        const vegetation::Growth growth = plants_shown ? m_look.growth : vegetation::Growth{};
+        glUniform1f(program.growth, growth.planet);
+        glUniform4fv(program.patches, vegetation::kMaxPatches, &growth.patches[0].x);
+    }
     each_copy(program, [&](const float (&copy)[4]) {
         select(copy);
         for (int level = 0; level < kLevels; ++level) {
@@ -568,6 +598,14 @@ void Renderer::draw(gfx::Pass pass) {
     if (pass == gfx::Pass::Opaque) stats.drawn = stats.triangles = 0;
 
     rlDrawRenderBatchActive();
+    // Antes do solo: onde a planta tapa o chão, o material dele, que é caro, não chega a ser calculado.
+    if (!simple && !water && plants_shown) {
+        m_clock.begin(shadow ? GpuClock::ShadowPlants : GpuClock::Plants);
+        const CpuSpan plants_span(m_plants_cpu_now);
+        m_plants.draw(pass, {m_eye, kRanges[m_quality].end[kFineLevels - 1], m_quality, m_now, &m_look.growth});
+        m_clock.end();
+        if (!shadow) stats.plant_triangles = m_plants.triangles();
+    }
     glUseProgram(program.shader.id);
     const Matrix mvp = MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection());
     glUniformMatrix4fv(program.mvp, 1, GL_FALSE, MatrixToFloatV(mvp).v);
@@ -597,14 +635,20 @@ void Renderer::draw(gfx::Pass pass) {
 
 Cost Renderer::take_cost() {
     const auto gpu = m_clock.take_medians();
-    double cpu = 0.0;
-    if (!m_cpu.empty()) {
-        std::nth_element(m_cpu.begin(), m_cpu.begin() + (std::ptrdiff_t)(m_cpu.size()/2), m_cpu.end());
-        cpu = m_cpu[m_cpu.size()/2];
-        m_cpu.clear();
-    }
+    auto take_median = [](std::vector<double>& samples) {
+        if (samples.empty()) return 0.0;
+        std::nth_element(samples.begin(), samples.begin() + (std::ptrdiff_t)(samples.size()/2), samples.end());
+        const double median = samples[samples.size()/2];
+        samples.clear();
+        return median;
+    };
+    const double cpu = take_median(m_cpu);
+    // Média: a escolha das plantas só é refeita em alguns quadros, e a mediana esconderia esses.
+    double plants_cpu = 0.0;
+    for (const double sample : m_plants_cpu) plants_cpu += sample/(double)m_plants_cpu.size();
+    m_plants_cpu.clear();
     return {cpu, gpu[GpuClock::ShadowGround], gpu[GpuClock::ShadowRocks], gpu[GpuClock::Ground], gpu[GpuClock::Rocks], gpu[GpuClock::Water],
-            (double)(m_bytes + m_rocks.bytes())/1048576.0};
+            (double)(m_bytes + m_rocks.bytes() + m_plants.bytes())/1048576.0, gpu[GpuClock::ShadowPlants], gpu[GpuClock::Plants], plants_cpu};
 }
 
 }  // namespace
@@ -613,7 +657,7 @@ Cost take_cost() { return s_renderer ? s_renderer->take_cost() : Cost{}; }
 
 void update(const World& world, Vector3 eye, const Look& look) {
     if (!s_renderer) s_renderer = std::make_unique<Renderer>();
-    s_renderer->update(world, eye, {std::clamp(look.quality, 0, 2), look.thaw});
+    s_renderer->update(world, eye, {std::clamp(look.quality, 0, 2), look.thaw, look.growth});
 }
 
 void draw(gfx::Pass pass) {
@@ -622,8 +666,13 @@ void draw(gfx::Pass pass) {
 
 void shutdown() { s_renderer.reset(); }
 
+void show_plants(bool shown) {
+    if (s_renderer) s_renderer->plants_shown = shown;
+}
+
 bool draws(Block block) {
-    return block == Block::Stone || block == Block::Coal || block == Block::Iron || block == Block::Copper || block == Block::Crystal || block == Block::Metal;
+    return block == Block::Stone || block == Block::Coal || block == Block::Iron || block == Block::Copper || block == Block::Crystal || block == Block::Metal ||
+           block == Block::Leaves || block == Block::Wood;
 }
 
 const Stats& stats() {

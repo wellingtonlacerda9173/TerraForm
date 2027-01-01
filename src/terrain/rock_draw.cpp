@@ -169,7 +169,7 @@ void RockDraw::draw_stones(bool shadow, Vector3 eye, float reach) {
             if (limit <= nearest || (shadow && pebble && nearest > kPebbleShadow)) break;       // daqui em diante, todas menores
             const float away = Vector3Distance({stone.x, stone.y, stone.z}, eye);
             if (away >= limit || (shadow && pebble && (away > kPebbleShadow || stone.size < 0.45f))) continue;
-            const float radius = (pebble ? 0.28f : 2.1f)*stone.size;
+            const float radius = stone_radius(stone);
             if (!gfx::visible({stone.x, stone.y, stone.z}, radius)) continue;
             // Encolhe até sumir no fim do alcance, em vez de apagar de uma vez.
             const float size = stone.size*(1.0f - std::max(0.0f, (away - 0.75f*limit)/(0.25f*limit)));

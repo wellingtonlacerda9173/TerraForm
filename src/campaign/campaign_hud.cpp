@@ -2,6 +2,7 @@
 
 #include "campaign/campaign_state.h"
 
+#include "campaign/campaign_act3.h"
 #include "campaign/colony.h"
 #include "creatures.h"
 #include "player_physics.h"
@@ -61,6 +62,8 @@ void clear_panels() {
     ui::campanha_escolha(nullptr);
     ui::campanha_ondas(nullptr);
     ui::campanha_chefe(nullptr);
+    ui::campanha_medidor(nullptr);
+    g_run.gauge = false;
 }
 
 void show_scene(const Step& step) {
@@ -147,7 +150,13 @@ Objetivo objetivo_atual() {
             o.v = left / std::max(1.0f, step->sky.seconds * difficulty().time);
             o.contador += (o.contador.empty() ? "" : "  ·  ") + std::string("anoitece em ") + minutes(left);
         }
-        if (step->kind == StepKind::Protect) o.contador = minutes(std::max(0.0f, step->seconds - progress().timer));
+        if (step->kind == StepKind::Protect) {
+            const float wait = std::max(0.0f, step->seconds - progress().timer);
+            o.contador = "o gelo cede em " + minutes(wait);
+            o.com_tempo = true;
+            o.v = wait / std::max(1.0f, step->seconds);
+        }
+        if (step->kind == StepKind::Escape) o.contador = escape_counter(*step);
         const bool fight = step->kind == StepKind::Kill || step->kind == StepKind::Boss;
         if (const Creature* target = fight ? nearest_target() : nullptr) {
             o.com_alvo = true;

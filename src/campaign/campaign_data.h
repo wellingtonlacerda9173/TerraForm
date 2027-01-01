@@ -24,7 +24,8 @@ constexpr int kSiteCount = (int)Site::Count;
 static_assert(kSiteCount <= 32);             // Progress::used guarda um bit por lugar
 
 enum class StepKind : uint8_t {
-    GoTo, Interact, Collect, Build, Kill, Defend, Protect, Drive, Choose, Boss, Scene
+    GoTo, Interact, Collect, Build, Kill, Defend, Protect, Drive, Choose, Boss, Scene,
+    Escape          // sair de um perigo que ja' comecou (campaign_act3.h)
 };
 
 enum class Voice : uint8_t { Lia, Helena, Aurora };
@@ -38,7 +39,8 @@ struct Option { const char* label; const char* detail; };
 // O que o fim de uma etapa muda no jogo.
 enum class Effect : uint8_t {
     None, GivePistol, LightBase, GiveIceKit, GiveBuildKit, FixSuit, TakeBlackBox, GivePostParts, LightPost, PistolMk2,
-    AlignAntenna, RevealRegion, MeetHelena, TakeLabData, HelenaHome, GiveComponents, Detonate, FindRuins, TakeSeed
+    AlignAntenna, RevealRegion, MeetHelena, TakeLabData, HelenaHome, GiveComponents, Detonate, FindRuins, TakeSeed,
+    Thaw, PlantCharge, PistolMk3, TakeCore, ThermalSuit
 };
 
 // Relogio do ceu durante a etapa, em fracao do dia. O Ato I inteiro e' um dia so': a etapa diz entre que

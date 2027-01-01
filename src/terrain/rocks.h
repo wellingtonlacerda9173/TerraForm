@@ -33,7 +33,10 @@ struct Stone {
     uint8_t model;                  // índice em kStoneModels (stones.cpp)
     uint8_t shade;                  // variação de tom
 };
-std::vector<Stone> build_stones(const Region& region);
+// `border`: colunas a mais em volta do bloco, para quem precisa saber das pedras do vizinho.
+std::vector<Stone> build_stones(const Region& region, int border = 0);
+// Raio do modelo em volta do pé, em metros.
+float stone_radius(const Stone& stone);
 
 constexpr int kPebbleModels = 6, kBoulderModels = 6;    // nessa ordem
 

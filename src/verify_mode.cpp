@@ -90,6 +90,7 @@ struct SceneResult {
     double worst_jump = 0;  // o maior salto isolado, em vezes a diferenca dos quadros vizinhos (1 = nenhum)
     gfx::Timings gfx{};     // parcelas do motor de desenho, em mediana por quadro
     terrain::Cost ground{};
+    struct Plants { double gpu_without = 0.0, gpu_with = 0.0, cpu_without = 0.0, cpu_with = 0.0; int triangles = 0; } plants;    // ms por quadro
 };
 
 // De onde vem o mundo de cada cena: copia de um mundo recem-gerado, ou o save de --load.
@@ -230,6 +231,37 @@ void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& r
     result.measured_frames = steady.frames;
 }
 
+// Quanto a vegetacao custa: com e sem ela, intercalado, na mesma cena. Outro programa usando a placa atrasa o
+// quadro, nunca adianta: na GPU vale o quadro mais rapido de cada lado. Na CPU vale a rodada mais rapida, pela media
+// dos quadros dela, porque a escolha das plantas so' e' refeita em alguns.
+void measure_plants(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
+    constexpr int kPairs = 14, kSettle = 4, kFrames = 8;
+    result.plants.triangles = terrain::stats().plant_triangles;
+    if (!result.plants.triangles) return;
+    const auto no_deadline = Clock::now() + std::chrono::minutes(5);
+    std::vector<double> gpu[2], cpu[2];
+    for (int pair = 0; pair < kPairs; ++pair) {
+        for (const int shown : {pair % 2, 1 - pair % 2}) {
+            terrain::show_plants(shown == 1);
+            time_frames(scene, options, kSettle, no_deadline);
+            gfx::take_timings();
+            double sum = 0.0;
+            for (int frame = 0; frame < kFrames; ++frame) {
+                sum += time_frames(scene, options, 1, no_deadline).cpu.mean;
+                const gfx::Timings timings = gfx::take_timings();
+                if (timings.scene_gpu > 0.0 && timings.shadow_gpu > 0.0) gpu[shown].push_back(timings.scene_gpu + timings.shadow_gpu);
+            }
+            cpu[shown].push_back(sum/kFrames);
+        }
+    }
+    terrain::show_plants(true);
+    if (gpu[0].empty() || gpu[1].empty()) return;
+    result.plants.gpu_without = summarize(gpu[0]).min;
+    result.plants.gpu_with = summarize(gpu[1]).min;
+    result.plants.cpu_without = summarize(cpu[0]).min;
+    result.plants.cpu_with = summarize(cpu[1]).min;
+}
+
 SceneResult run_scene(const VerifyScene& scene, const WorldSource& source, const AppOptions& options) {
     SceneResult result;
     result.name = scene.name;
@@ -248,6 +280,7 @@ SceneResult run_scene(const VerifyScene& scene, const WorldSource& source, const
         warm_up_and_capture(scene, options, result);
         if (scene.film_frames) film(scene, options, result);
         measure(scene, options, result);
+        measure_plants(scene, options, result);
     } catch (const SceneError& error) {
         result.error = error.what();
     }
@@ -298,7 +331,7 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
                  << ", \"total_ms\": " << json_stats(result.total);
             if (result.jump.max > 0.0)
                 file << ", \"diferenca_entre_quadros\": " << json_stats(result.jump) << ", \"maior_salto\": " << result.worst_jump;
-            char gfx_ms[200];
+            char gfx_ms[320];
             std::snprintf(gfx_ms, sizeof(gfx_ms),
                           ", \"sombra_cpu_ms\": %.2f, \"sombra_gpu_ms\": %.2f, \"cena_gpu_ms\": %.2f, \"pos_gpu_ms\": %.2f",
                           result.gfx.shadow_cpu, result.gfx.shadow_gpu, result.gfx.scene_gpu, result.gfx.post_gpu);
@@ -307,6 +340,9 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
             std::snprintf(gfx_ms, sizeof(gfx_ms),
                           ", \"solo\": {\"cpu\": %.2f, \"sombra_solo\": %.2f, \"sombra_pedras\": %.2f, \"solo\": %.2f, \"pedras\": %.2f, \"agua\": %.2f, \"memoria_mb\": %.0f}",
                           g.cpu, g.shadow_ground, g.shadow_rocks, g.ground, g.rocks, g.water, g.memory);
+            file << gfx_ms;
+            std::snprintf(gfx_ms, sizeof(gfx_ms), ", \"plantas\": {\"gpu_sem\": %.2f, \"gpu_com\": %.2f, \"cpu_sem\": %.2f, \"cpu_com\": %.2f, \"triangulos\": %d, \"sombra\": %.2f, \"passe\": %.2f, \"cpu\": %.2f}",
+                          result.plants.gpu_without, result.plants.gpu_with, result.plants.cpu_without, result.plants.cpu_with, result.plants.triangles, g.shadow_plants, g.plants, g.plants_cpu);
             file << gfx_ms;
         } else {
             file << ", \"ok\": false, \"erro\": " << json_string(result.error);

@@ -173,26 +173,10 @@ def panel_white(rng):
     return _maps(color, height, 2.5, 0.52 + dust * 0.6 + grain * 0.02 - scratches * 0.08)
 
 
-def metal_worn(rng):
-    brushed = gaussian_filter(rng.standard_normal((SIZE, SIZE)).astype(np.float32), (0.7, 16), mode="wrap")
-    brushed /= brushed.std()
-    cloud = noise(rng, 2.6, 5, 200)
-    grain = noise(rng, 0.5, 100, 420)
-    bright = strokes(walks(rng, 210, (3, 12), 10, 0.05, (0.2, 0.9)), 0.8, 0.3)
-    dark = strokes(walks(rng, 90, (3, 10), 9, 0.07, (0.2, 0.8)), 0.8, 0.3)
-    rust = np.maximum(discs(rng, 14, (5, 17), 1.1), discs(rng, 90, (1, 3.5), 0.8))
-    rust = np.clip(rust * (1 + noise(rng, 1.2, 30, 300) * 0.6), 0, 1)
-
-    color = _shade((127, 121, 113), brushed * 5.5 + cloud * 4 + grain * 2)
-    color = _mix(color, (178, 173, 164), bright * 0.55)
-    color = _mix(color, (78, 73, 68), dark * 0.5)
-    color = _mix(color, (124, 80, 56), rust * 0.65)
-    height = brushed * 0.06 - bright * 0.25 - dark * 0.3 + rust * 0.2 + cloud * 0.08
-    return _maps(color, height, 1.8, np.clip(0.38 + brushed * 0.025 + cloud * 0.02 + rust * 0.4 - bright * 0.08, 0.2, 1))
-
-
-MATERIALS = {"basalt": basalt, "snow": snow, "ice": ice, "panel_white": panel_white, "metal_worn": metal_worn}
+# A semente fica ao lado de cada material para que incluir ou tirar um nao mude os outros.
+MATERIALS = {"basalt": (basalt, 71), "snow": (snow, 75), "ice": (ice, 72), "panel_white": (panel_white, 74)}
 
 
 def build(name):
-    return MATERIALS[name](np.random.default_rng(sorted(MATERIALS).index(name) + 71))
+    generate, seed = MATERIALS[name]
+    return generate(np.random.default_rng(seed))

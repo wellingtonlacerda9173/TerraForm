@@ -3,7 +3,6 @@
     python -I tools/characters/helena.py [entrada astronaut.glb] [saida helena.glb]"""
 
 import json
-import shutil
 import struct
 import sys
 from pathlib import Path
@@ -46,7 +45,4 @@ for malha in j["meshes"]:
         material = (vista(p["attributes"]["TEXCOORD_0"], np.float32, 2)[:, 0] * 16).astype(int)
         cor[:, :3] = np.clip(tingir(cor[:, :3] / 255.0, np.isin(material, (3, 5))) * 255 + 0.5, 0, 255).astype(np.uint8)
 saida.write_bytes(dados)
-encaixes = entrada.with_name(entrada.stem + ".sockets.json")
-if encaixes.exists():
-    shutil.copyfile(encaixes, saida.with_name(saida.stem + ".sockets.json"))
 print(saida, len(dados))

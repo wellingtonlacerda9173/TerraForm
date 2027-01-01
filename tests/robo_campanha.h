@@ -6,6 +6,7 @@
 
 #include "camera.h"
 #include "campaign/campaign.h"
+#include "campaign/campaign_act3.h"
 #include "campaign/campaign_state.h"
 #include "campaign/colony.h"
 #include "campaign/death.h"
@@ -296,8 +297,19 @@ public:
                 frame();
                 if (current_step() != step) release();
                 break;
+            case StepKind::Protect: guard(site(step->site)); break;
+            case StepKind::Escape: walk(site(Site::Panel)); break;
             default: fight(); break;
         }
+    }
+
+    // Fica ao lado do objeto; quem aparecer leva tiro.
+    void guard(SitePos object) {
+        const Creature* target = nearest_target();
+        if (target && std::hypot(target->x - g_player.pos.x, target->z - g_player.pos.y) < 40.0f && distance_to(object) < 45.0f) return fight();
+        if (distance_to(object) > 7.0f) return walk(object);
+        stop();
+        frame();
     }
 
     int choice = 0;
