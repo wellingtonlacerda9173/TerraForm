@@ -7,6 +7,7 @@ namespace audio {
 namespace {
 
 constexpr float kFirstWait = 20.0f;             // ao comecar a jogar: o mundo fala primeiro
+constexpr float kHomeWait = 6.0f;               // da porta da base ate' a musica dela
 constexpr float kCalmOut = 5.0f;                // o lugar mudou no meio da faixa
 constexpr float kHandOver = 3.0f;               // de uma faixa de luta para a seguinte
 constexpr float kSpeechGain = 0.40f, kPauseGain = 0.55f;
@@ -17,20 +18,25 @@ bool calm(Mood mood) { return mood == Mood::Explore || mood == Mood::Night || mo
 
 }  // namespace
 
-// Piano e cordas, e so': Kimiko Ishizaka, o quarteto e a orquestra do Musopen (assets/CREDITS.md). A Aria e' o tema da
-// Aurora: abre a base, volta curta a cada missao cumprida e fecha o jogo nos creditos.
+// Piano e cordas, e so': Kimiko Ishizaka, o quarteto e a orquestra do Musopen (assets/CREDITS.md), todos na mesma sala.
+// A Aria das Goldberg e' o tema da Aurora, sem nunca tocar o comeco famoso: dissolvida no planeta morto (explora_eco),
+// a segunda metade dentro da base, e o fim dela a cada missao cumprida.
 const std::vector<Track>& tracks() {
     static const std::vector<Track> all = {
         {"explora_estepes", Mood::Explore, MusicCue::None},
+        {"explora_horizonte", Mood::Explore, MusicCue::None},
         {"explora_andantino", Mood::Explore, MusicCue::None},
         {"explora_vazio", Mood::Explore, MusicCue::None},
+        {"explora_eco", Mood::Explore, MusicCue::None},
         {"noite_malinconia", Mood::Night, MusicCue::None},
         {"noite_canone", Mood::Night, MusicCue::None},
         {"noite_dissonancia", Mood::Night, MusicCue::None},
         {"base_aria", Mood::Base, MusicCue::None},
+        {"base_variacao9", Mood::Base, MusicCue::None},
         {"base_variacao13", Mood::Base, MusicCue::None},
         {"vivo_lento", Mood::Alive, MusicCue::None},
         {"vivo_noturno", Mood::Alive, MusicCue::None},
+        {"vivo_variacao24", Mood::Alive, MusicCue::None},
         {"tensao_quarteto1", Mood::Tension, MusicCue::None},
         {"tensao_quarteto2", Mood::Tension, MusicCue::None},
         {"chefe_brahms", Mood::Boss, MusicCue::None},
@@ -111,7 +117,12 @@ MusicOrder MusicDirector::update(float dt, const Moment& now) {
         m_place_time = 0.0f;
     }
     m_place_time += dt;
-    if (m_place_time >= kPlaceHold) m_place = m_new_place;
+    m_silent_for = m_track >= 0 ? 0.0f : m_silent_for + dt;
+    if (m_place_time >= kPlaceHold && m_place != m_new_place) {
+        m_place = m_new_place;
+        // Visita 'a base costuma ser curta: ela nao espera o sorteio, so' o silencio minimo.
+        if (m_place == Mood::Base) m_quiet = std::min(m_quiet, std::max(kHomeWait, kQuietMin - m_silent_for));
+    }
 
     if (m_track >= 0) {
         m_left -= dt;
@@ -123,7 +134,8 @@ MusicOrder MusicDirector::update(float dt, const Moment& now) {
         m_threat = 0.0f;
         return m_track >= 0 ? silence(2.0f) : MusicOrder{};
     }
-    if (m_cue >= 0 && !now.boss) {
+    const bool small_cue = m_cue >= 0 && tracks()[(size_t)m_cue].cue == MusicCue::MissionDone;
+    if (m_cue >= 0 && !now.boss && !(small_cue && m_fighting)) {
         const int track = m_cue;
         m_cue = -1;
         return start(Mood::Milestone, track, 0.05f, 2.0f);
@@ -138,8 +150,10 @@ MusicOrder MusicDirector::update(float dt, const Moment& now) {
         return {};
     }
     if (m_mood == Mood::Tension || m_mood == Mood::Boss) return silence(kFightOut);
-    // O dia do jogo tem quatro minutos: a virada da noite deixa a faixa terminar. So' a porta da base a interrompe.
-    if (calm(m_mood) && (m_mood == Mood::Base) != (m_place == Mood::Base)) return silence(kCalmOut);
+    // O dia do jogo tem quatro minutos: a virada da noite deixa a faixa terminar. So' a porta da base a interrompe:
+    // quem entra passa de uma musica 'a outra; quem sai volta ao vento.
+    if (calm(m_mood) && (m_mood == Mood::Base) != (m_place == Mood::Base))
+        return m_place == Mood::Base ? start(m_place, pick(m_place), kCalmOut, kCalmOut) : silence(kCalmOut);
     if (m_track >= 0 || now.paused) return {};
     m_quiet -= dt;
     if (m_quiet > 0.0f) return {};

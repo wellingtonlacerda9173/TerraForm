@@ -62,6 +62,7 @@ private:
     int m_track = -1, m_last = -1, m_cue = -1;
     float m_left = 0.0f;                    // da faixa em curso
     float m_quiet = 20.0f;                  // ate' a proxima faixa calma
+    float m_silent_for = 0.0f;              // desde a ultima nota
     float m_place_time = 0.0f, m_threat = 0.0f, m_gain = 1.0f;
     bool m_fighting = false;
     std::array<uint32_t, 8> m_heard{};      // por clima: o que ja' tocou desta volta
