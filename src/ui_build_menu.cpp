@@ -37,7 +37,7 @@ namespace {
 
 using namespace ui;
 
-// Posicoes de maquetes/construcao.html, em px de referencia.
+// Posicoes em px de referencia (docs/design/interface.md).
 constexpr float kCatY = 230, kCatPasso = 66;
 constexpr float kModX = 560, kModY = 238, kModPasso = 118;
 constexpr float kDetX = 1070, kBotaoY = 814;

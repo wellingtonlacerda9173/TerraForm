@@ -7,7 +7,7 @@ habitável antes que a energia delas acabe.
 Hoje o jogo tem:
 
 - **campanha** em atos, com rádio, escolhas, chefes e pontos de retorno; quem prefere pode jogar livre;
-- **base**: painéis, água, oxigênio, estufa, oficina, habitat, fábrica de CO₂ e terraformador, cada um com três níveis;
+- **base**: painéis, água, oxigênio, estufa, oficina, habitat, fábrica de CO₂ e terraformador, cada módulo com um aprimoramento;
 - **planeta** de 3072 × 1536 m gerado por semente, com dia e noite, clima e cinco fases, de *Congelado* a *Terraformado*;
 - **rover** com física própria, mineração, pistola de laser em três níveis e criaturas que caçam em grupo;
 - **teclado e mouse ou controle** (Xbox, PlayStation e compatíveis). As dicas na tela seguem o último usado.
@@ -48,6 +48,9 @@ Sensibilidade, zona morta, vibração, ajuda de mira e símbolos dos botões fic
 
 Precisa de MSVC (Visual Studio 2022 ou mais novo) e CMake. Na primeira vez é preciso rede: o CMake baixa a raylib 5.5 e
 o Jolt Physics 5.7.
+
+O `build.bat` faz tudo (configura, compila e copia os arquivos do jogo) e o deixa pronto em `Jogo\TerraForma.exe`.
+À mão:
 
 ```bash
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release

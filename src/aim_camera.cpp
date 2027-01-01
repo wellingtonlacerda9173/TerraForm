@@ -159,14 +159,14 @@ void pad_camera_update(float dt) {
 }
 
 void aim_camera_update(float dt) {
-    const bool armed = g_state == GameState::Playing && g_player.hp > 0 && g_selected == Block::LaserPistol;
+    const bool armed = g_state == GameState::Playing && g_player.hp > 0 && g_selected == Block::LaserPistol && !rover::driving();
     const bool busy = g_show_build_menu || g_minimap.world_map_open;
     const bool wanted = armed && !busy && act_down(Act::Aim) && (s_aim.active || !g_hud_pointer_over_button);
     if (wanted && !s_aim.active) begin_aim();
     if (!wanted) end_aim();
     s_aim.blend = anim::approach_value(s_aim.blend, s_aim.active ? 1.0f : 0.0f, 0.065f, dt);
     constexpr float kAsideSeconds = 0.25f;
-    s_aim.aside = clamp01(s_aim.aside + (uses_pad() ? dt : -dt)/kAsideSeconds);
+    if (!rover::driving()) s_aim.aside = clamp01(s_aim.aside + (uses_pad() ? dt : -dt)/kAsideSeconds);
 
     const float turn = anim::ease_rate(uses_pad() ? 0.035f : 0.05f, dt);
     g_camera.yaw += s_aim.turn_yaw*turn;

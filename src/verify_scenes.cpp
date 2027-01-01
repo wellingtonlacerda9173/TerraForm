@@ -666,7 +666,7 @@ void prepare_camp_death() {
     player_died(DeathCause::Creature, enemy_archetype(EnemyType::Crawler).name);
 }
 
-// ============= HUD da campanha (dados de exemplo das maquetes) ======
+// ============= HUD da campanha (dados de exemplo) ======
 void prepare_hud_radio() {
     prepare_base_day();
     ui::campanha_radio({"Dra. Helena Prado", ui::kHelena,

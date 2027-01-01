@@ -1,7 +1,7 @@
 #pragma once
 
-// Kit de desenho da interface. Mesmos nomes e numeros de docs/design/maquetes/ui.js: tudo em px de
-// referencia 1080, entre comecar() e terminar().
+// Kit de desenho da interface (docs/design/interface.md): tudo em px de referencia 1080, entre comecar() e
+// terminar().
 
 #include "ui_theme.h"
 

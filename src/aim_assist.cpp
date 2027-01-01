@@ -74,8 +74,10 @@ SESSION_STATE(s_followed);
 AimAssist aim_assist(const Vec3& eye, const Vec3& view, bool aiming) {
     const Level& now = level();
     const std::optional<Target> before = s_followed;
-    s_followed = nearest(eye, view, now.slow_within);
+    s_followed.reset();
     AimAssist help;
+    if (g_settings.pad_aim_assist <= 0) return help;
+    s_followed = nearest(eye, view, now.slow_within);
     if (!s_followed) return help;
     help.friction = now.friction;
     if (!aiming || now.follow <= 0.0f || !before || before->id != s_followed->id) return help;
@@ -86,6 +88,8 @@ AimAssist aim_assist(const Vec3& eye, const Vec3& view, bool aiming) {
 }
 
 bool aim_assist_pull(const Vec3& eye, const Vec3& view, Vec3& at) {
+    // A distancia e' ate' o corpo: com a mira sobre ele ela fica negativa, e o alcance zero nao bastaria.
+    if (g_settings.pad_aim_assist <= 0) return false;
     const std::optional<Target> target = nearest(eye, view, level().pull_within);
     if (target) at = target->at;
     return target.has_value();

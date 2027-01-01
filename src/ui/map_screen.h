@@ -1,6 +1,6 @@
 #pragma once
 
-// Mapa-mundi (tecla M), maquetes/mapa.html.
+// Mapa-mundi (tecla M), docs/design/interface.md.
 
 #include "raylib_platform.h"
 

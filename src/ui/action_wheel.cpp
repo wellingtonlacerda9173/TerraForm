@@ -1,6 +1,7 @@
 #include "action_wheel.h"
 
 #include "dial.h"
+#include "hud.h"
 #include "hud_interno.h"
 
 #include "actions.h"
@@ -8,6 +9,7 @@
 #include "config_types.h"
 #include "creatures.h"
 #include "game_state.h"
+#include "input.h"
 #include "interiors.h"
 #include "inventory_crafting.h"
 #include "minimap.h"
@@ -138,7 +140,8 @@ void fazer(int setor) {
 bool pode_abrir() {
     const campaign::Step* etapa = campaign::current_step();
     const bool cena = etapa && etapa->kind == campaign::StepKind::Scene;
-    return g_world && uses_pad() && g_state == GameState::Playing && !g_show_build_menu && !g_minimap.world_map_open && !cena;
+    return g_world && uses_pad() && input_has_focus() && g_state == GameState::Playing && !g_show_build_menu &&
+           !g_minimap.world_map_open && !cena && !campanha_escolhendo();
 }
 
 // O toque rápido faz o que a cápsula do módulo oferece, e ela cede a vez às outras (hud_mundo.cpp). Na Oficina há várias
@@ -259,7 +262,8 @@ void roda_atualizar(float dt) {
     r.ao_volante = rover::driving();
     const bool cancela = act_pressed(Act::Back, r.voltar_antes);
     if (levou_golpe || trocou || !pode_abrir()) return roda_fechar();
-    if (!act_down(Act::Wheel)) return soltar();
+    // Deixar de valer não é soltar: só o dedo que sai do botão faz a ação.
+    if (!act_down(Act::Wheel)) return act_released(Act::Wheel) ? soltar() : roda_fechar();
 
     r.tempo += dt;
     if (!r.aberta) {

@@ -1,6 +1,6 @@
 # TERRAFORMA: controle e cooperativo local
 
-Complementa `interface.md` (cores, unidades, lugares e tempos continuam valendo). A geometria está em `maquetes/controle.js` e `maquetes/coop.js`, uma função por peça, com o equivalente raylib no comentário. Imagens finais: `maquetes/telas/controle_*` e `coop_*`.
+Complementa `interface.md` (cores, unidades, lugares e tempos continuam valendo). As peças foram desenhadas em maquetes que não fazem parte do repositório: os nomes `controle.js`, `coop.js`, `controle_*` e `coop_*` citados adiante são delas. As imagens do jogo saem das cenas `ctl_*` de `--verify`.
 
 | Parte | Situação |
 |---|---|
@@ -267,7 +267,7 @@ No rádio as letras surgem a 40 por segundo; um botão no meio da fala conta com
 
 ## 1.13 Telas e peças
 Fora as da tabela 1.8: `controle_dicas` (a mesma dica nos três aparelhos), `controle_glifos` (todos os botões, com o nome do arquivo), `controle_alvo`, `controle_minerando`, `controle_colocar`, `controle_naocabe`, `controle_mira`, `controle_elementos`, `controle_rover`, `controle_roda`, `controle_roda_motivo`, `controle_roda_rover`, `controle_roda_play`, `controle_ligado`, `controle_desligado`, `controle_devolta`.
-Qualquer tela de `interface.md` aberta com `?pad=xbox` ou `?pad=play` mostra as dicas do controle (exemplo: `maquetes/mapa.html?pad=play`).
+Qualquer tela de `interface.md` mostra as dicas do controle quando é ele o aparelho em uso, com os botões de Xbox ou de PlayStation.
 
 | Peça em `controle.js` | Onde entra no jogo |
 |---|---|

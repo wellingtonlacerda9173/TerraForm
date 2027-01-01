@@ -1,7 +1,7 @@
 #pragma once
 
 // ============= Menu de Construcao da Colonia (tecla B) =============
-// maquetes/construcao.html. Nao declara regra de construcao: custo, desbloqueio e producao vem de
+// docs/design/interface.md. Nao declara regra de construcao: custo, desbloqueio e producao vem de
 // modules_building.h e inventory_crafting.h; aqui so' ficam os textos e icones da tela.
 
 #include "blocks.h"

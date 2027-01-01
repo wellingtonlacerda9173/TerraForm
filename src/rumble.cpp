@@ -145,7 +145,7 @@ void rumble(Rumble event, float strength, int player) {
 void rumble_update(float dt) {
     for (Hands& hands : s_hands)
         for (size_t i = 0; i < hands.size(); ++i) {
-            const bool silent = g_state != GameState::Playing && (Rumble)i != Rumble::Sample;
+            const bool silent = !input_has_focus() || (g_state != GameState::Playing && (Rumble)i != Rumble::Sample);
             hands[i].left = silent ? 0.0f : std::max(0.0f, hands[i].left - dt);
         }
     send_all();

@@ -133,7 +133,7 @@ const Rig& rig_of(EnemyType type) {
         rig.hit = rig.skeleton.socket("socket_hit");
         for (const Socket& socket : rig.skeleton.sockets)
             if (starts_with(socket.name, "socket_eye")) rig.eyes.push_back(&socket);
-        static const float kCore[] = {0.067f, 0.10f, 0.213f, 0.18f, 0.75f};      // "radius" de cada .sockets.json
+        static const float kCore[] = {0.067f, 0.10f, 0.213f, 0.18f, 0.75f};      // raio em metros, na ordem de EnemyType
         static const float kHit[] = {0.15f, 0.32f, 0.638f, 0.60f, 2.0f};
         rig.core_radius = kCore[i];
         rig.hit_radius = kHit[i];

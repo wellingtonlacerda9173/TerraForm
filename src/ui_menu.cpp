@@ -255,6 +255,7 @@ void executar(Acao acao) {
                 g_menu.confirmar = (int)acao;
                 break;
             }
+            g_menu.sem_controle = false;
             g_state = GameState::Menu;
             g_menu.foco_titulo = 0;
             g_menu.mundos = ler_mundos();
@@ -350,6 +351,8 @@ void mover_foco(Tela t, int novo) {
     foco = novo;
     g_menu.confirmar = -1;
     g_menu.segurando_apagar = 0.0f;
+    // A contagem nao passa para outro mundo: so' recomeca depois de soltar.
+    g_menu.apagar_travado = g_entrada.apagar.baixa;
 }
 
 void voltar(Tela t) {
@@ -381,6 +384,11 @@ void usar_mouse(Tela t) {
     const bool clicou = g_mouse_left_clicked;
     g_mouse_left_clicked = false;
     if (!mouse_button_down(MOUSE_BUTTON_LEFT)) g_entrada.arrastando = -1;
+    // Quem usa o controle nao ve a seta: um esbarrao no mouse nao pode levar o foco embora.
+    if (uses_pad()) {
+        g_entrada.arrastando = -1;
+        return;
+    }
 
     const std::vector<Ajuste> linhas = t == Tela::Configuracoes ? ajustes(g_menu.aba) : std::vector<Ajuste>{};
     if (g_entrada.arrastando >= 0 && g_entrada.arrastando < (int)linhas.size()) {
@@ -451,7 +459,8 @@ void menu_preview_settings(int aba, int foco) {
 
 void menu_pad_news() {
     using namespace ui;
-    const bool lost = take_lost_pad() >= 0;
+    bool lost = false;
+    while (take_lost_pad() >= 0) lost = true;
     const int news = take_pad_news();
     if (news == 0) return;
     if (lost && g_state == GameState::Playing) {
@@ -497,6 +506,7 @@ bool update_menu_input(float dt) {
         g_menu.idade = 0.0f;
         g_menu.confirmar = -1;
         g_menu.segurando_apagar = 0.0f;
+        g_menu.apagar_travado = e.apagar.baixa;
         g_menu.aviso_tempo = g_menu.mundos_novo && tela == Tela::Mundos ? g_menu.aviso_tempo : 0.0f;
         g_menu.marca = (float)foco_da_tela(tela);
         g_areas.clear();
@@ -561,7 +571,8 @@ bool update_menu_input(float dt) {
             aplicar();
         }
         // Apagar e' destrutivo: exige segurar.
-        g_menu.segurando_apagar = existe && e.apagar.baixa ? g_menu.segurando_apagar + dt : 0.0f;
+        if (!e.apagar.baixa) g_menu.apagar_travado = false;
+        g_menu.segurando_apagar = existe && e.apagar.baixa && !g_menu.apagar_travado ? g_menu.segurando_apagar + dt : 0.0f;
         if (g_menu.segurando_apagar >= kSegurarApagar) {
             apagar_mundo(i);
             g_menu.segurando_apagar = 0.0f;

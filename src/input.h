@@ -31,12 +31,15 @@ bool key_pressed(int vk, bool& prev);
 Vec2 mouse_position();              // pixels da janela
 bool mouse_button_down(int button);
 
-// Cursor escondido e preso enquanto o mouse gira a vista (aim_camera.h): mouse_position() passa a ser o
+// Cursor escondido e preso enquanto a mira gira a vista (aim_camera.h): mouse_position() passa a ser o
 // centro da janela e quem gira a vista le mouse_delta(), em pixels desde o quadro anterior.
 void input_capture_mouse(bool captured);
-bool input_mouse_captured();
+bool input_mouse_captured();                    // pela mira
+void input_capture_view(bool captured);         // o giro comum da vista: prende sem mexer em mouse_position()
 Vec2 mouse_delta();
-void input_show_cursor(bool shown);     // quem joga com controle nao ve a seta do sistema
+void input_show_cursor(bool shown);             // quem joga com controle nao ve a seta do sistema
+enum class CursorMode { Shown, Hidden, Locked };
+CursorMode input_cursor_mode();                 // o que vale na janela, somados os tres pedidos
 
 // Uma vez por quadro: alguem apertou uma tecla ou andou com o mouse mais que um esbarrao na mesa.
 bool desk_used(float dt);
@@ -50,7 +53,7 @@ bool pad_connected(int pad);
 bool pad_button_down(int pad, int button);
 float pad_axis(int pad, int axis);          // analogico de -1 a 1 (para baixo e' positivo); gatilho de 0 a 1
 const std::string& pad_name(int pad);
-bool input_has_focus();                     // a janela do jogo esta' na frente; sempre verdade com entrada simulada
+bool input_has_focus();                     // a janela do jogo esta' na frente
 
 // ============= Entrada simulada =============
 // Modo de verificacao e testes: teclado, mouse e controles reais passam a ser ignorados e tudo fica solto ate'
@@ -63,3 +66,4 @@ void simulate_mouse_button(int button, bool down);
 void simulate_pad(int pad, bool connected, const char* name = "Xbox Controller");
 void simulate_pad_button(int pad, int button, bool down);       // estes dois ja' conectam o controle
 void simulate_pad_axis(int pad, int axis, float value);
+void simulate_focus(bool focused);          // a janela saiu da frente ou voltou

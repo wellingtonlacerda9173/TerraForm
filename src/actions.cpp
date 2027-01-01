@@ -116,8 +116,11 @@ struct PadWatch {
 std::array<PadWatch, kPadCount> s_pads{};
 SESSION_STATE(s_pads);
 
-int s_screen = -1, s_lost = -1, s_news = 0;
+int s_screen = -1, s_news = 0;
+unsigned s_lost = 0;                    // um bit por jogador que ficou sem o controle
+bool s_focused = true;
 int s_connected = -1;                   // um bit por controle no quadro anterior; -1 = ainda sem leitura
+SESSION_STATE(s_focused);
 SESSION_STATE(s_screen);
 SESSION_STATE(s_lost);
 SESSION_STATE(s_news);
@@ -126,7 +129,23 @@ SESSION_STATE(s_connected);
 Device device_of_pad(int pad) { return (Device)((int)Device::Pad1 + pad); }
 Seat& seat_of(int player) { return s_seats[(size_t)player]; }
 
-bool hears_desk(const Seat& seat) { return seat.assigned == Device::Auto || seat.assigned == Device::Desk; }
+// Preso a um controle que não está ligado.
+bool orphan(const Seat& seat) {
+    return seat.assigned >= Device::Pad1 && !pad_connected((int)seat.assigned - (int)Device::Pad1);
+}
+
+// Quem perde o controle fixo continua pelo teclado e mouse até ele voltar. Não toma o de quem já os usa, e com dois
+// sem controle só o primeiro fica com eles.
+bool hears_desk(const Seat& seat) {
+    if (seat.assigned == Device::Auto || seat.assigned == Device::Desk) return true;
+    if (!orphan(seat)) return false;
+    for (const Seat& other : s_seats)
+        if (other.assigned == Device::Desk) return false;
+    for (const Seat& other : s_seats)
+        if (orphan(other)) return &other == &seat;
+    return false;
+}
+
 bool hears_pad(const Seat& seat, int pad) {
     return pad_connected(pad) && (seat.assigned == Device::Auto || seat.assigned == device_of_pad(pad));
 }
@@ -219,8 +238,11 @@ void watch_connections() {
     for (int player = 0; player < kMaxPlayers; ++player) {
         Seat& seat = seat_of(player);
         const bool on_it = is_lost(seat.active);
-        if (on_it) s_lost = player;
-        if (seat.assigned != Device::Auto) continue;
+        if (on_it) s_lost |= 1u << player;
+        if (seat.assigned != Device::Auto) {
+            if (seat.assigned >= Device::Pad1) seat.active = seat.latest = hears_desk(seat) ? Device::Desk : seat.assigned;
+            continue;
+        }
         if (on_it) seat.active = Device::Desk;
         if (is_lost(seat.latest)) seat.latest = Device::Desk;
     }
@@ -231,7 +253,7 @@ void update_run(int player) {
     constexpr float kEased = 0.5f;
     Seat& seat = seat_of(player);
     const int pad = pad_of(player);
-    const bool click = pad >= 0 && pad_button_down(pad, L3);
+    const bool click = pad >= 0 && ((s_pads[(size_t)pad].held & ~s_pads[(size_t)pad].waiting) >> L3 & 1u);
     if (click && !seat.clicking) seat.running = !seat.running;
     seat.clicking = click;
     const bool eased = !click && vec2_length(widest_stick(player, left_stick, 1.0f)) < kEased;
@@ -251,8 +273,11 @@ Device actions_assigned(int player) { return seat_of(player).assigned; }
 void actions_update(int screen, float dt) {
     input_poll_pads();
     watch_connections();
-    const bool changed = s_screen >= 0 && screen != s_screen;
+    // Voltar ao jogo vale como trocar de tela: o botão que já vem apertado não é um aperto novo.
+    const bool focused = input_has_focus();
+    const bool changed = (s_screen >= 0 && screen != s_screen) || (focused && !s_focused);
     s_screen = screen;
+    s_focused = focused;
     for (int pad = 0; pad < kPadCount; ++pad) {
         PadWatch& watch = s_pads[(size_t)pad];
         watch.held = read_buttons(pad, watch.held);
@@ -328,6 +353,14 @@ void act_let_go(Act act, int player) {
         if (button) watch.waiting |= watch.held & 1u << button;
 }
 
+bool act_released(Act act, int player) {
+    const int pad = pad_of(player);
+    if (pad < 0 || !pad_connected(pad)) return false;
+    for (const int button : binding(act).buttons)
+        if (button && s_pads[(size_t)pad].held >> button & 1u) return false;
+    return true;
+}
+
 void act_take_pad(int player) {
     Seat& seat = seat_of(player);
     for (int pad = 0; pad < kPadCount && !uses_pad(player); ++pad)
@@ -346,9 +379,12 @@ bool HoldRepeat::step(bool down, float dt) {
 }
 
 int take_lost_pad() {
-    const int player = s_lost;
-    s_lost = -1;
-    return player;
+    for (int player = 0; player < kMaxPlayers; ++player) {
+        if (!(s_lost >> player & 1u)) continue;
+        s_lost &= ~(1u << player);
+        return player;
+    }
+    return -1;
 }
 
 int take_pad_news() {

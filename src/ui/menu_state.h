@@ -43,6 +43,7 @@ struct EstadoMenu {
 
     int confirmar = -1;                 // item que espera o segundo Enter
     float segurando_apagar = 0.0f;
+    bool apagar_travado = false;        // o foco mudou com o botao de apagar embaixo do dedo
     std::string aviso;
     float aviso_tempo = 0.0f;
 

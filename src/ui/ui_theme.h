@@ -2,7 +2,7 @@
 
 #include "raylib_platform.h"
 
-// Cores e tamanhos de docs/design/maquetes/ui.js, em px de referencia (1080 de altura).
+// Cores e tamanhos de docs/design/interface.md, em px de referencia (1080 de altura).
 namespace ui {
 
 constexpr Color kOsso{242, 236, 221, 255};

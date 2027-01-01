@@ -23,6 +23,7 @@
 #include "math_core.h"
 #include "minimap.h"
 #include "modules_building.h"
+#include "physics/physics.h"
 #include "player_physics.h"
 #include "rare_actions.h"
 #include "raylib_platform.h"
@@ -449,6 +450,84 @@ TEST(controle, botao_segurado_so_vale_de_novo_depois_de_solto) {
     hold(Act::Jump);
     actions_update(1, kDt);
     CHECK(act_down(Act::Jump));
+
+    simulate_focus(false);                                  // outra janela veio para a frente
+    actions_update(1, kDt);
+    CHECK(!act_down(Act::Jump));
+    simulate_focus(true);
+    actions_update(1, kDt);
+    CHECK(!act_down(Act::Jump));                            // voltar não é apertar de novo
+    hold(Act::Jump, false);
+    actions_update(1, kDt);
+    hold(Act::Jump);
+    actions_update(1, kDt);
+    CHECK(act_down(Act::Jump));
+    hold(Act::Jump, false);
+
+    start_field();
+    hold(Act::OptionOne);
+    ui::Escolha choice;
+    ui::campanha_escolha(&choice);                          // a escolha surge com o botão já embaixo do dedo
+    frame();
+    CHECK(!act_down(Act::OptionOne));
+    ui::campanha_escolha(nullptr);
+    frame();
+    CHECK(!act_down(Act::OptionOne));
+    hold(Act::OptionOne, false);
+    frame();
+    hold(Act::OptionOne);
+    frame();
+    CHECK(act_down(Act::OptionOne));
+    let_go();
+}
+
+TEST(controle, corrida_ignora_o_clique_que_atravessou_a_troca_de_tela) {
+    plug();
+    left_stick(0.0f, 1.0f);
+    hold(Act::Run);
+    actions_update(1, kDt);
+    CHECK(!act_down(Act::Run));
+    actions_update(1, kDt);
+    CHECK(!act_down(Act::Run));
+    let_go();
+}
+
+TEST(controle, roda_nao_faz_nada_quando_fecha_sem_soltar) {
+    plug();
+    start_field();
+    fill_bag();
+    g_suit_integrity = 40.0f;
+    const auto point_at_repair = [] {
+        hold(Act::Wheel);
+        frames(0.2f);
+        REQUIRE(ui::roda_aberta());
+        right_stick(0.0f, 1.0f);
+        frame();
+        CHECK_EQ(ui::roda_setor(), (int)kRepair);
+    };
+
+    point_at_repair();
+    simulate_focus(false);
+    frames(0.2f);
+    CHECK(!ui::roda_aberta());
+    CHECK_LE(g_suit_integrity, 40.0f);
+    simulate_focus(true);
+    frames(0.5f);
+    CHECK(!ui::roda_aberta());                              // o LB continua embaixo do dedo e não reabre
+    let_go();
+    frames(0.1f);
+    CHECK_LE(g_suit_integrity, 40.0f);
+
+    point_at_repair();
+    ui::Escolha choice;
+    ui::campanha_escolha(&choice);
+    frame();
+    CHECK(!ui::roda_aberta());
+    CHECK_LE(g_suit_integrity, 40.0f);
+    ui::campanha_escolha(nullptr);
+    let_go();
+    frames(0.1f);
+    CHECK_LE(g_suit_integrity, 40.0f);
 }
 
 // ============================================================================ 1.14, item 4
@@ -647,9 +726,26 @@ TEST(controle, roda_desvira_o_rover) {
     stand_player_at(*g_world, tile_center(kFieldX) + 4.0f, tile_center(kFieldZ));
     REQUIRE(rover::enter());
     frames(0.5f);
+
+    // De cabeça para baixo, com o jogador ao volante.
+    const physics::Pose at = rover::state().pose;
+    physics::Body body = physics::kNone;
+    for (const physics::Body other : physics::active())
+        if (vec3_length(vec3_sub(physics::pose(other).position, at.position)) < 0.5f) body = other;
+    REQUIRE(body != physics::kNone);
+    physics::Pose upside = at;
+    upside.rotation = physics::multiply(at.rotation, physics::turn({0.0f, 0.0f, 1.0f}, kPi));
+    upside.position.y += 1.5f;
+    physics::place(body, upside);
+    frames(2.0f);
+    REQUIRE(rover::tipped());
+    REQUIRE(rover::driving());
+
     CHECK(rare_refusal(Act::RightRover).why.empty());
     wheel(kRover);
+    frames(1.0f);
     CHECK(!rover::tipped());
+    CHECK(rover::driving());
     // Ao volante, RT acelera e LT freia e dá ré.
     frames(0.5f);
     const float z = rover::state().pose.position.z;
@@ -738,8 +834,27 @@ TEST(controle, ajuda_de_mira_segue_o_nivel) {
         g_settings.pad_aim_assist = e.level;
         Vec3 ignored{};
         CHECK_NEAR(aim_assist(eye, view(e.off), false).friction, e.friction, 1e-4f);
-        if (e.level > 0) CHECK_EQ(aim_assist_pull(eye, view(e.off), ignored), e.pull);
+        CHECK_EQ(aim_assist_pull(eye, view(e.off), ignored), e.pull);
     }
+
+    // Nem a criatura morta nem a que está atrás de uma parede puxam ou freiam.
+    g_settings.pad_aim_assist = 2;
+    const auto ignores = [&] {
+        Vec3 ignored{};
+        CHECK_NEAR(aim_assist(eye, view(0.0f), false).friction, 1.0f, 1e-4f);
+        CHECK(!aim_assist_pull(eye, view(0.0f), ignored));
+    };
+    const int hp = beast.hp;
+    beast.hp = 0;
+    ignores();
+    beast.hp = hp;
+    const auto wall = [](int height) {
+        for (int x = kFieldX - 3; x <= kFieldX + 3; ++x)
+            for (int z = kFieldZ - 16; z <= kFieldZ - 14; ++z) g_world->set_height(x, z, (int16_t)height);
+    };
+    wall(48);
+    ignores();
+    wall(40);
     // Forte acompanha 30% do movimento, e só com o gatilho de mira.
     if (beast.body.ready()) return;
     g_settings.pad_aim_assist = 2;
@@ -817,7 +932,155 @@ TEST(controle, ajustes_salvam_e_voltam) {
     CHECK_NEAR(g_settings.pad_dead_zone, 0.22f, 1e-3f);
     CHECK_EQ(g_settings.pad_aim_assist, 2);
     CHECK_EQ(g_settings.pad_glyphs, 2);
+
+    const auto load = [](const char* text) {
+        std::ofstream(user_data_path("game_settings.json"), std::ios::trunc) << text;
+        CHECK(reload_game_settings(false));
+    };
+    load(R"({"pad_sensitivity": 50, "pad_aim_sensitivity": -3, "pad_vibration": 7, "pad_dead_zone": 0.9,
+             "pad_aim_assist": 9, "pad_glyphs": -1})");
+    CHECK_NEAR(g_settings.pad_sensitivity, 2.0f, 1e-3f);
+    CHECK_NEAR(g_settings.pad_aim_sensitivity, 0.5f, 1e-3f);
+    CHECK_NEAR(g_settings.pad_vibration, 1.0f, 1e-3f);
+    CHECK_NEAR(g_settings.pad_dead_zone, 0.40f, 1e-3f);
+    CHECK_EQ(g_settings.pad_aim_assist, 2);
+    CHECK_EQ(g_settings.pad_glyphs, 0);
+
+    // Arquivo de antes do controle: valem os padrões.
+    load(R"({"ui_scale": 1.25})");
+    const GameSettings fresh;
+    CHECK_NEAR(g_settings.ui_scale, 1.25f, 1e-3f);
+    CHECK_NEAR(g_settings.pad_sensitivity, fresh.pad_sensitivity, 1e-3f);
+    CHECK_NEAR(g_settings.pad_dead_zone, fresh.pad_dead_zone, 1e-3f);
+    CHECK_EQ(g_settings.pad_aim_assist, fresh.pad_aim_assist);
+    CHECK_EQ(g_settings.pad_glyphs, fresh.pad_glyphs);
     std::filesystem::remove(user_data_path("game_settings.json"));
+}
+
+// ============================================================================ quem manda no cursor, no foco e no assento
+
+TEST(controle, cursor_tem_um_dono_so) {
+    input_capture_view(true);                               // "girar câmera sempre"
+    input_show_cursor(false);                               // mexeu no controle
+    input_show_cursor(true);                                // voltou ao mouse
+    CHECK(input_cursor_mode() == CursorMode::Locked);
+    input_capture_mouse(true);
+    input_capture_mouse(false);                             // baixar a mira não solta o giro da vista
+    CHECK(input_cursor_mode() == CursorMode::Locked);
+    input_capture_view(false);
+    CHECK(input_cursor_mode() == CursorMode::Shown);
+    input_show_cursor(false);
+    CHECK(input_cursor_mode() == CursorMode::Hidden);
+}
+
+TEST(controle, vibracao_para_ao_sair_da_frente) {
+    plug();
+    start_field();
+    rumble(Rumble::Hurt);
+    simulate_focus(false);
+    rumble_update(kDt);
+    simulate_focus(true);
+    CHECK_EQ(rumble_level().low, 0.0f);
+}
+
+TEST(controle, mouse_escondido_nao_leva_o_foco_do_menu) {
+    simulate_mouse_position(100.0f, 100.0f);
+    for (int i = 0; i < 60; ++i) actions_update(0, kDt);
+    plug();
+    start_field();
+    tap(Act::Pause);
+    REQUIRE(ui::tela_atual() == ui::Tela::Pausa);
+    frame();
+    ui::g_areas = {{{0.0f, 0.0f, 1920.0f, 1080.0f}, ui::Alvo::Item, 3}};
+    simulate_mouse_position(105.0f, 100.0f);                // um esbarrão, que não troca de aparelho
+    frame();
+    REQUIRE(uses_pad());
+    CHECK_EQ(ui::g_menu.foco_pausa, 0);
+}
+
+TEST(controle, mudar_de_mundo_com_y_segurado_nao_apaga) {
+    plug();
+    const std::string first = world_slot_path(1), second = world_slot_path(2);
+    std::ofstream(first) << "x";
+    std::ofstream(second) << "x";
+    g_state = GameState::Menu;
+    menu_preview_worlds(false);
+    frame();
+    ui::g_menu.foco_mundo = 1;
+    hold(Act::Erase);
+    frames(1.0f);
+    tap(Act::Up);                                           // outro mundo, sem soltar o Y
+    REQUIRE(ui::g_menu.foco_mundo == 0);
+    frames(2.0f);
+    CHECK(file_exists(first));
+    CHECK(file_exists(second));
+    hold(Act::Erase, false);
+    frame();
+    hold(Act::Erase);
+    frames(1.6f);
+    CHECK(!file_exists(first));
+    CHECK(file_exists(second));
+    hold(Act::Erase, false);
+    std::filesystem::remove(second);
+}
+
+TEST(controle, menu_principal_esquece_o_controle_desligado) {
+    plug();
+    start_field();
+    simulate_pad(0, false);
+    frame();
+    REQUIRE(ui::tela_atual() == ui::Tela::SemControle);
+    simulate_pad(0, true, kXbox);
+    frame();
+    choose(ui::Acao::MenuPrincipal);
+    if (g_state != GameState::Menu) tap(Act::Confirm);
+    REQUIRE(g_state == GameState::Menu);
+    CHECK(!ui::g_menu.sem_controle);
+}
+
+TEST(controle, entrar_no_rover_mirando_baixa_a_arma) {
+    plug();
+    start_field();
+    fill_bag();
+    g_selected = Block::LaserPistol;
+    rover::place_at(tile_center(kFieldX) + 6.0f, tile_center(kFieldZ), 0.0f);
+    stand_player_at(*g_world, tile_center(kFieldX) + 4.0f, tile_center(kFieldZ));
+    hold(Act::Aim);
+    frames(0.3f);
+    REQUIRE(aim_camera_active());
+    REQUIRE(rover::enter());
+    frames(0.5f);
+    CHECK(!aim_camera_active());
+    let_go();
+}
+
+TEST(controle, assento_preso_sem_controle_continua_no_teclado) {
+    actions_assign(0, Device::Pad1);
+    simulate_pad(0, true, kXbox);
+    actions_update(0, kDt);
+    simulate_pad(0, false);
+    actions_update(0, kDt);
+    CHECK_EQ(take_lost_pad(), 0);
+    simulate_key(KEY_W, true);
+    actions_update(0, kDt);
+    CHECK(!uses_pad());
+    CHECK_EQ(act_move().y, 1.0f);
+    simulate_pad(0, true, kXbox);                           // o controle volta e o assento é só dele
+    actions_update(0, kDt);
+    CHECK(uses_pad());
+    CHECK_EQ(act_move().y, 0.0f);
+
+    actions_assign(1, Device::Pad2);
+    simulate_pad(1, true, kPlayStation);
+    actions_update(0, kDt);
+    take_lost_pad();
+    simulate_pad(0, false);
+    simulate_pad(1, false);
+    actions_update(0, kDt);
+    CHECK_EQ(take_lost_pad(), 0);
+    CHECK_EQ(take_lost_pad(), 1);
+    CHECK_EQ(take_lost_pad(), -1);
+    CHECK_EQ(act_move(1).y, 0.0f);                          // o teclado é de um só
 }
 
 TEST(controle, cada_jogador_ouve_so_o_seu) {

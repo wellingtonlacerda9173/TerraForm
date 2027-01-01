@@ -54,6 +54,7 @@ int act_hotbar(int player = 0);     // 0 a 5 = tecla de elemento apertada; -1 = 
 bool uses_pad(int player = 0);      // o que vale agora é um controle: dicas, mira no centro, ajuda de mira
 int pad_of(int player = 0);         // qual; -1 = teclado e mouse
 void act_let_go(Act act, int player = 0);   // no controle, o botão desta ação só volta a valer depois de solto
+bool act_released(Act act, int player = 0); // o controle está aí e o botão desta ação não está sob o dedo, valendo ou não
 void act_take_pad(int player = 0);  // as dicas passam ao controle que voltou, sem esperar que ele seja usado
 
 // Segurar repete, nas listas e na barra: um passo ao apertar; após 350 ms, outro a cada 80 ms; após 1,5 s, a cada 30 ms.

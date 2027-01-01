@@ -37,27 +37,33 @@ bool key_pressed(int vk, bool& prev) {
     return pressed;
 }
 
-static bool g_captured = false;
+// O cursor do sistema tem um dono so': a mira, o giro da vista e o "sem seta" do controle sao pedidos, e o modo
+// sai da soma deles. ShowCursor()/HideCursor() da raylib soltam um cursor preso, entao ninguem os chama por fora.
+static bool g_captured = false;         // a mira
+static bool g_view_captured = false;    // o giro da vista (botao do meio ou "girar sempre")
 static bool g_cursor_shown = true;
+static bool g_sim_focus = true;
 
-void input_capture_mouse(bool captured) {
-    if (captured == g_captured) return;
-    g_captured = captured;
-    if (g_simulated) return;
-    if (captured) DisableCursor();
-    else EnableCursor();
-    if (!captured && !g_cursor_shown) HideCursor();
+CursorMode input_cursor_mode() {
+    if (g_captured || g_view_captured) return CursorMode::Locked;
+    return g_cursor_shown ? CursorMode::Shown : CursorMode::Hidden;
 }
 
+static void request_cursor(bool& request, bool value) {
+    const CursorMode before = input_cursor_mode();
+    request = value;
+    const CursorMode now = input_cursor_mode();
+    if (now == before || g_simulated) return;
+    if (now == CursorMode::Locked) return DisableCursor();
+    if (before == CursorMode::Locked) EnableCursor();
+    if (now == CursorMode::Hidden) HideCursor();
+    else ShowCursor();
+}
+
+void input_capture_mouse(bool captured) { request_cursor(g_captured, captured); }
+void input_capture_view(bool captured) { request_cursor(g_view_captured, captured); }
+void input_show_cursor(bool shown) { request_cursor(g_cursor_shown, shown); }
 bool input_mouse_captured() { return g_captured; }
-
-void input_show_cursor(bool shown) {
-    if (shown == g_cursor_shown) return;
-    g_cursor_shown = shown;
-    if (g_simulated || g_captured) return;
-    if (shown) ShowCursor();
-    else HideCursor();
-}
 
 Vec2 mouse_delta() {
     if (g_simulated) return {0.0f, 0.0f};
@@ -134,15 +140,19 @@ void input_poll_pads() {
 }
 
 bool pad_connected(int pad) { return g_pads[(size_t)pad].connected; }
-bool pad_button_down(int pad, int button) { return (g_pads[(size_t)pad].buttons >> button) & 1u; }
-float pad_axis(int pad, int axis) { return g_pads[(size_t)pad].axes[(size_t)axis]; }
+// g_sim_focus so' muda na entrada simulada: em segundo plano o controle le zero, como o de verdade em input_poll_pads().
+bool pad_button_down(int pad, int button) { return g_sim_focus && (g_pads[(size_t)pad].buttons >> button & 1u); }
+float pad_axis(int pad, int axis) { return g_sim_focus ? g_pads[(size_t)pad].axes[(size_t)axis] : 0.0f; }
 const std::string& pad_name(int pad) { return g_pads[(size_t)pad].name; }
-bool input_has_focus() { return g_simulated || IsWindowFocused(); }
+bool input_has_focus() { return g_simulated ? g_sim_focus : IsWindowFocused(); }
 
 // ============= Entrada simulada =============
+void simulate_focus(bool focused) { g_sim_focus = focused; }
+
 void input_simulation_start() {
     g_simulated = true;
-    g_captured = false;
+    g_captured = g_view_captured = false;
+    g_cursor_shown = g_sim_focus = true;
     g_sim_keys.clear();
     g_sim_buttons.clear();
     g_seen_mouse = g_sim_mouse;

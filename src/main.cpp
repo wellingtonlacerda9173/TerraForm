@@ -1325,7 +1325,7 @@ void update_game(float dt) {
     choose_element(dt);
     update_camera_range(dt);
     pad_camera_update(dt);
-    if (!rover::driving()) aim_camera_update(dt);
+    aim_camera_update(dt);     // tambem ao volante: e' ele que baixa a arma de quem entrou mirando
 
     // ============= MOVIMENTO 3D (TIMESTEP FIXO) =============
     const PlayerPhysicsInput body = read_body();
