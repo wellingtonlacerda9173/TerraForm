@@ -23,7 +23,7 @@ Leva cerca de 7 minutos na primeira vez. O resultado vai para `assets/models/cha
 - `TEXCOORD_0.x` = (material + 0,5) / 16; `TEXCOORD_0.y` = desgaste.
   Materiais: 0 tecido, 1 plástico, 2 metal, 3 vidro, 4 borracha, 5 emissivo, 6 quitina, 7 carne, 8 osso.
 - Desenhar com as duas faces: ombreiras e solas são placas abertas por dentro.
-- `<nome>.sockets.json`: pontos de encaixe (osso, posição, rotação) para arma, luzes e chama do jato.
+- Nós `socket_*`, filhos do osso: pontos de encaixe para arma, luzes e chama do jato.
 
 ## Criaturas
 Desenhadas perto do tamanho de uma pessoa (as folgas da forja foram calibradas nele) e levadas à medida real na
