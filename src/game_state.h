@@ -104,6 +104,15 @@ struct GameSettings {
     int graphics_quality = 1;
     bool fullscreen = true;
     bool vsync = true;
+
+    // Controle. As sensibilidades multiplicam o giro padrao da camera, de 0.5 a 2.
+    float pad_sensitivity = 1.0f;
+    float pad_aim_sensitivity = 1.0f;
+    bool pad_invert_y = false;
+    float pad_vibration = 1.0f;       // 0 desliga
+    float pad_dead_zone = 0.16f;      // 0 - 0.40 do curso do analogico
+    int pad_aim_assist = 1;           // 0 desligada, 1 leve, 2 forte
+    int pad_glyphs = 0;               // desenho dos botoes: 0 automatico, 1 Xbox, 2 PlayStation
 };
 
 // ---- Coleta (g_collect_popups: uma linha por item, a mais nova no fim) ----

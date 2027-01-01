@@ -231,7 +231,7 @@ void update_scan(const Step* step, float dt) {
     }
     constexpr float kHint = 90.0f;
     if (std::floor(g_progress.timer / kHint) != std::floor((g_progress.timer + dt) / kHint))
-        say({{Voice::Lia, "Andar às cegas não ajuda. O scanner aponta o sinal: tecla T."}});
+        say({{Voice::Lia, "Andar às cegas não ajuda. O scanner aponta o sinal: {scanner}."}});
 }
 
 // Os tanques do posto enchem o traje: a viagem de volta nunca comeca sem ar.

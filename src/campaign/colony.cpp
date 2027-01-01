@@ -27,8 +27,8 @@ constexpr GoalText kTexts[kGoals] = {
     {"Despertar o planeta", "Fábrica de CO₂, Terraformador e Degelo"},
     {"Terraformar Marte", "Termine de terraformar com 6 tipos de módulo"},
     {"Expansão climática", "Construa três Terraformadores"},
-    {"Aprimorar a colônia", "Aprimore 3 módulos (tecla R)"},
-    {"Refinar um legado", "Produza 20 de Liga refinada (tecla G)"},
+    {"Aprimorar a colônia", "Aprimore 3 módulos"},
+    {"Refinar um legado", "Produza 20 de Liga refinada"},
 };
 constexpr int kTerraformTypes = 6, kAlloyTarget = 20;
 

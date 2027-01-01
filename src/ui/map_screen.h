@@ -1,6 +1,6 @@
 #pragma once
 
-// Mapa-mundi (tecla M), maquetes/mapa.html.
+// Mapa-mundi (tecla M), docs/design/interface.md.
 
 #include "raylib_platform.h"
 
@@ -29,8 +29,10 @@ struct VistaMapa {
     Vector2 coluna(float rx, float ry) const { return {(rx - vw * 0.5f) / k + cx, (ry - vh * 0.5f) / k + cy}; }
 };
 VistaMapa vista_do_mapa(int largura_px, int altura_px, float escala_ui);
+void mapa_abrir();                       // centrado no jogador
 void mapa_zoom_no_cursor(float passos, Vector2 mouse_px, int largura_px, int altura_px);
 void mapa_mover(float dir_x, float dir_y, float dt);
+void mapa_com_controle(float dt);        // o cursor fica no centro e o mapa corre por baixo
 void mapa_mundi_draw(int largura_px, int altura_px);
 
 }  // namespace ui

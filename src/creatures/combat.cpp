@@ -1,15 +1,16 @@
 #include "creatures/internal.h"
 
 #include "audio.h"
+#include "building_interaction.h"       // using_tool
 #include "campaign/campaign.h"
 #include "campaign/death.h"
-#include "input.h"
 #include "loose_objects.h"
 #include "game_state.h"
 #include "inventory_crafting.h"
 #include "player_physics.h"
 #include "raymath.h"
 #include "render_primitives.h"
+#include "rumble.h"
 #include "session_state.h"
 #include "terrain_surface.h"
 #include "ui/hud.h"
@@ -325,6 +326,7 @@ void hurt_player(int damage, float from_x, float from_z, const char* who, float 
     g_player.vel.x -= push*dx/d;
     g_player.vel.y -= push*dz/d;
     play_creature_attack_hit_sound(1.0f);
+    rumble(Rumble::Hurt);
     if (g_player.hp <= 0) {
         g_player.hp = 0;
         player_died(DeathCause::Creature, who);      // o nome ja' diz o que matou
@@ -520,9 +522,7 @@ float creatures_ray_distance(const Vec3& ray_o, const Vec3& ray_d, float reach) 
 }
 
 void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
-    // Clicar no icone da arma na HUD nao dispara (bug relatado pelo jogador).
-    const bool trigger = (mouse_button_down(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button) || (key_down(KEY_E) && !campaign::interact_in_reach());
-    if (!trigger || s_cooldown > 0.0f) return;
+    if (!using_tool() || s_cooldown > 0.0f) return;
     const WeaponTier& w = tier();
     s_cooldown = w.cooldown;
     s_muzzle_time = kMuzzleSeconds;
@@ -579,6 +579,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
     s_trace_b = vec3_add(ray_o, vec3_scale(ray_d, reach));
     s_trace_time = w.trace;
     play_laser_fire_sound();
+    rumble(Rumble::Shot);
     make_noise(g_player.pos.x, g_player.pos.y, kHearShot);
     if (target < 0 && !at_ground && !at_nest && !at_object) return;
 
@@ -598,6 +599,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
         fx_scorch(at, 0.22f + 0.05f*(float)weapon_level());
         return;
     }
+    rumble(Rumble::Hit);
     if (at_nest) {
         wound_nest(nest, w.damage, at);
         g_laser_hit_timer = 0.12f;

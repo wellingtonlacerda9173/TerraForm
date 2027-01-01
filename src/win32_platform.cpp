@@ -30,6 +30,7 @@
 #include "textures.h"
 #include "font.h"
 #include "audio.h"
+#include "rumble.h"
 #include "ui_hud.h"             // g_hud_pointer_over_elements / hud_elements_scroll_by (roda na barra)
 #include "lighting.h"
 #include "terrain/terrain.h"
@@ -67,8 +68,6 @@ extern bool g_show_build_menu;
 // already fully duplicated by ui_menu.cpp's update_menu_input() Menu-state block
 // ("if (esc_pressed) { g_quit = true; return true; }"), which update_game() still calls every
 // frame - so dropping the WindowProc copy loses no behavior.
-static bool g_mouse_captured = false;
-
 static void process_input_events() {
     // Mouse wheel: raylib's GetMouseWheelMove() returns ~1.0 per notch, versus Win32's
     // GET_WHEEL_DELTA_WPARAM which returned ~120 per notch - the old 0.001f (map zoom) and
@@ -91,21 +90,13 @@ static void process_input_events() {
 
     // Mouse-look so enquanto o botao do meio (scroll) estiver pressionado - pedido explicito
     // do usuario apos testar a variante "sempre ativo" (girava a camera mesmo sem clicar,
-    // o que ele nao queria). DisableCursor()/EnableCursor() hides+trava o cursor no centro
-    // so durante o clique, igual ao comportamento original antes desta sessao.
+    // o que ele nao queria). O cursor fica escondido e preso no centro so durante o clique.
     // "Girar camera sempre" (desligado por padrao) e' a unica outra forma, e solta o cursor nos menus.
     const bool always = g_settings.mouse_look_always && !g_show_build_menu && !g_minimap.world_map_open;
     const bool capture = g_state == GameState::Playing && (always || IsMouseButtonDown(MOUSE_BUTTON_MIDDLE));
-    // Mirando, o cursor e' de aim_camera; ao soltar a mira, o estado daqui volta a ser aplicado.
-    if (input_mouse_captured()) {
-        g_mouse_captured = false;
-    } else if (capture != g_mouse_captured) {
-        g_mouse_captured = capture;
-        if (capture) DisableCursor();
-        else EnableCursor();
-    }
+    input_capture_view(capture);
 
-    if (g_mouse_captured && !input_mouse_captured()) {   // mirando, quem gira e' aim_camera
+    if (capture && !input_mouse_captured()) {   // mirando, quem gira e' aim_camera
         Vector2 delta = GetMouseDelta();
         // Rotacionar camera (mouse direita = camera gira direita) - mesma matematica de
         // sensitivity de antes.
@@ -135,6 +126,38 @@ static void process_input_events() {
     if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
         g_mouse_right_clicked = true;
     }
+}
+
+// ============= A janela saiu da frente =============
+// Minimizada, a raylib fica presa dentro de PollInputEvents() e o jogo nao roda: a vibracao e' zerada e a perda do
+// foco e' anotada no proprio aviso da GLFW (que vem dentro da raylib), antes de o laco parar.
+struct GLFWwindow;
+using GlfwWindowFlag = void (*)(GLFWwindow*, int);
+extern "C" GLFWwindow* glfwGetCurrentContext(void);
+extern "C" GlfwWindowFlag glfwSetWindowFocusCallback(GLFWwindow*, GlfwWindowFlag);
+extern "C" GlfwWindowFlag glfwSetWindowIconifyCallback(GLFWwindow*, GlfwWindowFlag);
+
+static GlfwWindowFlag g_raylib_focus = nullptr, g_raylib_iconify = nullptr;
+
+static void window_left() {
+    input_focus_dropped();
+    rumble_stop();
+}
+
+static void on_window_focus(GLFWwindow* window, int focused) {
+    if (g_raylib_focus) g_raylib_focus(window, focused);
+    if (!focused) window_left();
+}
+
+static void on_window_iconify(GLFWwindow* window, int iconified) {
+    if (g_raylib_iconify) g_raylib_iconify(window, iconified);
+    if (iconified) window_left();
+}
+
+static void watch_window_away() {
+    GLFWwindow* window = glfwGetCurrentContext();
+    g_raylib_focus = glfwSetWindowFocusCallback(window, on_window_focus);
+    g_raylib_iconify = glfwSetWindowIconifyCallback(window, on_window_iconify);
 }
 
 // ============= Abertura e fechamento dos sistemas =============
@@ -194,6 +217,7 @@ void load_game_systems(bool with_audio) {
 }
 
 void unload_game_systems() {
+    rumble_stop();
     delete g_world;
     g_world = nullptr;
 
@@ -226,6 +250,7 @@ int run_game(const AppOptions& options) {
     // aparecer. Desliga esse atalho embutido - fechar o jogo agora so' acontece via g_quit
     // (botao "Sair" do menu principal).
     SetExitKey(KEY_NULL);
+    watch_window_away();
     load_game_systems(true);
 
     // Saves e settings agora vivem em %APPDATA%\TerraForm\ (ver user_paths.h). Antes ficavam no

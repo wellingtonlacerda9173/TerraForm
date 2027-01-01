@@ -46,7 +46,6 @@ struct BuildSlotInfo {
     int x = 0;
     int y = 0;
     Block assigned_module = Block::Air;  // Air means empty slot
-    std::string label;
 };
 
 // Idem g_construction_queue acima: main.cpp continua lendo/escrevendo g_build_slots
@@ -71,7 +70,7 @@ struct Module {
     float t = 0.0f;
     float health = 100.0f;     // 0-100, se <= 0 fica Damaged
     ModuleStatus status = ModuleStatus::Active;
-    bool upgraded = false;     // 1 nivel de upgrade (tecla R) - ver try_upgrade_module()
+    bool upgraded = false;     // 1 nivel de upgrade (ver rare_actions.h)
 };
 
 // Idem g_construction_queue acima: main.cpp continua lendo/escrevendo g_modules
@@ -81,8 +80,6 @@ extern std::vector<Module> g_modules;
 
 // Module production/consumption rates (per minute)
 struct ModuleStats {
-    const char* name;
-    const char* description;
     float energy_production = 0.0f;   // +Energy/min
     float energy_consumption = 0.0f;  // -Energy/min
     float oxygen_production = 0.0f;   // +O2/min
@@ -102,46 +99,11 @@ ModuleStats get_module_stats(Block b);
 // scope) also calls it.
 bool start_construction(Block module_type, int slot_index);
 
-// Upgrade de 1 nivel (tecla R, main.cpp) de um modulo ja construido em (tx,ty) - gasta
-// get_module_upgrade_cost(), marca Module::upgraded=true, dispara particulas. Retorna
-// false sem custar nada se nao houver modulo ali, ja estiver upgradado, ou faltar recurso.
-bool try_upgrade_module(int tx, int ty);
-
-// Refino de Liga (tecla G, main.cpp) numa Oficina (Block::Workshop) construida em (tx,ty) -
-// gasta get_refine_cost(), soma kRefineBatchSize de Block::RefinedAlloy ao inventario.
-// Cooldown fixo (nao gastavel em sequencia instantanea). Retorna false sem custar nada se
-// nao houver Workshop ali, estiver danificado, faltar recurso, ou ainda em cooldown.
-bool try_refine_at_workshop(int tx, int ty);
-
-// Fabrica um lote de Componentes na Oficina (tecla N). Ver a nota longa na definicao: Components
-// deixou de ser gerado como minerio no mundo, entao esta e a fonte principal deles.
-bool try_fabricate_components(int tx, int ty);
-
-// Upgrade da Pistola de Laser (tecla U). Passe o alvo do raycast quando houver (has_aim); se nao
-// houver - o caso normal com a arma equipada, ver o comentario da definicao - cai para a Oficina mais
-// proxima do jogador. Cobra get_weapon_upgrade_cost e chama weapon_level_up (creatures.h).
-bool try_upgrade_weapon(int aim_x, int aim_y, bool has_aim);
-
-// Fabricacao "de campo" da Pistola de Laser (tecla P, main.cpp, funciona em qualquer lugar,
-// sem exigir Oficina) - gasta get_weapon_cost(), seta g_inventory[Block::LaserPistol]=1
-// (posse, nao lote). Retorna false sem custar nada se faltar recurso ou o jogador ja
-// possuir uma.
-bool try_craft_laser_pistol();
-
-// NOTE: get_module_status(Block)/status_string(ModuleStatus) are NOT declared here on
-// purpose - grep across the whole file shows neither is ever called from outside this
-// module (both were already dead code before this refactor: defined but unused).  Since
-// nothing outside modules_building.cpp touches them, they stay `static` (internal)
-// there instead of being exposed here.
-
 // ---- Unlock system ----
-// UnlockRequirement/get_unlock_requirement are NOT declared here on purpose either - they
-// are only ever used internally by is_unlocked/check_unlocks/unlock_progress_string
-// below (all in this same file), so they stay file-local (static) to
-// modules_building.cpp.
+// UnlockRequirement/get_unlock_requirement ficam estaticos em modules_building.cpp: so' estas funcoes
+// e module_unlock_breakdown() os usam.
 bool is_unlocked(Block b);
 void check_unlocks();
-std::string unlock_progress_string(Block b);
 
 // ---- Base generation / simulation ----
 void generate_base(World& world);
@@ -245,11 +207,9 @@ struct Buildable {
 extern const Buildable kBuildables[];
 extern const int kBuildableCount;
 
-const char* build_category_name(BuildCategory c);
-
 // Requisito de DESBLOQUEIO desdobrado por recurso (o que ja foi coletado na vida vs o exigido),
-// para a UI desenhar linha por linha em vez de imprimir unlock_progress_string(). Mesma razao de
-// module_cost_breakdown (inventory_crafting.h). Devolve quantas linhas preencheu.
+// para a UI desenhar linha por linha. Mesma razao de module_cost_breakdown (inventory_crafting.h).
+// Devolve quantas linhas preencheu.
 int module_unlock_breakdown(Block module_type, ResourceReq* out, int max_out);
 
 // ============= Balanco liquido da colonia (por minuto) =============

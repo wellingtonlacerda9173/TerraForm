@@ -9,6 +9,9 @@ void render_menus(int win_w, int win_h);
 // true = um menu consumiu o quadro.
 bool update_menu_input(float dt);
 
+// Um controle ligou ou desligou. Perder o que esta' em uso, jogando, pausa na hora; o resto e' so' noticia.
+void menu_pad_news();
+
 // Ponto de controle: grava no espaco em uso, sem mensagem. false = nao gravou.
 bool save_checkpoint();
 void refresh_saved_worlds();   // a data do ultimo ponto, para a tela de morte

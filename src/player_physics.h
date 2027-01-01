@@ -169,6 +169,7 @@ struct PlayerPhysicsInput {
     bool jump_held = false;
     bool jump_released = false;
     bool descend_held = false; // Nadar pra baixo/mergulhar (so tem efeito dentro d'agua)
+    float pace = 1.0f;         // fracao da velocidade: a inclinacao do analogico; no teclado, sempre inteira
 };
 
 // O unico PhysicsRuntime do jogo. Definido (nao-static) em player_physics.cpp; main.cpp

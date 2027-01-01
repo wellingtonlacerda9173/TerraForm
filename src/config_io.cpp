@@ -512,7 +512,18 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     setb("hud_always_visible", cfg.hud_always_visible);
     setb("fullscreen", cfg.fullscreen);
     setb("vsync", cfg.vsync);
+    setf("pad_sensitivity", cfg.pad_sensitivity);
+    setf("pad_aim_sensitivity", cfg.pad_aim_sensitivity);
+    setb("pad_invert_y", cfg.pad_invert_y);
+    setf("pad_vibration", cfg.pad_vibration);
+    setf("pad_dead_zone", cfg.pad_dead_zone);
+    seti("pad_aim_assist", cfg.pad_aim_assist);
+    seti("pad_glyphs", cfg.pad_glyphs);
 
+    cfg.pad_sensitivity = std::clamp(cfg.pad_sensitivity, 0.5f, 2.0f);
+    cfg.pad_aim_sensitivity = std::clamp(cfg.pad_aim_sensitivity, 0.5f, 2.0f);
+    cfg.pad_vibration = std::clamp(cfg.pad_vibration, 0.0f, 1.0f);
+    cfg.pad_dead_zone = std::clamp(cfg.pad_dead_zone, 0.0f, 0.40f);
     cfg.ui_scale = std::clamp(cfg.ui_scale, 0.75f, 1.5f);
     cfg.camera_sensitivity = std::clamp(cfg.camera_sensitivity, 0.06f, 0.5f);
     cfg.brightness = std::clamp(cfg.brightness, 0.5f, 1.5f);
@@ -597,6 +608,13 @@ void save_game_settings() {
 "  \"camera_shake\": " << (g_settings.camera_shake ? "true" : "false") << ",\n"
 "  \"hud_always_visible\": " << (g_settings.hud_always_visible ? "true" : "false") << ",\n"
 "  \"fullscreen\": " << (g_settings.fullscreen ? "true" : "false") << ",\n"
-"  \"vsync\": " << (g_settings.vsync ? "true" : "false") << "\n"
+"  \"vsync\": " << (g_settings.vsync ? "true" : "false") << ",\n"
+"  \"pad_sensitivity\": " << g_settings.pad_sensitivity << ",\n"
+"  \"pad_aim_sensitivity\": " << g_settings.pad_aim_sensitivity << ",\n"
+"  \"pad_invert_y\": " << (g_settings.pad_invert_y ? "true" : "false") << ",\n"
+"  \"pad_vibration\": " << g_settings.pad_vibration << ",\n"
+"  \"pad_dead_zone\": " << g_settings.pad_dead_zone << ",\n"
+"  \"pad_aim_assist\": " << g_settings.pad_aim_assist << ",\n"
+"  \"pad_glyphs\": " << g_settings.pad_glyphs << "\n"
 "}\n";
 }

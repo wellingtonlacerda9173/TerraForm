@@ -1,6 +1,6 @@
 #pragma once
 
-// Mostrador do pulso (maquetes/ui.js, mostrador()): mapa local, aro de oxigenio e marcadores, embaixo a
+// Mostrador do pulso (docs/design/interface.md): mapa local, aro de oxigenio e marcadores, embaixo a
 // esquerda.
 
 namespace ui {

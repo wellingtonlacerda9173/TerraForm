@@ -116,38 +116,7 @@ CraftCost get_weapon_upgrade_cost(int to_level) {
     return c;
 }
 
-std::string module_cost_string(const CraftCost& c) {
-    std::string s;
-    auto add = [&](const char* name, int need, int have) {
-        if (need <= 0) return;
-        if (!s.empty()) s += " ";
-        s += name;
-        s += ":" + std::to_string(need);
-        if (have < need) s += "(!)";
-    };
-    add("Pedra", c.stone, g_inventory[(int)Block::Stone]);
-    add("Ferro", c.iron, g_inventory[(int)Block::Iron]);
-    add("Carvao", c.coal, g_inventory[(int)Block::Coal]);
-    add("Madeira", c.wood, g_inventory[(int)Block::Wood]);
-    add("Cobre", c.copper, g_inventory[(int)Block::Copper]);
-    add("Gelo", c.ice, g_inventory[(int)Block::Ice]);
-    add("Cristal", c.crystal, g_inventory[(int)Block::Crystal]);
-    add("Metal", c.metal, g_inventory[(int)Block::Metal]);
-    add("Organico", c.organic, g_inventory[(int)Block::Organic]);
-    add("Comp", c.components, g_inventory[(int)Block::Components]);
-    return s.empty() ? "Gratis" : s;
-}
-
-// ============= can_afford/spend_cost/refund_cost dedup (Fase 1b of the plan) =============
-// Originally these three functions each hand-listed the same 10 CraftCost fields against
-// g_inventory[(int)Block::X] identically three times (30 near-identical lines total).
-// Verified before deduplicating: CraftCost has exactly these 10 fields (stone, iron,
-// coal, wood, copper, ice, crystal, metal, organic, components - see inventory_crafting.h)
-// and all three original functions operated on all 10 in the same order with no field
-// skipped or special-cased in one but not the others, so a single pointer-to-member table
-// iterated by all three is behavior-preserving. cost_string() (below) is NOT part of this
-// dedup - it only ever displayed 5 of the 10 fields by name (stone/iron/coal/copper/wood),
-// which is pre-existing, unrelated behavior kept exactly as it was.
+// Todos os campos de CraftCost, para cobrar, devolver e listar percorrendo a mesma tabela.
 struct CraftCostField { Block block; int CraftCost::*field; };
 static constexpr CraftCostField kCraftCostFields[] = {
     {Block::Stone, &CraftCost::stone}, {Block::Iron, &CraftCost::iron},
@@ -176,22 +145,6 @@ void refund_cost(const CraftCost& c) {
     }
 }
 
-std::string cost_string(const CraftCost& c) {
-    std::string s;
-    auto add = [&](const char* name, int v) {
-        if (v <= 0) return;
-        if (!s.empty()) s += " ";
-        s += name;
-        s += std::to_string(v);
-    };
-    add("St", c.stone);
-    add("Fe", c.iron);
-    add("C", c.coal);
-    add("Cu", c.copper);
-    add("W", c.wood);
-    return s.empty() ? "-" : s;
-}
-
 // Ver comentario da declaracao em inventory_crafting.h. Percorre a MESMA kCraftCostFields que
 // can_afford/spend_cost usam, entao nao ha uma segunda lista de campos pra divergir.
 int module_cost_breakdown(Block module_type, ResourceReq* out, int max_out) {
@@ -202,7 +155,6 @@ int module_cost_breakdown(Block module_type, ResourceReq* out, int max_out) {
         int need = c.*f.field;
         if (need <= 0) continue;
         out[n].block = f.block;
-        out[n].name = block_name(f.block);
         out[n].have = g_inventory[(int)f.block];
         out[n].need = need;
         ++n;

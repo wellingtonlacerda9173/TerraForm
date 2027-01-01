@@ -13,6 +13,7 @@
 #include "session_state.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 
@@ -121,33 +122,17 @@ static void on_pickup_item(Block item, float x, float z) {
     (void)x; (void)z;
 
     if (!g_onboarding.shown_first_collect) {
-        show_tip("B", "Abrir construção", g_onboarding.shown_first_collect);
+        show_tip("{construir}", "Abrir construção", g_onboarding.shown_first_collect);
     }
 
-    bool had_solar = g_unlocks.solar_unlocked;
-    bool had_water = g_unlocks.water_extractor_unlocked;
-    bool had_o2 = g_unlocks.o2_generator_unlocked;
-    bool had_greenhouse = g_unlocks.greenhouse_unlocked;
-    bool had_co2 = g_unlocks.co2_factory_unlocked;
-    bool had_habitat = g_unlocks.habitat_unlocked;
-    bool had_terraform = g_unlocks.terraformer_unlocked;
-
+    constexpr std::array kProjects{Block::SolarPanel, Block::WaterExtractor, Block::OxygenGenerator, Block::Greenhouse,
+                                   Block::CO2Factory, Block::Habitat, Block::TerraformerBeacon};
+    std::array<bool, kProjects.size()> had{};
+    for (size_t i = 0; i < had.size(); ++i) had[i] = is_unlocked(kProjects[i]);
     check_unlocks();
-
-    if (!had_solar && g_unlocks.solar_unlocked)
-        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::SolarPanel) + ". Aperte B.");
-    if (!had_water && g_unlocks.water_extractor_unlocked)
-        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::WaterExtractor) + ". Aperte B.");
-    if (!had_o2 && g_unlocks.o2_generator_unlocked)
-        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::OxygenGenerator) + ". Aperte B.");
-    if (!had_greenhouse && g_unlocks.greenhouse_unlocked)
-        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::Greenhouse) + ". Aperte B.");
-    if (!had_co2 && g_unlocks.co2_factory_unlocked)
-        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::CO2Factory) + ". Aperte B.");
-    if (!had_habitat && g_unlocks.habitat_unlocked)
-        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::Habitat) + ". Aperte B.");
-    if (!had_terraform && g_unlocks.terraformer_unlocked)
-        ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(Block::TerraformerBeacon) + ". Aperte B.");
+    for (size_t i = 0; i < had.size(); ++i)
+        if (!had[i] && is_unlocked(kProjects[i]))
+            ui::avisar(std::string("Novo projeto: ") + ui::nome_do_modulo(kProjects[i]) + ". Aperte {construir}.");
 }
 
 void update_item_drops(float dt) {

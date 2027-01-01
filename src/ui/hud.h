@@ -13,12 +13,16 @@ struct CraftCost;
 namespace ui {
 
 // ---- Avisos (um por vez, fila de 3, mesmo texto nao repete em 20 s) ----
-enum class TipoAviso { Info, Aviso, Critico };
+enum class TipoAviso { Info, Aviso, Critico, Controle };     // Controle: ligou ou desligou; este pode repetir
 void avisar(const std::string& texto, TipoAviso tipo = TipoAviso::Info);
 
 // ---- Nomes com acento ----
 const char* nome_do_modulo(Block b);
-std::string texto_falta(const CraftCost& custo);   // "4 Metal, 2 Ferro": o que falta para pagar
+const char* nome_do_elemento(Block b);             // "" = nao e' um dos 13
+Color cor_do_elemento(Block b);                    // a tinta dele; osso para o resto
+std::string texto_custo(const CraftCost& custo);   // "15 Metal, 5 Componentes"
+std::string texto_falta(const CraftCost& custo);   // idem, so' o que falta para pagar
+std::string milhar(float v, int casas);            // virgula decimal
 
 // ---- Campanha ----
 struct Radio { std::string nome; Color cor; std::string fala; };
@@ -68,6 +72,7 @@ void hud_desenhar(int largura, int altura);
 void hud_dica_sobre_menu(int largura, int altura);  // dica de primeiro contato por cima da construcao
 void hud_reiniciar();                               // ao entrar num mundo
 void hud_usou_barra();                              // tecla 1-6 ou roda
+void trocar_elemento(int sentido);                  // o anterior ou o proximo: da' a volta nos 13
 void alternar_arma();                               // botao redondo e tecla P
 
 }  // namespace ui

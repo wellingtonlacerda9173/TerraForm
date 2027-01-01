@@ -1,5 +1,6 @@
 #include "ui_build_menu.h"
 
+#include "actions.h"
 #include "blocks.h"
 #include "config_types.h"
 #include "game_clock.h"
@@ -10,6 +11,7 @@
 #include "modules_building.h"
 #include "player_physics.h"
 #include "raylib_platform.h"
+#include "rumble.h"
 #include "session_state.h"
 #include "world.h"
 #include "ui/hud.h"             // avisar
@@ -35,7 +37,7 @@ namespace {
 
 using namespace ui;
 
-// Posicoes de maquetes/construcao.html, em px de referencia.
+// Posicoes em px de referencia (docs/design/interface.md).
 constexpr float kCatY = 230, kCatPasso = 66;
 constexpr float kModX = 560, kModY = 238, kModPasso = 118;
 constexpr float kDetX = 1070, kBotaoY = 814;
@@ -55,7 +57,7 @@ constexpr Ficha kFichas[] = {
     {Block::WaterExtractor, "Extrator de água", "Extrai e purifica água para a base.", "extrator_agua", false},
     {Block::Greenhouse, "Estufa", "Cultiva comida para a colônia.", "estufa", true},
     {Block::Habitat, "Habitat", "Mais moradia para a colônia.", "habitat", false},
-    {Block::Workshop, "Oficina", "Conserta os módulos e fabrica componentes (N).", "oficina", true},
+    {Block::Workshop, "Oficina", "Conserta os módulos e fabrica componentes.", "oficina", true},
     {Block::CO2Factory, "Fábrica de CO₂", "Solta CO₂ para aquecer o planeta e engrossar o ar.", "fabrica_co2", true},
     {Block::TerraformerBeacon, "Terraformador", "Transforma o solo depois do degelo. Gasta água e energia.", "terraformador", false},
 };
@@ -90,29 +92,8 @@ Elemento elemento(Block b) {
     }
 }
 
-struct Repeticao {
-    bool segura = false;
-    float tempo = 0.0f;
-    // Um passo ao apertar; segurando, repete apos 350 ms a cada 80 ms.
-    bool passo(bool apertada, float dt) {
-        if (!apertada) {
-            segura = false;
-            return false;
-        }
-        if (!segura) {
-            segura = true;
-            tempo = 0.35f;
-            return true;
-        }
-        tempo -= dt;
-        if (tempo > 0.0f) return false;
-        tempo += 0.08f;
-        return true;
-    }
-};
-
 struct Estado {
-    Repeticao cima, baixo, esquerda, direita;
+    HoldRepeat cima, baixo, esquerda, direita;
     bool enter = false;
     float pisca = 0.0f;       // linha do recurso que falta
     float abertura = 0.0f;
@@ -178,7 +159,6 @@ int criar_espaco() {
         BuildSlotInfo novo;
         novo.x = x;
         novo.y = y;
-        novo.label = "Auto";
         g_build_slots.push_back(novo);
         g_world->set_ground(x, y, Block::BuildSlot);
         return (int)g_build_slots.size() - 1;
@@ -354,7 +334,7 @@ std::string dica_do_que_falta(Block tipo) {
                         minusculas(elemento(r[i].block).nome) + ".";
         // O scanner so' aponta metal e cobre.
         if (r[i].block == Block::Metal || r[i].block == Block::Copper) {
-            s += " O scanner (T) mostra a jazida mais próxima.";
+            s += " O scanner <({scanner})|{scanner}> mostra a jazida mais próxima.";
         }
         return s;
     }
@@ -390,7 +370,7 @@ void detalhe() {
     }
 
     const bool pode = !obra_de(tipo) && is_unlocked(tipo) && can_afford(get_module_cost(tipo));
-    tecla("Enter", kDetX + 40, kBotaoY, pode ? kLume : kOsso3);
+    tecla("{confirmar}", kDetX + 40, kBotaoY, pode ? kLume : kOsso3);
     txt("Construir", kDetX + 96, kBotaoY + 10, {kTxItem, pode ? kOsso : kOsso3});
     const std::string dica_txt = dica_do_que_falta(tipo);
     if (!dica_txt.empty()) {
@@ -416,7 +396,7 @@ bool rato_na_tela() {
     const bool clique = g_mouse_left_clicked;
     g_tela.rato = p;
     g_mouse_left_clicked = false;
-    if (!moveu && !clique) return false;
+    if (uses_pad() || (!moveu && !clique)) return false;     // no controle, um esbarrao no mouse nao leva o foco
 
     for (int c = 0; c < kBuildCategoryCount; ++c) {
         if (x >= 96 && x <= 470 && std::fabs(y - (kCatY + c * kCatPasso)) <= kCatPasso * 0.5f) {
@@ -471,7 +451,7 @@ void render_build_menu(int win_w, int win_h) {
     reservas(96, 612);
     modulos();
     detalhe();
-    rodape({{"W S", "módulo"}, {"A D", "categoria"}, {"Enter", "construir"}, {"B", "fechar"}});
+    rodape({{"{escolher}", "módulo"}, {"{categoria}", "categoria"}, {"{confirmar}", "construir"}, {"{construir}", "fechar"}});
     terminar();
 }
 
@@ -480,17 +460,21 @@ bool update_build_menu_input() {
     const float dt = std::min(0.1f, game_frame_time());
     g_build_menu_selection = selecao();
 
-    if (g_tela.cima.passo(key_down(KEY_W) || key_down(KEY_UP), dt)) andar_no_modulo(-1);
-    if (g_tela.baixo.passo(key_down(KEY_S) || key_down(KEY_DOWN), dt)) andar_no_modulo(+1);
-    if (g_tela.esquerda.passo(key_down(KEY_A) || key_down(KEY_LEFT), dt)) andar_na_categoria(-1);
-    if (g_tela.direita.passo(key_down(KEY_D) || key_down(KEY_RIGHT), dt)) andar_na_categoria(+1);
+    // No teclado Q e E continuam livres; no controle LB e RB trocam de categoria como trocam de aba.
+    const bool ombros = uses_pad();
+    if (g_tela.cima.step(act_down(Act::Up), dt)) andar_no_modulo(-1);
+    if (g_tela.baixo.step(act_down(Act::Down), dt)) andar_no_modulo(+1);
+    if (g_tela.esquerda.step(act_down(Act::Left) || (ombros && act_down(Act::TabLeft)), dt)) andar_na_categoria(-1);
+    if (g_tela.direita.step(act_down(Act::Right) || (ombros && act_down(Act::TabRight)), dt)) andar_na_categoria(+1);
 
-    const bool enter = key_down(KEY_ENTER);
+    const bool enter = act_down(Act::Confirm);
     const bool confirmar = rato_na_tela() || (enter && !g_tela.enter);
     g_tela.enter = enter;
     if (!confirmar) return true;
 
-    switch (construir_modulo(kBuildables[selecao()].type)) {
+    const ResultadoObra resultado = construir_modulo(kBuildables[selecao()].type);
+    rumble(resultado == ResultadoObra::Iniciada ? Rumble::Done : Rumble::Denied);
+    switch (resultado) {
         case ResultadoObra::Iniciada:    g_show_build_menu = false; break;
         case ResultadoObra::JaEmObra:    ui::avisar("Esse módulo já está em obra.", ui::TipoAviso::Aviso); break;
         case ResultadoObra::Bloqueada:   ui::avisar("Módulo bloqueado. Colete mais recursos.", ui::TipoAviso::Aviso); g_tela.pisca = 0.6f; break;

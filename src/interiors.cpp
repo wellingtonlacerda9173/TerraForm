@@ -190,8 +190,7 @@ void build_interiors(World& world) {
             if (world.stack_height_at(sx, sz) > 0) continue;
             world.set_ground(sx, sz, Block::BuildSlot);
             world.set(sx, sz, Block::BuildSlot);
-            g_build_slots.push_back({sx, sz, Block::Air,
-                                     std::string(d.name) + " " + std::to_string(s + 1)});
+            g_build_slots.push_back({sx, sz, Block::Air});
         }
     }
 }
@@ -367,7 +366,7 @@ void interiors_update(bool interact) {
 
     int ext = interior_exterior_door_at(px, pz);
     if (ext >= 0) {
-        std::snprintf(s_prompt, sizeof(s_prompt), "V Entrar: %s", kInteriors[ext].name);
+        std::snprintf(s_prompt, sizeof(s_prompt), "{entrar} Entrar: %s", kInteriors[ext].name);
         s_has_prompt = true;
         if (interact) {
             const InteriorDef& d = kInteriors[ext];
@@ -380,7 +379,7 @@ void interiors_update(bool interact) {
 
     int inside = interior_exit_at(px, pz);
     if (inside >= 0) {
-        std::snprintf(s_prompt, sizeof(s_prompt), "V Sair: %s", kInteriors[inside].name);
+        std::snprintf(s_prompt, sizeof(s_prompt), "{entrar} Sair: %s", kInteriors[inside].name);
         s_has_prompt = true;
         if (interact) {
             const InteriorDef& d = kInteriors[inside];

@@ -5,11 +5,11 @@
 #include "menu_state.h"     // escala_menu
 #include "ui_canvas.h"
 
+#include "actions.h"
 #include "camera.h"
 #include "config_types.h"
 #include "game_state.h"
 #include "creatures.h"
-#include "input.h"
 #include "minimap.h"
 #include "modules_building.h"
 #include "player_physics.h"
@@ -125,12 +125,8 @@ void mostrador_zoom(int passo) {
 }
 
 void mostrador_teclas() {
-    const bool mais = key_down(KEY_EQUAL) || key_down(KEY_KP_ADD);
-    const bool menos = key_down(KEY_MINUS) || key_down(KEY_KP_SUBTRACT);
-    if (mais && !g_prev_mais) mostrador_zoom(-1);
-    if (menos && !g_prev_menos) mostrador_zoom(+1);
-    g_prev_mais = mais;
-    g_prev_menos = menos;
+    if (act_pressed(Act::DialIn, g_prev_mais)) mostrador_zoom(-1);
+    if (act_pressed(Act::DialOut, g_prev_menos)) mostrador_zoom(+1);
 }
 
 void mostrador_draw() {
