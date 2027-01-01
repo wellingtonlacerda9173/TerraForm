@@ -103,7 +103,7 @@ Mission impact() {
             interact("Pegue a pistola na caixa de emergência, entre os destroços", "Pegar a pistola", Site::Weapon, 0.9f)
                 .anytime().at(0.170f, 0.205f).gives(Effect::GivePistol)
                 .say(Lia, "A caixa de emergência caiu por perto. Tem uma pistola dentro. Gostaria que fosse exagero.")
-                .then(Lia, "Botão direito mira, botão esquerdo atira."),
+                .then(Lia, "{mirar} mira, {usar} atira."),
             kill("Derrube a criatura no caminho da base", {{Crawler, 1}}, Site::Panel)
                 .at(0.170f, 0.205f)
                 .say(Lia, "Movimento entre você e a base. Não é equipamento meu.")
@@ -120,7 +120,7 @@ Mission impact() {
                 .say(Lia, "A bateria segura algumas horas. Um painel solar segura o resto da vida útil dela."),
             build("Construa um Painel solar para manter a base ligada", Block::SolarPanel)
                 .at(0.265f, 0.300f)
-                .say(Lia, "Aperte B, escolha o Painel solar e confirme. Os braços da base fazem o resto.")
+                .say(Lia, "Aperte {construir}, escolha o Painel solar e confirme. Os braços da base fazem o resto.")
                 .then(Lia, "Energia estável. Uma preocupação a menos. Restam quarenta e uma."),
         }};
 }
@@ -139,7 +139,7 @@ Mission breath() {
                 .say(Lia, "Uma cápsula de carga da Aurora caiu aí perto. O remetente não vai reclamar."),
             build("Construa o Extrator de água: ele derrete e filtra o gelo", Block::WaterExtractor)
                 .at(0.360f, 0.440f)
-                .say(Lia, "Projeto liberado: Extrator de água. Aperte B, em qualquer lugar perto da base.")
+                .say(Lia, "Projeto liberado: Extrator de água. Aperte {construir} em qualquer lugar perto da base.")
                 .then(Lia, "Água corrente. Em Marte, isso é notícia de primeira página."),
             build("Construa o Gerador de oxigênio: a base volta a respirar", Block::OxygenGenerator)
                 .at(0.380f, 0.460f)
@@ -288,7 +288,7 @@ Mission under_sand() {
     return {2, "Sob a areia", "Há algo antigo dentro da tempestade.", true, "",
         {{"semente", "A Semente"}, {"registro", "A verdade sobre o pulso"}},
         {
-            go_to("Ache as ruínas dentro da tempestade com o scanner (T)", Site::Ruins, 18.0f)
+            go_to("Ache as ruínas dentro da tempestade com o scanner", Site::Ruins, 18.0f)
                 .say(Helena, "O sinal de três tons vem de lá. Leve o scanner, porque os olhos não vão servir.")
                 .scanned().at(0.450f, 0.600f).gives(Effect::FindRuins),
             interact("Ative os 3 obeliscos na ordem dos símbolos da parede", "Ativar o obelisco", Site::Obelisk1, 1.5f, 3)

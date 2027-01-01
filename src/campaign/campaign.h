@@ -106,9 +106,9 @@ int choice_of(int mission);                   // -1 = nao escolheu
 bool post_lit(int index);                     // 0..2
 SitePos site(Site s);
 
-struct Prompt { float x, z; const char* action; float progress; const char* key = "E"; };
+struct Prompt { float x, z; const char* action; float progress; const char* key = "{interagir}"; };   // ui/action_text.h
 const Prompt* prompt();                       // lugar ao alcance da mao
-bool interact_in_reach();                     // a tecla E e' da missao
+bool interact_in_reach();                     // interagir e' com a missao
 
 float day_speed();                            // o ceu anda no ritmo da etapa
 float oxygen_use();

@@ -8,13 +8,16 @@ const PAD = {
   play: { sul: '#pad_xis', leste: '#pad_bola', oeste: '#pad_quadrado', norte: '#pad_triangulo', l1: '#pad_l1', r1: '#pad_r1', l2: '#pad_l2', r2: '#pad_r2', menu: '#pad_options', view: '#pad_create' },
 };
 for (const k in PAD) Object.assign(PAD[k], { ls: '#pad_ls', lsH: '#pad_ls_h', lsV: '#pad_ls_v', rs: '#pad_rs', l3: '#pad_l3', r3: '#pad_r3', cima: '#pad_cima', baixo: '#pad_baixo', esq: '#pad_esq', dir: '#pad_dir', lados: '#pad_cruz_h', cruz: '#pad_cruz' });
-const TIPO = Q.get('tipo') === 'play' ? 'play' : 'xbox', B = PAD[TIPO];
+const TIPO = (Q.get('tipo') || Q.get('pad')) === 'play' ? 'play' : 'xbox', B = PAD[TIPO], COM_PAD = !!Q.get('pad');
+// ?pad=xbox | play nas telas que ja existiam: a mesma tela com as dicas do controle
+const TROCA = { 'W S': '#pad_cruz_v', 'A D': '#pad_cruz_h', 'Enter': B.sul, 'Esc': B.leste, 'B': B.leste, 'M': B.leste, 'Q E': B.l1 + ' ' + B.r1, 'Del': B.norte, 'C': B.norte, 'V': B.norte, 'E': B.oeste, 'Espaço': B.sul, '1': '#pad_esq', '2': '#pad_dir', '#mouse_esq': B.sul, '#mouse_dir': B.oeste, 'W A S D': B.ls, 'T': '#pad_baixo', 'Q': '#pad_cima', 'R': B.l1 };
+if (COM_PAD) UI.porBotao = s => TROCA[s] || s;
 
 // ---------- texto com botao no meio: "Segure {l1} e escolha Reparar." ----------
 // raylib: percorre o texto, desenha o trecho com DrawTextEx e o botao com DrawTexturePro na mesma linha de base
 function partesTxt(s) { return s.split(/(\{\w+\})/).filter(Boolean).map(q => q[0] === '{' ? { b: B[q.slice(1, -1)] } : { s: q }); }
 function medirB(s, t) { return partesTxt(s).reduce((w, q) => w + (q.b ? t * 1.5 : medir(q.s, t)), 0); }
-function txtB(s, x, y, o = {}) { const t = o.t || TX.apoio, w = medirB(s, t); let c = x - w * (o.al || 0); for (const q of partesTxt(s)) if (q.b) { botao(q.b.slice(1), c + t * .72, y - t * .34, t * 1.34, o); c += t * 1.5; } else c += txt(q.s, c, y, { ...o, al: 0 }); return w; }
+function txtB(s, x, y, o = {}) { const t = o.t || TX.apoio, w = medirB(s, t); let c = x - w * (o.al || 0); for (const q of partesTxt(s)) if (q.b) { botao(q.b.slice(1), c + t * .75, y - t * .34, t * 1.34); c += t * 1.5; } else c += txt(q.s, c, y, { ...o, al: 0 }); return w; }
 // linha de dicas centrada: [[botao, texto], ...]
 function dicas(l, cx, y, o = {}) { const t = o.t || TX.apoio, W = l.reduce((w, [b, s]) => w + b.split(' ').length * 34 + 4 + medir(s, t) + 34, -34); let x = cx - W * (o.al ?? .5); if (o.fundo) capsula(x - 20, y - 24, W + 40, 48, o.fundo); for (const [b, s] of l) { for (const n of b.split(' ')) { botao(n.slice(1), x + 14, y, 28); x += 34; } x += 4; x += txt(s, x, y + 7, { t, c: o.c || COR.osso2, semSombra: !!o.fundo }) + 34; } return W; }
 function avisoB(s, ic, cor, y = 0) { const w = medirB(s, TX.corpo), W = w + 78, x = UI.VW / 2 - W / 2 + 25, Y = 160 + y; instrumento(x, Y, 25, ic, { c: cor, nivel: 1, larg: W - 50, t: 28 }); txtB(s, x + 35, Y + 9, { t: TX.corpo, semSombra: true }); }
@@ -25,6 +28,12 @@ function dicaB(l, y) { dicas(l, UI.VW / 2, y ?? UI.VH - 180, { fundo: .72, c: CO
 function pontoFerramenta(x, y, o = {}) { const a = o.fora ? .5 : 1; disco(x, y, 4.6, COR.tinta, .55 * a); disco(x, y, 2.6, COR.osso, a); if (o.v !== undefined) { anel(x, y, 17, 31, 0, 360, COR.tinta, .34); aro(x, y, 24, 24, 6, aceso(o.v, 24, COR.lume, 1, .34), { e: 3, c: 8, cm: 11 }); } }
 // anel deitado no chao em volta da coluna alvo (24 marcas; raylib: DrawLine3D com largura por render_plane_3d, 2 cm acima do solo)
 function anelChao(x, y, rx, ry, o = {}) { const n = 24, c = o.c || COR.osso, g = UI.g; for (const [k, a, e] of [[COR.tinta, .5, 6], [c, 1, 3]]) for (let i = 0; i < n; i++) { const an = (i * 360 / n) * grau, m = i % 6 === 0 ? .80 : .88, ok = o.v === undefined || i / n < o.v; linha(x + Math.sin(an) * rx * m, y - Math.cos(an) * ry * m, x + Math.sin(an) * rx, y - Math.cos(an) * ry, k === COR.tinta ? e : (i % 6 === 0 ? 4 : e), k === COR.tinta ? k : ok ? k : COR.osso, k === COR.tinta ? a : ok ? a : .5); } }
+// projecao de um ponto do mundo na maquete (no jogo: GetWorldToScreen). H = altura da camera, pit = graus para baixo, f = foco em px, corte = recorte do fundo
+function camera({ H, pit, f, x0 = 0, y0 = 0, z = 1 }) { const s = Math.sin(pit * grau), c = Math.cos(pit * grau); return (X, Y, Z) => { const d = -(Y - H) * s + Z * c, u = (Y - H) * c + Z * s, k = Math.max(UI.VW / 1920, UI.VH / 1080); return [UI.VW / 2 + ((960 + f * X / d - x0) * z - 960) * k, UI.VH / 2 + ((540 - f * u / d - y0) * z - 540) * k]; }; }
+// anel deitado no chao em volta da coluna alvo: 24 marcas de 60 cm de raio, 2 cm acima do solo. v = progresso
+function anelAlvo(P, X, Z, o = {}) { const n = 24, r = o.r || .66, y = o.y || .02, c = o.c || COR.osso; for (const calco of [1, 0]) for (let i = 0; i < n; i++) { const an = i * 360 / n * grau, m = i % 6 === 0, q = r * (m ? .74 : .86), a = P(X + Math.sin(an) * q, y, Z + Math.cos(an) * q), b = P(X + Math.sin(an) * r, y, Z + Math.cos(an) * r), v = o.v === undefined || i / n < o.v; linha(...a, ...b, (m ? 4.4 : 3.2) + (calco ? 3 : 0), calco ? COR.tinta : v ? c : COR.osso, calco ? .55 : v ? 1 : .45); } }
+// bloco que vai ser colocado: 1 m, arestas em linha, base cheia fraca. c = lume (cabe) ou ambar (nao cabe)
+function blocoFantasma(P, X, Z, o = {}) { const c = o.c || COR.lume, y0 = o.y || 0, h = .5, q = [[-h, -h], [h, -h], [h, h], [-h, h]], b = q.map(([a, d]) => P(X + a, y0, Z + d)), t = q.map(([a, d]) => P(X + a, y0 + 1, Z + d)), g = UI.g, face = (l, a) => { g.fillStyle = rgba(c, a); g.beginPath(); l.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); g.fill(); }; face(t, .22); face([b[0], b[1], t[1], t[0]], .14); for (const [k, a, e] of [[COR.tinta, .45, 5], [c, 1, 2.4]]) for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; linha(...b[i], ...b[j], e, k, a * (i === 2 ? .5 : 1)); linha(...t[i], ...t[j], e, k, a); linha(...b[i], ...t[i], e, k, a * (i > 1 ? .5 : 1)); } }
 // nome do que esta na mira: so para o que se procura (minerio, gelo, cristal, item no chao), nunca para solo comum
 function nomeAlvo(x, y, ic, s, o = {}) { const w = medir(s, TX.apoio); capsula(x - w / 2 - 30, y - 17, w + 48, 34, .72); icone(ic, x - w / 2 - 12, y, 24, o.c || (ELEM[ic] ? ELEM[ic][1] : COR.osso)); txt(s, x - w / 2 + 6, y + 7, { t: TX.apoio, semSombra: true }); }
 

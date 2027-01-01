@@ -1,0 +1,12 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - controle conectado e desconectado</title><body><script src="icones.js"></script><script src="icones_novos.js"></script><script src="ui.js"></script><script src="controle.js"></script><script>
+// ?estado=ligado (padrao, a capsula) | desligado (o jogo pausa) | devolta
+const E = Q.get('estado') || 'ligado';
+iniciar({ fundo: 'real_lago', mini: 'mini_dia', desenha() {
+  if (E === 'ligado') { mostrador({ o2: 82, yaw: 12, marcas: [{ dx: -324, dy: -275, c: COR.lume }] }); satelites({}); emMaos({ item: 'pedra', qtd: 124 }); aviso('Controle conectado', 'jogo', COR.lume); return; }
+  const V = E === 'devolta', cx = 190, cy = 250; ret(0, 0, UI.VW, UI.VH, COR.tinta, .44); degH(0, 0, 1300, UI.VH, COR.tinta, .90, 0);
+  aro(cx, cy, 80, 60, 5, () => V ? [COR.lume, 1] : [COR.osso, .34], { e: 2.2, c: 8, cm: 13 }); icone(V ? 'jogo' : 'controle_fora', cx, cy, 72, V ? COR.lume : COR.osso);
+  txt(V ? 'Controle de volta' : 'Controle desconectado', 96, 432, { t: TX.titulo }); txt(V ? 'O jogo espera por você.' : 'O jogo está parado. Ligue o controle de novo para continuar.', 96, 478, { t: TX.corpo, c: COR.osso2 });
+  lista(96, 580, V ? [{ s: 'Continuar' }, { s: 'Configurações' }, { s: 'Menu principal' }] : [{ s: 'Continuar com teclado e mouse' }, { s: 'Configurações' }, { s: 'Menu principal' }], 0, { passo: 72 });
+  rodape(V ? [['#pad_cruz_v', 'escolher'], [B.sul, 'confirmar']] : [['W S', 'escolher'], ['Enter', 'confirmar']]);
+} });
+</script></body></html>

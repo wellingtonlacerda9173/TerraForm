@@ -68,7 +68,8 @@ std::vector<ItemMenu> itens_da_tela(Tela tela) {
                 {Acao::MenuPrincipal, "Menu principal"}};
     }
     if (tela == Tela::SemControle) {
-        return {{Acao::Continuar, g_menu.controle_voltou ? "Continuar" : "Continuar com teclado e mouse"}};
+        return {{Acao::Continuar, g_menu.controle_voltou ? "Continuar" : "Continuar com teclado e mouse"},
+                {Acao::Configuracoes, "Configurações"}, {Acao::MenuPrincipal, "Menu principal"}};
     }
     return {};
 }
@@ -448,6 +449,25 @@ void menu_preview_settings(int aba, int foco) {
     ui::g_menu.foco_config[aba] = foco;
 }
 
+void menu_pad_news() {
+    using namespace ui;
+    const bool lost = take_lost_pad() >= 0;
+    const int news = take_pad_news();
+    if (news == 0) return;
+    if (lost && g_state == GameState::Playing) {
+        g_state = GameState::Paused;
+        g_menu.sem_controle = true;
+        g_menu.controle_voltou = false;
+        g_menu.foco_unico = 0;
+    } else if (g_menu.sem_controle && g_state != GameState::Playing) {
+        g_menu.controle_voltou = news > 0;
+    } else {
+        const char* texto = news > 0 ? "Controle conectado" : "Controle desconectado";
+        if (g_state == GameState::Playing) ui::avisar(texto, TipoAviso::Controle);
+        else avisar(texto);
+    }
+}
+
 bool update_menu_input(float dt) {
     using namespace ui;
     Entrada& e = g_entrada;
@@ -499,7 +519,7 @@ bool update_menu_input(float dt) {
             constexpr int kF9 = 100;
             if (progresso_nao_salvo() && g_menu.confirmar != kF9) {
                 g_menu.confirmar = kF9;
-                avisar("O que não foi salvo se perde. Aperte de novo para carregar.");
+                avisar("O que não foi salvo se perde. Confirme de novo para carregar.");
             } else {
                 carregar_mundo(g_menu.mundo_atual);
             }

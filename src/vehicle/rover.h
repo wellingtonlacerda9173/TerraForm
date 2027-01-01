@@ -14,10 +14,10 @@ class SaveWriter;
 // O ROVER
 // ============================================================================
 // Seis rodas, dois lugares. Fica na vaga ao lado da base e e' liberado depois da missao 3 (no modo livre,
-// sempre). V entra e sai; dentro: W/S acelera e freia, A/D vira, Espaco freia de mao, L liga o farol, R
-// desvira ou solta, F repara o casco com metal, H volta com ele para a base. Nenhuma missao depende dele, e
-// ele nunca prende o jogador: sem bateria ou sem casco ainda anda, devagar. Mas sem bateria acaba o ar da
-// cabine, e sem casco os golpes chegam ao jogador.
+// sempre). O que cada tecla ou botao faz ao volante esta' em actions.cpp; desvirar, reparar o casco e voltar
+// com ele para a base sao acoes raras (rare_actions.h). Nenhuma missao depende dele, e ele nunca prende o
+// jogador: sem bateria ou sem casco ainda anda, devagar. Mas sem bateria acaba o ar da cabine, e sem casco os
+// golpes chegam ao jogador.
 namespace rover {
 
 // Vai inteiro para o bloco ROVR do save.
@@ -41,14 +41,21 @@ float speed();                              // m/s para a frente; negativo de re
 float heading();                            // graus, na convencao de Player::rotation
 
 // Uma vez por quadro, no lugar do passo do jogador quando ele dirige. Roda a fisica dos corpos.
-// Verdadeiro = a tecla V era para o rover.
+// `use_pressed`: o jogador pediu para entrar ou sair. Verdadeiro = era com o rover.
 bool update(World& world, float dt, bool use_pressed);
 
 bool in_reach();                            // a pe', ao lado dele
-const char* prompt();                       // o que V faz agora; nullptr = nada
+const char* prompt();                       // o que "entrar e sair" faz agora; nullptr = nada
 bool enter();
 void leave();
 void bring_home();                          // de volta a' vaga da base
+const char* call_refusal();                 // por que nao da' para chama-lo de volta a' vaga; nullptr = da'
+void call();
+
+bool rolling();                             // depressa demais para desvirar
+bool tipped();
+void unstick();                             // capotado, atolado ou no fundo d'agua: de pe' no lugar firme mais perto
+void repair();                              // gasta o material e devolve parte do casco; quem chama ja' viu se da'
 void place_at(float x, float z, float heading_degrees);     // testes e modo de verificacao
 void set_battery(float percent);            // idem
 

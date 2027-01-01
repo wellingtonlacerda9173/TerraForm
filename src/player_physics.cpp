@@ -1052,7 +1052,7 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
     // jetpack ativo, aplica um boost de velocidade-alvo e usa uma aceleracao bem mais responsiva
     // (jetpack_air_accel) em vez da air_acceleration padrao.
     float jetpack_boost = p.jetpack_active ? cfg.jetpack_speed_mult : 1.0f;
-    float target_speed = cfg.max_speed * terrain.speed_mult * slope_mult * (input.run ? cfg.run_multiplier : 1.0f) * jetpack_boost;
+    float target_speed = cfg.max_speed * terrain.speed_mult * slope_mult * (input.run ? cfg.run_multiplier : 1.0f) * jetpack_boost * input.pace;
     Vec2 target_vel = input.has_move ? vec2_scale(move_dir, target_speed) : Vec2{0.0f, 0.0f};
 
     const bool has_traction = p.on_ground || in_water;

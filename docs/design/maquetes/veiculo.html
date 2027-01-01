@@ -1,7 +1,8 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - veículo</title><body><script src="icones.js"></script><script src="ui.js"></script><script>
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - veículo</title><body><script src="icones.js"></script><script src="icones_novos.js"></script><script src="ui.js"></script><script src="controle.js"></script><script>
 iniciar({ fundo: 'rover', mini: 'mini_rover', desenha() {
   mostrador({ o2: 100, yaw: 82, marcas: [{ dx: 402, dy: -210, c: COR.lume }, { dx: 24, dy: 8, ic: 'antena', t: 15 }] });
   rastreador({ titulo: 'Posto Vésper', obj: 'Rompa o cerco ao abrigo da Dra. Prado' });
   marcadorMundo(736, 330, 454); painelRover({ kmh: 38, bat: 62, casco: 88, aut: '5,8 km', farol: true });
+  if (COM_PAD) dicaB([[B.r2, 'Acelerar'], [B.l2, 'Frear'], [B.r1, 'Farol'], [B.norte, 'Sair']]); // na primeira vez ao volante
 } });
 </script></body></html>

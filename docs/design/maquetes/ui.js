@@ -14,7 +14,7 @@ const FONTE = 'Bahnschrift, "Segoe UI", sans-serif';
 const M = 48; // margem de seguranca
 
 const Q = new URLSearchParams(location.search);
-const UI = { cv: null, g: null, S: 1, W: 1920, H: 1080, VW: 1920, VH: 1080, textos: [], semTexto: false, semFundo: false, img: {} };
+const UI = { cv: null, g: null, S: 1, W: 1920, H: 1080, VW: 1920, VH: 1080, textos: [], semTexto: false, semFundo: false, img: {}, novos: {} };
 const rgba = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 const lerp = (a, b, t) => a + (b - a) * t;
 const grau = Math.PI / 180;
@@ -35,9 +35,9 @@ function tri(p, cor, a = 1) { const g = UI.g; g.fillStyle = rgba(cor, a); g.begi
 function losango(cx, cy, r, cor, a, e) { const g = UI.g; g.beginPath(); g.moveTo(cx, cy - r); g.lineTo(cx + r, cy); g.lineTo(cx, cy + r); g.lineTo(cx - r, cy); g.closePath(); if (e) { g.strokeStyle = rgba(cor, a); g.lineWidth = e; g.stroke(); } else { g.fillStyle = rgba(cor, a); g.fill(); } }
 const cacheIc = new Map();
 function icone(nome, cx, cy, t, cor, a = 1) { // DrawTexturePro(atlas, celula, destino, tinta)
-  const c = ICONES[nome]; if (!c) throw new Error('icone inexistente: ' + nome);
+  const novo = UI.novos[nome], c = ICONES[nome] || novo; if (!c) throw new Error('icone inexistente: ' + nome);
   const px = Math.max(1, Math.round(t * UI.S)), k = nome + px + cor; let o = cacheIc.get(k);
-  if (!o) { o = document.createElement('canvas'); o.width = o.height = px; const q = o.getContext('2d'); q.imageSmoothingEnabled = true; q.imageSmoothingQuality = 'high'; q.drawImage(UI.img.atlas, c[0] * 64, c[1] * 64, 64, 64, 0, 0, px, px); q.globalCompositeOperation = 'source-in'; q.fillStyle = rgba(cor); q.fillRect(0, 0, px, px); cacheIc.set(k, o); }
+  if (!o) { o = document.createElement('canvas'); o.width = o.height = px; const q = o.getContext('2d'); q.imageSmoothingEnabled = true; q.imageSmoothingQuality = 'high'; q.drawImage(novo ? UI.img.novos : UI.img.atlas, c[0] * 64, c[1] * 64, 64, 64, 0, 0, px, px); q.globalCompositeOperation = 'source-in'; q.fillStyle = rgba(cor); q.fillRect(0, 0, px, px); cacheIc.set(k, o); }
   UI.g.globalAlpha = a; UI.g.drawImage(o, Math.round((cx - t / 2) * UI.S) / UI.S, Math.round((cy - t / 2) * UI.S) / UI.S, px / UI.S, px / UI.S); UI.g.globalAlpha = 1;
 }
 function icSombra(nome, cx, cy, t, cor, a = 1) { icone(nome, cx, cy + 1.5, t, COR.tinta, .7 * a); icone(nome, cx, cy, t, cor, a); }
@@ -69,10 +69,17 @@ function regua(x, y, w, n, maior, cor, o = {}) { const h = o.h || 8, hm = o.hm |
 const aceso = (v, n, on = COR.osso, aOn = .95, aOff = .26) => i => i / n < v ? [on, aOn] : [COR.osso, aOff];
 const nivel = v => v <= 10 ? COR.sinal : v <= 25 ? COR.ambar : COR.osso;
 
-function tecla(s, cx, cy, o = {}) { // DrawRectangleRounded + DrawRectangleRoundedLinesEx
+// botao de controle: forma cheia com a letra vazada. O calco escuro garante a letra sobre qualquer fundo
+function botao(nome, cx, cy, t = 32, o = {}) {
+  const c = o.c || COR.osso, a = o.a ?? 1; if (/_(lb|rb|l1|r1)$/.test(nome)) ret(cx - t * .38, cy - t * .22, t * .76, t * .44, COR.tinta, .92 * a); else if (/_(lt|rt|l2|r2)$/.test(nome)) ret(cx - t * .36, cy - t * .08, t * .72, t * .46, COR.tinta, .92 * a); else if (/_(ls|rs)/.test(nome)) disco(cx, cy, t * .26, COR.tinta, .92 * a); else if (/_[lr]3$/.test(nome)) disco(cx, cy + t * .14, t * .28, COR.tinta, .92 * a); else if (!/_(cruz|cima|baixo|esq|dir)/.test(nome)) disco(cx, cy, t * (/_(options|create)$/.test(nome) ? .28 : .40), COR.tinta, .92 * a);
+  icone(nome, cx, cy, t, c, a); return t;
+}
+const ap = s => UI.porBotao ? UI.porBotao(s) : s; // aparelho em uso: teclado (padrao) ou controle (?pad=, ver controle.js)
+function tecla(s, cx, cy, o = {}) { // DrawRectangleRounded + DrawRectangleRoundedLinesEx. '#pad_x' desenha o botao do controle
+  s = ap(s);   if (s[0] === '#') return botao(s.slice(1), cx, cy, o.tb || 34, o);
   const t = o.t || TX.apoio, w = Math.max(32, medir(s, t) + 18), h = 32, g = UI.g; g.beginPath(); g.roundRect(cx - w / 2, cy - h / 2, w, h, 6); g.fillStyle = rgba(COR.tinta, .72); g.fill(); g.strokeStyle = rgba(o.c || COR.osso, .9); g.lineWidth = 2; g.stroke(); txt(s, cx, cy + t * .36, { t, al: .5, semSombra: true, c: o.c }); return w;
 }
-function dica(x, y, tec, s, o = {}) { let w; if (tec.startsWith('#')) { icone(tec.slice(1), x + 14, y, 28, COR.osso); w = 28; } else { w = Math.max(32, medir(tec, TX.apoio) + 18); tecla(tec, x + w / 2, y); } return w + 10 + txt(s, x + w + 10, y + 7, { t: TX.apoio, c: COR.osso2, ...o }) + 34; }
+function dica(x, y, tec, s, o = {}) { let w; tec = ap(tec); if (tec.startsWith('#')) { w = -6; for (const n of tec.split(' ')) { w += 6; if (n.startsWith('#pad')) botao(n.slice(1), x + w + 14, y, 28); else icone(n.slice(1), x + w + 14, y, 28, COR.osso); w += 28; } } else { w = Math.max(32, medir(tec, TX.apoio) + 18); tecla(tec, x + w / 2, y); } if (o.v) { w += 6; anel(x + w / 2 - 3, y, 19, 22.5, 0, 360, COR.osso, .28); anel(x + w / 2 - 3, y, 19, 22.5, 0, 360 * o.v, COR.sinal); } return w + 10 + txt(s, x + w + 10, y + 7, { t: TX.apoio, c: COR.osso2, ...o }) + 34; }
 
 // ---------- o componente unico da HUD: disco com cauda ----------
 // Disco escuro com icone e anel de nivel; a cauda (capsula) so existe quando ha texto. lado: 1 cauda a direita, -1 a esquerda.
@@ -154,8 +161,8 @@ const ELEM = {
 };
 function barraElementos(e) { // a cauda do botao da ferramenta se estica e mostra 6 de 13 elementos
   const ks = Object.keys(ELEM), n = 6, P = 72, xb = UI.VW - BOT.x, y = UI.VH - BOT.y, x1 = xb - 74, x0 = x1 - n * P; capsula(x0 - 46, y - 46, xb + 46 - x0 + 46, 92, .74);
-  icone('seta_esq', x0 - 14, y, 22, COR.osso, e.rol > 0 ? 1 : .3); icone('seta_dir', x1 + 14, y, 22, COR.osso, e.rol < 7 ? 1 : .3);
-  for (let i = 0; i < n; i++) { const k = ks[e.rol + i], sel = k === e.sel, x = x0 + P * (i + .5), q = e.qtd[k] ?? 0, a = q ? 1 : .45; txt(String(i + 1), x - 28, y - 18, { t: TX.rotulo, c: sel ? COR.lume : COR.osso2, semSombra: true }); icone(k, x + 2, y - 11, sel ? 34 : 28, ELEM[k][1], a); num(q, x + 2, y + 25, { t: TX.apoio, al: .5, c: sel ? COR.lume : q ? COR.osso : COR.osso2, semSombra: true });
+  const pad = e.pad ?? !!UI.porBotao; if (pad) { botao('pad_esq', x0 - 18, y, 26); botao('pad_dir', x1 + 18, y, 26); } else { icone('seta_esq', x0 - 14, y, 22, COR.osso, e.rol > 0 ? 1 : .3); icone('seta_dir', x1 + 14, y, 22, COR.osso, e.rol < 7 ? 1 : .3); }
+  for (let i = 0; i < n; i++) { const k = ks[e.rol + i], sel = k === e.sel, x = x0 + P * (i + .5), q = e.qtd[k] ?? 0, a = q ? 1 : .45; if (!pad) txt(String(i + 1), x - 28, y - 18, { t: TX.rotulo, c: sel ? COR.lume : COR.osso2, semSombra: true }); icone(k, x + 2, y - 11, sel ? 34 : 28, ELEM[k][1], a); num(q, x + 2, y + 25, { t: TX.apoio, al: .5, c: sel ? COR.lume : q ? COR.osso : COR.osso2, semSombra: true });
     if (sel) { tri([x - 5, y - 46, x + 9, y - 46, x + 2, y - 34], COR.lume); const w = medir(ELEM[k][0], TX.apoio) + 28; capsula(x + 2 - w / 2, y - 84, w, 32, .74); txt(ELEM[k][0], x + 2, y - 61, { t: TX.apoio, al: .5, semSombra: true }); } }
   for (let i = 0; i < 13; i++) { const v = i >= e.rol && i < e.rol + n, x = (x0 + x1) / 2 + (i - 6) * 9; linha(x, y + 32, x, y + 39, 2.2, COR.osso, v ? .95 : .32); }
 }
@@ -214,9 +221,9 @@ function anuncio(e) { const x = UI.VW / 2, y = 300; faixa(y - 92, y + (e.premio 
 function interacao(x, y, tec, s, v) { const w = medir(s, TX.apoio), d = v !== undefined ? 46 : 32; capsula(x, y - 18, d + w + 18, 36, .72); if (v !== undefined) disco(x, y, 32, COR.tinta, .72); tecla(tec, x, y); if (v !== undefined) { anel(x, y, 27, 30.5, 0, 360, COR.osso, .28); anel(x, y, 27, 30.5, 0, 360 * v, COR.lume, 1); } txt(s, x + d, y + 7, { t: TX.apoio, semSombra: true }); }
 function escolha(e) {
   const x = UI.VW / 2, y = UI.VH - 244; faixa(y - 60, UI.VH, 170, .72); txt(e.pergunta, x, y - 44, { t: TX.corpo, al: .5 });
-  e.op.forEach((o, i) => { const px = x + (i ? 1 : -1) * 270, s = e.sel === i; tecla(String(i + 1), px, y + 20, { c: s ? COR.lume : COR.osso }); anel(px, y + 20, 29, 33, 0, 360, COR.osso, .26); if (s) anel(px, y + 20, 29, 33, 0, 360 * e.v, COR.lume, 1); txt(o[0], px, y + 86, { t: TX.item, al: .5, c: s ? COR.lume : COR.osso }); txt(o[1], px, y + 118, { t: TX.apoio, al: .5, c: COR.osso2 }); }); linha(x, y - 4, x, y + 110, 2, COR.osso, .4);
+  e.op.forEach((o, i) => { const px = x + (i ? 1 : -1) * 270, s = e.sel === i; tecla(e.teclas ? e.teclas[i] : String(i + 1), px, y + 20, { c: s ? COR.lume : COR.osso, tb: 38 }); anel(px, y + 20, 29, 33, 0, 360, COR.osso, .26); if (s) anel(px, y + 20, 29, 33, 0, 360 * e.v, COR.lume, 1); txt(o[0], px, y + 86, { t: TX.item, al: .5, c: s ? COR.lume : COR.osso }); txt(o[1], px, y + 118, { t: TX.apoio, al: .5, c: COR.osso2 }); }); linha(x, y - 4, x, y + 110, 2, COR.osso, .4); txt('Segure para escolher', x, y + 170, { t: TX.apoio, al: .5, c: COR.osso2 });
 }
-function cinema(e) { const h = Math.round((UI.VH - UI.VW / 2.39) / 2); ret(0, 0, UI.VW, h, [0, 0, 0]); ret(0, UI.VH - h, UI.VW, h, [0, 0, 0]); if (e.fala) { const l = quebra(e.fala, TX.corpo + 4, 1000); l.forEach((s, i) => txt(s, UI.VW / 2, UI.VH - h / 2 + 10 + (i - (l.length - 1) / 2) * 34, { t: TX.corpo + 4, al: .5 })); } if (e.pular !== undefined) { const x = UI.VW - M - 24, y = UI.VH - h / 2, s = 'Segure para pular', w = medir(s, TX.apoio); tecla('Espaço', x - w - 66, y); txt(s, x - 16, y + 7, { t: TX.apoio, al: 1, c: COR.osso2 }); anel(x + 8, y, 10, 13, 0, 360, COR.osso, .3); anel(x + 8, y, 10, 13, 0, 360 * e.pular, COR.lume); } }
+function cinema(e) { const h = Math.round((UI.VH - UI.VW / 2.39) / 2); ret(0, 0, UI.VW, h, [0, 0, 0]); ret(0, UI.VH - h, UI.VW, h, [0, 0, 0]); if (e.fala) { const l = quebra(e.fala, TX.corpo + 4, 1000); l.forEach((s, i) => txt(s, UI.VW / 2, UI.VH - h / 2 + 10 + (i - (l.length - 1) / 2) * 34, { t: TX.corpo + 4, al: .5 })); } if (e.pular !== undefined) { const x = UI.VW - M - 24, y = UI.VH - h / 2, s = 'Segure para pular', w = medir(s, TX.apoio); const k = e.tecla || ap('Espaço'); tecla(k, x - w - (k[0] === '#' ? 40 : 66), y); txt(s, x - 16, y + 7, { t: TX.apoio, al: 1, c: COR.osso2 }); anel(x + 8, y, 10, 13, 0, 360, COR.osso, .3); anel(x + 8, y, 10, 13, 0, 360 * e.pular, COR.lume); } }
 
 // ---------- menus ----------
 // lista com escala lateral: cada item tem uma marca; a do item escolhido cresce ate o texto
@@ -228,7 +235,7 @@ function lista(x, y, itens, sel, o = {}) {
 function medidor(cx, cy, R, v, o = {}) { // mostrador grande: aro de 60 marcas com valor no centro
   if (!o.semCorpo) disco(cx, cy, R * 1.12, COR.tinta, .54); aro(cx, cy, R, 60, 5, aceso(v / 100, 60, o.c || COR.lume), { e: o.e || 3, c: R * .09, cm: R * .15, pula: i => i === 0 }); const k = R / 99; tri([cx - 7 * k, cy - R - R * .085, cx + 7 * k, cy - R - R * .085, cx, cy - R + R * .075], COR.lume); txt(v + '%', cx, cy + R * .13, { t: o.t || R * .46, al: .5 }); if (o.s) txt(o.s, cx, cy + R * .36, { t: TX.apoio, al: .5, c: COR.osso2 });
 }
-function rodape(l, x = M + 48) { let c = x; const y = UI.VH - 62; for (const [t, s] of l) c += dica(c, y, t, s); }
+function rodape(l, x = M + 48) { let c = x; const y = UI.VH - 62; for (const [t, s, v] of l) c += dica(c, y, t, s, v ? { v, c: COR.osso } : {}); } // v = quanto falta para apagar (segurando)
 function controle(x, y, w, n, maior, v, o = {}) { // regua de ajuste: 1 marca = 1 passo
   regua(x, y, w, n, maior, i => i / n <= v + 1e-6 ? [o.foco ? COR.lume : COR.osso, o.foco ? 1 : .85] : [COR.osso, .30], { h: 10, hm: 18, e: 2.2 }); const px = x + w * v; tri([px - 7, y + 14, px + 7, y + 14, px, y + 4], o.foco ? COR.lume : COR.osso);
 }
@@ -248,9 +255,14 @@ function auditar(desenha, fundo) {
   UI.semTexto = false; UI.semFundo = true; quadro(desenha, false); const A = UI.g.getImageData(0, 0, UI.W, UI.H).data; let n5 = 0, n1 = 0; for (let i = 3; i < A.length; i += 4) { if (A[i] >= 128) n5++; if (A[i] >= 26) n1++; } UI.semFundo = false; const N = UI.W * UI.H;
   return { minimo: Math.min(...out.map(o => o.r)), ruins: out.filter(o => o.r < 4.5 || o.fora), menorTexto: Math.min(...out.map(o => o.px || 99)), areaOpaca: +(100 * n5 / N).toFixed(2), areaTocada: +(100 * n1 / N).toFixed(2), textos: out.length };
 }
+async function carregarNovos() { // no jogo estes icones entram no mesmo icons.png; aqui viram um segundo atlas
+  if (typeof ICONES_NOVOS === 'undefined') return; const ks = Object.keys(ICONES_NOVOS), cv = document.createElement('canvas'); cv.width = 768; cv.height = 64 * Math.ceil(ks.length / 12); const g = cv.getContext('2d');
+  await Promise.all(ks.map(async (k, i) => { const im = await carrega('data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="64" height="64" color="#fff" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONES_NOVOS[k]}</svg>`)); UI.novos[k] = [i % 12, i / 12 | 0]; g.drawImage(im, (i % 12) * 64, (i / 12 | 0) * 64, 64, 64); })); UI.img.novos = cv;
+}
 async function iniciar(o) {
   document.body.style.cssText = 'margin:0;background:#120c09;overflow:hidden'; UI.cv = document.createElement('canvas'); UI.cv.style.cssText = 'display:block;width:100vw;height:auto'; document.body.appendChild(UI.cv); window.__pronto = false;
-  preparar(+(Q.get('w') || 1920), +(Q.get('h') || 1080), +(Q.get('esc') || 1)); await document.fonts.ready; UI.img.atlas = await carrega('../../../assets/ui/icons.png'); if (o.fundo) UI.img.fundo = await carrega('fundos/' + o.fundo + '.jpg'); if (o.mini) UI.img.mini = await carrega('fundos/' + o.mini + '.jpg'); if (o.mapa) UI.img.mapa = await carrega('fundos/' + o.mapa + '.jpg');
+  preparar(+(Q.get('w') || 1920), +(Q.get('h') || 1080), +(Q.get('esc') || 1)); await document.fonts.ready; UI.img.atlas = await carrega('../../../assets/ui/icons.png'); await carregarNovos(); if (o.fundo) UI.img.fundo = await carrega('fundos/' + o.fundo + '.jpg'); if (o.mini) UI.img.mini = await carrega('fundos/' + o.mini + '.jpg'); if (o.mapa) UI.img.mapa = await carrega('fundos/' + o.mapa + '.jpg');
+  if (o.desenho) { const t = await (await fetch('../icones/desenho_' + o.desenho + '.svg')).text(); UI.img.desenho = await carrega('data:image/svg+xml;utf8,' + encodeURIComponent(t.replace('width="640" height="420"', 'width="1280" height="840" color="rgb(242,236,221)"'))); }
   if (Q.get('auditar')) window.__auditoria = auditar(o.desenha, !!o.fundo); quadro(o.desenha, !!o.fundo); window.__pronto = true;
 }
 // logotipo: o O e um mostrador de 36 marcas que acende conforme a terraformacao do mundo mais recente

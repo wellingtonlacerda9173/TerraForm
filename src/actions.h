@@ -54,6 +54,14 @@ int act_hotbar(int player = 0);     // 0 a 5 = tecla de elemento apertada; -1 = 
 
 bool uses_pad(int player = 0);      // o que vale agora é um controle: dicas, mira no centro, ajuda de mira
 int pad_of(int player = 0);         // qual; -1 = teclado e mouse
+void act_let_go(int player = 0);    // o que está apertado no controle só volta a valer depois de solto
+
+// Segurar repete, nas listas e na barra: um passo ao apertar e, após 350 ms, outro a cada 80 ms.
+struct HoldRepeat {
+    bool held = false;
+    float wait = 0.0f;
+    bool step(bool down, float dt);
+};
 
 // O controle de alguém sumiu desde a última pergunta: o jogo pausa e avisa. -1 = ninguém.
 int take_lost_pad();

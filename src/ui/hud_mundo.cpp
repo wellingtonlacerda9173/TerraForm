@@ -2,6 +2,7 @@
 
 #include "hud_interno.h"
 
+#include "action_text.h"
 #include "campaign/campaign.h"
 #include "camera.h"
 #include "config_types.h"
@@ -30,7 +31,7 @@ void marcador(float x, float y, int dist, Color c, bool secundario) {
     const std::string s = std::to_string(dist) + " m";
     const float w = medir(s, kTxApoio) + 24;
     // Nao tapa a mira: some quase todo quando ela esta' em cima.
-    const float a = mouse_no_circulo(x, y, 60) ? 0.4f : 1.0f;
+    const float a = std::hypot(x - g_q.mira_x, y - g_q.mira_y) < 60 ? 0.4f : 1.0f;
     losango(x, y, 17, kTinta, 0.60f * a);
     losango(x, y, 13, c, a, 2.4f);
     if (!secundario) losango(x, y, 5.6f, c, a);
@@ -79,32 +80,44 @@ bool marcar_alvo(float alvo_x, float alvo_z, Color c, bool secundario, bool com_
     return visivel;
 }
 
-struct Tecla { const char* tecla; std::string texto; };
+struct Tecla { std::string tecla, texto; };         // tecla: um marcador de acao (action_text.h), ou nada
 
 // Capsula com uma ou mais teclas lado a lado; x,y e' o centro da primeira tecla.
 void capsula_de_teclas(float x, float y, const std::vector<Tecla>& itens, Color cor, bool centrar) {
-    auto largura_tecla = [](const char* t) { return t[0] == '#' ? 32.0f : std::max(32.0f, medir(t, kTxApoio) + 18); };
+    const float botao = dicas_de_controle() ? 34.0f : 26.0f;
+    const auto largura = [&](const std::string& t) { return t.empty() ? 0.0f : std::max(32.0f, largura_tecla(t, botao)); };
     float total = 0;
     for (const Tecla& i : itens) {
-        total += (i.tecla[0] ? largura_tecla(i.tecla) + 14 : 0) + medir(i.texto, kTxApoio) + 24;
+        total += (i.tecla.empty() ? 0 : largura(i.tecla) + 14) + medir(i.texto, kTxApoio) + 24;
     }
     total -= 6;
-    const float primeira = itens[0].tecla[0] ? largura_tecla(itens[0].tecla) : 0;
-    float esquerda = centrar ? x - total / 2 : x - primeira / 2 - 2;
+    float esquerda = centrar ? x - total / 2 : x - largura(itens[0].tecla) / 2 - 2;
     esquerda = std::clamp(esquerda, 12.0f, vw() - total - 12);
     capsula(esquerda, y - 18, total, 36, 0.72f);
     float cursor = esquerda + 2;
     for (const Tecla& i : itens) {
-        if (i.tecla[0]) {
-            const float w = largura_tecla(i.tecla);
-            if (i.tecla[0] == '#') icone(i.tecla + 1, cursor + w / 2, y, 26, kOsso);
-            else tecla(i.tecla, cursor + w / 2, y);
-            cursor += w + 14;
-        } else {
-            cursor += 14;
-        }
+        const float w = largura(i.tecla);
+        tecla(i.tecla, cursor + w / 2, y, kOsso, botao);
+        cursor += w + 14;
         cursor += txt(i.texto, cursor, y + 7, {kTxApoio, cor, 0, 0, 1, false}) + 24;
     }
+}
+
+// "Andar   {pular} Pular": depois de tres espacos, um botao abre outro par na mesma linha.
+std::vector<Tecla> pares_da_dica(const std::string& primeira, const std::string& marcado) {
+    const std::string texto = traduzir(marcado);
+    std::vector<Tecla> pares{{primeira, ""}};
+    for (size_t i = 0; i < texto.size();) {
+        size_t fim = i + 3;
+        while (texto.compare(i, 3, "   ") == 0 && botao_da_letra(texto, fim)) fim += kLetraBotao;
+        if (fim > i + 3) {
+            pares.push_back({texto.substr(i + 3, fim - i - 3), ""});
+            i = fim + 1;
+        } else {
+            pares.back().texto += texto[i++];
+        }
+    }
+    return pares;
 }
 
 }  // namespace
@@ -169,7 +182,7 @@ void desenhar_interacao() {
             segurando.cor = kLume;
             instrumento(x, y - 58, 30, "interagir", segurando);
         }
-        const bool segurar = p->key[0] == 'E' && p->progress <= 0.0f;
+        const bool segurar = std::string(p->key) == "{interagir}" && p->progress <= 0.0f;
         capsula_de_teclas(x, y, {{p->key, std::string(segurar ? "Segure: " : "") + p->action}}, kOsso, true);
         return;
     }
@@ -177,37 +190,35 @@ void desenhar_interacao() {
     // Rover tem prioridade sobre porta, e porta sobre modulo.
     if (const char* acao = rover::prompt()) {
         if (!projetar({g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y}, x, y)) return;
-        capsula_de_teclas(x + 40, y - 30, {{"V", acao}}, kOsso, false);
+        capsula_de_teclas(x + 40, y - 30, {{"{entrar}", acao}}, kOsso, false);
         return;
     }
     if (const char* porta = interior_prompt()) {
-        const bool tecla_v = porta[0] == 'V' && porta[1] == ' ';
         if (!projetar({g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y}, x, y)) return;
-        const std::string texto = tecla_v ? porta + 2 : porta;
-        capsula_de_teclas(x + 40, y - 30, {{tecla_v ? "V" : "", texto}}, kOsso, false);
+        const std::string aviso = porta, tecla = "{entrar} ";
+        const bool aberta = aviso.rfind(tecla, 0) == 0;
+        capsula_de_teclas(x + 40, y - 30, {{aberta ? "{entrar}" : "", aberta ? aviso.substr(tecla.size()) : aviso}}, kOsso, false);
         return;
     }
     if (!g_has_target || !g_target_in_range || !g_world->in_bounds(g_target_x, g_target_y)) return;
     const Block b = g_world->get(g_target_x, g_target_y);
     if (!is_module(b)) return;
     if (!projetar({tile_center(g_target_x), chao(g_target_x, g_target_y) + 2.0f, tile_center(g_target_y)}, x, y)) return;
+    // Na Oficina ha' varias acoes: com controle, uma capsula so' leva 'a roda.
+    if (b == Block::Workshop && dicas_de_controle()) {
+        capsula_de_teclas(x, y, {{"{roda}", "Segure: ações da Oficina"}}, kOsso, true);
+        return;
+    }
     for (const Module& m : g_modules) {
         if (m.x != g_target_x || m.y != g_target_y) continue;
-        std::vector<Tecla> teclas;
-        Color cor = kOsso;
-        if (m.upgraded) {
-            teclas.push_back({"", "Aprimorado"});
-        } else {
-            const CraftCost custo = get_module_upgrade_cost(b);
-            if (can_afford(custo)) teclas.push_back({"R", "Aprimorar"});
-            else {
-                teclas.push_back({"R", "Faltam " + texto_falta(custo)});
-                cor = kAmbar;
-            }
-        }
-        capsula_de_teclas(x, y, teclas, cor, true);
+        const CraftCost custo = get_module_upgrade_cost(b);
+        const bool pode = m.upgraded || can_afford(custo);
+        if (m.upgraded) capsula_de_teclas(x, y, {{"", "Aprimorado"}}, kOsso, true);
+        else capsula_de_teclas(x, y, {{"{aprimorar}", pode ? "Aprimorar: " + texto_custo(custo) : "Faltam " + texto_falta(custo)}},
+                               pode ? kOsso : kAmbar, true);
         if (b == Block::Workshop) {
-            capsula_de_teclas(x, y + 42, {{"G", "Refinar"}, {"N", "Componentes"}, {"U", "Aprimorar arma"}}, kOsso, true);
+            capsula_de_teclas(x, y + 42, {{"{refinar}", "Refinar"}, {"{componentes}", "Componentes"}, {"{pistola}", "Aprimorar arma"}},
+                              kOsso, true);
         }
         return;
     }
@@ -217,8 +228,7 @@ void desenhar_dica() {
     const OnboardingState& o = g_onboarding;
     if (o.tip_timer <= 0 || o.current_tip.empty()) return;
     Camada camada(std::min(1.0f, o.tip_timer / 0.26f));
-    const bool mouse = o.tecla == "botão esquerdo";
-    capsula_de_teclas(vw() / 2, vh() - 180, {{mouse ? "#mouse_esq" : o.tecla.c_str(), o.current_tip}}, kOsso, true);
+    capsula_de_teclas(vw() / 2, vh() - 180, pares_da_dica(o.tecla, o.current_tip), kOsso, true);
 }
 
 }  // namespace ui

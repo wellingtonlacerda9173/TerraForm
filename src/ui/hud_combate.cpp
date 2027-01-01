@@ -13,7 +13,7 @@
 namespace ui {
 
 void desenhar_mira() {
-    const float x = g_q.mx, y = g_q.my;
+    const float x = g_q.mira_x, y = g_q.mira_y;
     // Fora da pistola fica so' o ponto, para mirar a mineracao.
     disco(x, y, 3.2f, kTinta, 0.6f);
     disco(x, y, 2, kOsso);

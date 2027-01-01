@@ -5,6 +5,6 @@ iniciar({ fundo: R ? 'rover' : 'real_lago', mini: R ? 'mini_rover' : 'mini_dia',
   mostrador({ o2: 74, yaw: 12, marcas: [{ dx: -324, dy: -275, c: COR.lume }] }); satelites({ traje: 78 });
   if (R) painelRover({ kmh: 0, bat: 62, casco: 63, aut: '5,8 km' }); else emMaos({ item: 'pedra', qtd: 124 });
   roda(R ? RODA_ROVER : RODA_PE, SEL);
-  const nao = SEL >= 0 && (R ? RODA_ROVER : RODA_PE)[SEL].nao; dicas([[B.rs, 'escolher'], [B.l1, SEL < 0 ? 'soltar fecha' : nao ? 'soltar fecha, sem gastar nada' : 'soltar faz'], [B.leste, 'cancelar']], UI.VW / 2, UI.VH - 74, { fundo: .72, c: COR.osso });
+  const nao = SEL >= 0 && (R ? RODA_ROVER : RODA_PE)[SEL].nao; dicas([[B.rs, 'escolher'], [B.l1, SEL < 0 ? 'soltar para fechar' : nao ? 'soltar fecha, sem gastar nada' : 'soltar para fazer'], [B.leste, 'cancelar']], UI.VW / 2, UI.VH - 74, { fundo: .72, c: COR.osso });
 } });
 </script></body></html>

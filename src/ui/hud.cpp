@@ -2,12 +2,12 @@
 
 #include "hud_interno.h"
 
+#include "actions.h"
 #include "config_types.h"
 #include "creatures.h"
 #include "dial.h"
 #include "game_clock.h"
 #include "game_state.h"
-#include "input.h"
 #include "modules_building.h"
 #include "player_physics.h"
 #include "session_state.h"
@@ -72,19 +72,19 @@ void atualizar_golpes(float dt, bool golpe) {
 void atualizar_dicas(bool tudo) {
     OnboardingState& o = g_onboarding;
     if (o.tip_timer <= 0) {
-        if (o.shown_first_move && !o.shown_pulse) show_tip("Q", "Olhar o pulso", o.shown_pulse);
+        if (o.shown_first_move && !o.shown_pulse) show_tip("{pulso}", "Olhar o pulso", o.shown_pulse);
         return;
     }
-    // A acao pedida foi feita: a dica sai.
-    const bool feita = (o.tecla == "W A S D" && g_player.is_moving && o.tip_timer < 3.5f) || (o.tecla == "Q" && tudo) ||
-                       (o.tecla == "B" && g_show_build_menu) || (o.tecla == "H" && key_down(KEY_H)) ||
-                       (o.tecla == "botão esquerdo" && g_player.is_mining && o.tip_timer < 4.0f);
+    // A acao pedida foi feita, em qualquer aparelho: a dica sai.
+    const bool feita = (o.tecla == "{andar}" && g_player.is_moving && o.tip_timer < 3.5f) || (o.tecla == "{pulso}" && tudo) ||
+                       (o.tecla == "{construir}" && g_show_build_menu) ||
+                       (o.tecla == "{base}" && (act_down(Act::Recall) || act_down(Act::Wheel))) ||
+                       (o.tecla == "{usar}" && g_player.is_mining && o.tip_timer < 4.0f);
     if (feita) o.tip_timer = std::min(o.tip_timer, 0.26f);
 }
 
 void atualizar(float dt, const Objetivo& objetivo) {
-    const bool q = key_down(KEY_Q);
-    g_hud.pulso.passo(q, dt);
+    g_hud.pulso.passo(act_down(Act::Pulse), dt);
     if (g_settings.hud_always_visible) g_hud.pulso.resta = std::max(g_hud.pulso.resta, 1.0f);
     const bool tudo = g_hud.pulso.ativo();
 
@@ -186,8 +186,11 @@ void hud_desenhar(int largura, int altura) {
     g_q.altura = altura;
     g_q.dt = g_state == GameState::Playing ? game_frame_time() : 0.0f;
     comecar_hud(largura, altura);
-    g_q.mx = g_mouse_x / escala() - g_q.margem;
-    g_q.my = g_mouse_y / escala();
+    const bool cursor = !uses_pad();
+    g_q.mx = cursor ? g_mouse_x / escala() - g_q.margem : -1000.0f;
+    g_q.my = cursor ? g_mouse_y / escala() : -1000.0f;
+    g_q.mira_x = cursor ? g_q.mx : vw() / 2;
+    g_q.mira_y = cursor ? g_q.my : vh() / 2;
     g_q.clique = g_mouse_left_clicked && g_state == GameState::Playing;
     const bool clicou = g_q.clique;
     atualizar(g_q.dt, objetivo);
@@ -229,7 +232,7 @@ void hud_desenhar(int largura, int altura) {
 }
 
 void hud_dica_sobre_menu(int largura, int altura) {
-    if (!g_show_build_menu || g_onboarding.tecla != "Enter") return;
+    if (!g_show_build_menu || g_onboarding.tecla != "{confirmar}") return;
     g_q.largura = largura;
     g_q.altura = altura;
     comecar_hud(largura, altura);

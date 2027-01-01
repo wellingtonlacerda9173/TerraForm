@@ -43,3 +43,6 @@
 // GetCursorPos/ScreenToClient/GetClientRect - now GetMousePosition()/GetScreenWidth()/
 // GetScreenHeight() supply the same information with no window handle needed.
 void update_mining_and_placement(float dt);
+
+// Usando o que esta' na mao: minera com a ferramenta, atira com a pistola.
+bool using_tool(int player = 0);

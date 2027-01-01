@@ -64,7 +64,7 @@ constexpr Marcador kMarcadores[] = {
     {"marcar", Act::MapMark, nullptr, "#mouse_esq"},
     {"desmarcar", Act::MapUnmark, nullptr, "#mouse_dir"},
     {"limpar", Act::MapClear},
-    {"zoom", Act::Count, "roda", "#mouse_roda", kRT, kLT},
+    {"zoom", Act::Count, "roda", "#mouse_roda", kLT, kRT},
     {"pontos", Act::Count, "", nullptr, kLB, kRB},
 };
 

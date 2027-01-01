@@ -2,8 +2,11 @@
 
 #include "hud_interno.h"
 
+#include "action_text.h"
 #include "inventory_crafting.h"
 #include "ui_hud.h"
+
+#include <algorithm>
 
 namespace ui {
 namespace {
@@ -13,6 +16,16 @@ constexpr float kPasso = 72.0f;
 }  // namespace
 
 void hud_usou_barra() { g_hud.barra_resta = 2.5f; }
+
+void trocar_elemento(int sentido) {
+    const Block atual = g_selected == Block::LaserPistol ? g_hud.ultima_ferramenta : g_selected;
+    int i = 0;
+    while (i < kElementSlotCount && kElementSlots[i] != atual) ++i;
+    i = i == kElementSlotCount ? 0 : (i + sentido + kElementSlotCount) % kElementSlotCount;
+    g_selected = kElementSlots[i];
+    const int rol = hud_elements_scroll();
+    hud_elements_scroll_by(std::clamp(rol, i - kElementVisibleSlots + 1, i) - rol);
+}
 
 void desenhar_barra() {
     g_hud_pointer_over_button = false;
@@ -53,7 +66,7 @@ void desenhar_barra() {
         const int q = std::max(0, g_inventory[(int)b]);
         const float a = q ? 1.0f : 0.45f;
         if (g_q.clique && mouse_em(x - kPasso / 2, y - 46, kPasso, 92)) g_selected = b;
-        txt(std::to_string(i + 1), x - 28, y - 18, {kTxRotulo, sel ? kLume : kOsso2, 0, 0, 1, false});
+        if (!dicas_de_controle()) txt(std::to_string(i + 1), x - 28, y - 18, {kTxRotulo, sel ? kLume : kOsso2, 0, 0, 1, false});
         icone(e->icone, x + 2, y - 11, sel ? 34.0f : 28.0f, e->cor, a);
         num(std::to_string(q), x + 2, y + 25, {kTxApoio, sel ? kLume : q ? kOsso : kOsso2, 0.5f, 0, 1, false});
         if (sel) {

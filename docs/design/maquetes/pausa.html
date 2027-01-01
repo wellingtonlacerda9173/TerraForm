@@ -1,9 +1,9 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - pausa</title><body><script src="icones.js"></script><script src="ui.js"></script><script>
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - pausa</title><body><script src="icones.js"></script><script src="icones_novos.js"></script><script src="ui.js"></script><script src="controle.js"></script><script>
 const CONF = Q.get('estado') === 'confirmar'; // ?estado=confirmar
 iniciar({ fundo: 'base', desenha() {
   ret(0, 0, UI.VW, UI.VH, COR.tinta, .34); degH(0, 0, 1100, UI.VH, COR.tinta, .90, 0); degH(UI.VW - 900, 0, 900, UI.VH, COR.tinta, 0, .84);
   txt('Pausa', 96, 130, { t: TX.tela }); txt('Ato II  ·  Voz no ruído', 96, 170, { t: TX.apoio, c: COR.osso2 }); txt('Alinhe a antena retransmissora, 1 de 3', 96, 200, { t: TX.apoio, c: COR.osso2 });
-  lista(96, 300, [{ s: 'Continuar' }, { s: 'Salvar jogo' }, { s: 'Carregar jogo' }, { s: 'Configurações' }, { s: 'Menu principal', d: CONF ? 'O que não foi salvo se perde. Enter de novo para sair.' : undefined }], CONF ? 4 : 0, { passo: 66 });
+  lista(96, 300, [{ s: 'Continuar' }, { s: 'Salvar jogo' }, { s: 'Carregar jogo' }, { s: 'Configurações' }, { s: 'Menu principal', d: CONF ? 'O que não foi salvo se perde. Confirme de novo para sair.' : undefined }], CONF ? 4 : 0, { passo: 66 });
   const cx = UI.VW - 330; medidor(cx, 310, 160, 21, { s: 'terraformado', semCorpo: 1 });
   txt('Marte está aquecendo', cx, 552, { t: TX.corpo, al: .5 }); txt('Sol 14  ·  15:20', cx, 584, { t: TX.apoio, al: .5, c: COR.osso2 });
   [['temperatura', '–38 °C', 'Temperatura'], ['atmosfera', '12%', 'Atmosfera'], ['co2', '27%', 'CO₂']].forEach((q, i) => { const x = cx + (i - 1) * 168; icSombra(q[0], x, 652, 30, COR.osso); num(q[1], x, 700, { t: TX.corpo, al: .5 }); txt(q[2], x, 728, { t: TX.rotulo, al: .5, c: COR.osso2 }); });

@@ -1,0 +1,15 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - mirar com o controle</title><body><script src="icones.js"></script><script src="icones_novos.js"></script><script src="ui.js"></script><script src="controle.js"></script><script>
+// ?estado=alvo (padrao) | minerando (visto de cima, com nome e progresso) | colocar | naocabe | mira
+const E = Q.get('estado') || 'alvo', FUNDO = { alvo: 'real_alvo', minerando: 'real_cima', colocar: 'real_alvo', naocabe: 'real_alvo', mira: 'real_mira' }[E];
+UI.porBotao = s => TROCA[s] || s;
+iniciar({ fundo: FUNDO, mini: 'mini_dia', desenha() {
+  const P = camera({ H: 2.87, pit: 14.1, f: 716.6, x0: 264, y0: 135, z: 1.25 }), X = 1.03, Z = 9.83, cx = UI.VW / 2, cy = UI.VH / 2;
+  mostrador({ o2: 82, yaw: 12, marcas: [{ dx: -324, dy: -275, c: COR.lume }] });
+  if (E === 'alvo') { anelAlvo(P, X, Z); pontoFerramenta(cx, cy); emMaos({ item: 'pedra', qtd: 124 }); dicaB([[B.r2, 'Segure para minerar']]); }
+  if (E === 'minerando') { anelChao(cx, cy, 92, 84, { c: ELEM.ferro[1] }); pontoFerramenta(cx, cy, { v: .58 }); nomeAlvo(cx, cy + 122, 'ferro', 'Ferro'); emMaos({ item: 'ferro', qtd: 38 }); coleta([{ n: 2, nome: 'Ferro', ic: 'ferro' }]); }
+  if (E === 'colocar' || E === 'naocabe') { const ok = E === 'colocar', c = ok ? COR.lume : COR.ambar; blocoFantasma(P, X, Z, { c }); const [x, y] = P(X + .62, .55, Z);
+    if (ok) interacao(x + 40, y, B.r2, 'Colocar pedra'); else { const s = 'Não dá para empilhar mais', w = medir(s, TX.apoio); capsula(x + 20, y - 18, w + 58, 36, .78); icone('alerta', x + 42, y, 24, COR.ambar); txt(s, x + 62, y + 7, { t: TX.apoio, c: COR.ambar, semSombra: true }); }
+    barraElementos({ rol: 0, sel: 'pedra', qtd: { terra: 60, pedra: 124, ferro: 86, cobre: 31, carvao: 12, madeira: 0 } }); emMaos({}); }
+  if (E === 'mira') { emMaos({ arma: true, mk: 2 }); mira(cx, cy, { calor: 34, abre: 3 }); dicaB([[B.l2, 'Mirar'], [B.r2, 'Atirar']]); }
+} });
+</script></body></html>

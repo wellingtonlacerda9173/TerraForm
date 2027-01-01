@@ -8,8 +8,9 @@
 #include "config_types.h"       // MiningConfig/PlayerVisualConfig (types of the extern globals below)
 #include "world.h"
 #include "camera.h"
+#include "actions.h"
 #include "game_state.h"
-#include "input.h"
+#include "rumble.h"
 #include "session_state.h"
 #include "player_physics.h"
 #include "items_particles.h"
@@ -47,8 +48,8 @@
 // g_player_visual_cfg were already non-static in main.cpp (needed by other extracted
 // modules already) - this file just adds its own extern declarations for them too.
 //
-// g_has_place_target/g_place_x/g_place_y/g_place_in_range/g_place_cd/g_prev_lmb/
-// g_prev_rmb/g_prev_e/g_mine_block_x/g_mine_block_y/g_mine_progress/g_mine_hits/
+// g_has_place_target/g_place_x/g_place_y/g_place_in_range/g_place_cd/
+// g_mine_block_x/g_mine_block_y/g_mine_progress/g_mine_hits/
 // g_mine_hit_timer lost "static" in main.cpp for this stage: they used to be touched only
 // by update_game()'s own mining/placement code (now moved here), so this is the first
 // cross-translation-unit use of each - same reasoning as every other "lost static" comment
@@ -71,9 +72,6 @@ extern int g_place_x;
 extern int g_place_y;
 extern bool g_place_in_range;
 extern float g_place_cd;
-extern bool g_prev_lmb;
-extern bool g_prev_rmb;
-extern bool g_prev_e;
 extern int g_mine_block_x;
 extern int g_mine_block_y;
 extern float g_mine_progress;
@@ -83,12 +81,6 @@ extern float g_terraform;
 extern bool g_surface_dirty;
 extern MiningConfig g_mining_cfg;
 extern PlayerVisualConfig g_player_visual_cfg;
-
-// key_down() stays defined in main.cpp (input polling - out of scope for this stage), but
-// both functions below call it, so it lost the "static" it had in main.cpp. Plain forward
-// declaration here, same pattern as add_alert()/update_shooting_stars() in
-// modules_building.cpp.
-bool key_down(int vk);
 
 // kBaseEnergyMax/kBaseWaterMax/kBaseOxygenMax/kBaseFoodMax/kBaseIntegrityMax are
 // compile-time literals (not mutable state) defined in main.cpp; kept here as this file's
@@ -217,6 +209,32 @@ static bool placeable_tile_for_place(Block b) {
 // (kBuildables, modules_building.h) e nenhuma das duas a redeclara.
 
 // ============= Mining / placement raycast + actions =============
+// Clicar num botao redondo da HUD nao pode minerar, construir nem disparar (ver ui_hud.h); a tecla de
+// interagir, com um lugar da missao ao alcance, e' da missao.
+bool using_tool(int player) {
+    return (act_down(Act::Use, player) && !g_hud_pointer_over_button) ||
+           (act_down(Act::UseKey, player) && !campaign::interact_in_reach());
+}
+
+// Um elemento por clique. No controle, o gatilho esquerdo mostra e o direito coloca, repetindo enquanto segurado;
+// `armed`: apertado antes de mostrar, ele so' vale depois de solto.
+static bool wants_to_place(bool showing, float dt) {
+    constexpr float kRepeat = 0.25f;
+    static bool held = false, armed = false;
+    static float again = 0.0f;
+    SESSION_STATE(held);
+    SESSION_STATE(armed);
+    SESSION_STATE(again);
+    const bool pad = uses_pad(), before = held;
+    held = act_down(pad ? Act::Use : Act::Place);
+    if (!pad) return held && !before;
+    armed = showing && held && (armed || !before);
+    again = std::max(0.0f, again - dt);
+    if (!armed || (before && again > 0.0f)) return false;
+    again = kRepeat;
+    return true;
+}
+
 // Extracted verbatim from update_game() (original lines ~2440-2899): mouse targeting,
 // the mining/placement raycast (using the named helpers above instead of local lambdas),
 // the mining action (progress/hits/particles/block breaking/drops), item pickup, the
@@ -230,8 +248,8 @@ void update_mining_and_placement(float dt) {
         return;
     }
 
-    // Mouse targeting (raylib: mouse position is already client-area-relative, no HWND needed)
-    Vec2 cursor = mouse_position();
+    // O cursor ou, com controle, o centro da tela.
+    Vec2 cursor = act_pointer();
 
     int win_w = GetScreenWidth();
     int win_h = GetScreenHeight();
@@ -360,7 +378,7 @@ void update_mining_and_placement(float dt) {
         }
 
         if (!g_onboarding.shown_first_mine && is_mineable(b)) {
-            show_tip("botão esquerdo", "Segure para minerar", g_onboarding.shown_first_mine);
+            show_tip("{usar}", "Segure para minerar", g_onboarding.shown_first_mine);
         }
         break;
     }
@@ -414,19 +432,9 @@ void update_mining_and_placement(float dt) {
     // Cooldowns (apenas colocacao)
     if (g_place_cd > 0.0f) g_place_cd -= dt;
 
-    // VK_LBUTTON/VK_RBUTTON are not keyboard keys in raylib - key_down()/IsKeyDown() has no
-    // equivalent for them (it only worked before because GetAsyncKeyState happens to accept
-    // mouse VK codes too). Use IsMouseButtonDown() directly for just these 2 sites.
-    // !g_hud_pointer_over_button: clicar num botao redondo da HUD nao pode minerar/construir no mundo,
-    // pelo mesmo motivo que nao pode disparar (ver ui_hud.h).
-    bool lmb = mouse_button_down(MOUSE_BUTTON_LEFT) && !g_hud_pointer_over_button;
-    bool rmb = mouse_button_down(MOUSE_BUTTON_RIGHT);
-
-    bool e_key = key_down(KEY_E) && !campaign::interact_in_reach();
-    g_prev_e = e_key;
-
-    // Mining com progresso (segurar LMB ou E)
-    bool mine_input = (lmb || e_key);
+    // Mining com progresso (segurar). Com o gatilho esquerdo apertado, o direito coloca em vez de minerar.
+    const bool showing = uses_pad() && act_down(Act::Aim);
+    bool mine_input = using_tool() && !showing;
     bool has_mine_target = g_has_target && g_target_in_range && g_world->in_bounds(g_target_x, g_target_y);
     int target_stack_h = has_mine_target ? g_world->stack_height_at(g_target_x, g_target_y) : 0;
     Block mine_block;
@@ -492,6 +500,7 @@ void update_mining_and_placement(float dt) {
 
             // Impacto visivel por hit.
             g_player.mine_anim = std::max(g_player.mine_anim, g_player_visual_cfg.mine_impact_amp);
+            rumble(Rumble::Dig);
             // Beep(880, 1) removed (raylib migration): Win32's Beep() has no raylib
             // equivalent without loading an actual audio asset/device (InitAudioDevice +
             // LoadSound), which is out of scope here - the visual feedback above (mine_anim
@@ -542,6 +551,7 @@ void update_mining_and_placement(float dt) {
         if (g_mine_hits >= req_hits || g_mine_progress >= 0.999f) {
             Block b = mine_block;
             spawn_block_particles(b, tile_center(g_target_x), tile_center(g_target_y), g_world->h);
+            rumble(Rumble::Break);
 
             if (target_stack_h > 0) {
                 // Bloco empilhado (torre/parede construida pelo jogador): remove so o topo
@@ -673,10 +683,9 @@ void update_mining_and_placement(float dt) {
         g_mine_hit_timer = 0.0f;
     }
 
-    g_prev_lmb = lmb;
-
-    // Placing (RMB)
-    if (rmb && !g_prev_rmb && g_has_place_target && g_place_in_range && g_place_cd <= 0.0f) {
+    // Placing
+    const bool place_input = wants_to_place(showing, dt);
+    if (place_input && g_has_place_target && g_place_in_range && g_place_cd <= 0.0f) {
         Block cur = g_world->get(g_place_x, g_place_y);
         if (placeable_tile_for_place(cur)) {
             // Check player collision
@@ -790,7 +799,6 @@ void update_mining_and_placement(float dt) {
             }
         }
     }
-    g_prev_rmb = rmb;
 
     // Atualizar drops e coletar por proximidade
     update_item_drops(dt);

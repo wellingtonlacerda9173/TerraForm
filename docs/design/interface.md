@@ -1,6 +1,6 @@
 # TERRAFORMA: especificação da interface
 
-A geometria (posições, raios, tamanhos) está em `maquetes/ui.js`, uma função por elemento, com o equivalente raylib no comentário. Este documento diz o que o código da maquete não diz. Imagens finais: `maquetes/telas/` (nome = tela_estado). História e nomes: `campanha.md`.
+A geometria (posições, raios, tamanhos) está em `maquetes/ui.js`, uma função por elemento, com o equivalente raylib no comentário. Este documento diz o que o código da maquete não diz. Imagens finais: `maquetes/telas/` (nome = tela_estado). História e nomes: `campanha.md`. Controle (Xbox, PlayStation) e dois jogadores: `controle-e-cooperativo.md`.
 
 ## 1. Ideia visual
 1. A interface é o instrumento de pulso do traje: aros e réguas graduadas (`aro()`, `regua()`), sem janelas nem caixas retangulares.
@@ -100,7 +100,7 @@ Limiares: normal > 25, atenção <= 25 (âmbar), crítico <= 10 (vermelho) em `n
 | `aviso()` | ver 6.1 | 3 s; críticos 5 s | um por vez; fila de 3; mesmo texto não repete em 20 s. Crítico fura a fila | `warn`, `warn_critical` |
 | `radio()` | tabela de falas da campanha | duração: 1,5 s + 60 ms por letra | nunca trava o controle; fila sem cortar; cor = quem fala; legenda Grande = `TX.corpo+8`; Desligadas só mostra o nome | `radio_open`, `radio_close` |
 | `anuncio()` | missão/ato, prêmio | início 4 s; conclusão 5 s | espera o combate acabar | `mission_start`, `mission_done` |
-| `escolha()` | pergunta e 2 opções | até escolher | tecla 1 ou 2 **segurada** 0,8 s (anel). O jogo não pausa | `choice_confirm` |
+| `escolha()` | pergunta e 2 opções | até escolher | tecla 1 ou 2 **segurada** 0,8 s (anel), com "Segure para escolher" embaixo. O jogo não pausa | `choice_confirm` |
 | `cinema()` | cena | abertura e fim | barras 2,39:1; Espaço segurado 1,2 s pula | |
 | `mira()` | cursor, calor do laser (`laser_cooldown_fraction()`) | pistola na mão | abre 3 px ao atirar; X por 120 ms no acerto; calor âmbar >= 75, vermelho em 100 | `laser_fire`, `laser_hit`, `laser_overheat` |
 | `vidaInimigo()` | hp, tipo | só em combate: some 4 s após o último dano; alfa 0 além de 40 blocos | 1 comum, 2 pesado, 3 elite; nome (e ícone de blindado) só 2 e 3; trecho branco = perda recente (300 ms) | `creature_death` |
@@ -119,21 +119,21 @@ Sons de meteoro, vapor e criaturas seguem como hoje (`audio.h`).
 - Mouse: passar por cima move o foco; clique confirma; clique ou arraste na régua ajusta no passo dela; roda rola a lista. Área clicável: a linha inteira, altura mínima 48 px de referência.
 - Sempre há um foco (nunca "nada selecionado"). Ao voltar, o foco retorna ao item de onde se saiu. Entrada: Continuar.
 - Som: `ui_move`, `ui_confirm`, `ui_back`, `ui_denied`.
-- Destrutivo: nunca no primeiro toque. Menu principal e Sair do jogo com progresso não salvo: a descrição sob o item diz "O que não foi salvo se perde. Enter de novo para sair." (`pausa_confirmar.jpg`); mover o foco cancela. Carregar por cima de jogo não salvo: idem, "Enter de novo para carregar". Apagar mundo: segurar Del 1,5 s. Novo mundo só ocupa espaço vazio.
+- Destrutivo: nunca no primeiro toque. Menu principal e Sair do jogo com progresso não salvo: a descrição sob o item diz "O que não foi salvo se perde. Confirme de novo para sair." (`pausa_confirmar.jpg`); mover o foco cancela. Carregar por cima de jogo não salvo: idem, "Confirme de novo para carregar." Apagar mundo: segurar Del 1,5 s. Novo mundo só ocupa espaço vazio.
 - Jogo pausado em: pausa, configurações, mapa, construção (como hoje; confirmar no código antes de mudar).
 
 ### 5.2 Telas
 - **Título** (`titulo.html`): Continuar (só se houver save; descrição: mundo, missão, sol), Novo mundo, Carregar mundo, Configurações, Sair do jogo. `marca()`: o O acende com a terraformação do mundo mais recente.
 - **Mundos** (`mundos.html`): `kMaxWorldSlots` = 5. Novo mundo abre a mesma lista com dificuldade no espaço vazio. Sem espaço vazio: aviso "Os 5 espaços estão cheios. Apague um mundo."
 - **Carregamento**: régua de 0 a 100 com o nome da etapa; uma dica (6.2), troca a cada 6 s. Etapas: "Preparando o mundo", "Esculpindo o relevo", "Abrindo crateras", "Espalhando minérios", "Montando a base", "Quase lá".
-- **Pausa**: Continuar, Salvar jogo, Carregar jogo, Configurações, Menu principal; à direita planeta (temperatura, atmosfera, CO₂). A lista de controles que hoje aparece na pausa vai para Configurações > Controles.
+- **Pausa**: Continuar, Salvar jogo, Carregar jogo, Configurações, Menu principal; à direita planeta (temperatura, atmosfera, CO₂). A lista de controles que hoje aparece na pausa vai para Configurações > Teclado.
 - **Construção** (B ou Tab): categorias (A/D), módulos (W/S), detalhe, custo com "você tem/faltam", reservas com saldo. Sem recurso: Enter toca `ui_denied` e pisca a linha que falta. Ao construir, fecha e nasce `obra()`.
-- **Mapa** (M): ver 7. Zoom 1x a 16x pela roda, centrado no cursor; W A S D movem.
+- **Mapa** (M): ver 7. Zoom 1x a 16x pela roda, centrado no cursor; W A S D movem. Ponto a menos de 110 px da borda de baixo mostra só o ícone, sem nome (ali ficam o rodapé e a régua do zoom).
 - **Morte**: causa em uma frase (6.1), "Voltar ao último ponto", Carregar jogo, Menu principal. Entrada de 800 ms; teclas ignoradas por 1 s.
 - **Fim**: números da campanha e créditos; Enter continua em jogo livre.
 
 ### 5.3 Configurações (abas Q/E ou clique; "Tudo é salvo na hora")
-"Padrão" = valor de fábrica.
+"Padrão" = valor de fábrica. Além destas, as abas **Controle** e **Botões** estão em `controle-e-cooperativo.md` 1.9; a antiga "Controles" passa a se chamar **Teclado**.
 
 | Aba | Item | Faixa e passo | Padrão | Campo atual |
 |---|---|---|---|---|
@@ -161,7 +161,7 @@ Sons de meteoro, vapor e criaturas seguem como hoje (`audio.h`).
 Qualidade gráfica muda distância de visão e detalhe; não apaga as escolhas de Iluminação/Sombras. O texto de ajuda embaixo muda conforme o item focado (uma frase). Vinheta e clarão: o número mostrado é o valor real (30% = 0,30).
 Câmera: gira só com o botão do meio pressionado; exceção enquanto se segura a mira. A opção "Girar sempre" é a única outra forma.
 
-Controles (somente leitura): a lista `TECLAS` de `configuracoes.html` (3 colunas de 8). P fabrica a pistola quando não existe e, depois, alterna com a ferramenta (hoje só fabrica; equipar é clicando no ícone, que continua valendo). F3, F4, F6, F7 são de desenvolvimento e não aparecem; no build final não disparam avisos.
+Teclado (somente leitura): a lista `TECLAS` de `configuracoes.html` (3 colunas de 8). P fabrica a pistola quando não existe e, depois, alterna com a ferramenta (hoje só fabrica; equipar é clicando no ícone, que continua valendo). F3, F4, F6, F7 são de desenvolvimento e não aparecem; no build final não disparam avisos.
 
 ## 6. Textos
 
@@ -296,10 +296,10 @@ Aparecem como `interacao()` sem posição (centro baixo, `VH - 180`), uma vez po
 | Ganhos e perdas da base por minuto | saldo em `base()` e nas reservas da construção |
 | Overlays "Marte Terraformado!" e "Legado Completo!" | `anuncio()`; fim da campanha `fim.html` |
 | Dicas de primeiro contato | 6.3 |
-| Pausa com lista de controles | `pausa.html` + aba Controles |
+| Pausa com lista de controles | `pausa.html` + aba Teclado |
 | Atalhos da pausa: Q menu principal, L carregar | saem (Q é pulso/abas); F5 e F9 continuam |
 | Botão "Sair" do título | "Sair do jogo" |
-| Menu de configurações de 13 linhas | 4 abas (5.3) |
+| Menu de configurações de 13 linhas | 6 abas (5.3 e `controle-e-cooperativo.md` 1.9) |
 | Morte "Enter novo jogo" | `morte.html`: voltar ao último ponto. Novo jogo só pelo título |
 | Debug (F3, F4, F6, F7, texto XZ) | igual, só em build de desenvolvimento |
 

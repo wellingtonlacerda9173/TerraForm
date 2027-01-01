@@ -65,20 +65,32 @@ const char* icone_do_modulo(Block b) {
     }
 }
 
-std::string texto_falta(const CraftCost& c) {
-    const std::pair<Block, int> partes[] = {
-        {Block::Stone, c.stone}, {Block::Iron, c.iron},       {Block::Coal, c.coal},
-        {Block::Wood, c.wood},   {Block::Copper, c.copper},   {Block::Ice, c.ice},
-        {Block::Crystal, c.crystal}, {Block::Metal, c.metal}, {Block::Organic, c.organic},
-        {Block::Components, c.components}};
+std::vector<Parcela> parcelas(const CraftCost& c) {
+    std::vector<Parcela> pedidas;
+    for (const Parcela& p : {Parcela{Block::Stone, c.stone}, {Block::Iron, c.iron}, {Block::Coal, c.coal}, {Block::Wood, c.wood},
+                             {Block::Copper, c.copper}, {Block::Ice, c.ice}, {Block::Crystal, c.crystal}, {Block::Metal, c.metal},
+                             {Block::Organic, c.organic}, {Block::Components, c.components}})
+        if (p.quanto > 0) pedidas.push_back(p);
+    return pedidas;
+}
+
+namespace {
+
+std::string por_extenso(const std::vector<Parcela>& lista) {
     std::string s;
-    for (const auto& [bloco, preciso] : partes) {
-        const int falta = preciso - g_inventory[(int)bloco];
-        if (falta <= 0) continue;
-        if (!s.empty()) s += ", ";
-        s += std::to_string(falta) + " " + elemento(bloco)->nome;
-    }
+    for (const Parcela& p : lista) s += (s.empty() ? "" : ", ") + std::to_string(p.quanto) + " " + elemento(p.bloco)->nome;
     return s;
+}
+
+}  // namespace
+
+std::string texto_custo(const CraftCost& c) { return por_extenso(parcelas(c)); }
+
+std::string texto_falta(const CraftCost& c) {
+    std::vector<Parcela> faltam;
+    for (const Parcela& p : parcelas(c))
+        if (const int falta = p.quanto - g_inventory[(int)p.bloco]; falta > 0) faltam.push_back({p.bloco, falta});
+    return por_extenso(faltam);
 }
 
 std::string milhar(float v, int casas) {

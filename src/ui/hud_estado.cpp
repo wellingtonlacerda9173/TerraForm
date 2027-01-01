@@ -49,7 +49,7 @@ void Sinal::passo(float valor, float dt) {
 }
 
 bool FilaAvisos::empurrar(const std::string& texto, TipoAviso tipo) {
-    if (texto.empty() || recentes.count(texto)) return false;
+    if (texto.empty() || (tipo != TipoAviso::Controle && recentes.count(texto))) return false;
     const Aviso novo{texto, tipo, tipo == TipoAviso::Critico ? 5.0f : 3.0f};
     if (tipo == TipoAviso::Critico) {
         // Fura a fila: passa na frente de tudo que nao e' critico.

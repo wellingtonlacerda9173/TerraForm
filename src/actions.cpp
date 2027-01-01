@@ -80,7 +80,7 @@ constexpr std::array<Binding, (size_t)Act::Count> kBindings = {{
     {Act::QuickLoad, "F9", {KEY_F9}, {}},
 
     {Act::MapMark, "botão esquerdo", {}, {A}},          // no mouse, o clique com a posição do cursor
-    {Act::MapUnmark, "botão direito", {}, {X}},
+    {Act::MapUnmark, "botão direito", {KEY_R}, {X}},
     {Act::MapClear, "C", {KEY_C}, {Y}},
     {Act::MapIn, "roda", {}, {RT}},
     {Act::MapOut, "roda", {}, {LT}},
@@ -320,6 +320,20 @@ int pad_of(int player) {
     return active >= Device::Pad1 ? (int)active - (int)Device::Pad1 : -1;
 }
 bool uses_pad(int player) { return pad_of(player) >= 0; }
+
+void act_let_go(int player) {
+    if (uses_pad(player)) s_pads[(size_t)pad_of(player)].waiting = s_pads[(size_t)pad_of(player)].held;
+}
+
+bool HoldRepeat::step(bool down, float dt) {
+    const bool first = down && !held;
+    held = down;
+    if (!down) return false;
+    wait = first ? 0.35f : wait - dt;
+    if (first || wait > 0.0f) return first;
+    wait += 0.08f;
+    return true;
+}
 
 int take_lost_pad() {
     const int player = s_lost;

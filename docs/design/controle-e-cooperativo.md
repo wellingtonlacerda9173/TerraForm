@@ -4,7 +4,7 @@ Complementa `interface.md` (cores, unidades, lugares e tempos continuam valendo)
 
 | Parte | Situação |
 |---|---|
-| 1. Controle | tabela de botões, regras, textos e glifos fechados; telas em acabamento |
+| 1. Controle | fechada: pode implementar |
 | 2. Cooperativo local | em desenho |
 
 # Parte 1. Controle
@@ -106,12 +106,12 @@ Com o controle em uso, o ponto de mira é o centro da tela.
 
 1. **O corpo sai da frente.** A câmera desloca 0,65 m para a direita (posição e alvo juntos), em 250 ms, e volta ao centro com teclado e mouse. O astronauta fica cerca de 100 px à esquerda do centro. Em vista de cima (inclinação de 35° a 75°) o ponto de mira avança até 1,2 m à frente, para não cair no próprio pé.
 2. **Sempre há um alvo.** Se o centro da tela aponta para longe demais (mais de 4,2 m), o alvo é a coluna a 3 m do jogador, na direção da câmera. Minerar nunca falha por olhar para o horizonte.
-3. **O alvo é visível.** `anelChao()`: anel de 24 marcas deitado na coluna alvo, em osso. Só com a ferramenta na mão; some ao correr e no rover.
+3. **O alvo é visível.** `anelAlvo()`: anel de 24 marcas e 66 cm de raio, deitado na coluna alvo, 2 cm acima do solo, em osso; na tinta do elemento quando há minério (`controle_alvo`, `controle_minerando`). Só com a ferramenta na mão; some ao correr e no rover.
 4. **Atração leve.** Dentro de 0,35 m do ponto de mira, o que tem valor ganha do chão comum, nesta ordem: item no chão, minério e cristal, gelo, módulo, solo. O anel desliza para lá em 90 ms; a câmera não se mexe.
 5. **Nome só do que interessa.** `nomeAlvo()` mostra ícone e nome de minério, gelo, cristal, item e módulo. Terra e pedra comuns não têm nome.
 6. **Progresso no ponto.** `pontoFerramenta()`: ponto pequeno no centro; ao minerar, um anel de 24 marcas enche em lume. Substitui a barra amarela quando se joga com controle.
-7. **Colocar.** Segurando LT, o bloco aparece em linhas sobre a coluna, em lume. Se não couber, em âmbar com o motivo: "Não dá para empilhar mais.", "Você está em cima.", "Acabou: Pedra.". RT coloca. A barra de elementos fica aberta enquanto LT estiver segurado.
-8. **Pistola.** Mira no centro, sem anel no chão. LT aproxima como hoje. Sem LT, o tiro também sai para o centro.
+7. **Colocar** (`blocoFantasma()`, telas `controle_colocar` e `controle_naocabe`). Segurando LT, o bloco aparece em linhas sobre a coluna, em lume. Se não couber, em âmbar com o motivo: "Não dá para empilhar mais.", "Você está em cima.", "Acabou: Pedra.". RT coloca. A barra de elementos fica aberta enquanto LT estiver segurado.
+8. **Pistola** (`controle_mira`). Mira no centro, sem anel no chão. LT aproxima como hoje. Sem LT, o tiro também sai para o centro.
 
 ## 1.5 Ajuda de mira
 Só com controle e só com a pistola na mão. O tiro continua sendo do jogador: a bala nunca curva.
@@ -165,12 +165,12 @@ Regras comuns (além de `interface.md` 5.1): sempre há um foco, com a seta de l
 | Tela | Com controle | Imagem |
 |---|---|---|
 | Título | A confirma; B não faz nada (não sai do jogo por engano) | `controle_titulo` |
-| Mundos | A carrega; Y segurado 1,5 s apaga, com o anel enchendo no próprio botão; no novo mundo, ← → troca a dificuldade | `controle_mundos`, `controle_mundos_novo` |
-| Pausa | B ou Menu volta ao jogo. "Confirme de novo para sair." | `controle_pausa` |
-| Configurações | LB RB trocam de aba; ← → ajustam | `controle_ajustes`, `controle_botoes*` |
+| Mundos | A carrega; Y segurado 1,5 s apaga, com o anel vermelho enchendo no próprio botão; no novo mundo, ← → troca a dificuldade | `controle_mundos`, `controle_mundos_apagar`, `controle_mundos_novo` |
+| Pausa | B ou Menu volta ao jogo. "Confirme de novo para sair." | `controle_pausa`, `controle_pausa_confirmar` |
+| Configurações | LB RB trocam de aba; ← → ajustam | `controle_ajustes`, `controle_ajustes_sem`, `controle_botoes*` |
 | Construção | ↑ ↓ módulo, LB RB categoria, A constrói, B fecha | `controle_construcao` |
 | Mapa | o cursor fica no centro e o mapa corre por baixo; ímã de 28 px nos ícones; A marca, X remove, LB RB pulam de ponto em ponto (missão, base, rover, marcadores) | `controle_mapa` |
-| Escolha da campanha | segurar ← ou → por 0,8 s | `controle_escolha` |
+| Escolha da campanha | segurar ← ou → por 0,8 s; embaixo, "Segure para escolher" (também com teclado) | `controle_escolha` |
 | Cena | segurar A por 1,2 s | `controle_cena` |
 | Morte | A confirma; botões ignorados por 1 s | `controle_morte` |
 | Fim e créditos | A continua em jogo livre, B vai ao menu principal | `controle_fim` |
@@ -264,3 +264,25 @@ Regra: o texto cita a **ação**, e o jogo desenha a tecla ou o botão no lugar.
 | Carregamento | Aperte F para remendar o traje em qualquer lugar. | Segure [Roda] para remendar o traje em qualquer lugar. |
 
 No rádio as letras surgem a 40 por segundo; um botão no meio da fala conta como uma letra.
+
+## 1.13 Telas e peças
+Fora as da tabela 1.8: `controle_dicas` (a mesma dica nos três aparelhos), `controle_glifos` (todos os botões, com o nome do arquivo), `controle_alvo`, `controle_minerando`, `controle_colocar`, `controle_naocabe`, `controle_mira`, `controle_elementos`, `controle_rover`, `controle_roda`, `controle_roda_motivo`, `controle_roda_rover`, `controle_roda_play`, `controle_ligado`, `controle_desligado`, `controle_devolta`.
+Qualquer tela de `interface.md` aberta com `?pad=xbox` ou `?pad=play` mostra as dicas do controle (exemplo: `maquetes/mapa.html?pad=play`).
+
+| Peça em `controle.js` | Onde entra no jogo |
+|---|---|
+| `PAD`, `TROCA` | a tabela 1.2 em forma de dado: nome do glifo por ação e tipo |
+| `dicas()`, `dicaB()`, `txtB()`, `avisoB()` | linha de dicas, texto com botão no meio, aviso com botão |
+| `pontoFerramenta()`, `anelAlvo()`, `blocoFantasma()`, `nomeAlvo()` | mira da ferramenta (1.4) |
+| `roda()`, `RODA_PE`, `RODA_ROVER` | roda de ações (1.6) |
+| `desenhoControle()`, `legenda()` | aba Botões |
+| `analogico()` | teste ao vivo da aba Controle |
+
+## 1.14 Está pronto quando
+1. Dá para abrir o jogo, criar um mundo, jogar uma missão, construir, usar o mapa, morrer, voltar e sair sem tocar no teclado.
+2. Toda ação das tabelas 1.2 funciona nos dois tipos de controle, e nenhuma tecla aparece na tela com o controle em uso.
+3. Trocar de aparelho muda as dicas em até um quadro; esbarrar no mouse não muda.
+4. Com o analógico solto a câmera fica parada, mesmo com controle gasto (zona morta).
+5. Teclado e mouse continuam iguais: mesma mira pelo cursor, câmera só com o botão do meio.
+6. Desligar o controle no meio do combate pausa antes do próximo golpe.
+7. Reparar, refinar, fabricar, aprimorar, voltar à base e desvirar saem da roda, e cada recusa diz o motivo.

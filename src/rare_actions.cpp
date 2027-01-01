@@ -167,7 +167,7 @@ void do_rare(Act act) {
         case Act::UpgradeModule: upgrade_module(); break;
         case Act::UpgradeWeapon: upgrade_weapon(); break;
         case Act::Recall: recall(); break;
-        case Act::RightRover: rover::unstick(*g_world); break;
+        case Act::RightRover: rover::unstick(); break;
         case Act::RepairRover: rover::repair(); break;
         default: break;
     }

@@ -91,29 +91,8 @@ Elemento elemento(Block b) {
     }
 }
 
-struct Repeticao {
-    bool segura = false;
-    float tempo = 0.0f;
-    // Um passo ao apertar; segurando, repete apos 350 ms a cada 80 ms.
-    bool passo(bool apertada, float dt) {
-        if (!apertada) {
-            segura = false;
-            return false;
-        }
-        if (!segura) {
-            segura = true;
-            tempo = 0.35f;
-            return true;
-        }
-        tempo -= dt;
-        if (tempo > 0.0f) return false;
-        tempo += 0.08f;
-        return true;
-    }
-};
-
 struct Estado {
-    Repeticao cima, baixo, esquerda, direita;
+    HoldRepeat cima, baixo, esquerda, direita;
     bool enter = false;
     float pisca = 0.0f;       // linha do recurso que falta
     float abertura = 0.0f;
@@ -482,10 +461,10 @@ bool update_build_menu_input() {
 
     // No teclado Q e E continuam livres; no controle LB e RB trocam de categoria como trocam de aba.
     const bool ombros = uses_pad();
-    if (g_tela.cima.passo(act_down(Act::Up), dt)) andar_no_modulo(-1);
-    if (g_tela.baixo.passo(act_down(Act::Down), dt)) andar_no_modulo(+1);
-    if (g_tela.esquerda.passo(act_down(Act::Left) || (ombros && act_down(Act::TabLeft)), dt)) andar_na_categoria(-1);
-    if (g_tela.direita.passo(act_down(Act::Right) || (ombros && act_down(Act::TabRight)), dt)) andar_na_categoria(+1);
+    if (g_tela.cima.step(act_down(Act::Up), dt)) andar_no_modulo(-1);
+    if (g_tela.baixo.step(act_down(Act::Down), dt)) andar_no_modulo(+1);
+    if (g_tela.esquerda.step(act_down(Act::Left) || (ombros && act_down(Act::TabLeft)), dt)) andar_na_categoria(-1);
+    if (g_tela.direita.step(act_down(Act::Right) || (ombros && act_down(Act::TabRight)), dt)) andar_na_categoria(+1);
 
     const bool enter = act_down(Act::Confirm);
     const bool confirmar = rato_na_tela() || (enter && !g_tela.enter);

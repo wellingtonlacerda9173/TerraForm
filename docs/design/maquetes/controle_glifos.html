@@ -1,0 +1,10 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - glifos do controle</title><body><script src="icones.js"></script><script src="icones_novos.js"></script><script src="ui.js"></script><script src="controle.js"></script><script>
+// quadro de referencia (nao e tela do jogo)
+const G = Object.keys(ICONES_NOVOS).filter(k => k.startsWith('pad_'));
+iniciar({ fundo: 'real_lago', desenha() {
+  ret(0, 0, UI.VW, 724, COR.tinta, .93); txt('Botões do controle', 96, 92, { t: TX.item + 4 }); txt('nome do arquivo em icones/', 430, 92, { t: TX.apoio, c: COR.osso2 });
+  G.forEach((k, i) => { const x = 150 + (i % 12) * 148, y = 176 + (i / 12 | 0) * 180; botao(k, x, y, 72); txt(k, x, y + 72, { t: TX.rotulo, al: .5, c: COR.osso2 }); });
+  let y = 778; for (const t of [34, 28, 22]) { txt(t + ' px', 96, y + 7, { t: TX.apoio }); G.forEach((k, i) => botao(k, 200 + i * 48.5, y, t)); y += 62; }
+  y += 24; txt('34 na cápsula do mundo, 28 em rodapés e linhas de dica, 22 é o menor tamanho previsto.', 96, y + 26, { t: TX.apoio });
+} });
+</script></body></html>

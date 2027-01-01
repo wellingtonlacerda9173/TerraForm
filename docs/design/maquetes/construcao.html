@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - construção</title><body><script src="icones.js"></script><script src="ui.js"></script><script>
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>TERRAFORMA - construção</title><body><script src="icones.js"></script><script src="icones_novos.js"></script><script src="ui.js"></script><script src="controle.js"></script><script>
 const CAT = [['energia', 'Energia'], ['oxigenio', 'Suporte vital'], ['habitat', 'Infraestrutura'], ['terraformacao', 'Terraformação']];
 const MOD = [['gerador_o2', 'Gerador de oxigênio', 'alerta', 'Falta gelo', COR.ambar], ['extrator_agua', 'Extrator de água', 'relogio', 'Em obra, 14 s', COR.osso], ['estufa', 'Estufa', 'cadeado', 'Bloqueada', COR.osso2]];
 iniciar({ fundo: 'base', desenha() {
@@ -12,7 +12,7 @@ iniciar({ fundo: 'base', desenha() {
   txt('POR MINUTO', X, 356, { t: TX.rotulo, esp: 2, c: COR.osso2 }); icone('oxigenio', X + 14, 392, 28, COR.osso); icone('subir', X + 42, 392, 14, COR.osso); txt('2 de oxigênio', X + 58, 400, { t: TX.corpo }); icone('energia', X + 294, 392, 28, COR.ambar); icone('descer', X + 322, 392, 14, COR.ambar); txt('1 de energia', X + 338, 400, { t: TX.corpo, c: COR.ambar });
   txt('CUSTO', X, 470, { t: TX.rotulo, esp: 2, c: COR.osso2 }); [['ferro', 86, 50], ['cobre', 31, 20], ['gelo', 34, 50]].forEach(([e, t, n], i) => { const y = 520 + i * 60, ok = t >= n, c = ok ? COR.osso : COR.ambar; icone(e, X + 16, y - 8, 32, ELEM[e][1]); txt(ELEM[e][0], X + 48, y, { t: TX.corpo }); regua(X + 170, y, 260, 25, 5, aceso(Math.min(1, t / n), 25.0001, c), { h: 10, hm: 16 }); num(n, X + 490, y, { t: TX.corpo, al: 1, c }); icone(ok ? 'certo' : 'alerta', X + 520, y - 8, 24, c); txt(ok ? 'você tem ' + t : 'faltam ' + (n - t), X + 544, y, { t: TX.apoio, c: ok ? COR.osso2 : c }); });
   icone('relogio', X + 14, 722, 26, COR.osso2); txt('30 s de obra', X + 40, 730, { t: TX.apoio }); icone('ir_ate', X + 214, 722, 26, COR.osso2); txt('a 38 m do centro da base, marcado no mapa', X + 240, 730, { t: TX.apoio });
-  tecla('Enter', X + 40, 814, { c: COR.osso3 }); txt('Construir', X + 96, 824, { t: TX.item, c: COR.osso3 }); icone('alerta', X + 14, 872, 26, COR.ambar); txt('Consiga mais 16 de gelo. O scanner (T) mostra a jazida mais próxima.', X + 40, 880, { t: TX.apoio, c: COR.ambar });
-  rodape([['W S', 'módulo'], ['A D', 'categoria'], ['Enter', 'construir'], ['B', 'fechar']]);
+  tecla('Enter', X + (COM_PAD ? 16 : 40), 814, { c: COR.osso3 }); txt('Construir', X + (COM_PAD ? 46 : 96), 824, { t: TX.item, c: COR.osso3 }); icone('alerta', X + 14, 872, 26, COR.ambar); if (COM_PAD) txtB('Consiga mais 16 de gelo. O scanner {baixo} mostra a jazida mais próxima.', X + 40, 880, { t: TX.apoio, c: COR.ambar }); else txt('Consiga mais 16 de gelo. O scanner (T) mostra a jazida mais próxima.', X + 40, 880, { t: TX.apoio, c: COR.ambar });
+  rodape([['W S', 'módulo'], [COM_PAD ? 'Q E' : 'A D', 'categoria'], ['Enter', 'construir'], ['B', 'fechar']]);
 } });
 </script></body></html>
