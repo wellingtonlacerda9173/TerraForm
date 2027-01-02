@@ -278,6 +278,30 @@ TEST(ato4, petala_para_o_feixe_e_cai_quando_ele_encosta) {
     CHECK_EQ(progress().petals, 0u);                          // recarregar na luta recomeca a luta, com todas de pe'
 }
 
+TEST(ato4, vitoria_vale_na_queda_do_guardiao) {
+    const int fight = step_of(kPlantMission, StepKind::Boss);
+    begin_act_four(42, 1, kPlantMission, fight);
+    const Vec2 middle = arena_center();
+    teleport_player_to(world_to_tile(middle.x) + 20, world_to_tile(middle.y));
+    Robot robot;
+    for (int i = 0; i < 60 * 20 && boss_state().stage != BossStage::Fighting; ++i) {
+        g_player.hp = 100;
+        robot.frame();
+    }
+    REQUIRE(boss_state().stage == BossStage::Fighting);
+    for (Creature& c : g_creatures)
+        if (c.type == EnemyType::Guardian) c.hp = 1;
+    creatures_explosion(boss_state().x, terrain_surface_y(*g_world, boss_state().x, boss_state().z) + 2.0f, boss_state().z, 30.0f, 500);
+    REQUIRE(boss_state().stage == BossStage::Dying);
+    g_player.hp = 100;
+    for (int i = 0; i < 60; ++i) robot.frame();
+    CHECK(boss_state().stage == BossStage::Dying);
+    CHECK_EQ(progress().step, fight + 1);
+    player_died(DeathCause::Creature, "Rastejador");
+    robot.come_back();
+    CHECK_EQ(progress().step, fight + 1);
+}
+
 TEST(ato4, porta_fechada_barra_e_aberta_deixa_chegar_ao_coracao) {
     begin_act_four(42, 1, kPlantMission, 0);
     Robot robot;

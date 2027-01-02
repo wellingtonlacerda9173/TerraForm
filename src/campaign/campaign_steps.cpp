@@ -232,8 +232,9 @@ bool is_guardian(const Step& step) { return step.kind == StepKind::Boss && step.
 
 // true = ele caiu.
 bool update_guardian(float dt) {
+    // A vitoria vale na queda: quem morre enquanto ele ainda desaba nao luta de novo.
     const BossStage stage = boss_state().stage;
-    if (stage != BossStage::None) return stage == BossStage::Dead;
+    if (stage != BossStage::None) return stage == BossStage::Dying || stage == BossStage::Dead;
     // Sobe da areia no meio da arena, diante da Sementeira, ou no primeiro lugar em que cabe.
     const Vec2 middle = arena_center();
     // Se nao couber em nenhum, o menos apertado: a etapa nunca fica sem chefe.
