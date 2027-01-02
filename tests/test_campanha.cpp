@@ -471,6 +471,8 @@ TEST(campanha, vencida_a_luta_a_matilha_foge_e_o_ponto_de_controle_sai) {
             g_progress.flags |= kNestsBlown;        // ninho vivo solta mais delas
             g_progress.nests = 0xF;
         }
+        if (fight.mission == kBeaconMission)        // os tres acesos, o da etapa por ultimo: e' ele que se defende
+            for (int i = 0; i < kBeacons; ++i) g_progress.beacon[(size_t)i] = 60.0f - 10.0f * (float)i;
         const SitePos at = site(steps[(size_t)step].site);
         teleport_player_to(at.x + 12, at.z);
         for (const float side : {-3.0f, 0.0f, 3.0f}) {

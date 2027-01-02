@@ -579,7 +579,10 @@ TEST(ato4, abrir_save_gravado_no_ultimo_folego_da_para_seguir) {
     for (const bool playing_story : {true, false}) {
         CASE((playing_story ? "historia" : "jogo livre"));
         begin_act_four(42, 1, kRainMission, 0);
-        if (!playing_story) leave_story();
+        if (!playing_story) {
+            leave_story();
+            g_progress.mission = (int)missions().size();      // sem missao pendente: com ela, abrir retoma a historia
+        }
         g_player_oxygen = 2.0f;
         g_player_water = 3.0f;
         g_player.hp = 9;
@@ -588,6 +591,7 @@ TEST(ato4, abrir_save_gravado_no_ultimo_folego_da_para_seguir) {
         ui::g_menu.mundo_atual = 4;
         ui::g_menu.salvo_em = g_day_time;                     // nada a perder: F9 nao pede confirmacao
         Robot robot;
+        robot.frame();                                        // um quadro de tecla solta: a segunda volta tambem conta como aperto
         simulate_key(KEY_F9, true);
         robot.frame();
         simulate_key(KEY_F9, false);
