@@ -294,7 +294,9 @@ bool update_choice(const Step& step, float dt) {
 }
 
 void hold_to_skip(float dt) {
-    if (act_down(Act::SkipScene)) g_run.skip += dt / kSkipSeconds;
+    const bool down = act_down(Act::SkipScene);
+    g_run.release_skip = g_run.release_skip && down;
+    if (down && !g_run.release_skip) g_run.skip += dt / kSkipSeconds;
     else g_run.skip = std::max(0.0f, g_run.skip - dt / kReleaseSeconds);
 }
 
@@ -412,6 +414,7 @@ bool already_done(const Step& step) {
 void step_entered(const Step& step) {
     g_run.line = 0;
     g_run.line_time = g_run.skip = g_run.hold = g_run.option_hold = 0.0f;
+    g_run.release_skip = true;
     g_run.hold_site = Site::None;
     g_run.option = -1;
     g_run.spawned = false;

@@ -435,6 +435,26 @@ TEST(ato4, na_cena_final_chove_e_o_dia_anda) {
     CHECK(hour > 0.780f && hour < 0.880f);
 }
 
+TEST(ato4, pular_a_cena_final_nao_pula_os_creditos_junto) {
+    begin_act_four(42, 1, kRainMission, step_of(kRainMission, StepKind::Scene));
+    const int credits = step_of(kRainMission, StepKind::Credits);
+    Robot robot;
+    const auto hold = [&](bool down, float seconds) {
+        simulate_key(KEY_SPACE, down);
+        for (int i = 0; i < (int)(60.0f * seconds); ++i) robot.frame();
+    };
+    hold(true, 3.0f);                                         // vinha no jato: nao vale ate' soltar
+    CHECK(current_step()->kind == StepKind::Scene);
+    hold(false, 0.1f);
+    hold(true, 5.0f);
+    CHECK_EQ(progress().step, credits);
+    CHECK_EQ(g_run.skip, 0.0f);
+    hold(false, 0.1f);
+    hold(true, 2.0f);
+    CHECK(!story());
+    robot.release();
+}
+
 // O clima nao vai no save: aberto ali, o jogo tem que chover de novo.
 TEST(ato4, abrir_o_jogo_no_meio_da_cena_final_volta_a_chover) {
     const auto rains_again = [](Robot& robot) {

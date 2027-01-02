@@ -33,6 +33,7 @@ struct Run {
     float healing = 0.0f;         // fracao de vida a devolver no intervalo
     bool in_vehicle = false;
     bool release_e = false;       // acabou de interagir: o E ainda apertado nao vira tiro nem picareta
+    bool release_skip = false;    // o botao de pular vinha apertado da etapa anterior (salto, jato, a cena de antes): ainda nao pula
     float scan_left = 0.0f;       // segundos que o marcador do scanner ainda fica
     int wrong_order = 0;          // obeliscos errados nesta visita
     float heat = 0.0f;            // calor no traje, 0..1; cheio, comeca a ferir

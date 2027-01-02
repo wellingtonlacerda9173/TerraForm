@@ -317,12 +317,9 @@ public:
         switch (step->kind) {
             case StepKind::Scene:
             case StepKind::Credits:
-                simulate_key(KEY_SPACE, !watches);
-                if (watches) {
-                    frame();
-                    break;
-                }
+                simulate_key(KEY_SPACE, !watches && !g_run.release_skip);      // solta entre uma cena e a seguinte
                 frame();
+                if (watches) break;
                 simulate_key(KEY_SPACE, current_step() == step);
                 break;
             case StepKind::Interact:
