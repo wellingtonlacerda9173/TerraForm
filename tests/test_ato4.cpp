@@ -17,18 +17,9 @@ namespace {
 void begin_act_four(unsigned seed, int level, int mission = kBeaconMission, int step = 0) {
     g_settings.difficulty = level;
     begin(seed);
-    for (const Block b : {Block::SolarPanel, Block::WaterExtractor, Block::OxygenGenerator, Block::Habitat, Block::CO2Factory}) colony::note_built(b);
-    for (int i = 0; i < 3; ++i) apply(Effect::LightPost, (Site)((int)Site::Post1 + i));
-    apply(Effect::PistolMk3, Site::None);
-    g_progress.flags |= kHasPostParts | kBlackBox | kAntennaAligned | kRegionRevealed | kHelenaMet | kHelenaHome | kChargesBlown | kRuinsFound | kRuinsOpen |
-                        kHasSeed | kLakeThawed | kNestsBlown | kHasCore | kThermalSuit;
-    g_progress.burst = kBurstSeconds;
-    g_progress.thaw = kThawSeconds + 1.0f;
-    g_progress.eruption = kEruptionSeconds;
+    acts_done(3);
     g_atmosphere = 47.0f;
     g_co2_level = 20.0f;
-    g_player.hp = 100;
-    g_player_oxygen = 100.0f;
     g_day_time = kDayLength * 0.62f;
     teleport_player_to(g_base_x, g_base_y + 38);
     jump_to(mission, step);

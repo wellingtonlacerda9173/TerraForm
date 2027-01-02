@@ -98,6 +98,7 @@ void start_free_game();       // mundo sem historia (testes e modo de verificaca
 void leave_story();           // segue em jogo livre
 bool update(float dt);        // uma vez por quadro; true = uma cena tomou o quadro
 void jump_to(int mission, int step);   // testes e modo de verificacao
+void acts_done(int acts);              // idem: o mundo como os atos ate' o II ou o III o deixam, antes de jump_to()
 
 // ============================================================================ eventos
 

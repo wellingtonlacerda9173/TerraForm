@@ -12,15 +12,9 @@ namespace {
 void begin_act_three(unsigned seed, int level, int mission = kThawMission, int step = 0) {
     g_settings.difficulty = level;
     begin(seed);
-    for (const Block b : {Block::SolarPanel, Block::WaterExtractor, Block::OxygenGenerator, Block::Habitat, Block::CO2Factory}) colony::note_built(b);
-    apply(Effect::PistolMk2, Site::Supplies);
-    for (int i = 0; i < 3; ++i) apply(Effect::LightPost, (Site)((int)Site::Post1 + i));
-    g_progress.flags |= kHasPostParts | kBlackBox | kAntennaAligned | kRegionRevealed | kHelenaMet | kHelenaHome | kChargesBlown | kRuinsFound | kRuinsOpen | kHasSeed;
-    g_progress.burst = kBurstSeconds;
+    acts_done(2);
     g_atmosphere = 47.0f;
     g_co2_level = 16.0f;
-    g_player.hp = 100;
-    g_player_oxygen = 100.0f;
     g_day_time = kDayLength * 0.30f;
     teleport_player_to(g_base_x, g_base_y + 38);
     jump_to(mission, step);

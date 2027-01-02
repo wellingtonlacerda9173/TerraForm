@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <cmath>
 
-extern float g_day_time, g_atmosphere, g_co2_level, g_temperature, g_player_oxygen;
+extern float g_day_time, g_atmosphere, g_co2_level, g_temperature;
 extern int g_base_x, g_base_y;
 
 namespace {
@@ -47,15 +47,7 @@ int step_of(int mission, StepKind kind) {
 void act_four(int mission, int step, float day, int beacons = 0) {
     start_new_game();
     g_run.saves = false;
-    g_player.hp = 100;
-    g_player_oxygen = 100.0f;
-    for (const Block b : {Block::SolarPanel, Block::WaterExtractor, Block::OxygenGenerator, Block::Habitat, Block::CO2Factory}) colony::note_built(b);
-    apply(Effect::PistolMk3, Site::None);
-    for (int i = 0; i < 3; ++i) apply(Effect::LightPost, (Site)((int)Site::Post1 + i));
-    g_progress.flags |= kAntennaAligned | kRegionRevealed | kHelenaMet | kHelenaHome | kChargesBlown | kRuinsFound | kRuinsOpen | kHasSeed | kLakeThawed | kNestsBlown | kHasCore | kThermalSuit;
-    g_progress.burst = kBurstSeconds;
-    g_progress.thaw = kThawSeconds + 1.0f;
-    g_progress.eruption = kEruptionSeconds;
+    acts_done(3);
     if (beacons > 0 || mission > kBeaconMission) g_progress.flags |= kBeaconsTaken;
     for (int i = 0; i < beacons; ++i) {
         g_progress.beacon[(size_t)i] = 90.0f - 10.0f * (float)i;

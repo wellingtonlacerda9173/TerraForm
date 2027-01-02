@@ -494,6 +494,20 @@ void leave_story() {
     refresh_map();
 }
 
+void acts_done(int acts) {
+    for (const Block b : {Block::SolarPanel, Block::WaterExtractor, Block::OxygenGenerator, Block::Habitat, Block::CO2Factory}) colony::note_built(b);
+    for (int i = 0; i < 3; ++i) apply(Effect::LightPost, (Site)((int)Site::Post1 + i));
+    apply(acts < 3 ? Effect::PistolMk2 : Effect::PistolMk3, Site::None);
+    g_progress.flags |= kHasPostParts | kBlackBox | kAntennaAligned | kRegionRevealed | kHelenaMet | kHelenaHome | kChargesBlown | kRuinsFound | kRuinsOpen | kHasSeed;
+    g_progress.burst = kBurstSeconds;
+    g_player.hp = 100;
+    g_player_oxygen = 100.0f;
+    if (acts < 3) return;
+    g_progress.flags |= kLakeThawed | kNestsBlown | kHasCore | kThermalSuit;
+    g_progress.thaw = kThawSeconds + 1.0f;
+    g_progress.eruption = kEruptionSeconds;
+}
+
 void jump_to(int mission, int step) {
     clear_panels();
     if (!g_progress.sites[(size_t)Site::Base].valid()) g_progress.sites = compute_sites(*g_world, g_base_x, g_base_y);

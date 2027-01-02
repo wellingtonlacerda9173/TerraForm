@@ -2,7 +2,6 @@
 
 #include "camera.h"
 #include "campaign/campaign_act3.h"
-#include "campaign/colony.h"
 #include "config_types.h"
 #include "creatures.h"
 #include "game_clock.h"
@@ -41,11 +40,7 @@ int step_of(int mission, StepKind kind) {
 void act_three(int mission, int step, float day) {
     start_new_game();
     g_run.saves = false;
-    g_player.hp = 100;
-    for (const Block b : {Block::SolarPanel, Block::WaterExtractor, Block::OxygenGenerator, Block::Habitat, Block::CO2Factory}) colony::note_built(b);
-    apply(Effect::PistolMk2, Site::Supplies);
-    g_progress.flags |= kAntennaAligned | kRegionRevealed | kHelenaMet | kHelenaHome | kChargesBlown | kRuinsFound | kRuinsOpen | kHasSeed;
-    g_progress.burst = kBurstSeconds;
+    acts_done(2);
     g_atmosphere = 47.0f;
     g_co2_level = 16.0f;
     jump_to(mission, step);
