@@ -15,6 +15,7 @@
 #include "player_physics.h"
 #include "raymath.h"
 #include "rumble.h"
+#include "terrain/cpu_clock.h"
 #include "terrain_surface.h"
 #include "weather.h"
 #include "win32_platform.h"
@@ -1180,46 +1181,35 @@ TEST(som, custo_por_quadro) {
     scene.driving = true;
     scene.rover_speed = 10.0f;
     scene.threat = 2.0f;
-    // {quadro do jogo, linha do som, p99 dela}, em ms. Vale o decimo mais rapido: a maquina de testes divide a CPU com outros.
+    // Tempo de processador desta linha, em ms: no relogio de parede entraria a vez dos outros programas da maquina.
+    // Os dois primeiros sao o decimo mais rapido, que tira tambem a disputa pela memoria.
+    struct Cost { double game, sound, late; };
     const auto cost = [&](bool crowded) {
         std::array<std::vector<double>, 2> spent;
         for (int i = 0; i < 600; ++i) {
             if (crowded) for (int s = i % 7; s < (int)Sfx::Count; s += 7) sound.system.play((Sfx)s, 0.6f);
-            const auto from = std::chrono::steady_clock::now();
+            const double from = terrain::thread_cpu_ms();
             sound.system.update(kDt, scene);
-            const auto middle = std::chrono::steady_clock::now();
+            const double middle = terrain::thread_cpu_ms();
             sound.system.render(sound.buffer.data(), kFrame);
-            const auto end = std::chrono::steady_clock::now();
-            spent[0].push_back(std::chrono::duration<double, std::milli>(middle - from).count());
-            spent[1].push_back(std::chrono::duration<double, std::milli>(end - middle).count());
+            spent[0].push_back(middle - from);
+            spent[1].push_back(terrain::thread_cpu_ms() - middle);
         }
         for (auto& list : spent) std::sort(list.begin(), list.end());
         std::printf("      %s: jogo %.3f ms, linha do som %.3f ms (mediana %.3f, p99 %.3f)\n", crowded ? "todas as vozes" : "andando", spent[0][60], spent[1][60], spent[1][300], spent[1][594]);
-        return std::array<double, 3>{spent[0][60], spent[1][60], spent[1][594]};
-    };
-    // A placa pede 10 ms por vez: passou de 5, falha o som. Cada cena tem o seu limite, na menos atrapalhada das rodadas.
-    const auto latest = [&](bool crowded, double late) {
-        for (int i = 0; i < 4 && late > 5.0; ++i) late = std::min(late, cost(crowded)[2]);
-        return late;
+        return Cost{spent[0][60], spent[1][60], spent[1][594]};
     };
     sound.listen(scene, 2.0f);
-    const auto worst = cost(true);
-    const double worst_late = latest(true, worst[2]);
+    [[maybe_unused]] const Cost worst = cost(true);
     scene = walking();
     sound.listen(scene, 12.0f);
-    const auto common = cost(false);
-    const double common_late = latest(false, common[2]);
+    [[maybe_unused]] const Cost common = cost(false);
 #ifdef NDEBUG
-    CHECK_LE(common[0] + common[1], 0.3);
-    CHECK_LE(worst[0], 0.3);
-    CHECK_LE(worst[1], 3.0);                    // tudo ao mesmo tempo nao acontece no jogo: so' pega uma piora grosseira
-    CHECK_LE(worst_late, 5.0);
-    CHECK_LE(common_late, 5.0);
-#else
-    (void)worst;
-    (void)common;
-    (void)worst_late;
-    (void)common_late;
+    CHECK_LE(common.game + common.sound, 0.3);
+    CHECK_LE(worst.game, 0.3);
+    CHECK_LE(worst.sound, 3.0);                 // tudo ao mesmo tempo nao acontece no jogo: so' pega uma piora grosseira
+    CHECK_LE(worst.late, 5.0);                  // a placa pede 10 ms por vez: passou de 5, falha o som
+    CHECK_LE(common.late, 5.0);
 #endif
 }
 

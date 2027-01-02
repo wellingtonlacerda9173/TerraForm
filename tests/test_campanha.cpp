@@ -322,10 +322,14 @@ TEST(campanha, animacoes_nao_seguem_o_relogio_do_dia) {
     jump_to(0, 0);
     REQUIRE(current_step()->kind == StepKind::Scene);
     Robot robot;
-    float day = g_day_time;
-    float before = shown().time;
-    for (int i = 0; i < 30; ++i) robot.frame();
-    CHECK_EQ(g_day_time, day);                      // na cena o dia para
+    const float day = g_day_time;
+    float before = shown().time, walked = 0.0f;
+    for (int i = 0; i < 30; ++i) {
+        robot.frame();
+        walked += kDt * day_speed();
+    }
+    CHECK(walked < 0.1f);                           // na abertura o dia quase nao anda, e as animacoes seguem inteiras
+    CHECK_NEAR(g_day_time - day, walked, 0.01f);
     CHECK_NEAR(shown().time - before, 0.5f, 0.01f);
     // Na pausa o mundo inteiro congela.
     g_state = GameState::Paused;
@@ -345,6 +349,35 @@ TEST(campanha, animacoes_nao_seguem_o_relogio_do_dia) {
     CHECK(before >= 0.0f && before < gfx::kTimeLoop);
     animation_clock_advance(0.25f);
     CHECK_NEAR(shown().time - before, 0.25f, 0.001f);
+}
+
+// O dia anda tambem nas cenas, para o sol se por na do fim. Nas dos tres primeiros atos a luz fica onde estava.
+TEST(campanha, cena_antes_do_ato_4_nao_muda_de_luz) {
+    const auto light = [] {
+        const gfx::Environment e = lighting_environment(sky_now(std::fmod(g_day_time, kDayLength) / kDayLength, 0.0f), 1000.0f);
+        const auto sum = [](Vector3 c) { return c.x + c.y + c.z; };
+        return e.exposure * (sum(e.sun_color) * std::max(0.0f, e.sun_dir.y) + sum(e.sky_ambient) + sum(e.ground_ambient));
+    };
+    int seen = 0;
+    for (int mission = 0; mission < (int)missions().size() && missions()[(size_t)mission].act < 4; ++mission) {
+        const std::vector<Step>& steps = missions()[(size_t)mission].steps;
+        for (int step = 0; step < (int)steps.size(); ++step) {
+            if (steps[(size_t)step].kind != StepKind::Scene) continue;
+            CASE("missao " << mission + 1 << " etapa " << step + 1);
+            ++seen;
+            begin(42);
+            jump_to(mission, step);
+            Robot robot;
+            const float day = g_day_time, before = light();
+            while (in_scene() && robot.played < 90.0f) robot.frame();
+            CHECK(!in_scene());
+            const float minutes = (g_day_time - day) / kDayLength * 24.0f * 60.0f, after = light();
+            std::printf("      cena de %.0f s: o dia andou %.0f min, a luz foi de %.4f a %.4f\n", robot.played, minutes, before, after);
+            CHECK_LE(minutes, 20.0f);
+            CHECK_NEAR(after / before, 1.0f, 0.05f);
+        }
+    }
+    CHECK(seen > 0);
 }
 
 TEST(campanha, alvo_destruido_volta_na_etapa_de_proteger) {
