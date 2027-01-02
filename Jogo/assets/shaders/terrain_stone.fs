@@ -14,12 +14,12 @@ out vec4 finalColor;
 void main()
 {
     vec3 world = uCameraPos + fragOffset;
-    vec3 n = normalize(fragNormal);
-    vec3 t = normalize(fragTangent.xyz - n*dot(n, fragTangent.xyz) + vec3(1e-5)), b = cross(n, t)*fragTangent.w;
+    vec3 n = unit(fragNormal, vec3(0.0, 1.0, 0.0));
+    vec3 t = unit(fragTangent.xyz - n*dot(n, fragTangent.xyz), vec3(0.0)), b = cross(n, t)*fragTangent.w;
     vec2 k = texture(stoneNormal, fragUv).rg*2.0 - 1.0;
 
     Surface s;
-    s.normal = normalize(t*k.x + b*k.y + n);
+    s.normal = unit(t*k.x + b*k.y + n, n);
     vec3 c = texture(stoneColor, fragUv).rgb;
     c = pow(c, vec3(2.2));
     // Rocha escura e avermelhada, cada pedra num tom, com o pó do chão por cima e na base.

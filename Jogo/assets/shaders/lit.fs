@@ -13,10 +13,8 @@ out vec4 finalColor;
 // Peça sem normal: usa a do plano do triângulo, virada para quem olha (o descarte de faces é desligado).
 vec3 face_normal(vec3 offset)
 {
-    vec3 n = cross(dFdx(offset), dFdy(offset));
-    float size = length(n);
-    if (size < 1e-14) return -normalize(offset);        // linha: não tem área nem normal
-    return dot(n, offset) > 0.0 ? -n/size : n/size;
+    vec3 n = unit(cross(dFdx(offset), dFdy(offset)), -normalize(offset));       // linha não tem área nem normal
+    return dot(n, offset) > 0.0 ? -n : n;
 }
 
 void main()
@@ -27,7 +25,8 @@ void main()
     vec4 c = texture(texture0, vec2(fragTexCoord.x - 4.0*glow, fragTexCoord.y))*colDiffuse*fragColor;
 
     Surface s;
-    s.normal = dot(fragNormal, fragNormal) > 0.1 ? normalize(fragNormal) : face_normal(fragOffset);
+    vec3 face = face_normal(fragOffset);        // fora da escolha: derivada dentro de desvio é indefinida
+    s.normal = dot(fragNormal, fragNormal) > 0.1 ? normalize(fragNormal) : face;
     s.roughness = 0.85;
     s.metallic = 0.0;
     s.ao = 1.0;
