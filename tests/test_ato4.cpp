@@ -6,6 +6,7 @@
 #include "audio/system.h"
 #include "interiors.h"
 #include "save_data.h"
+#include "ui/menu_state.h"
 #include "vegetation.h"
 
 extern float g_atmosphere, g_temperature, g_co2_level;
@@ -447,6 +448,31 @@ TEST(ato4, abrir_o_jogo_no_meio_da_cena_final_volta_a_chover) {
         if (kind == StepKind::Scene) continue;
         g_progress.landing = kLandingSeconds;                 // nos ultimos segundos, com todas no chao
         rains_again(robot);
+    }
+}
+
+// O ponto de controle do prazo grava como estiver; abrir o mundo pelo menu nao pode devolver um condenado.
+TEST(ato4, abrir_save_gravado_no_ultimo_folego_da_para_seguir) {
+    for (const bool playing_story : {true, false}) {
+        CASE((playing_story ? "historia" : "jogo livre"));
+        begin_act_four(42, 1, kRainMission, 0);
+        if (!playing_story) leave_story();
+        g_player_oxygen = 2.0f;
+        g_player_water = 3.0f;
+        g_player.hp = 9;
+        REQUIRE(save_game(world_slot_path(4).c_str()));
+        g_state = GameState::Paused;
+        ui::g_menu.mundo_atual = 4;
+        ui::g_menu.salvo_em = g_day_time;                     // nada a perder: F9 nao pede confirmacao
+        Robot robot;
+        simulate_key(KEY_F9, true);
+        robot.frame();
+        simulate_key(KEY_F9, false);
+        REQUIRE(g_state == GameState::Playing);
+        CHECK_EQ(g_player.hp, playing_story ? 35 : 9);
+        CHECK_NEAR(g_player_oxygen, playing_story ? 60.0f : 2.0f, 0.1f);
+        CHECK_NEAR(g_player_water, playing_story ? 50.0f : 3.0f, 0.1f);
+        std::filesystem::remove(world_slot_path(4));
     }
 }
 

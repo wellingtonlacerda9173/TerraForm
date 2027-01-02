@@ -526,16 +526,27 @@ void on_player_died() {
     if (g_run.saves) refresh_saved_worlds();
 }
 
-// Vida cheia e comida para se curar (acima de 40): quem chegou ferido a um chefe nao repete a luta ja' perdendo.
-void after_return() {
-    g_player.hp = 100;
+// O ponto de controle do prazo (calm) pode ter guardado o ultimo folego. Comida acima de 40 cura.
+static void refill_reserves() {
     g_player_oxygen = g_oxygen = std::max(g_player_oxygen, 60.0f);
     g_player_water = g_water_res = std::max(g_player_water, 50.0f);
     g_player_food = std::max(g_player_food, 60.0f);
     g_base_oxygen = std::max(g_base_oxygen, 40.0f);
     g_base_water = std::max(g_base_water, 20.0f);
     g_base_integrity = std::max(g_base_integrity, 35.0f);
+}
+
+// Vida cheia: quem chegou ferido a um chefe nao repete a luta ja' perdendo.
+void after_return() {
+    g_player.hp = 100;
+    refill_reserves();
     notify_player_respawned();
+}
+
+void after_load() {
+    if (!story()) return;
+    g_player.hp = std::max(g_player.hp, 35);
+    refill_reserves();
 }
 
 }  // namespace campaign

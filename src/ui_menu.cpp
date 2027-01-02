@@ -199,6 +199,7 @@ bool carregar_mundo(int slot) {
         avisar("Não deu para carregar este mundo.");
         return false;
     }
+    campaign::after_load();
     // O save guarda a sensibilidade de quando foi gravado; vale a das configuracoes.
     g_camera.sensitivity = g_settings.camera_sensitivity;
     g_state = GameState::Playing;

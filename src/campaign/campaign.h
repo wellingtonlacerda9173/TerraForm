@@ -107,6 +107,7 @@ void on_item_collected(Block item);
 void on_vehicle(bool inside);
 void on_player_died();
 void after_return();          // voltou ao ultimo ponto: ninguem renasce condenado
+void after_load();            // abriu um mundo pelo menu: idem, sem curar
 
 // ============================================================================ consultas
 
