@@ -7,6 +7,7 @@
 #include "creatures.h"
 #include "game_state.h"
 #include "input.h"
+#include "interiors.h"              // interior_ceiling_at
 #include "inventory_crafting.h"     // g_selected
 #include "noise.h"                  // lerp
 #include "player_physics.h"
@@ -55,14 +56,20 @@ Vec3 shoulder(const Vec3& pivot, const Vec3& forward) {
     return vec3_add(vec3_add(pivot, vec3_scale(right_of(forward), kSide)), {0.0f, kLift, 0.0f});
 }
 
-// O mais longe que dá para ir de `from` em direção a `to` sem entrar no chão nem em construção.
+float highest_lens_y(const Vec3& p) {
+    constexpr float kCeilingGap = 0.26f;        // a folga da lente em camera.cpp, e um dedo
+    return interior_ceiling_at(p.x, p.z) - kCeilingGap;
+}
+
+// O mais longe que dá para ir de `from` em direção a `to` sem entrar no chão, em construção nem no teto de uma sala. Quem
+// já parte acima do teto só não sobe mais.
 Vec3 clear_way(const Vec3& from, const Vec3& to) {
     if (!g_world) return to;
     constexpr int kSamples = 12;
     constexpr float kMargin = 0.18f;
     for (int i = 1; i <= kSamples; ++i) {
         const Vec3 p = vec3_add(from, vec3_scale(vec3_sub(to, from), (float)i/(float)kSamples));
-        if (aim_blocked(p, kMargin))
+        if (aim_blocked(p, kMargin) || p.y > std::max(from.y, highest_lens_y(p)))
             return vec3_add(from, vec3_scale(vec3_sub(to, from), (float)(i - 1)/(float)kSamples));
     }
     return to;
@@ -229,9 +236,13 @@ void aim_camera_apply() {
     if (s_aim.blend < 0.001f) return;
     const float t = aim_camera_closeness();
     const Vec2 body = get_player_render_pos();
-    const Vec3 pivot{body.x, camera_feet_y() + kPivotHeight, body.y};
+    Vec3 pivot{body.x, camera_feet_y() + kPivotHeight, body.y};
+    const float highest = highest_lens_y(pivot);
+    pivot.y = std::min(pivot.y, highest);
     const Vec3 forward = forward_of(g_camera.yaw, g_camera.pitch);
-    const Vec3 side = clear_way(pivot, shoulder(pivot, forward));
+    Vec3 beside = shoulder(pivot, forward);
+    beside.y = std::min(beside.y, highest);
+    const Vec3 side = clear_way(pivot, beside);
     const Vec3 eye = clear_way(side, vec3_sub(side, vec3_scale(forward, kBack)));
 
     const Vec3 before = vec3_normalize(vec3_sub(g_camera.target, g_camera.position));

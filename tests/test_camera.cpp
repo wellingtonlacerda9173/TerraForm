@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <random>
@@ -311,6 +312,60 @@ TEST(camera, interiores_a_camera_fica_embaixo_do_teto) {
             }
         }
     }
+}
+
+// Com o capacete no teto, o ombro e o ponto sobre ele ficavam acima do forro, e a lente saía da sala.
+TEST(camera, voando_no_teto_dos_interiores_a_camera_continua_na_sala) {
+    constexpr float kGap = 0.25f, kHead = 1.6f;
+    make_base();
+    g_state = GameState::Playing;
+    g_inventory[(int)Block::LaserPistol] = 1;
+    const auto touch = [](bool pad) {       // vale o último aparelho usado
+        for (const bool down : {true, false}) {
+            if (pad) simulate_pad_axis(0, GAMEPAD_AXIS_LEFT_X, down ? 0.6f : 0.0f);
+            else simulate_key(KEY_LEFT_CONTROL, down);
+            game_clock_advance();
+            actions_update(0, 1.0f/60.0f);
+        }
+        REQUIRE(uses_pad() == pad);
+    };
+    for (const bool pad : {false, true})
+        for (const bool aiming : {false, true}) {
+            touch(pad);
+            g_selected = aiming ? Block::LaserPistol : Block::Stone;
+            simulate_mouse_button(MOUSE_BUTTON_RIGHT, aiming && !pad);
+            simulate_pad_axis(0, GAMEPAD_AXIS_LEFT_TRIGGER, aiming && pad ? 1.0f : 0.0f);
+            for (int room = 0; room < kInteriorCount; ++room) {
+                stand_at((float)(kInteriorDistrictX + kInteriors[room].spawn_x), (float)(kInteriorDistrictZ + kInteriors[room].spawn_z));
+                float over = -1e9f, closest = 1e9f;
+                for (const float pitch : {-75.0f, -40.0f, 0.0f, 40.0f, 80.0f})
+                    for (int turn = 0; turn < 6; ++turn) {
+                        CASE(kInteriors[room].name << ", controle " << pad << ", mirando " << aiming << ", inclinacao " << pitch << ", giro " << turn*60);
+                        for (int i = 0; i < 40; ++i) {
+                            g_player.pos_y = interior_ceiling_at(g_player.pos.x, g_player.pos.y) - 1.8f;
+                            g_player.vel_y = 0.0f;
+                            g_physics.render_pos_y = g_physics.prev_pos_y = g_player.pos_y;
+                            g_physics.flight.airborne = true;
+                            game_clock_advance();
+                            actions_update(0, 1.0f/60.0f);
+                            aim_camera_update(1.0f/60.0f);
+                            g_camera.pitch = pitch;
+                            g_camera.yaw = (float)turn*60.0f;
+                            update_camera_for_frame();
+                        }
+                        REQUIRE(aim_camera_active() == aiming);
+                        const Vec3& eye = g_camera.position;
+                        CHECK_LE(eye.y, interior_ceiling_at(eye.x, eye.z) - kGap + 1e-3f);
+                        CHECK_LE(buried(), 0.0f);
+                        CHECK_NEAR(seen_pitch(), pitch, 0.1f);
+                        const float from_head = vec3_length(vec3_sub(eye, {g_player.pos.x, g_player.pos_y + kHead, g_player.pos.y}));
+                        CHECK_GE(from_head, 0.45f);         // e não dentro do capacete
+                        over = std::max(over, eye.y - interior_ceiling_at(eye.x, eye.z));
+                        closest = std::min(closest, from_head);
+                    }
+                if (std::getenv("CAMERA_DIARIO")) std::printf("      %s, controle %d, mirando %d: %.2f m acima do teto, a %.2f m da cabeca\n", kInteriors[room].name, pad, aiming, over, closest);
+            }
+        }
 }
 
 TEST(camera, ao_volante_a_vista_tambem_e_livre) {
