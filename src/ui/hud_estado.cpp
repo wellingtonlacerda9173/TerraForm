@@ -76,6 +76,25 @@ void FilaAvisos::passo(float dt, bool na_tela) {
     if (fila.front().resta <= 0.0f) fila.pop_front();
 }
 
+float tempo_de_leitura(const std::string& fala) {
+    const auto letras = std::count_if(fala.begin(), fala.end(), [](char c) { return (c & 0xC0) != 0x80; });
+    return 1.5f + 0.06f * (float)letras;
+}
+
+bool FilaRadio::passo(float dt, bool escolha, bool gravacao) {
+    if (escolha || dt <= 0.0f) return false;
+    if (no_ar) {
+        tempo += dt;
+        no_ar = gravacao || tempo < tempo_de_leitura(atual.fala);
+    }
+    if (no_ar || gravacao || espera.empty()) return false;
+    atual = espera.front();
+    espera.pop_front();
+    tempo = 0.0f;
+    no_ar = true;
+    return true;
+}
+
 float alfa_vida_inimigo(float desde_o_dano, float distancia) {
     if (distancia > 40.0f) return 0.0f;
     return std::clamp((kVidaInimigoSegundos - desde_o_dano) / 0.26f, 0.0f, 1.0f);

@@ -43,6 +43,8 @@ TEST(interface, configuracoes_salvam_e_voltam) {
     g_settings.fullscreen = false;
     g_settings.vsync = false;
     g_settings.music_volume = 0.42f;
+    g_settings.narration_volume = 0.34f;
+    g_settings.narration_enabled = false;
     save_game_settings();
 
     g_settings = GameSettings{};
@@ -56,6 +58,8 @@ TEST(interface, configuracoes_salvam_e_voltam) {
     CHECK(!g_settings.fullscreen);
     CHECK(!g_settings.vsync);
     CHECK_NEAR(g_settings.music_volume, 0.42f, 0.001f);
+    CHECK_NEAR(g_settings.narration_volume, 0.34f, 0.001f);
+    CHECK(!g_settings.narration_enabled);
     std::filesystem::remove(user_data_path("game_settings.json"));
 }
 
@@ -64,6 +68,8 @@ TEST(interface, arquivo_antigo_abre_com_os_padroes) {
     CHECK(reload_game_settings(false));
     CHECK(g_settings.invert_y);
     CHECK_NEAR(g_settings.music_volume, 0.3f, 0.001f);
+    CHECK_NEAR(g_settings.narration_volume, 0.8f, 0.001f);
+    CHECK(g_settings.narration_enabled);
     CHECK_EQ(g_settings.difficulty, 1);
     CHECK(!g_settings.mouse_look_always);
     CHECK(g_settings.camera_shake);

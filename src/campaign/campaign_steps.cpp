@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 extern int g_base_x, g_base_y;
 
@@ -300,16 +301,26 @@ void hold_to_skip(float dt) {
     else g_run.skip = std::max(0.0f, g_run.skip - dt / kReleaseSeconds);
 }
 
+// Uma fala da cena por vez; verdadeiro quando a ultima acaba. Antes dela termina o que o radio vinha dizendo.
+bool speak_scene(const Step& step, float dt) {
+    if (!ui::campanha_radio_no_ar().empty()) return false;
+    const Line& line = step.lines[(size_t)g_run.line];
+    const size_t next = (size_t)g_run.line + 1, count = step.lines.size();
+    if (g_run.line_time <= 0.0f) {
+        play_voice_line(recorded_as(line.voice), line.text);
+        if (next < count) prepare_voice_line(recorded_as(step.lines[next].voice), step.lines[next].text);
+    }
+    g_run.line_time += dt;
+    // Com duracao propria, as falas se espalham por ela: ha' o que olhar entre uma e outra.
+    const float reading = 1.6f + 0.05f * (float)std::string_view(line.text).size();
+    if (g_run.line_time < std::max(reading, step.seconds / (float)count) || voice_line_playing()) return false;
+    g_run.line_time = 0.0f;
+    return (size_t)++g_run.line >= count;
+}
+
 bool update_scene(const Step& step, float dt) {
     hold_to_skip(dt);
-    g_run.line_time += dt;
-    const std::string line = step.lines[(size_t)std::min(g_run.line, (int)step.lines.size() - 1)].text;
-    // Com duracao propria, as falas se espalham por ela: ha' o que olhar entre uma e outra.
-    const float reading = 1.6f + 0.05f * (float)line.size();
-    if (g_run.line_time >= std::max(reading, step.seconds / (float)step.lines.size())) {
-        g_run.line_time = 0.0f;
-        ++g_run.line;
-    }
+    const bool over = speak_scene(step, dt);
     if (g_progress.mission == kRainMission) {
         watch_the_sky(g_progress.timer, dt);
     } else {
@@ -318,7 +329,11 @@ bool update_scene(const Step& step, float dt) {
         g_camera.distance = 2.4f + 3.2f * smoothstep01(0.0f, total, g_progress.timer);
         update_camera_for_frame();
     }
-    if (g_run.line >= (int)step.lines.size() || g_run.skip >= 1.0f) return true;
+    if (over) return true;
+    if (g_run.skip >= 1.0f) {
+        ui::campanha_calar();
+        return true;
+    }
     show_scene(step);
     return false;
 }

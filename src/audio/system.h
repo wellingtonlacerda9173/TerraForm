@@ -3,6 +3,7 @@
 #include "audio/ambience.h"
 #include "audio/foley.h"
 #include "audio/music.h"
+#include "audio/narrator.h"
 #include "audio/scene.h"
 #include "audio/voices.h"
 
@@ -21,7 +22,7 @@ public:
 
     // `wait`: carrega e abre faixas na hora, sem segundo plano; da' sempre o mesmo resultado.
     void start(bool wait);
-    void volumes(float music, float sfx);       // 0..1; zero e' desligado
+    void volumes(float music, float sfx, float narration);      // 0..1; zero e' desligado
     void update(float dt, const Scene& scene);
     void render(float* stereo, int frames) { m_mixer.render(stereo, frames); }
 
@@ -29,6 +30,8 @@ public:
     bool play(Sfx sound, float strength = 1.0f, float pitch = 1.0f, const Source* from = nullptr);
     void cue(MusicCue cue) { m_music.cue(cue); }
     void speech(float seconds, bool radio);
+    void stop_speech();
+    Narrator& narrator() { return m_narrator; }
 
     const Ear& ear() const { return m_scene.ear; }
     const Bank& bank() const { return m_bank; }
@@ -45,6 +48,7 @@ private:
     Bank m_bank;
     Mixer m_mixer;
     Voices m_voices{m_mixer, m_bank};
+    Narrator m_narrator{m_mixer};
     Ambience m_ambience;
     Foley m_foley;
     MusicDirector m_music;
@@ -53,7 +57,7 @@ private:
     std::future<std::unique_ptr<Stream>> m_opening;
     float m_fade_in = 0.0f;
     int m_deck = 0;
-    float m_music_volume = 0.6f, m_sfx_volume = 0.8f, m_speech = 0.0f;
+    float m_music_volume = 0.6f, m_sfx_volume = 0.8f, m_narration_volume = 0.8f, m_speech = 0.0f;
     std::array<float, (size_t)Bus::Count> m_gain{};
     bool m_wait = false, m_in_room = false, m_silent_world = false;
 };

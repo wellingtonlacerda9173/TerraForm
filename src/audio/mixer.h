@@ -11,10 +11,11 @@
 // puxa render() de outra; sem placa, os testes e a mistura de conferencia chamam render() direto e ouvem o mesmo.
 namespace audio {
 
-enum class Bus : uint8_t { Music, Effects, Ambience, Interface, Count };
+enum class Bus : uint8_t { Music, Effects, Ambience, Interface, Narration, Count };
 
 constexpr int kOneShots = 24, kLoops = 24;      // vozes de um toque so' e lacos; os lacos vem depois nas casas
-constexpr int kVoices = kOneShots + kLoops;
+constexpr int kNarrator = kOneShots + kLoops;   // a casa da fala do radio, uma por vez
+constexpr int kVoices = kNarrator + 1;
 constexpr int kDecks = 2;                       // a faixa que entra e a que sai
 constexpr int kBlock = 64;                      // quadros de audio por vez: os ajustes andam de bloco em bloco
 
@@ -37,6 +38,8 @@ public:
     void play(int voice, const Clip* clip, Bus bus, const Shape& shape, bool loop, float fade_in, int from_frame = 0);
     void shape(int voice, const Shape& shape);
     void stop(int voice, float fade_out);
+    void hold(int voice, bool on);              // a voz some, espera e continua de onde parou
+    void narrate(std::unique_ptr<Clip> line);   // na casa kNarrator, no lugar da fala que estiver la'
     void music(int deck, std::unique_ptr<Stream> stream, float fade_in);
     void stop_music(int deck, float fade_out);
     void bus(Bus bus, float gain);
@@ -54,6 +57,7 @@ public:
 private:
     struct VoiceMail {
         bool play = false, shaped = false, stop = false, loop = false;
+        bool held = false, hold = false;        // `held`: ha' ordem de parar (`hold`) ou de continuar
         Bus bus = Bus::Effects;
         const Clip* clip = nullptr;
         Shape first, wanted;
@@ -85,7 +89,7 @@ private:
     struct Voice {
         const Clip* clip = nullptr;
         Bus bus = Bus::Effects;
-        bool loop = false, fresh = false;
+        bool loop = false, fresh = false, hold = false;
         double at = 0.0;
         Shape now, wanted;
         float fade = 0.0f, fade_step = 0.0f;    // por quadro de audio
@@ -99,7 +103,8 @@ private:
     };
     struct Channel { float gain = 1.0f, wanted = 1.0f; };
 
-    bool held(const Stream* stream) const;
+    bool in_use(const Stream* stream) const;
+    bool in_use(const Clip* line) const;
     void collect();
     void obey(const Mail& mail);
     void obey(Voice& voice, const VoiceMail& mail);
@@ -119,10 +124,12 @@ private:
     // Lado do jogo
     Mail m_pending;
     std::vector<std::unique_ptr<Stream>> m_streams;     // toda faixa aberta; so' o jogo fecha
+    std::vector<std::unique_ptr<Clip>> m_lines;         // idem, as falas
 
-    std::mutex m_lock;                          // m_mail e m_playing
+    std::mutex m_lock;                          // m_mail, m_playing e m_narrating
     Mail m_mail;
     std::array<const Stream*, kDecks> m_playing{};      // as que o som tem na mao
+    const Clip* m_narrating = nullptr;
 
     // Lado do som
     Mail m_read;

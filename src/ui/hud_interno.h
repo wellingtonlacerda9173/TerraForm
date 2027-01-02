@@ -24,9 +24,7 @@ struct HudEstado {
     Aviso aviso_visto;
     Transicao t_aviso;
 
-    std::deque<Radio> radios;
-    Radio radio_visto;
-    float radio_tempo = 0;
+    FilaRadio radio;
     Transicao t_radio;
 
     std::deque<Anuncio> anuncios;

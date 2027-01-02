@@ -12,6 +12,7 @@ namespace audio {
 namespace {
 constexpr float kMissingTrack = 30.0f;          // faixa que nao abriu conta como silencio, e nao como nova tentativa por quadro
 constexpr float kSpeechAmbience = 0.75f;
+constexpr float kNarrationGain = 1.6f;          // as gravacoes estao em -18 LUFS: no volume de fabrica (80%) saem assim
 constexpr float kRoomSeconds = 1.3f, kRoomDamping = 0.45f;
 
 // Uma excecao daqui sairia por m_opening.get(), no meio do quadro do jogo.
@@ -34,13 +35,16 @@ void System::start(bool wait) {
     m_wait = wait;
     m_gain.fill(-1.0f);
     m_scene.title = true;
+    m_narrator.start(wait);
     if (wait) m_bank.load();
     else m_bank.load_in_background();
 }
 
-void System::volumes(float music, float sfx) {
+void System::volumes(float music, float sfx, float narration) {
     m_music_volume = std::clamp(music, 0.0f, 1.0f);
     m_sfx_volume = std::clamp(sfx, 0.0f, 1.0f);
+    m_narration_volume = std::clamp(narration, 0.0f, 1.0f);
+    m_narrator.enable(m_narration_volume > 0.0f);
 }
 
 void System::set_bus(Bus bus, float gain) {
@@ -58,10 +62,13 @@ void System::notice(const Scene& before, const Scene& now) {
     if (now.posts == before.posts + 1) cue(MusicCue::Beacon);
 }
 
-// O texto da fala para com o jogo parado, um painel aberto ou uma escolha na tela (ui/hud.cpp): a conta daqui para junto,
-// e o resto da fala volta a abaixar a musica quando ele voltar.
+// O texto da fala para com o jogo parado, um painel aberto ou uma escolha na tela (ui/hud.cpp): a voz e a conta daqui param
+// junto, e o resto da fala volta a abaixar a musica quando ele voltar.
 bool System::speaking(float dt) {
-    if (m_scene.paused || m_scene.dead || m_scene.panel || m_scene.choosing) return false;
+    if (m_scene.title) stop_speech();
+    const bool held = m_scene.paused || m_scene.dead || m_scene.panel || m_scene.choosing;
+    if (m_narrator.update(dt, held)) m_speech = m_narrator.left();      // com gravacao, vale a duracao dela
+    if (held) return false;
     m_speech = std::max(0.0f, m_speech - dt);
     return m_speech > 0.0f;
 }
@@ -84,11 +91,12 @@ void System::update(float dt, const Scene& scene) {
     follow(m_music.update(dt, moment_of(scene, speech)));
 
     // O ouvido nao e' linear: meio controle tem de soar como metade.
-    const float music = m_music_volume*m_music_volume, sfx = m_sfx_volume*m_sfx_volume;
+    const float music = m_music_volume*m_music_volume, sfx = m_sfx_volume*m_sfx_volume, narration = m_narration_volume*m_narration_volume;
     set_bus(Bus::Music, 1.6f*music*m_music.gain());
     set_bus(Bus::Effects, 1.3f*sfx);
     set_bus(Bus::Ambience, 1.3f*sfx*(speech ? kSpeechAmbience : 1.0f));
     set_bus(Bus::Interface, 1.3f*sfx);
+    set_bus(Bus::Narration, kNarrationGain*narration);
     m_mixer.send(dt);
 }
 
@@ -126,6 +134,11 @@ bool System::play(Sfx sound, float strength, float pitch, const Source* from) {
 void System::speech(float seconds, bool radio) {
     m_speech = std::max(m_speech, seconds);
     if (radio) play(Sfx::Radio);
+}
+
+void System::stop_speech() {
+    m_narrator.cut();
+    m_speech = 0.0f;
 }
 
 // ============= Escolhas =============

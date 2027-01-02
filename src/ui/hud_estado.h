@@ -57,6 +57,18 @@ struct FilaAvisos {
     const Aviso* atual() const { return fila.empty() ? nullptr : &fila.front(); }
 };
 
+float tempo_de_leitura(const std::string& fala);     // segundos de uma fala do radio na tela
+
+// Radio: uma fala por vez, sem cortar nenhuma, pelo maior entre o tempo de ler e a gravacao. Uma escolha na tela para tudo, e
+// a fala continua de onde estava. A de uma cena usa a mesma voz: enquanto ela soa, as daqui esperam.
+struct FilaRadio {
+    std::deque<Radio> espera;
+    Radio atual;             // continua aqui depois de acabar: a legenda some com o texto
+    float tempo = 0.0f;      // segundos da atual
+    bool no_ar = false;
+    bool passo(float dt, bool escolha, bool gravacao);   // true = comecou outra; `gravacao`: ha' uma voz soando
+};
+
 // Vida de inimigo: so' em combate, some 4 s depois do ultimo dano e alem de 40 blocos.
 constexpr float kVidaInimigoSegundos = 4.0f;
 float alfa_vida_inimigo(float desde_o_dano, float distancia);

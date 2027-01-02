@@ -2,6 +2,7 @@
 
 #include "hud_interno.h"
 
+#include "audio.h"
 #include "config_io.h"
 #include "game_state.h"
 
@@ -12,7 +13,13 @@ extern GameSettings g_settings;
 
 namespace ui {
 
-void campanha_radio(const Radio& fala) { g_hud.radios.push_back(fala); }
+void campanha_radio(const Radio& fala) { g_hud.radio.espera.push_back(fala); }
+std::string campanha_radio_no_ar() { return g_hud.radio.no_ar ? g_hud.radio.atual.fala : std::string{}; }
+void campanha_calar() {
+    g_hud.radio.espera.clear();
+    g_hud.radio.no_ar = false;
+    stop_voice_line();
+}
 void campanha_anuncio(const Anuncio& a) { g_hud.anuncios.push_back(a); }
 void campanha_escolha(const Escolha* e) { g_hud.escolha = e ? std::optional<Escolha>(*e) : std::nullopt; }
 void campanha_cinema(const Cinema* c) { g_hud.cinema = c ? std::optional<Cinema>(*c) : std::nullopt; }
@@ -43,7 +50,7 @@ std::string maiusculas(std::string s) {
 
 void desenhar_radio() {
     if (g_hud.t_radio.t <= 0) return;
-    const Radio& r = g_hud.radio_visto;
+    const Radio& r = g_hud.radio.atual;
     const int legendas = g_settings.subtitles;
     const float tam = legendas == 2 ? kTxCorpo + 8 : kTxCorpo + 2, passo = tam + 8;
     const float largura = vw() < 1600 ? std::max(480.0f, std::min(800.0f, vw() - 900)) : 800.0f;
@@ -63,7 +70,7 @@ void desenhar_radio() {
     }
     txt(nome, x0, y - 32, {kTxRotulo, r.cor, 0, 2.5f});
     // A linha e' centrada pelo texto inteiro, para nao andar enquanto e' digitada.
-    int letras = (int)(g_hud.radio_tempo * 40);
+    int letras = (int)(g_hud.radio.tempo * 40);
     for (size_t i = 0; i < linhas.size(); ++i) {
         const std::string parte = digitado(linhas[i], letras);
         for (char c : linhas[i]) letras -= (c & 0xC0) != 0x80;

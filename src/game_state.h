@@ -84,6 +84,8 @@ struct GameSettings {
     float sfx_volume = 0.8f;     // 0.0 - 1.0
     bool music_enabled = true;
     bool sfx_enabled = true;
+    float narration_volume = 0.8f;
+    bool narration_enabled = true;
 
     // Espelham os 4 campos de LightingSettings (lighting.h) expostos no menu - g_lighting
     // continua sendo o valor "ao vivo" que o pipeline de render le, estes aqui existem so'

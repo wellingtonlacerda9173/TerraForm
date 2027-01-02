@@ -70,7 +70,8 @@ void clear_panels() {
 }
 
 void show_scene(const Step& step) {
-    const ui::Cinema scene{step.lines[(size_t)std::min(g_run.line, (int)step.lines.size() - 1)].text, g_run.skip};
+    const std::string radio = ui::campanha_radio_no_ar();
+    const ui::Cinema scene{radio.empty() ? step.lines[(size_t)g_run.line].text : radio, g_run.skip};
     ui::campanha_cinema(&scene);
 }
 

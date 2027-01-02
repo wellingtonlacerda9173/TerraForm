@@ -9,7 +9,8 @@ struct stb_vorbis;
 
 namespace audio {
 
-constexpr int kRate = 44100;                // de todo arquivo de assets/sounds e da saida
+constexpr int kRate = 44100;                // da saida e de todo arquivo de assets/sounds, menos as falas
+constexpr int kLineRate = 24000;            // de assets/sounds/voz
 constexpr int kMaxClipSeconds = 60, kMaxTrackSeconds = 900;     // mais que isto e' arquivo estragado: nem abre
 
 // Som curto, inteiro na memoria.
@@ -17,12 +18,13 @@ struct Clip {
     std::vector<int16_t> samples;           // intercaladas
     int channels = 1;
     int frames = 0;
+    int rate = kRate;
 
-    float seconds() const { return (float)frames/(float)kRate; }
+    float seconds() const { return (float)frames/(float)rate; }
 };
 
 std::vector<uint8_t> read_file(const std::string& path);        // vazio = nao abriu
-bool decode(const std::vector<uint8_t>& ogg, Clip& out);        // falso: nao e' OGG de kRate com 1 ou 2 canais, ou esta' estragado
+bool decode(const std::vector<uint8_t>& ogg, Clip& out, int rate = kRate);      // falso: nao e' OGG de `rate` com 1 ou 2 canais, ou esta' estragado
 
 // Faixa longa: o arquivo comprimido fica na memoria e e' decodificado aos poucos por quem toca.
 class Stream {

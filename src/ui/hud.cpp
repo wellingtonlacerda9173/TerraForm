@@ -32,7 +32,10 @@ HudEstado g_hud;
 SESSION_STATE(g_hud);
 Quadro g_q;
 
-void hud_reiniciar() { g_hud = HudEstado{}; }
+void hud_reiniciar() {
+    g_hud = HudEstado{};
+    stop_voice_line();
+}
 
 namespace {
 
@@ -86,6 +89,16 @@ void atualizar_dicas(bool tudo) {
     if (feita) o.tip_timer = std::min(o.tip_timer, 0.26f);
 }
 
+void atualizar_radio(float dt) {
+    if (g_hud.cinema) audio_speech(0.5f, false);
+    FilaRadio& radio = g_hud.radio;
+    if (!radio.passo(dt, g_hud.escolha.has_value(), voice_line_playing())) return;
+    audio_speech(tempo_de_leitura(radio.atual.fala), true);
+    if (radio.atual.voz.empty()) return;
+    play_voice_line(radio.atual.voz, radio.atual.fala);
+    if (!radio.espera.empty()) prepare_voice_line(radio.espera.front().voz, radio.espera.front().fala);
+}
+
 void atualizar(float dt, const Objetivo& objetivo) {
     g_hud.pulso.passo(act_down(Act::Pulse), dt);
     if (g_settings.hud_always_visible) g_hud.pulso.resta = std::max(g_hud.pulso.resta, 1.0f);
@@ -114,24 +127,7 @@ void atualizar(float dt, const Objetivo& objetivo) {
     if (g_hud.item >= 0 && g_hud.item != (int)g_selected) g_hud.nome_resta = 2;
     g_hud.item = (int)g_selected;
 
-    // Radio: fila sem cortar; a escolha pausa e o radio retoma.
-    if (g_hud.radios.size() && g_hud.radio_tempo <= 0 && !g_hud.escolha) {
-        g_hud.radio_visto = g_hud.radios.front();
-    }
-    if (g_hud.cinema) audio_speech(0.5f, false);
-    bool falando = false;
-    if (g_hud.radios.size() && !g_hud.escolha) {
-        int letras = 0;
-        for (char c : g_hud.radio_visto.fala) letras += (c & 0xC0) != 0x80;
-        const float dura = 1.5f + 0.06f * letras;
-        if (g_hud.radio_tempo <= 0) audio_speech(dura, true);
-        g_hud.radio_tempo += dt;
-        falando = g_hud.radio_tempo < dura;
-        if (!falando) {
-            g_hud.radios.pop_front();
-            g_hud.radio_tempo = 0;
-        }
-    }
+    atualizar_radio(dt);
 
     if (g_hud.anuncio_tempo <= 0 && g_hud.anuncios.size() && !combate) {
         g_hud.anuncio_visto = g_hud.anuncios.front();
@@ -148,7 +144,7 @@ void atualizar(float dt, const Objetivo& objetivo) {
     p.aviso = g_hud.avisos.atual() != nullptr;
     p.planeta = resta(g_hud.planeta_resta, dt) || tudo;
     p.escolha = g_hud.escolha.has_value();
-    p.radio = falando;
+    p.radio = g_hud.radio.no_ar;
     p.rastreador = objetivo.ativo;
     p.rastreador_inteiro = g_hud.objetivo.passo(objetivo, tudo, dt);
     p.cabe_com_chefe = rastreador_cabe_com_chefe(vw());

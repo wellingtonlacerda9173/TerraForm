@@ -81,6 +81,7 @@ void keep_out_of_props();              // o corpo do jogador nao atravessa os ob
 float facing_base(Site s);             // giro de um objeto que olha para a base
 Vec2 beside(Site s, float right, float front);      // ponto a partir do pe' do lugar, com a frente para a base
 void say(const std::vector<Line>& lines);
+const char* recorded_as(Voice voice);  // como play_voice_line chama cada voz
 void ask_checkpoint();
 // So' este som sai do lugar: o tremor e a morte que vierem no mesmo quadro continuam no jogador.
 void sound_from(float x, float z, WorldSound sound, float strength = 1.0f);

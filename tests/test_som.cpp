@@ -6,6 +6,7 @@
 #include "audio.h"
 #include "audio/system.h"
 #include "camera.h"
+#include "campaign/campaign.h"
 #include "creatures.h"
 #include "game_state.h"
 #include "input.h"
@@ -77,7 +78,7 @@ struct Speaker {
 
     explicit Speaker(float music = 0.0f, float sfx = 1.0f) {
         system.start(true);
-        system.volumes(music, sfx);
+        system.volumes(music, sfx, 0.0f);       // a narracao tem testes proprios, em test_voz.cpp
     }
     void step(const Scene& scene) {
         system.update(kDt, scene);
@@ -132,10 +133,10 @@ struct Game {
     System& system = start_without_card();
     std::vector<float> buffer = std::vector<float>((size_t)kFrame*2);
 
-    Game() { apply_audio_settings(1.0f, true, 1.0f, true); }
+    Game() { apply_audio_settings(1.0f, true, 1.0f, true, 1.0f, true); }
     ~Game() {
         shutdown_game_audio();
-        apply_audio_settings(0.6f, true, 0.8f, true);
+        apply_audio_settings(0.6f, true, 0.8f, true, 0.8f, true);
     }
     Game(const Game&) = delete;
     Game& operator=(const Game&) = delete;
@@ -897,7 +898,7 @@ TEST(som, sem_placa_toda_chamada_e_aceita) {
     rumble(Rumble::Crash, 1.0f);
     rumble_stop();
     update_game_audio(kDt);
-    apply_audio_settings(0.6f, true, 0.8f, true);
+    apply_audio_settings(0.6f, true, 0.8f, true, 0.8f, true);
 }
 
 TEST(som, recursos_liberados) {
@@ -1056,13 +1057,13 @@ TEST(som, placa_sumida_nao_acumula) {
     CHECK(later.level(1) > 0.3);
 }
 
-// O jogo manda por uma linha e a placa puxa por outra, com troca de faixa o tempo todo e o fim no meio de tudo.
+// O jogo manda por uma linha e a placa puxa por outra, com troca de faixa e de fala o tempo todo e o fim no meio de tudo.
 TEST(som, duas_linhas_ao_mesmo_tempo) {
     REQUIRE(Stream::alive() == 0);
     for (int round = 0; round < 2; ++round) {
         System system;
         system.start(false);
-        system.volumes(1.0f, 1.0f);
+        system.volumes(1.0f, 1.0f, 1.0f);
         std::atomic<bool> closing{false};
         std::atomic<int> broken{0}, sounding{0};
         std::thread card([&] {
@@ -1081,20 +1082,27 @@ TEST(som, duas_linhas_ao_mesmo_tempo) {
         constexpr MusicCue kCues[] = {MusicCue::Beacon, MusicCue::FirstRain, MusicCue::Credits, MusicCue::MissionDone};
         Scene scene = walking();
         scene.wind = 1.0f;
-        int opened = 0;
+        int opened = 0, spoken = 0;
+        const std::vector<campaign::Line>& lines = campaign::missions().front().steps.front().lines;
         const auto from = std::chrono::steady_clock::now();
         for (int i = 0; std::chrono::steady_clock::now() - from < std::chrono::seconds(3); ++i) {
             if (i % 25 == 0) system.cue(kCues[i/25 % 4]);
+            if (i % 45 == 0) system.narrator().say(line_file("lia", lines[(size_t)i/45 % lines.size()].text));
+            if (i % 45 == 2) system.narrator().prepare(line_file("lia", lines[(size_t)(i/45 + 1) % lines.size()].text));
+            const bool quiet = system.narrator().left() <= 0.0f;
             scene.in_base = scene.ear.indoors = i/60 % 2 == 1;
             scene.paused = i/40 % 7 == 6;
             scene.boss = i/300 % 3 == 2;
             scene.jet = i/17 % 2 == 0;
             system.play((Sfx)(i % (int)Sfx::Count));
             system.update(kDt, scene);
+            spoken += quiet && system.narrator().left() > 0.0f;
             opened = std::max(opened, Stream::alive());
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        system.cue(MusicCue::Beacon);           // fecha com uma faixa soando e outra abrindo
+        CHECK(spoken > 5);
+        system.narrator().say(line_file("lia", lines.front().text));
+        system.cue(MusicCue::Beacon);           // fecha com uma faixa soando, outra abrindo e uma fala carregando
         scene.boss = scene.paused = false;
         system.update(kDt, scene);
         closing = true;                         // a raylib solta a placa antes, como em shutdown_game_audio()

@@ -426,6 +426,8 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     setf("sfx_volume", cfg.sfx_volume);
     setb("music_enabled", cfg.music_enabled);
     setb("sfx_enabled", cfg.sfx_enabled);
+    setf("narration_volume", cfg.narration_volume);
+    setb("narration_enabled", cfg.narration_enabled);
     setb("lighting_enabled", cfg.lighting_enabled);
     setb("lighting_shadows_enabled", cfg.lighting_shadows_enabled);
     setf("lighting_bloom_intensity", cfg.lighting_bloom_intensity);
@@ -460,6 +462,7 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     cfg.brightness = std::clamp(cfg.brightness, 0.5f, 1.5f);
     cfg.music_volume = std::clamp(cfg.music_volume, 0.0f, 1.0f);
     cfg.sfx_volume = std::clamp(cfg.sfx_volume, 0.0f, 1.0f);
+    cfg.narration_volume = std::clamp(cfg.narration_volume, 0.0f, 1.0f);
     cfg.lighting_bloom_intensity = std::clamp(cfg.lighting_bloom_intensity, 0.0f, 1.0f);
     cfg.lighting_vignette_intensity = std::clamp(cfg.lighting_vignette_intensity, 0.0f, 0.6f);
 }
@@ -528,6 +531,8 @@ void save_game_settings() {
 "  \"sfx_volume\": " << g_settings.sfx_volume << ",\n"
 "  \"music_enabled\": " << (g_settings.music_enabled ? "true" : "false") << ",\n"
 "  \"sfx_enabled\": " << (g_settings.sfx_enabled ? "true" : "false") << ",\n"
+"  \"narration_volume\": " << g_settings.narration_volume << ",\n"
+"  \"narration_enabled\": " << (g_settings.narration_enabled ? "true" : "false") << ",\n"
 "  \"lighting_enabled\": " << (g_settings.lighting_enabled ? "true" : "false") << ",\n"
 "  \"lighting_shadows_enabled\": " << (g_settings.lighting_shadows_enabled ? "true" : "false") << ",\n"
 "  \"lighting_bloom_intensity\": " << g_settings.lighting_bloom_intensity << ",\n"

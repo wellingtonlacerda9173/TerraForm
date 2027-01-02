@@ -18,7 +18,7 @@ struct Output {
 };
 std::unique_ptr<Output> s_output;               // nulo = sem som: nada toca
 
-struct Volumes { float music = 0.6f, sfx = 0.8f; };
+struct Volumes { float music = 0.6f, sfx = 0.8f, narration = 0.8f; };
 Volumes s_volumes;
 
 const SoundFrom* s_from = nullptr;              // o mais interno em curso
@@ -44,7 +44,7 @@ void play(audio::Pick pick, float strength) { play(pick.sound, strength, pick.pi
 static void start_system(bool wait) {
     s_output = std::make_unique<Output>();
     s_output->system.start(wait);
-    s_output->system.volumes(s_volumes.music, s_volumes.sfx);
+    s_output->system.volumes(s_volumes.music, s_volumes.sfx, s_volumes.narration);
 }
 
 void init_game_audio() {
@@ -76,9 +76,10 @@ void update_game_audio(float dt) {
     if (s_output) s_output->system.update(dt, audio::read_scene());
 }
 
-void apply_audio_settings(float music_volume, bool music_enabled, float sfx_volume, bool sfx_enabled) {
-    s_volumes = {music_enabled ? music_volume : 0.0f, sfx_enabled ? sfx_volume : 0.0f};
-    if (s_output) s_output->system.volumes(s_volumes.music, s_volumes.sfx);
+void apply_audio_settings(float music_volume, bool music_enabled, float sfx_volume, bool sfx_enabled, float narration_volume,
+                          bool narration_enabled) {
+    s_volumes = {music_enabled ? music_volume : 0.0f, sfx_enabled ? sfx_volume : 0.0f, narration_enabled ? narration_volume : 0.0f};
+    if (s_output) s_output->system.volumes(s_volumes.music, s_volumes.sfx, s_volumes.narration);
 }
 
 void play_music_cue(MusicCue cue) {
@@ -90,6 +91,20 @@ void audio_first_rain() { play_music_cue(MusicCue::FirstRain); }
 void audio_speech(float seconds, bool radio) {
     if (s_output) s_output->system.speech(seconds, radio);
 }
+
+void play_voice_line(const std::string& voice, const std::string& text) {
+    if (s_output) s_output->system.narrator().say(audio::line_file(voice, text));
+}
+
+void prepare_voice_line(const std::string& voice, const std::string& text) {
+    if (s_output) s_output->system.narrator().prepare(audio::line_file(voice, text));
+}
+
+void stop_voice_line() {
+    if (s_output) s_output->system.stop_speech();
+}
+
+bool voice_line_playing() { return s_output && s_output->system.narrator().busy(); }
 
 // ============= De onde vem =============
 SoundFrom::SoundFrom(float from_x, float from_z) : x(from_x), z(from_z), m_before(s_from) { s_from = this; }

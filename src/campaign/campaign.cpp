@@ -266,14 +266,17 @@ void collect_lights(std::vector<Light2D>& out) {
 
 // ============================================================================ fluxo
 
+static const struct { const char* name; Color color; const char* recorded_as; } kVoices[] = {
+    {"LIA", ui::kLume, "lia"}, {"Dra. Helena Prado", ui::kHelena, "helena"}, {"Registro da Aurora", {176, 208, 226, 255}, "aurora"}};
+
 void say(const std::vector<Line>& lines) {
-    static const struct { const char* name; Color color; } kVoices[] = {
-        {"LIA", ui::kLume}, {"Dra. Helena Prado", ui::kHelena}, {"Registro da Aurora", {176, 208, 226, 255}}};
     for (const Line& line : lines) {
         const auto& voice = kVoices[(size_t)line.voice];
-        ui::campanha_radio({voice.name, voice.color, line.text});
+        ui::campanha_radio({voice.name, voice.color, line.text, voice.recorded_as});
     }
 }
+
+const char* recorded_as(Voice voice) { return kVoices[(size_t)voice].recorded_as; }
 
 void ask_checkpoint() { g_run.save_pending = true; }
 

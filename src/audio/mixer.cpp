@@ -14,6 +14,7 @@ constexpr float kCeiling = 0.89f;               // -1 dB: a placa do jogador ain
 constexpr float kDeclick = 0.985f;              // por quadro: uns 5 ms para o resto de um corte sumir
 constexpr float kSlide = 0.09f;                 // por bloco: chega ao valor novo em uns 30 ms
 constexpr float kDoze = 0.3f;                   // segundos para o som inteiro sumir, ou voltar, quando o jogo para
+constexpr float kHoldFade = 0.05f;              // idem, para a voz que espera
 constexpr int kLineFrames[4] = {1433, 1601, 1867, 2053};    // primos entre si: sem nota propria
 
 // Passa-baixas de um polo: quanto a saida anda por amostra.
@@ -112,7 +113,17 @@ void slide(Shape& now, const Shape& wanted) {
     now.room += (wanted.room - now.room)*kSlide;
 }
 
-double step_of(const Shape& shape) { return std::clamp((double)shape.pitch, 0.05, 8.0); }
+// Quanto a leitura da gravacao anda a cada quadro de audio da saida.
+double step_of(const Shape& shape, const Clip& clip) { return std::clamp((double)shape.pitch, 0.05, 8.0)*clip.rate/kRate; }
+
+// Tira de `all` o que o som ja' nao usa.
+template <class T, class InUse>
+std::vector<std::unique_ptr<T>> let_go(std::vector<std::unique_ptr<T>>& all, InUse in_use) {
+    const auto loose = std::partition(all.begin(), all.end(), [&](const std::unique_ptr<T>& one) { return in_use(one.get()); });
+    std::vector<std::unique_ptr<T>> gone(std::make_move_iterator(loose), std::make_move_iterator(all.end()));
+    all.erase(loose, all.end());
+    return gone;
+}
 
 }  // namespace
 
@@ -142,6 +153,17 @@ void Mixer::stop(int voice, float fade_out) {
     VoiceMail& v = m_pending.voice[(size_t)voice];
     v.stop = true;
     v.fade_out = fade_out;
+}
+
+void Mixer::hold(int voice, bool on) {
+    VoiceMail& v = m_pending.voice[(size_t)voice];
+    v.held = true;
+    v.hold = on;
+}
+
+void Mixer::narrate(std::unique_ptr<Clip> line) {
+    play(kNarrator, line.get(), Bus::Narration, Shape{}, false, 0.0f);
+    m_lines.push_back(std::move(line));
 }
 
 void Mixer::music(int deck, std::unique_ptr<Stream> stream, float fade_in) {
@@ -180,6 +202,10 @@ void Mixer::Mail::add(const Mail& newer) {
             mine.stop = true;
             mine.fade_out = now.fade_out;
         }
+        if (now.held) {
+            mine.held = true;
+            mine.hold = now.hold;
+        }
     }
     for (size_t i = 0; i < deck.size(); ++i) {
         const DeckMail& now = newer.deck[i];
@@ -194,22 +220,24 @@ void Mixer::Mail::add(const Mail& newer) {
     if (newer.room.set) room = newer.room;
 }
 
-bool Mixer::held(const Stream* stream) const {
+bool Mixer::in_use(const Stream* stream) const {
     for (size_t i = 0; i < m_playing.size(); ++i)
         if (m_playing[i] == stream || m_mail.deck[i].stream == stream) return true;
     return false;
 }
 
+bool Mixer::in_use(const Clip* line) const { return m_narrating == line || m_mail.voice[kNarrator].clip == line; }
+
 void Mixer::send(float dt) {
-    std::vector<std::unique_ptr<Stream>> done;      // fechadas so' depois da trava: o som nao espera por isso
+    std::vector<std::unique_ptr<Stream>> old_tracks;        // soltas so' depois da trava: o som nao espera por isso
+    std::vector<std::unique_ptr<Clip>> old_lines;
     {
         const std::lock_guard<std::mutex> hold(m_lock);
         m_mail.waited = m_mail.any ? m_mail.waited + dt : 0.0f;
         m_mail.any = true;
         m_mail.add(m_pending);
-        const auto loose = std::partition(m_streams.begin(), m_streams.end(), [this](const auto& stream) { return held(stream.get()); });
-        std::move(loose, m_streams.end(), std::back_inserter(done));
-        m_streams.erase(loose, m_streams.end());
+        old_tracks = let_go(m_streams, [this](const Stream* stream) { return in_use(stream); });
+        old_lines = let_go(m_lines, [this](const Clip* line) { return in_use(line); });
     }
     m_pending = Mail{};
 }
@@ -219,7 +247,9 @@ void Mixer::clear() {
     for (Voice& v : m_voice) v = Voice{};
     for (Deck& d : m_deck) d = Deck{};
     m_playing = {};
+    m_narrating = nullptr;
     m_streams.clear();
+    m_lines.clear();
 }
 
 // ============= Som =============
@@ -230,6 +260,8 @@ void Mixer::collect() {
             if (m_mail.deck[i].play) m_playing[i] = m_mail.deck[i].stream;
             else if (!m_deck[i].stream) m_playing[i] = nullptr;
         }
+        if (m_mail.voice[kNarrator].play) m_narrating = m_mail.voice[kNarrator].clip;
+        else if (!m_voice[kNarrator].clip) m_narrating = nullptr;
         if (!m_mail.any) return;
         m_read = m_mail;
         m_mail = Mail{};
@@ -241,7 +273,8 @@ void Mixer::collect() {
 void Mixer::obey(const Mail& mail) {
     for (int i = 0; i < kVoices; ++i) {
         const VoiceMail& order = mail.voice[(size_t)i];
-        // A placa sumiu por um tempo: o passo e o tiro de antes nao soam agora, todos juntos. Laco e' estado, e volta.
+        // A placa sumiu por um tempo: o passo e o tiro de antes nao soam agora, todos juntos. Laco e' estado, e volta; da
+        // fala quem cuida e' o narrador, que a para quando o tempo dela acaba.
         const bool in_time = mail.waited <= kStale || (order.play && mail.waited - order.at <= kStale);
         if (i >= kOneShots || in_time) obey(m_voice[(size_t)i], order);
         else m_voice[(size_t)i].fade_step = -fade_step(0.05f);
@@ -267,7 +300,14 @@ void Mixer::obey(Voice& v, const VoiceMail& order) {
         v = next;
     }
     if (order.shaped) v.wanted = order.wanted;
-    if (order.stop) v.fade_step = -fade_step(order.fade_out);
+    if (order.held) {
+        v.hold = order.hold;
+        v.fade_step = v.hold ? -fade_step(kHoldFade) : fade_step(kHoldFade);
+    }
+    if (order.stop) {
+        v.hold = false;
+        v.fade_step = -fade_step(order.fade_out);
+    }
 }
 
 void Mixer::obey(Deck& d, const DeckMail& order) {
@@ -292,7 +332,7 @@ void Mixer::obey(const RoomMail& order) {
 void Mixer::mix_voice(Voice& v, float (*mix)[kBlock*2], float* room) {
     float* out = mix[(size_t)v.bus];
     mix_tail(v.tail, out);
-    if (!v.clip || v.clip->frames < 4) return;
+    if (!v.clip || v.clip->frames < 4 || (v.hold && v.fade <= 0.0f)) return;
 
     const Shape from = v.now;
     if (!v.fresh) slide(v.now, v.wanted);
@@ -302,14 +342,14 @@ void Mixer::mix_voice(Voice& v, float (*mix)[kBlock*2], float* room) {
         return;
     }
     // Mudo: anda sem gastar conta.
-    v.at = std::fmod(v.at + step_of(v.now)*kBlock, (double)v.clip->frames);
+    v.at = std::fmod(v.at + step_of(v.now, *v.clip)*kBlock, (double)v.clip->frames);
     v.fade = std::min(1.0f, v.fade + v.fade_step*(float)kBlock);
     std::fill(std::begin(v.low), std::end(v.low), 0.0f);
 }
 
 void Mixer::play_block(Voice& v, const Shape& from, float* out, float* room) {
     // Copias locais: escrever na mistura nao pode obrigar a reler o estado da voz a cada amostra.
-    Reader reader(*v.clip, v.loop, v.at, step_of(v.now));
+    Reader reader(*v.clip, v.loop, v.at, step_of(v.now, *v.clip));
     const float a = pole(v.now.cutoff), inv = 1.0f/(float)kBlock, send = 0.5f*v.now.room;
     const float dl = (v.now.left - from.left)*inv, dr = (v.now.right - from.right)*inv, fade_by = v.fade_step;
     float gl = from.left, gr = from.right, sl = 0.0f, sr = 0.0f, fade = v.fade;
@@ -329,7 +369,7 @@ void Mixer::play_block(Voice& v, const Shape& from, float* out, float* room) {
         out[2*i] += sl;
         out[2*i + 1] += sr;
         room[i] += (sl + sr)*send;
-        if (!reader.advance() || (fade <= 0.0f && fade_by < 0.0f)) v.clip = nullptr;
+        if (!reader.advance() || (fade <= 0.0f && fade_by < 0.0f && !v.hold)) v.clip = nullptr;
     }
     v.at = reader.place();
     v.fade = fade;

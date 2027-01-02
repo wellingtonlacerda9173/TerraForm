@@ -25,7 +25,7 @@ std::string texto_falta(const CraftCost& custo);   // idem, so' o que falta para
 std::string milhar(float v, int casas);            // virgula decimal
 
 // ---- Campanha ----
-struct Radio { std::string nome; Color cor; std::string fala; };
+struct Radio { std::string nome; Color cor; std::string fala; std::string voz; };     // voz: ver play_voice_line; vazia = so' legenda
 struct Premio { std::string icone; std::string texto; };
 struct Anuncio {
     std::string sobre, titulo, objetivo;
@@ -47,6 +47,8 @@ struct Chefe { std::string nome; float vida = 1.0f; int fase = 1; };
 struct PainelRover { int kmh = 0, bateria = 100, casco = 100; float autonomia_km = 0.0f; bool farol = false; };
 
 void campanha_radio(const Radio& fala);             // entra na fila
+std::string campanha_radio_no_ar();                 // o texto da fala em curso; vazio = nenhuma
+void campanha_calar();                              // para a voz e esvazia o radio
 void campanha_anuncio(const Anuncio& anuncio);      // entra na fila; espera o combate acabar
 void campanha_escolha(const Escolha* escolha);      // nullptr apaga; idem abaixo
 void campanha_cinema(const Cinema* cena);

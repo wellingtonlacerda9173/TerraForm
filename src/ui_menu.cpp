@@ -123,6 +123,8 @@ std::vector<Ajuste> ajustes(int aba) {
             regua_("Volume da música", ajuda, &s.music_volume, 0.0f, 1.0f, 0.02f),
             chave("Efeitos sonoros", ajuda, "Desligados", "Ligados", &s.sfx_enabled),
             regua_("Volume dos efeitos", ajuda, &s.sfx_volume, 0.0f, 1.0f, 0.02f),
+            chave("Narração", "As falas da história em voz alta. As legendas não mudam.", "Desligada", "Ligada", &s.narration_enabled),
+            regua_("Volume da narração", ajuda, &s.narration_volume, 0.0f, 1.0f, 0.02f),
         };
     }
     if (aba == kAbaControle) {
