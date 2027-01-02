@@ -19,7 +19,7 @@ constexpr float kClimbSpeed = 5.6f;         // m/s: um tanque leva a uns 38 m
 constexpr float kPush = 9.0f;               // aceleracao liquida na arrancada, em m/s2
 constexpr float kSettle = 0.45f;            // s: perto da velocidade de subida o empuxo so' sustenta o peso
 constexpr float kSinkSpeed = 7.0f;          // descida controlada
-constexpr float kDyingCost = 1.5f;          //apagando, o jato gasta mais do que empurra: toque nenhum rende mais que segurar
+constexpr float kDyingCost = 1.5f;          // apagando, o jato gasta mais do que empurra: toque nenhum rende mais que segurar
 
 // Peso: aliviado com o jato aceso; volta inteiro aos poucos, e a subida termina em arco
 constexpr float kLightWeight = 0.5f, kReliefHalfLife = 0.35f, kFullWeightFall = 8.0f;
