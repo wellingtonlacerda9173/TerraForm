@@ -954,14 +954,18 @@ TEST(controle, ajustes_salvam_e_voltam) {
     CHECK_EQ(g_settings.target_focus, 2);
     CHECK_EQ(g_settings.pad_glyphs, 0);
 
-    // A "Ajuda de mira" gravada pela versão anterior vale como "Foco no alvo"; com os dois no arquivo, vale o novo.
-    for (const int old : {0, 1, 2}) {
+    // Da "Ajuda de mira" gravada pela versão anterior só vale o Desligado: Leve era o padrão de fábrica, e não escolha.
+    // Com os dois no arquivo, vale o novo.
+    for (const auto& [old, focus] : {std::pair{0, 0}, {1, 2}, {2, 2}}) {
         CASE("ajuda de mira antiga " << old);
         load(("{\"pad_aim_assist\": " + std::to_string(old) + "}").c_str());
-        CHECK_EQ(g_settings.target_focus, old);
+        CHECK_EQ(g_settings.target_focus, focus);
     }
-    load(R"({"pad_aim_assist": 0, "target_focus": 1})");
-    CHECK_EQ(g_settings.target_focus, 1);
+    for (const int old : {0, 1, 2}) {
+        CASE("os dois, com a antiga em " << old);
+        load(("{\"pad_aim_assist\": " + std::to_string(old) + ", \"target_focus\": 1}").c_str());
+        CHECK_EQ(g_settings.target_focus, 1);
+    }
 
     // Arquivo de antes do controle: valem os padrões.
     load(R"({"ui_scale": 1.25})");

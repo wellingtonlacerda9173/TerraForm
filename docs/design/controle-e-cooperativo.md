@@ -187,7 +187,6 @@ Na aba Jogo, os três itens do mouse passam a dizer mouse: "Sensibilidade do mou
 | Sensibilidade da câmera | 50% a 200%, passo 10% | 100% | Quanto mais marcas acesas, mais rápido o analógico direito gira a câmera. |
 | Sensibilidade ao mirar | 50% a 200%, passo 10% | 100% | Vale com a pistola apontada. Mais baixa ajuda a acertar de longe. |
 | Inverter eixo vertical | Não, Sim | Não | Com Sim, empurrar o analógico para cima passa a olhar para baixo. |
-| Ajuda de mira | Desligada, Leve, Forte | Leve | A mira freia sobre a criatura e puxa um pouco para ela. O tiro continua sendo seu. |
 | Vibração | 0% a 100%, passo 10% | 100% | Em 0% o controle não vibra. Ao mudar, ele dá uma amostra. |
 | Zona morta | 0% a 40%, passo 2% | 16% | Se a câmera anda sozinha com o analógico solto, aumente até ela parar. |
 | Desenho dos botões | Automático, Xbox, PlayStation | Automático | Troque se os botões na tela não forem os do seu controle. |

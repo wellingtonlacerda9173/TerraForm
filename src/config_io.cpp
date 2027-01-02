@@ -450,8 +450,11 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     setb("pad_invert_y", cfg.pad_invert_y);
     setf("pad_vibration", cfg.pad_vibration);
     setf("pad_dead_zone", cfg.pad_dead_zone);
-    // A "Ajuda de mira" do controle virou "Foco no alvo", com os mesmos tres niveis: quem ja' tinha escolhido mantem.
-    seti("pad_aim_assist", cfg.target_focus);
+    // A "Ajuda de mira" virou "Foco no alvo". O jogo gravava o padrao dela, Leve, sem ninguem escolher: so' quem a
+    // desligou escolheu de fato, e continua com ela desligada.
+    int old_assist = 2;
+    seti("pad_aim_assist", old_assist);
+    if (old_assist == 0) cfg.target_focus = 0;
     seti("target_focus", cfg.target_focus);
     seti("pad_glyphs", cfg.pad_glyphs);
 

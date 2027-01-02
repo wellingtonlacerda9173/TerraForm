@@ -141,6 +141,7 @@ Sons de meteoro, vapor e criaturas seguem como hoje (`audio.h`).
 | Jogo | Sensibilidade da câmera | 0,06 a 0,50, passo 0,02 (22 marcas) | 0,30 | `camera_sensitivity` (hoje limita em 0,05: passar a 0,06) |
 | Jogo | Inverter eixo vertical | Não, Sim | Não | `invert_y` |
 | Jogo | Girar câmera sempre com o mouse | Desligado, Ligado | **Desligado** | novo |
+| Jogo | Foco no alvo | Desligado, Leve, Forte | Forte | `target_focus` (o `pad_aim_assist` antigo só vale se estiver em 0, desligado) |
 | Jogo | Tremor de câmera | Desligado, Ligado | Ligado | novo |
 | Jogo | Interface na tela | Automática, Sempre visível | Automática | novo |
 | Jogo | Legendas | Desligadas, Normais, Grandes | Normais | novo |

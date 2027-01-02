@@ -371,7 +371,7 @@ const Vista& vista_de_botoes(int i) {
           {kAnalogicoE, 42, {{kAnalogicoE, "Andar"}, {kL3, "Correr"}}},
           {kCruz, 46, {{kCima, "Olhar o pulso"}, {kCruzH, "Trocar de elemento"}, {kBaixo, "Scanner"}}}},
          {{kR2, 20, {{kR2, "Minerar, atirar, colocar"}, {kR2, "Carregar o tiro (segurar)"}}}, {kR1, 40, {{kR1, "Ferramenta ou pistola"}}},
-          {kLeste, 24, {{kNorte, "Entrar e sair"}, {kLeste, "Construção; mergulhar"}, {kOeste, "Interagir (segurar)"}, {kSul, "Pular; jato (segurar)"}}},
+          {kLeste, 24, {{kNorte, "Entrar e sair"}, {kLeste, "Construção; descer"}, {kOeste, "Interagir (segurar)"}, {kSul, "Pular; jato (segurar)"}}},
           {kAnalogicoD, 42, {{kAnalogicoD, "Olhar em volta"}, {kR3, "Distância da câmera"}}}},
          "Mapa", "Pausa"},
         {"No rover",
