@@ -1,5 +1,6 @@
 #version 330
 #include "frame.glsl"
+#include "valid.glsl"
 // Oclusão de contato em meia resolução: quanto do espaço à volta de cada ponto está tapado por
 // geometria próxima. Sai junto a distância, para o desfoque não vazar pela silhueta.
 
@@ -30,7 +31,7 @@ void main()
     vec2 t = 1.0/uResolution;
     vec3 l = p - view_pos(uv - vec2(t.x, 0.0)), r = view_pos(uv + vec2(t.x, 0.0)) - p;
     vec3 d = p - view_pos(uv - vec2(0.0, t.y)), u = view_pos(uv + vec2(0.0, t.y)) - p;
-    vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u));
+    vec3 n = unit(cross(abs(l.z) < abs(r.z) ? l : r, abs(d.z) < abs(u.z) ? d : u), vec3(0.0, 0.0, -1.0));
     if (dot(n, p) > 0.0) n = -n;
 
     // O giro se repete em ladrilhos de 4x4 e o desfoque seguinte é de 4x4: apaga o padrão por inteiro.

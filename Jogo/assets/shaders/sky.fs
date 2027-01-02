@@ -1,5 +1,6 @@
 #version 330
 #include "frame.glsl"
+#include "valid.glsl"
 #include "color.glsl"
 #include "sky.glsl"
 #include "sky_turn.glsl"
@@ -106,7 +107,7 @@ vec4 moon(vec3 d, vec4 body, float pixel, float seed)
 float ring_density(float at)
 {
     float bands = 0.62 + 0.22*sin(at*21.0) + 0.16*sin(at*47.0 + 1.0);
-    float gap = 1.0 - 0.85*exp(-pow((at - 0.66)*26.0, 2.0));
+    float middle = (at - 0.66)*26.0, gap = 1.0 - 0.85*exp(-middle*middle);
     return bands*gap*smoothstep(0.0, 0.14, at)*(1.0 - smoothstep(0.93, 1.0, at));
 }
 
@@ -126,7 +127,7 @@ vec4 planet(vec3 d, float pixel)
 
     if (r2 < 1.0)
     {
-        vec3 n = vec3(p, sqrt(1.0 - r2));
+        vec3 n = vec3(p, sqrt(max(1.0 - r2, 0.0)));
         front = n.z;
         float lat = dot(n, axis);
         vec2 around = vec2(dot(n, normalize(cross(axis, vec3(0.0, 0.0, 1.0)))), lat);
@@ -141,7 +142,7 @@ vec4 planet(vec3 d, float pixel)
         float shade = t > 0.0 && ringed > 0.0 && ringed < 1.0 ? 1.0 - 0.6*ring_density(ringed) : 1.0;
         c = tone*(smoothstep(-0.10, 0.75, day)*shade*mix(0.55, 1.0, n.z));
         // Fio de ar iluminado na borda do dia.
-        c += vec3(0.42, 0.58, 0.62)*(pow(1.0 - n.z, 4.0)*smoothstep(-0.15, 0.4, day)*0.5);
+        c += vec3(0.42, 0.58, 0.62)*(grazing(n.z, 4.0)*smoothstep(-0.15, 0.4, day)*0.5);
         cover = 1.0 - smoothstep(1.0 - soft, 1.0, sqrt(r2));
         c *= cover;
     }
@@ -182,7 +183,7 @@ void main()
             space = mix(space, body.rgb, body.a);
         }
         float r = length(d - uSkySun)/uSunDisc.a;
-        if (r < 1.0) space = uSunDisc.rgb*(0.55 + 0.45*sqrt(1.0 - r*r))*(1.0 - smoothstep(1.0 - 1.5*pixel/uSunDisc.a, 1.0, r));
+        if (r < 1.0) space = uSunDisc.rgb*(0.55 + 0.45*sqrt(max(1.0 - r*r, 0.0)))*(1.0 - smoothstep(1.0 - 1.5*pixel/uSunDisc.a, 1.0, r));
     }
     vec3 c = air + space*clear;
 
