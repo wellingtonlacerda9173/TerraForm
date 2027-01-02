@@ -117,7 +117,7 @@ void load_clip(const std::string& file, Clip& out) {
     try {
         if (decode(read_file(sound_path(file)), out)) return;
     } catch (const std::exception&) {
-        why = "nao coube na memoria";
+        why = "não coube na memória";
     }
     out = Clip{};
     log_line("som %s fica mudo: %s", file.c_str(), why);
