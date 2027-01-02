@@ -868,6 +868,43 @@ TEST(bichos, guardiao_de_longe_quase_nao_se_fere_e_o_jogador_e_avisado) {
     CHECK(ui::g_hud.avisos.atual()->texto.find("Longe demais") != std::string::npos);
 }
 
+TEST(bichos, guardiao_recebe_a_forca_da_carga) {
+    plain();
+    g_inventory[(int)Block::LaserPistol] = 2;
+    put_player(kMid - 16.0f, kMid);
+    REQUIRE(boss_spawn(kMid, kMid));
+    if (!the_guardian()->body.rig()->ready) SKIP("sem os modelos das criaturas");
+    run_fight_until(BossStage::Fighting);
+    const auto dealt = [](bool core, bool charged) {
+        cool_down();
+        const Creature& c = *the_guardian();
+        const Vector3 to = c.body.at(core ? c.body.rig()->core : c.body.rig()->hit).position;
+        const Vector3 from = Vector3Add(to, Vector3Scale(Vector3Normalize({g_player.pos.x - to.x, 0.0f, g_player.pos.y - to.z}), 12.0f));
+        const int before = c.hp;
+        if (charged) {                                  // o tiro do aperto vai para o alto
+            simulate_mouse_button(MOUSE_BUTTON_LEFT, true);
+            for (int i = 0; i < 70; ++i) try_fire_laser_pistol(v3(from), {0.0f, 1.0f, 0.0f}, kDt);
+            simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
+            try_fire_laser_pistol(v3(from), v3(Vector3Normalize(Vector3Subtract(to, from))), kDt);
+        } else fire_at(from, to);
+        return before - the_guardian()->hp;
+    };
+    const int click = dealt(false, false);
+    CHECK_GE(click, 1);
+    CHECK_GE(dealt(false, true), 4*click);              // casco ou petala: 4,9 vezes o dano puro
+    the_guardian()->hp = the_guardian()->max_hp/2;      // so' abre o nucleo da segunda fase em diante
+    for (int i = 0; i < 60*90; ++i) {
+        g_player.hp = 100;
+        tick();
+        if (!boss_state().core_open) continue;
+        const int weak = dealt(true, false);
+        if (!the_guardian()->flinch_weak) continue;
+        CHECK_GE(dealt(true, true), 4*weak);
+        return;
+    }
+    REQUIRE(false);                                     // o nucleo nunca se abriu
+}
+
 TEST(bichos, explosao_no_guardiao_passa_pelas_regras_dele) {
     plain();
     put_player(kMid - 16.0f, kMid);
