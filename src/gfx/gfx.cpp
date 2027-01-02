@@ -45,16 +45,19 @@ constexpr int kShadowSize = 2048;
 constexpr float kCascadeRadius[kCascades] = {18.0f, 110.0f};
 constexpr float kShadowReach = 400.0f;      // até onde, na direção da luz, algo ainda projeta sombra
 
-// Mediana dos últimos quadros: outro programa na mesma placa estoura alguns deles e entortava a média.
+// Média da metade do meio: outro programa na mesma placa estoura alguns quadros, e o que é refeito quadro sim, quadro não
+// dá dois valores que a mediana não representa.
 class Samples {
 public:
     void add(double ms) { m_ms[m_count++ % kSize] = ms; }
-    double take_median() {
-        const int count = std::min(m_count, kSize);
+    double take_middle() {
+        const int count = std::min(m_count, kSize), first = count/4, last = count - count/4;
         m_count = 0;
         if (!count) return 0.0;
-        std::nth_element(m_ms, m_ms + count/2, m_ms + count);
-        return m_ms[count/2];
+        std::sort(m_ms, m_ms + count);
+        double sum = 0.0;
+        for (int i = first; i < last; ++i) sum += m_ms[i];
+        return sum/(double)(last - first);
     }
 
 private:
@@ -80,9 +83,9 @@ public:
         ++m_head;
         m_running = false;
     }
-    double take_median() {
+    double take_middle() {
         collect();
-        return m_samples.take_median();
+        return m_samples.take_middle();
     }
     double last() const { return m_last; }
     int frames() const { return m_tail; }       // quantos já foram medidos
@@ -125,10 +128,19 @@ Sky s_sky;
 Matrix s_camera_view, s_camera_projection, s_light_view, s_light_projection[kCascades];
 std::array<Vector4, 6> s_planes{};
 
+// O que passa de um quadro ao seguinte e depende de onde se olha: com a tela dividida, um por vista, cada um com o
+// seu mapa de sombra e os seus alvos.
+struct ViewState {
+    DynamicScale dynamic;
+    int scaled_frames = 0;
+    float scale = 1.0f;
+    // Como cada cascata foi desenhada da última vez, para o mapa dela valer por mais um quadro.
+    struct Cascade { Matrix to_map{}; Vector3 center{}; bool ready = false, due = true; } cascades[kCascades];
+    bool odd_frame = false;
+};
+ViewState s_state;
+
 GpuTimer s_shadow_timer, s_scene_timer, s_post_timer;
-DynamicScale s_dynamic;
-int s_scaled_frames = 0;
-float s_scale = 1.0f;
 Clock::time_point s_shadow_start;
 Samples s_shadow_cpu;
 
@@ -194,12 +206,12 @@ bool load() {
 // O pós é o último do quadro: quando a medida dele chega, as outras duas já chegaram.
 float choose_scale(const Options& options) {
     if (options.fixed_scale > 0.0f) return options.fixed_scale;
-    if (s_post_timer.frames() != s_scaled_frames) {
-        s_scaled_frames = s_post_timer.frames();
+    if (s_post_timer.frames() != s_state.scaled_frames) {
+        s_state.scaled_frames = s_post_timer.frames();
         const double cost = (s_shadows ? s_shadow_timer.last() : 0.0) + s_scene_timer.last() + s_post_timer.last();
-        s_dynamic.add((float)cost, options.gpu_budget_ms, options.max_scale);
+        s_state.dynamic.add((float)cost, options.gpu_budget_ms, options.max_scale);
     }
-    return s_dynamic.scale(options.max_scale);
+    return s_state.dynamic.scale(options.max_scale);
 }
 
 // Planos de recorte de uma matriz mundo -> tela (Gribb e Hartmann), com a normal para dentro.
@@ -225,6 +237,23 @@ Matrix place_cascade(int cascade, Vector3 center) {
                                               -at.z - kShadowReach, -at.z + kShadowReach);
     const Matrix to_unit = MatrixMultiply(MatrixScale(0.5f, 0.5f, 0.5f), MatrixTranslate(0.5f, 0.5f, 0.5f));
     return MatrixMultiply(MatrixMultiply(s_light_view, s_light_projection[cascade]), to_unit);
+}
+
+// A cascata larga é refeita quadro sim, quadro não: a 18 m ou mais, uma sombra um quadro atrasada não se percebe.
+void place_cascades(Vector3 focus) {
+    constexpr float kDrift = 8.0f;      // metros: salto da câmera não espera a vez
+    // Adiantada na direção do olhar: metade da caixa atrás da câmera seria mapa jogado fora.
+    const Vector3 ahead = Vector3Normalize({-s_camera_view.m2, 0.0f, -s_camera_view.m10});
+    s_state.odd_frame = !s_state.odd_frame;
+    for (int c = 0; c < kCascades; ++c) {
+        ViewState::Cascade& cascade = s_state.cascades[c];
+        const Vector3 center = Vector3Add(focus, Vector3Scale(ahead, 0.45f*kCascadeRadius[c]));
+        cascade.due = c == 0 || !cascade.ready || s_state.odd_frame || Vector3Distance(center, cascade.center) > kDrift;
+        if (!cascade.due) continue;
+        cascade.to_map = place_cascade(c, center);
+        cascade.center = center;
+        cascade.ready = c < s_options.cascades;
+    }
 }
 
 void use_batch_shader(const Shader& shader) {
@@ -265,9 +294,9 @@ void begin_frame(const View& view, const Environment& environment, const Options
     const Matrix view_proj = MatrixMultiply(s_camera_view, s_camera_projection);
     set_planes(view_proj);
 
-    s_scale = choose_scale(options);
-    const int width = std::max(1, (int)std::lround((float)view.width*s_scale));
-    const int height = std::max(1, (int)std::lround((float)view.height*s_scale));
+    s_state.scale = choose_scale(options);
+    const int width = std::max(1, (int)std::lround((float)view.width*s_state.scale));
+    const int height = std::max(1, (int)std::lround((float)view.height*s_state.scale));
     s_active = s_loaded && options.enabled && view.width > 0 && view.height > 0 && post::resize(width, height);
     s_shadows = false;
     if (!s_active) return;
@@ -280,12 +309,10 @@ void begin_frame(const View& view, const Environment& environment, const Options
     block.inv_view_proj = MatrixToFloatV(MatrixInvert(view_proj));
     if (s_shadows) {
         s_light_view = MatrixLookAt({0.0f, 0.0f, 0.0f}, Vector3Negate(sun), {0.0f, 1.0f, 0.0f});
-        // Adiantada na direção do olhar: metade da caixa atrás da câmera seria mapa jogado fora.
-        const Vector3 ahead = Vector3Normalize({-s_camera_view.m2, 0.0f, -s_camera_view.m10});
-        for (int c = 0; c < kCascades; ++c) {
-            const Vector3 center = Vector3Add(view.focus, Vector3Scale(ahead, 0.45f*kCascadeRadius[c]));
-            block.shadow_matrix[c] = MatrixToFloatV(place_cascade(c, center));
-        }
+        place_cascades(view.focus);
+        for (int c = 0; c < kCascades; ++c) block.shadow_matrix[c] = MatrixToFloatV(s_state.cascades[c].to_map);
+    } else {
+        for (ViewState::Cascade& cascade : s_state.cascades) cascade.ready = false;
     }
     block.camera_pos = view.eye;
     block.time = environment.time;
@@ -344,6 +371,7 @@ bool begin_shadow(int cascade) {
         glClear(GL_DEPTH_BUFFER_BIT);
         return false;
     }
+    if (!s_state.cascades[cascade].due) return false;
     if (cascade == 0) {
         s_shadow_start = Clock::now();
         s_shadow_timer.begin();
@@ -374,7 +402,7 @@ void begin_scene() {
     if (s_active) {
         s_scene_timer.begin();
         glBindFramebuffer(GL_FRAMEBUFFER, post::scene_target());
-        glViewport(0, 0, (int)std::lround((float)s_view.width*s_scale), (int)std::lround((float)s_view.height*s_scale));
+        glViewport(0, 0, (int)std::lround((float)s_view.width*s_state.scale), (int)std::lround((float)s_view.height*s_state.scale));
     } else {
         glViewport(0, 0, s_view.width, s_view.height);
     }
@@ -422,9 +450,9 @@ void end_frame() {
     reset_batch_state();
 }
 
-float scene_scale() { return s_scale; }
+float scene_scale() { return s_state.scale; }
 
-void restart_scale() { s_dynamic = {}; }
+void restart_scale() { s_state.dynamic = {}; }
 
 void limit_queue() {
     constexpr int kAhead = 2;
@@ -460,6 +488,7 @@ void shutdown() {
     s_record = s_batch = {};
     s_frame_buffer = s_shadow_map = 0;
     s_attempted = s_loaded = s_active = false;
+    s_state = {};
 }
 
 bool visible(Vector3 center, float radius) {
@@ -581,7 +610,7 @@ Vector3 from_display(Vector3 srgb) {
 }
 
 Timings take_timings() {
-    return {s_shadow_cpu.take_median(), s_shadow_timer.take_median(), s_scene_timer.take_median(), s_post_timer.take_median()};
+    return {s_shadow_cpu.take_middle(), s_shadow_timer.take_middle(), s_scene_timer.take_middle(), s_post_timer.take_middle()};
 }
 
 }  // namespace gfx

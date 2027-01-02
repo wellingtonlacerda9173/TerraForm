@@ -189,7 +189,7 @@ struct Emissive {
 Vector3 to_linear(Vector3 srgb);
 Vector3 from_display(Vector3 srgb);
 
-// Mediana por quadro desde a última leitura, em ms.
+// Custo por quadro desde a última leitura, em ms, sem contar os quadros que destoam.
 struct Timings { double shadow_cpu, shadow_gpu, scene_gpu, post_gpu; };
 Timings take_timings();
 
