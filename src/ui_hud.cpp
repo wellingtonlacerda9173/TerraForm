@@ -43,14 +43,11 @@ static void debug_texto(int win_h) {
                 (g_physics.hit_x || g_physics.hit_z) ? "HIT" : "");
             draw_text(20.0f, win_h - 118.0f, buf, 0.85f, 0.85f, 0.90f, 0.95f);
 
-            snprintf(buf, sizeof(buf), "Cam: yaw=%.0f pitch=%.0f dist=%.1f mode=%s(%s) occ=%.2f encl=%.2f",
-                g_camera.yaw, g_camera.pitch, g_camera.distance,
-                camera_mode_name(g_camera_mode), g_camera_mode_reason.c_str(),
-                g_camera_obstruction, g_camera_enclosed);
+            snprintf(buf, sizeof(buf), "Cam: yaw=%.0f pitch=%.0f dist=%.1f de %.1f",
+                g_camera.yaw, g_camera.pitch, g_camera.effective_distance, g_camera.distance);
             draw_text(420.0f, win_h - 100.0f, buf, 0.85f, 0.85f, 0.90f, 0.95f);
 
-            snprintf(buf, sizeof(buf), "Phys: dt=%.4f alpha=%.2f cam_hide=%.2fs cam_rays=%d",
-                g_physics_cfg.fixed_timestep, g_physics.alpha, g_camera_hidden_time, g_camera_debug_ray_count);
+            snprintf(buf, sizeof(buf), "Phys: dt=%.4f alpha=%.2f", g_physics_cfg.fixed_timestep, g_physics.alpha);
             draw_text(420.0f, win_h - 82.0f, buf, 0.85f, 0.85f, 0.90f, 0.95f);
         }
 }

@@ -1,5 +1,7 @@
 #include "hud_estado.h"
 
+#include "ui_theme.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -79,6 +81,23 @@ float alfa_vida_inimigo(float desde_o_dano, float distancia) {
     return std::clamp((kVidaInimigoSegundos - desde_o_dano) / 0.26f, 0.0f, 1.0f);
 }
 
+bool RelogioObjetivo::passo(const Objetivo& o, bool pulso, float dt) {
+    // Missao abre tambem ao entrar no mundo; meta secundaria so' quando muda.
+    const std::string agora = o.titulo + '|' + o.texto + '|' + o.contador;
+    const bool missao = o.ativo && !o.secundario;
+    if (agora != chave && (missao || !chave.empty())) resta = missao ? 9.0f : 6.0f;
+    chave = agora;
+    resta = std::max(0.0f, resta - dt);
+    return o.ativo && (resta > 0.0f || pulso || o.com_tempo);
+}
+
+float largura_do_rastreador(float vw, bool chefe) {
+    const float livre = vw * 0.3f;
+    return chefe ? std::min(livre, vw / 2 - 400.0f - kMargemHud - 24.0f) : livre;
+}
+
+bool rastreador_cabe_com_chefe(float vw) { return largura_do_rastreador(vw, true) >= 360.0f; }
+
 Lugares disputar(const Pedidos& p) {
     Lugares l{};
     l.chefe = p.chefe;
@@ -90,7 +109,8 @@ Lugares disputar(const Pedidos& p) {
     l.planeta = p.planeta && !luta && !l.anuncio && !l.aviso;
     l.escolha = p.escolha;
     l.radio = p.radio && !p.escolha;
-    l.rastreador = p.rastreador && !p.chefe;
+    l.rastreador = p.rastreador && (!p.chefe || p.cabe_com_chefe);
+    l.rastreador_inteiro = l.rastreador && p.rastreador_inteiro && !p.chefe;
     l.base = p.base && !p.combate;
     l.rover = p.rover;
     l.barra = p.barra && !p.rover;

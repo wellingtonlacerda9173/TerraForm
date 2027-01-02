@@ -17,7 +17,7 @@ const int COAL = 1, IRON = 2, COPPER = 3, CRYSTAL = 4, METAL = 5;
 void main()
 {
     vec3 world = uCameraPos + fragOffset, v = -normalize(fragOffset);
-    vec3 n = normalize(fragNormal.xyz);
+    vec3 n = unit(fragNormal.xyz, v);
     vec3 side = pow(abs(n), vec3(4.0));
     side /= side.x + side.y + side.z;
     vec2 px = vec2(world.z, -world.y), py = world.xz, pz = vec2(world.x, -world.y);
@@ -41,7 +41,7 @@ void main()
     vec4 patches = texture(noiseMap, py/11.0 + 0.3);
 
     Surface s;
-    s.normal = normalize(n + bend*0.9);
+    s.normal = unit(n + bend*0.9, n);
     s.metallic = 0.0;
     s.emissive = vec3(0.0);
     s.ao = fragNormal.w*(0.55 + 0.45*smoothstep(0.1, 0.6, r.a));
@@ -92,7 +92,7 @@ void main()
 
     if (fragAmount.y > 0.5)     // ponta de cristal: vidro colorido, claro onde é fino e na aresta
     {
-        float up = fragAmount.z, rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5);
+        float up = fragAmount.z, rim = grazing(dot(n, v), 2.5);
         vec3 deep = mix(vec3(0.030, 0.130, 0.260), vec3(0.200, 0.520, 0.640), up);
         c = deep*(0.75 + 0.5*grain.r);
         s.normal = normalize(n + bend*0.12);

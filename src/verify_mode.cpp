@@ -5,6 +5,7 @@
 #include "game_clock.h"
 #include "game_state.h"
 #include "gfx/gfx.h"
+#include "gfx/invalid_pixels.h"
 #include "input.h"
 #include "raylib_platform.h"
 #include "save_load.h"
@@ -91,6 +92,17 @@ struct SceneResult {
     gfx::Timings gfx{};     // parcelas do motor de desenho, em mediana por quadro
     terrain::Cost ground{};
     struct Plants { double gpu_without = 0.0, gpu_with = 0.0, cpu_without = 0.0, cpu_with = 0.0; int triangles = 0; } plants;    // ms por quadro
+    // Soma dos quadros conferidos: a foto, o percurso e a varredura. Diferente de zero, a cena falhou.
+    struct Invalid { int frames = 0, bad_frames = 0, nan = 0, infinite = 0, negative = 0, first_frame = -1, x = -1, y = -1; float brightest = 0.0f; } invalid;
+    int invalid_pixels() const { return invalid.nan + invalid.infinite + invalid.negative; }
+    int black_square = 0;   // so' em varredura: lado, em pixels, do maior quadrado preto visto na tela
+    // So' na cena que estraga pixels de proposito: o que sobrou de cada caso na tela. Largura e altura sao as da area
+    // que mudou em volta.
+    struct Stained { std::string name; int pixels = 0, changed = 0, width = 0, height = 0, black_square = 0; };
+    std::vector<Stained> stained;
+    int stained_screens() const {
+        return (int)std::count_if(stained.begin(), stained.end(), [](const Stained& s) { return s.changed > 0; });
+    }
 };
 
 // De onde vem o mundo de cada cena: copia de um mundo recem-gerado, ou o save de --load.
@@ -142,6 +154,26 @@ void save_screenshot(const AppOptions& options, const std::string& path) {
     if (!saved) throw SceneError("nao foi possivel gravar " + path);
 }
 
+// Confere a cena em HDR do quadro recem-desenhado, antes de EndDrawing(). Falso = tem pixel invalido.
+bool inspect_frame(const VerifyScene& scene, SceneResult& result) {
+    if (!scene.in_world) return true;       // tela sem mundo: o alvo guarda o quadro da cena anterior
+    const gfx::InvalidPixels found = gfx::invalid_pixels();
+    SceneResult::Invalid& sum = result.invalid;
+    const int frame = sum.frames++;
+    sum.brightest = std::max(sum.brightest, found.brightest);
+    if (found.total() == 0) return true;
+    ++sum.bad_frames;
+    sum.nan += found.nan;
+    sum.infinite += found.infinite;
+    sum.negative += found.negative;
+    if (sum.first_frame < 0) {
+        sum.first_frame = frame;
+        sum.x = found.x;
+        sum.y = found.y;
+    }
+    return false;
+}
+
 void warm_up_and_capture(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
     for (;;) {
         simulate_step(scene);
@@ -150,7 +182,10 @@ void warm_up_and_capture(const VerifyScene& scene, const AppOptions& options, Sc
 
         const bool ready = result.warmup_steps >= scene.warmup_steps && terrain::stats().waiting == 0 &&
                            (!scene.ready || scene.ready());
-        if (ready) save_screenshot(options, options.out_dir + scene.name + ".png");
+        if (ready) {
+            save_screenshot(options, options.out_dir + scene.name + ".png");
+            inspect_frame(scene, result);
+        }
         EndDrawing();
         if (ready) return;
         if (result.warmup_steps >= kMaxWarmupSteps) throw SceneError("a cena nao ficou pronta a tempo");
@@ -179,8 +214,8 @@ Timing time_frames(const VerifyScene& scene, const AppOptions& options, int fram
 }
 
 // Tela reduzida a blocos de 8x8 pixels, em luminancia: basta para ver o que pisca ou salta.
+constexpr int kCell = 8;
 std::vector<float> small_frame(const AppOptions& options) {
-    constexpr int kCell = 8;
     unsigned char* pixels = rlReadScreenPixels(options.width, options.height);
     const int columns = options.width / kCell, rows = options.height / kCell;
     std::vector<float> small((size_t)columns * (size_t)rows, 0.0f);
@@ -205,6 +240,7 @@ void film(const VerifyScene& scene, const AppOptions& options, SceneResult& resu
         std::vector<float> now = small_frame(options);
         if (frame % (scene.film_frames / 10) == 0)
             save_screenshot(options, options.out_dir + scene.name + "_" + std::to_string(frame) + ".png");
+        inspect_frame(scene, result);
         EndDrawing();
         if (!previous.empty()) {
             double sum = 0.0;
@@ -217,6 +253,114 @@ void film(const VerifyScene& scene, const AppOptions& options, SceneResult& resu
     // O chao passa mais depressa perto de uma pedra ou numa descida; salto e' o quadro que destoa dos dois ao lado.
     for (size_t i = 1; i + 1 < jumps.size(); ++i)
         result.worst_jump = std::max(result.worst_jump, jumps[i] / std::max(0.05, std::max(jumps[i - 1], jumps[i + 1])));
+}
+
+// Lado, em pixels, do maior quadrado preto da tela. Nem a noite tem um grande: o que cobre a tela de preto, seja
+// qual for a causa, aparece aqui.
+int largest_black_square(const AppOptions& options) {
+    const std::vector<float> cells = small_frame(options);
+    const size_t columns = (size_t)(options.width / kCell);
+    std::vector<int> above(columns + 1, 0), row(columns + 1, 0);      // lado do quadrado que acaba em cada bloco
+    int largest = 0;
+    for (size_t i = 0; i < cells.size(); ++i) {
+        const size_t x = i % columns + 1;
+        if (x == 1) std::swap(above, row);
+        row[x] = cells[i] > 1.5f ? 0 : 1 + std::min({above[x - 1], above[x], x > 1 ? row[x - 1] : 0});
+        largest = std::max(largest, row[x]);
+    }
+    return largest * kCell;
+}
+
+// Muitos quadros de perto. Grava os primeiros que tiverem pixel invalido ou um quadrado preto, com o numero do quadro
+// no nome, e uma imagem a cada dez avos da varredura, para conferir que ela passa por onde devia.
+void sweep(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
+    constexpr int kPictures = 12, kBlackBox = 96;
+    int black_boxes = 0;
+    for (int frame = 0; frame < scene.sweep_frames; ++frame) {
+        scene.sweep(frame);
+        simulate_step(scene);
+        draw_frame(options);
+        const bool clean = inspect_frame(scene, result);
+        const int black = largest_black_square(options);
+        result.black_square = std::max(result.black_square, black);
+        const std::string picture = options.out_dir + scene.name + "_" + std::to_string(frame);
+        if (!clean && result.invalid.bad_frames <= kPictures) {
+            save_screenshot(options, picture + "_invalido.png");
+            std::printf("%s quadro %d: %d pixels invalidos ate' aqui, quadrado preto de %d\n", scene.name, frame, result.invalid_pixels(), black);
+        } else if (clean && black >= kBlackBox && ++black_boxes <= kPictures) {
+            save_screenshot(options, picture + "_preto.png");
+            std::printf("%s quadro %d: quadrado preto de %d sem pixel invalido\n", scene.name, frame, black);
+        } else if (frame % (scene.sweep_frames / 10) == 0) {
+            save_screenshot(options, picture + ".png");
+        }
+        EndDrawing();
+    }
+}
+
+std::vector<unsigned char> screen_pixels(const AppOptions& options) {
+    unsigned char* pixels = rlReadScreenPixels(options.width, options.height);
+    std::vector<unsigned char> copy(pixels, pixels + (size_t)options.width * (size_t)options.height * 4);
+    MemFree(pixels);
+    return copy;
+}
+
+// O mesmo quadro com e sem pixels estragados. Longe deles nada pode mudar; em cima, o pos poe a cor do vizinho, que so'
+// destoa muito se for um ponto preto ou estourado.
+void stain(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
+    struct Case { const char* name; uint16_t half; int side; size_t places; };
+    constexpr Case kCases[] = {{"nan_um_so", gfx::kHalfNan, 1, 1},
+                               {"nan", gfx::kHalfNan, 1, 9},          {"nan_3x3", gfx::kHalfNan, 3, 9},
+                               {"infinito", gfx::kHalfInfinite, 1, 9}, {"infinito_3x3", gfx::kHalfInfinite, 3, 9},
+                               {"menos_infinito", gfx::kHalfMinusInfinite, 1, 9}, {"menos_infinito_3x3", gfx::kHalfMinusInfinite, 3, 9},
+                               {"negativo", gfx::kHalfNegative, 1, 9}, {"negativo_3x3", gfx::kHalfNegative, 3, 9}};
+    // Os quatro primeiros sao os da foto do defeito; os demais, ceu, chao e cantos.
+    constexpr Vec2 kPlaces[9] = {{0.550f, 0.563f}, {0.417f, 0.622f}, {0.517f, 0.622f}, {0.483f, 0.711f}, {0.250f, 0.150f},
+                                 {0.800f, 0.850f}, {0.750f, 0.450f}, {0.0f, 0.0f}, {1.0f, 1.0f}};
+    constexpr int kNear = 16, kFarTolerance = 4, kNearTolerance = 64;       // o antisserrilhado procura ao longo da borda
+    const float scale = (float)options.scale_percent / 100.0f;
+    const int width = (int)((float)options.width * scale), height = (int)((float)options.height * scale);
+    for (const Case& test : kCases) {
+        std::vector<gfx::BadPixel> bad;
+        for (size_t i = 0; i < test.places; ++i)
+            for (int cell = 0; cell < test.side * test.side; ++cell)
+                bad.push_back({std::min((int)(kPlaces[i].x * (float)(width - test.side)) + cell % test.side, width - 1),
+                               std::min((int)(kPlaces[i].y * (float)(height - test.side)) + cell / test.side, height - 1), test.half});
+
+        draw_frame(options);
+        gfx::redraw_with({});
+        const std::vector<unsigned char> clean = screen_pixels(options);
+        gfx::redraw_with(bad);
+        const std::vector<unsigned char> dirty = screen_pixels(options);
+        save_screenshot(options, options.out_dir + scene.name + "_" + test.name + ".png");
+
+        SceneResult::Stained found{test.name, (int)bad.size()};
+        found.black_square = largest_black_square(options);
+        EndDrawing();
+        int left = options.width, right = -1, top = options.height, bottom = -1;
+        for (int y = 0; y < options.height; ++y) {
+            for (int x = 0; x < options.width; ++x) {
+                const size_t at = ((size_t)y * (size_t)options.width + (size_t)x) * 4;
+                int difference = 0;
+                for (size_t channel = 0; channel < 3; ++channel)
+                    difference = std::max(difference, std::abs((int)dirty[at + channel] - (int)clean[at + channel]));
+                if (difference <= kFarTolerance) continue;
+                const bool near_bad = std::any_of(bad.begin(), bad.end(), [&](const gfx::BadPixel& pixel) {
+                    return std::abs((float)x - (float)pixel.x / scale) <= (float)kNear && std::abs((float)y - (float)pixel.y / scale) <= (float)kNear;
+                });
+                if (near_bad && difference <= kNearTolerance) continue;
+                ++found.changed;
+                left = std::min(left, x);
+                right = std::max(right, x);
+                top = std::min(top, y);
+                bottom = std::max(bottom, y);
+            }
+        }
+        if (found.changed) {
+            found.width = right - left + 1;
+            found.height = bottom - top + 1;
+        }
+        result.stained.push_back(found);
+    }
 }
 
 void measure(const VerifyScene& scene, const AppOptions& options, SceneResult& result) {
@@ -279,8 +423,14 @@ SceneResult run_scene(const VerifyScene& scene, const WorldSource& source, const
         scene.prepare();
         warm_up_and_capture(scene, options, result);
         if (scene.film_frames) film(scene, options, result);
-        measure(scene, options, result);
-        measure_plants(scene, options, result);
+        if (scene.sweep_frames) {
+            sweep(scene, options, result);
+        } else if (scene.stain) {
+            stain(scene, options, result);
+        } else {
+            measure(scene, options, result);
+            measure_plants(scene, options, result);
+        }
     } catch (const SceneError& error) {
         result.error = error.what();
     }
@@ -325,7 +475,19 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
         const SceneResult& result = results[i];
         file << "    {\"nome\": " << json_string(result.name);
         if (result.error.empty()) {
-            file << ", \"ok\": true, \"aquecimento_passos\": " << result.warmup_steps
+            const SceneResult::Invalid& invalid = result.invalid;
+            file << ", \"ok\": " << (result.invalid_pixels() || result.stained_screens() ? "false" : "true")
+                 << ", \"pixels_invalidos\": " << result.invalid_pixels();
+            if (result.invalid_pixels())
+                file << ", \"invalidos\": {\"nan\": " << invalid.nan << ", \"infinito\": " << invalid.infinite
+                     << ", \"negativo\": " << invalid.negative << ", \"quadros\": " << invalid.bad_frames
+                     << ", \"primeiro\": {\"quadro\": " << invalid.first_frame << ", \"x\": " << invalid.x << ", \"y\": " << invalid.y << "}}";
+            file << ", \"quadros_conferidos\": " << invalid.frames << ", \"maior_valor\": " << invalid.brightest;
+            if (result.invalid.frames > 1 && !result.measured_frames) file << ", \"maior_quadrado_preto\": " << result.black_square;
+            for (const SceneResult::Stained& stained : result.stained)
+                file << ", \"estragado_" << stained.name << "\": {\"pixels\": " << stained.pixels << ", \"mudaram_na_tela\": " << stained.changed
+                     << ", \"largura\": " << stained.width << ", \"altura\": " << stained.height << ", \"quadrado_preto\": " << stained.black_square << "}";
+            file << ", \"aquecimento_passos\": " << result.warmup_steps
                  << ", \"quadros_medidos\": " << result.measured_frames
                  << ", \"cpu_ms\": " << json_stats(result.cpu)
                  << ", \"total_ms\": " << json_stats(result.total);
@@ -355,7 +517,9 @@ bool write_report(const std::string& path, const AppOptions& options, const Worl
 
 bool select_scenes(const AppOptions& options, std::vector<VerifyScene>& out) {
     if (options.scenes.empty()) {
-        out = verify_scenes();
+        // As varreduras levam minutos cada uma: so' pelo nome.
+        for (const VerifyScene& scene : verify_scenes())
+            if (!scene.sweep_frames) out.push_back(scene);
         return true;
     }
     for (const std::string& name : options.scenes) {
@@ -439,7 +603,20 @@ int run_verify_mode(const AppOptions& requested) {
     int failures = 0;
     for (const VerifyScene& scene : scenes) {
         const SceneResult result = run_scene(scene, source, options);
-        if (result.error.empty()) {
+        if (result.invalid_pixels()) {
+            ++failures;
+            const SceneResult::Invalid& invalid = result.invalid;
+            std::fprintf(stderr, "%-26s FALHOU: %d pixels invalidos em %d de %d quadros; o primeiro em (%d, %d) do quadro %d\n", scene.name,
+                         result.invalid_pixels(), invalid.bad_frames, invalid.frames, invalid.x, invalid.y, invalid.first_frame);
+        } else if (result.stained_screens()) {
+            ++failures;
+            std::fprintf(stderr, "%-26s FALHOU: a tela suja em %d de %d casos de pixel estragado\n", scene.name, result.stained_screens(),
+                         (int)result.stained.size());
+        } else if (result.error.empty() && scene.stain) {
+            std::printf("%-26s a tela sai limpa nos %d casos de pixel estragado\n", scene.name, (int)result.stained.size());
+        } else if (result.error.empty() && scene.sweep_frames) {
+            std::printf("%-26s %d quadros conferidos, nenhum pixel invalido\n", scene.name, result.invalid.frames);
+        } else if (result.error.empty()) {
             std::printf("%-26s %6.1f ms por quadro (p95 %.1f)\n", scene.name, result.total.mean, result.total.p95);
         } else {
             ++failures;

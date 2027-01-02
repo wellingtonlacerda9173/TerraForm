@@ -75,7 +75,12 @@ ctest --output-on-failure        # tudo
 build\TerraForma.exe --verify lago,base_dia --out C:\temp\cenas --size 1920x1080 | Out-Host
 ```
 
-`--verify all` faz todas e `--list` mostra quais existem; `--seed N`, `--load ARQUIVO` e `--no-hud` completam.
+`--verify all` faz todas as de foto e `--list` mostra quais existem; `--seed N`, `--load ARQUIVO` e `--no-hud` completam.
+
+Shader novo ou mudado passa também pelas cenas `varre_*`, pedidas pelo nome: centenas de quadros rente a tudo, em que um
+pixel sem valor (NaN, infinito ou negativo) reprova a cena. `barreira` estraga pixels de propósito e confere que a tela
+sai limpa. Um pixel desses, sem a barreira de `bloom_down.fs` e `composite.fs`, vira um quadrado preto de 700 pixels; as
+contas que os evitam estão em `assets/shaders/valid.glsl`.
 
 Para quem mexe no código:
 

@@ -93,38 +93,45 @@ float relief(int mat, vec3 p, vec3 n, float wear, float slack, float px)
     return h;
 }
 
+// Quanto muda de um pixel ao vizinho. Chamar fora de qualquer desvio: dentro de um que separa dois pixels vizinhos a
+// derivada é indefinida, cada placa devolve uma coisa, e a normal sairia inválida.
+struct PixelStep { vec3 worldX, worldY, bindX, bindY; float size, turn; };      // size em metros; turn em radianos
+
+PixelStep pixel_step(vec3 world, vec3 bind, vec3 bindNormal)
+{
+    vec3 bx = dFdx(bind), by = dFdy(bind);
+    return PixelStep(dFdx(world), dFdy(world), bx, by, max(length(bx), length(by)), length(fwidth(bindNormal)));
+}
+
 // Relevo -> normal sem tangente (Mikkelsen 2010). As derivadas saem da posição no mundo, então
 // funciona igual com o osso girado.
-vec3 bump(vec3 n, vec3 world, float h0, float hx, float hy)
+vec3 bump(vec3 n, vec3 dx, vec3 dy, float h0, float hx, float hy)
 {
-    vec3 dx = dFdx(world), dy = dFdy(world);
     vec3 r1 = cross(dy, n), r2 = cross(n, dx);
     float det = dot(dx, r1);
     vec3 grad = sign(det)*((hx - h0)*r1 + (hy - h0)*r2);
-    return normalize(abs(det)*n - grad);
+    return unit(abs(det)*n - grad, n);          // triângulo de perfil: det e grad são zero
 }
 
 // Chanfro é onde a tinta gasta primeiro. A normal interpolada gira depressa em quina: isso basta para
 // achá-la, sem mapa de curvatura.
-float edge_wear(vec3 bind, vec3 bindNormal, float px)
+float edge_wear(vec3 bind, PixelStep pixel)
 {
-    float turn = length(fwidth(bindNormal))/max(px, 1e-5);   // radianos por metro
+    float turn = pixel.turn/max(pixel.size, 1e-5);           // radianos por metro
     float chips = value_noise(bind*160.0)*0.6 + value_noise(bind*47.0)*0.6;
     return smoothstep(120.0, 420.0, turn)*smoothstep(0.42, 0.78, chips);
 }
 
-Surface character_surface(int mat, vec3 base, float ao, float wear, vec3 world, vec3 n, vec3 bind, vec3 bindNormal)
+Surface character_surface(int mat, vec3 base, float ao, float wear, PixelStep pixel, vec3 n, vec3 bind, vec3 bindNormal)
 {
-    vec3 bx = dFdx(bind), by = dFdy(bind);
-    float px = max(length(bx), length(by));
-    float h0 = 0.0;
+    float px = pixel.size, h0 = 0.0;
     // Convenção de cor: pano claro é o do traje, folgado; pano escuro é lona de fole, cinto e bolsa.
     float slack = smoothstep(0.10, 0.34, dot(base, vec3(0.2126, 0.7152, 0.0722)));
     if (mat != MAT_GLASS && mat != MAT_EMISSIVE)
     {
         h0 = relief(mat, bind, bindNormal, wear, slack, px);
-        n = bump(n, world, h0, relief(mat, bind + bx, bindNormal, wear, slack, px),
-                 relief(mat, bind + by, bindNormal, wear, slack, px));
+        n = bump(n, pixel.worldX, pixel.worldY, h0, relief(mat, bind + pixel.bindX, bindNormal, wear, slack, px),
+                 relief(mat, bind + pixel.bindY, bindNormal, wear, slack, px));
     }
 
     Surface s;
@@ -146,14 +153,14 @@ Surface character_surface(int mat, vec3 base, float ao, float wear, vec3 world, 
         s.albedo *= 0.96 + 0.06*mottle;
         s.roughness = 0.36 + 0.14*mottle;
         // Tinta clara lasca até o fundo escuro; plástico que já é escuro só clareia um pouco.
-        float worn = edge_wear(bind, bindNormal, px);
+        float worn = edge_wear(bind, pixel);
         s.albedo = mix(s.albedo, min(vec3(0.20, 0.19, 0.18), s.albedo*3.0 + 0.02), worn*0.8);
         s.roughness = mix(s.roughness, 0.55, worn);
     }
     else if (mat == MAT_METAL)
     {
         s.metallic = 1.0;
-        s.roughness = 0.30 + 0.20*mottle - 0.14*edge_wear(bind, bindNormal, px);
+        s.roughness = 0.30 + 0.20*mottle - 0.14*edge_wear(bind, pixel);
     }
     else if (mat == MAT_GLASS)
     {

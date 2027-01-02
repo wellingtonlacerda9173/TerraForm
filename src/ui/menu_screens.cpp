@@ -1,4 +1,5 @@
 #include "action_text.h"
+#include "hud.h"
 #include "menu_state.h"
 #include "ui_canvas.h"
 
@@ -160,6 +161,14 @@ void tela_pausa() {
     txt("Pausa", 96, alt(130), {kTxTela});
     txt(dado_etapa_atual(), 96, alt(170), {kTxApoio, kOsso2});
     txt(dado_missao_atual(), 96, alt(200), {kTxApoio, kOsso2});
+    if (const Objetivo o = objetivo_atual(); o.ativo) {
+        icone_sombra(o.secundario ? "missao_secundaria" : "missao_principal", 108, alt(232), 24, kLume);
+        float y = alt(239);
+        for (const std::string& linha : quebra(o.contador.empty() ? o.texto : o.texto + "  ·  " + o.contador, kTxApoio, 640)) {
+            txt(linha, 132, y, {kTxApoio});
+            y += 26;
+        }
+    }
     lista_de_itens(alt(300), itens_da_tela(Tela::Pausa), g_menu.foco_pausa, alt(66),
                    descricao_ao_sair());
 

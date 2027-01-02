@@ -27,9 +27,8 @@ namespace {
 
 constexpr float kSide = 0.52f, kLift = 0.16f, kBack = 1.55f;    // do pescoço à câmera, em metros
 constexpr float kPivotHeight = 1.48f;
-constexpr float kFocusHeight = 1.10f;                           // o alvo da câmera comum (camera.cpp)
 constexpr float kAimSensitivity = 0.55f;
-constexpr float kAimMaxPitch = 60.0f;
+constexpr float kAimMaxPitch = GameCamera::max_pitch;
 
 struct AimCamera {
     bool active = false;
@@ -197,8 +196,7 @@ void aim_camera_apply() {
     if (s_aim.blend < 0.001f) return;
     const float t = s_aim.blend*s_aim.blend*(3.0f - 2.0f*s_aim.blend);
     const Vec2 body = get_player_render_pos();
-    // A altura do alvo já vem suavizada nos degraus.
-    const Vec3 pivot{body.x, g_camera.target.y + kPivotHeight - kFocusHeight, body.y};
+    const Vec3 pivot{body.x, camera_feet_y() + kPivotHeight, body.y};
     const Vec3 forward = forward_of(g_camera.yaw, g_camera.pitch);
     const Vec3 side = clear_way(pivot, shoulder(pivot, forward));
     const Vec3 eye = clear_way(side, vec3_sub(side, vec3_scale(forward, kBack)));

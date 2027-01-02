@@ -102,12 +102,6 @@ void atualizar(float dt, const Objetivo& objetivo) {
     }
     const bool combate = g_hud.sem_combate < 4.0f;
 
-    // Missao aparece tambem ao entrar no mundo; meta secundaria so' quando muda.
-    const std::string chave = objetivo.titulo + '|' + objetivo.texto + '|' + objetivo.contador;
-    const bool missao = objetivo.ativo && !objetivo.secundario;
-    if (chave != g_hud.chave_objetivo && (missao || !g_hud.chave_objetivo.empty())) g_hud.rastreador_resta = missao ? 9.0f : 6.0f;
-    g_hud.chave_objetivo = chave;
-
     if (g_hud.fase >= 0 && g_hud.fase != (int)g_phase) g_hud.planeta_resta = 5;
     g_hud.fase = (int)g_phase;
 
@@ -155,7 +149,9 @@ void atualizar(float dt, const Objetivo& objetivo) {
     p.planeta = resta(g_hud.planeta_resta, dt) || tudo;
     p.escolha = g_hud.escolha.has_value();
     p.radio = falando;
-    p.rastreador = resta(g_hud.rastreador_resta, dt) || tudo || (objetivo.ativo && objetivo.com_tempo);
+    p.rastreador = objetivo.ativo;
+    p.rastreador_inteiro = g_hud.objetivo.passo(objetivo, tudo, dt);
+    p.cabe_com_chefe = rastreador_cabe_com_chefe(vw());
     p.base = resta(g_hud.base_resta, dt) || tudo || player_in_base_complex();
     p.combate = combate;
     p.rover = g_hud.rover.has_value();
@@ -171,7 +167,10 @@ void atualizar(float dt, const Objetivo& objetivo) {
     g_hud.t_aviso.passo(l.aviso, dt);
     g_hud.t_anuncio.passo(l.anuncio, dt, 0.42f, 0.6f);
     g_hud.t_radio.passo(l.radio, dt, 0.22f, 0.3f);
+    // Quem entra ja' na forma certa nao muda de tamanho; com o chefe encolhe na hora, antes de bater na barra.
+    if (g_hud.t_rastreador.t <= 0 || p.chefe) g_hud.t_objetivo_inteiro.t = l.rastreador_inteiro ? 1.0f : 0.0f;
     g_hud.t_rastreador.passo(l.rastreador, dt);
+    g_hud.t_objetivo_inteiro.passo(l.rastreador_inteiro, dt, 0.22f, 0.4f);
     g_hud.t_planeta.passo(l.planeta, dt);
     g_hud.t_base.passo(l.base, dt);
     g_hud.t_nome.passo(resta(g_hud.nome_resta, dt) || tudo, dt);

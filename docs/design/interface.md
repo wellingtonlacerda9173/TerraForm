@@ -64,7 +64,7 @@ Crítico fixo: pulso de alfa 0,75 a 1,0 a 1 Hz só no ícone. Nada de tela verme
 
 ## 3. Visibilidade, pulso e prioridades
 
-**Sempre visível jogando:** mostrador (mapa local + aro de O₂), botão da ferramenta, marcador do objetivo (no mundo ou `setaBorda()`). Exceções: cena (`cinema()`), morte, menus, mapa, construção.
+**Sempre visível jogando:** mostrador (mapa local + aro de O₂), botão da ferramenta, marcador do objetivo (no mundo ou `setaBorda()`), objetivo atual (`rastreador()`). Exceções: cena (`cinema()`), morte, menus, mapa, construção.
 
 **Pulso (Q):** um toque mostra tudo por 4 s; segurando, fica enquanto segurar e mais 2 s. Novo toque reinicia os 4 s. Revela: planeta, satélites com números (`n:1`), nome e quantidade em mãos, rastreador, base, `o2n`. Não revela por cima de chefe/ondas (eles ocupam o lugar de planeta e rastreador). "Interface na tela = Sempre visível" equivale a Q permanente.
 Hoje `q` já é lida só no menu (`q_pressed`); no jogo passa a ser o pulso, e nos menus troca de aba.
@@ -74,7 +74,7 @@ Hoje `q` já é lida só no menu (`q_pressed`); no jogo passa a ser o pulso, e n
 |---|---|
 | alto centro | chefe > ondas > anúncio > aviso > planeta. Com chefe/ondas o aviso desce 76 px (`aviso(..., y=76)`) |
 | baixo centro | escolha > rádio > legenda de som. Rádio nunca cobre escolha: pausa e retoma |
-| alto esquerda | chefe (esconde rastreador) > rastreador |
+| alto esquerda | rastreador; com chefe, compacto em tela larga e escondido em tela estreita |
 | alto direita | base só fora de combate (nenhum inimigo agressivo há 4 s) |
 | baixo direita | painel do rover > barra de elementos > em mãos. No rover não há ferramenta |
 | junto à interação | veículo/porta > escanear/pegar > obra > módulo (aprimorar) |
@@ -89,7 +89,7 @@ Limiares: normal > 25, atenção <= 25 (âmbar), crítico <= 10 (vermelho) em `n
 | `satelites()` vida, traje, água, comida, jato | `g_player.hp`, `g_suit_integrity`, `g_player_water`, `g_player_food`, `g_player.jetpack_fuel` | ao mudar 5 pontos ou mais (fica 3 s), enquanto <= 25, ou no pulso. Vida e traje: 6 s após dano. Jato: enquanto usa e até encher | posição fixa (`SAT`); número só com `n` ou <= 25 | `vital_low` (1x por travessia) |
 | `marcadorMundo()` | alvo da etapa da missão; marcador do mapa (âmbar, `sec`) | com alvo; some a menos de 4 blocos | secundário sem miolo. Alfa .4 quando a mira está a menos de 60 px | `waypoint_reached` |
 | `setaBorda()` | mesmo alvo | alvo fora da tela ou atrás | um só: missão; senão o último marcador | |
-| `rastreador()` | missão, etapa, contador ou tempo | pulso; 6 s ao mudar etapa ou contador; fixo com contagem de tempo | anel: passos divididos, tempo restante ou vazio. `sec` troca o ícone | `objective_step` |
+| `rastreador()` | missão, etapa, contador ou tempo | sempre que há objetivo. Inteiro por 9 s ao mudar (6 s secundário), no pulso e com contagem de tempo; depois compacto (ícone menor, só objetivo e contador, alfa .85). Com chefe, só compacto e só se sobrarem 360 px até a barra | anel: passos divididos, tempo restante ou vazio. `sec` troca o ícone. Largura 30% de `VW`, até duas linhas, sem reticências. A pausa repete o objetivo por extenso | `objective_step` |
 | `planeta()` | sol, hora, `g_temperature`, `g_phase`, `g_terraform` | pulso; 5 s ao mudar de fase | fases: Congelado, Aquecendo, Degelo, Habitável, Terraformado. Em tempestade: texto "Tempestade de poeira" no lugar da fase, ícone `tempestade` | `phase_change` |
 | `base()` | `g_base_*` e saldo por minuto medido | pulso; dentro do complexo/interior; 6 s quando uma reserva cruza 25 ou 10 | saldo negativo âmbar com seta para baixo; integridade é o instrumento grande | `base_alert` |
 | `obra()` | `g_construction_queue` (`time_remaining/total_time`), posição do espaço | até a entrega; fora da tela some (continua no mapa) | uma placa por obra; com 3+ na tela, só a mais próxima com texto, as outras só o anel | `build_start`, `build_done` |

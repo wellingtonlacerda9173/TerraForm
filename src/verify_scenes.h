@@ -28,6 +28,9 @@ struct VerifyScene {
     int warmup_steps = 75;
     bool in_world = true;             // false = tela que existe antes de qualquer mundo
     int film_frames = 0;              // percurso a filmar depois da foto, para medir o que pisca ou salta
+    int sweep_frames = 0;             // quadros de varredura depois da foto: so' se conferem os pixels
+    void (*sweep)(int frame) = nullptr;     // poe o jogador e a camera no lugar do quadro
+    bool stain = false;               // depois da foto, estraga pixels da cena e confere que a tela sai limpa
 };
 
 const std::vector<VerifyScene>& verify_scenes();

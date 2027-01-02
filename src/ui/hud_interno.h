@@ -42,8 +42,9 @@ struct HudEstado {
     std::optional<Chefe> chefe;
     std::optional<PainelRover> rover;
 
-    float rastreador_resta = 0, planeta_resta = 0, base_resta = 0, nome_resta = 0, barra_resta = 0;
-    std::string chave_objetivo;
+    float planeta_resta = 0, base_resta = 0, nome_resta = 0, barra_resta = 0;
+    RelogioObjetivo objetivo;
+    Transicao t_objetivo_inteiro;
     int fase = -1, item = -1;
     float base_antes[5] = {-1, -1, -1, -1, -1};
     float sem_combate = 100;
@@ -87,6 +88,7 @@ struct Instr {
     int partes = 0, acesas = 0;
     float t = 0;          // tamanho do icone (0 = padrao)
     float alfa_icone = 1;
+    bool fundo = true;    // false: quem chama ja' desenhou o fundo
 };
 void instrumento(float x, float y, float r, const char* ic, const Instr& o);
 

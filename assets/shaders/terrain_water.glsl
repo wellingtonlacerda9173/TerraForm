@@ -15,7 +15,7 @@ vec4 water_surface(vec3 world, vec2 p, float depth, float dist)
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
 
     float nv = clamp(dot(n, v), 0.02, 1.0);
-    float mirror = 0.02 + 0.98*pow(1.0 - nv, 5.0);
+    float mirror = 0.02 + 0.98*grazing(nv, 5.0);
     vec3 r = reflect(-v, n);
     vec3 sky = sky_color(vec3(r.x, max(r.y, 0.0), r.z));
     // Céu de areia espelhado inteiro faria o lago parecer areia: a água puxa o reflexo para o azul.
@@ -29,7 +29,7 @@ vec4 water_surface(vec3 world, vec2 p, float depth, float dist)
     float cover = 1.0 - clear*(1.0 - mirror);
     vec3 c = (mirror*sky + (1.0 - mirror)*(1.0 - clear)*body)/max(cover, 1e-3);
 
-    vec3 h = normalize(v + uSunDir);
+    vec3 h = unit(v + uSunDir, n);
     float spark = pow(max(dot(n, h), 0.0), 180.0);
     c += uSunColor*lit*min(spark*1.4, 0.9)/max(cover, 0.25);
 

@@ -176,7 +176,7 @@ struct PlayerPhysicsInput {
 // continua lendo g_physics diretamente (HUD de debug em F3, desenho dos raios de debug,
 // leitura de jump_was_held no polling de input) atraves desta declaracao extern - so
 // perdeu o "static" que tinha em main.cpp porque agora e lida de duas unidades de
-// traducao (mesmo padrao de g_camera_mode/g_camera_debug_rays em camera.h).
+// traducao.
 extern PhysicsRuntime g_physics;
 
 void reset_player_physics_runtime(bool clear_timers = true);
