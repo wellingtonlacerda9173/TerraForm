@@ -61,12 +61,24 @@ struct FilaAvisos {
 constexpr float kVidaInimigoSegundos = 4.0f;
 float alfa_vida_inimigo(float desde_o_dano, float distancia);
 
+// Objetivo: abre inteiro quando muda e depois fica na forma compacta.
+struct RelogioObjetivo {
+    float resta = 0.0f;
+    std::string chave;
+    bool passo(const Objetivo& o, bool pulso, float dt);   // true = forma inteira
+};
+
+// Largura maxima da caixa do objetivo. Ao lado do chefe, so' o que sobra ate' a barra dele (800 no centro).
+float largura_do_rastreador(float vw, bool chefe);
+bool rastreador_cabe_com_chefe(float vw);
+
 // Disputa de lugar (secao 3): o maior vence, o outro espera ou some.
 struct Pedidos {
     bool chefe = false, ondas = false, anuncio = false, aviso = false, planeta = false;
     bool escolha = false, radio = false;
     bool rastreador = false, base = false, combate = false;
     bool rover = false, barra = false;
+    bool rastreador_inteiro = false, cabe_com_chefe = false;
 };
 struct Lugares {
     bool chefe, ondas, anuncio, aviso, planeta;
@@ -74,6 +86,7 @@ struct Lugares {
     bool escolha, radio;
     bool rastreador, base;
     bool rover, barra, maos;
+    bool rastreador_inteiro;
 };
 Lugares disputar(const Pedidos& p);
 

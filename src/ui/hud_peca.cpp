@@ -135,7 +135,7 @@ bool mouse_no_circulo(float cx, float cy, float r) {
 void instrumento(float x, float y, float r, const char* ic, const Instr& o) {
     constexpr float e = 3.5f;
     if (o.larg > 0) capsula(o.lado > 0 ? x - r : x - r - o.larg, y - r, 2 * r + o.larg, 2 * r, 0.72f * o.a);
-    else disco(x, y, r, kTinta, 0.72f * o.a);
+    else if (o.fundo) disco(x, y, r, kTinta, 0.72f * o.a);
     if (o.partes > 0) {
         const float p = 360.0f / o.partes;
         for (int i = 0; i < o.partes; ++i) {

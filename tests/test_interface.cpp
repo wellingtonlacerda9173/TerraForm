@@ -250,3 +250,66 @@ TEST(interface, tremor_ao_tomar_dano_respeita_a_opcao) {
     g_settings.camera_shake = antes;
     g_player.hp = hp;
 }
+
+static ui::Objetivo meta(const char* texto) {
+    ui::Objetivo o;
+    o.ativo = true;
+    o.titulo = "Voz no ruido";
+    o.texto = texto;
+    return o;
+}
+
+// Roda o relogio do objetivo por `segundos` e devolve onde ele fica na tela.
+static ui::Lugares passar(ui::RelogioObjetivo& r, const ui::Objetivo& o, float segundos, bool pulso = false,
+                          float largura_da_tela = 1920.0f, bool chefe = false) {
+    ui::Pedidos p;
+    p.rastreador = o.ativo;
+    p.chefe = chefe;
+    p.cabe_com_chefe = ui::rastreador_cabe_com_chefe(largura_da_tela);
+    for (float t = 0.0f; t < segundos; t += kDt) p.rastreador_inteiro = r.passo(o, pulso, kDt);
+    return ui::disputar(p);
+}
+
+TEST(interface, objetivo_parado_continua_na_tela_compacto) {
+    ui::RelogioObjetivo r;
+    const ui::Objetivo o = meta("Religue a antena");
+    CHECK(passar(r, o, 1.0f).rastreador_inteiro);
+    const ui::Lugares depois = passar(r, o, 60.0f);
+    CHECK(depois.rastreador);
+    CHECK(!depois.rastreador_inteiro);
+}
+
+TEST(interface, objetivo_novo_abre_inteiro_e_volta_a_compacto) {
+    ui::RelogioObjetivo r;
+    passar(r, meta("Religue a antena"), 20.0f);
+    const ui::Objetivo novo = meta("Volte para a base");
+    CHECK(passar(r, novo, 8.5f).rastreador_inteiro);
+    CHECK(!passar(r, novo, 1.0f).rastreador_inteiro);
+
+    ui::Objetivo secundario = meta("Junte metal");
+    secundario.secundario = true;
+    CHECK(passar(r, secundario, 5.5f).rastreador_inteiro);
+    CHECK(!passar(r, secundario, 1.0f).rastreador_inteiro);
+}
+
+TEST(interface, pulso_e_prazo_abrem_o_objetivo) {
+    ui::RelogioObjetivo r;
+    ui::Objetivo o = meta("Religue a antena");
+    passar(r, o, 20.0f);
+    CHECK(passar(r, o, 0.1f, true).rastreador_inteiro);
+    CHECK(!passar(r, o, 0.1f).rastreador_inteiro);
+    o.com_tempo = true;
+    CHECK(passar(r, o, 20.0f).rastreador_inteiro);
+    CHECK(!passar(r, ui::Objetivo{}, 0.1f).rastreador);
+}
+
+TEST(interface, objetivo_com_chefe_fica_compacto_so_em_tela_larga) {
+    ui::RelogioObjetivo r;
+    const ui::Objetivo o = meta("Derrote o Guardiao");
+    const ui::Lugares larga = passar(r, o, 1.0f, true, 1920.0f, true);
+    CHECK(larga.rastreador);
+    CHECK(!larga.rastreador_inteiro);
+    // A caixa termina antes da barra de 800 no centro.
+    CHECK(48.0f + ui::largura_do_rastreador(1920.0f, true) < 1920.0f / 2 - 400.0f);
+    CHECK(!passar(r, o, 1.0f, false, 1280.0f, true).rastreador);   // 1920 com interface a 150%
+}
