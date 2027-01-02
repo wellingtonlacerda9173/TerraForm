@@ -84,7 +84,9 @@ void begin_aim() {
     s_aim.pitch_before = g_camera.pitch;
     s_aim.turn_yaw = anim::angle_delta(g_camera.yaw, std::atan2(-forward.x, -forward.z)*RAD2DEG);
     s_aim.turn_pitch = std::clamp(pitch, g_camera.min_pitch, kAimMaxPitch) - g_camera.pitch;
-    if (target_focus_held()) s_aim.turn_yaw = s_aim.turn_pitch = 0.0f;      // quem leva a vista é o foco
+    // Quem leva a vista é o foco; e a um ponto colado no jogador ela não tem como chegar.
+    const bool too_near = std::hypot(target.x - body.x, target.z - body.y) < kNearestAim;
+    if (target_focus_held() || too_near) s_aim.turn_yaw = s_aim.turn_pitch = 0.0f;
     s_aim.sweep = {};
     s_aim.stick_back = false;
     s_aim.active = true;
@@ -102,7 +104,7 @@ void end_aim() {
 
 // Giro pedido pelo jogador, em graus. Com um alvo em foco, ele ajusta a mira dentro do alvo.
 void turn_view(float yaw, float pitch) {
-    if (target_focus_held()) return target_focus_nudge(yaw, pitch);
+    if (target_focus_leads()) return target_focus_nudge(yaw, pitch);
     g_camera.yaw += yaw;
     g_camera.pitch = std::clamp(g_camera.pitch + pitch, g_camera.min_pitch, s_aim.active ? kAimMaxPitch : g_camera.max_pitch);
 }

@@ -369,6 +369,274 @@ TEST(mira, a_marca_diz_quando_a_mira_esta_no_ponto_fraco) {
     CHECK(!target_focus_mark()->weak);                  // na pata, não
 }
 
+// ============================================================================ alvo perto demais
+
+// A linha da vista passa meio metro ao lado do corpo, por causa do ombro: nenhum giro alcança um alvo mais perto que isso,
+// e a vista rodava sem parar atrás dele, a milhares de graus por segundo.
+namespace {
+
+constexpr float kFastest = 360.0f, kFastestFollowing = 220.0f;      // graus por segundo
+
+// Um quadro do jogo a `fps`, com a câmera rodando na simulação e de novo ao desenhar. Devolve quantos graus a vista girou.
+float turn_in_frame(float fps) {
+    const float before = g_camera.yaw;
+    game_clock_advance();
+    update_game(1.0f/fps);
+    update_camera_for_frame();
+    return std::fabs(anim::angle_delta(before, g_camera.yaw));
+}
+
+struct Turning {
+    float total = 0.0f, fastest = 0.0f;     // graus; graus por segundo
+    void add(float turned, float fps) {
+        total += turned;
+        fastest = std::max(fastest, turned*fps);
+    }
+};
+
+// Deixa a criatura a `ahead` e `right` metros do jogador, que fica a `up` metros do chão.
+void keep_at(uint32_t id, float ahead, float right, float up) {
+    g_player.pos_y = (float)kGround*kHeightScale + up;
+    g_player.vel_y = 0.0f;
+    g_player.hp = 100;
+    creature(id).x = g_player.pos.x + right;
+    creature(id).z = g_player.pos.y - ahead;
+}
+
+float bearing_of(uint32_t id) {
+    return std::atan2(g_player.pos.x - creature(id).x, g_player.pos.y - creature(id).z)*RAD2DEG;
+}
+
+bool telling() { return std::getenv("MIRA_DIARIO") != nullptr; }
+
+}  // namespace
+
+TEST(mira, alvo_colado_nao_faz_a_vista_girar) {
+    for (const Hands hands : kBoth)
+        for (const float fps : {30.0f, 60.0f, 144.0f})
+            for (const float up : {0.0f, 8.0f})
+                for (const float away : {0.0f, 0.3f, 0.6f, 1.0f, 1.5f}) {
+                    CASE(name_of(hands) << ", " << fps << " quadros, a " << away << " m, altura " << up);
+                    start(hands);
+                    const uint32_t beast = add_creature(8.0f, 0.0f, EnemyType::Crawler);
+                    frame();
+                    hold_aim(hands);
+                    frames(0.5f);
+                    REQUIRE(focused_on(beast));
+                    game_clock_use_fixed_step(1.0f/fps);
+                    const int second = (int)fps;
+                    for (int i = 1; i <= second; ++i) {
+                        const float t = std::min(1.0f, 2.0f*(float)i/fps);
+                        keep_at(beast, 8.0f + (away - 8.0f)*t, 0.0f, up*t);
+                        turn_in_frame(fps);
+                    }
+                    Turning still;
+                    for (int i = 0; i < second; ++i) {
+                        keep_at(beast, away, 0.0f, up);
+                        still.add(turn_in_frame(fps), fps);
+                    }
+                    if (telling()) std::printf("      %s, %.0f quadros, %.1f m, altura %.0f: %.1f graus em 1 s\n", name_of(hands), fps, away, up, still.total);
+                    CHECK_LE(still.total, 1.0f);
+                    CHECK(focused_on(beast));
+                    if (away > 1.3f && up == 0.0f) CHECK_LE(off_center(beast), 1.0f);
+                }
+}
+
+TEST(mira, rastejador_saltando_no_jogador_nao_faz_a_vista_rodar) {
+    for (const int pack : {1, 3})
+        for (const float fps : {30.0f, 60.0f, 144.0f}) {
+            CASE(pack << " rastejadores, " << fps << " quadros");
+            start(Hands::Mouse);
+            for (int i = 0; i < pack; ++i) add_creature(9.0f, pack > 1 ? 1.5f*(float)(i - 1) : 0.0f, EnemyType::Crawler);
+            for (Creature& c : g_creatures) c.stun = 0.0f;
+            frame();
+            hold_aim(Hands::Mouse);
+            game_clock_use_fixed_step(1.0f/fps);
+            turn_in_frame(fps);
+            REQUIRE(target_focus_held());
+            const auto seen = std::find_if(g_creatures.begin(), g_creatures.end(), [](const Creature& c) { return focused_on(c.id); });
+            REQUIRE(seen != g_creatures.end());
+            const uint32_t beast = seen->id;
+            Turning view;
+            float around = 0.0f, bearing = bearing_of(beast), nearest = 99.0f;
+            for (int i = 0; i < 12*(int)fps; ++i) {
+                g_player.hp = 100;
+                view.add(turn_in_frame(fps), fps);
+                around += std::fabs(anim::angle_delta(bearing, bearing_of(beast)));
+                bearing = bearing_of(beast);
+                for (const Creature& c : g_creatures) nearest = std::min(nearest, std::hypot(c.x - g_player.pos.x, c.z - g_player.pos.y));
+            }
+            if (telling()) std::printf("      %d rastejadores, %.0f quadros: a vista girou %.0f graus em 12 s (maior %.0f graus/s), o alvo %.0f, chegou a %.2f m\n",
+                                       pack, fps, view.total, view.fastest, around, nearest);
+            CHECK_LE(nearest, 1.0f);                    // ele saltou mesmo em cima do jogador
+            CHECK_LE(view.total, around + 15.0f);       // do ombro, a mesma volta tem alguns graus a mais
+            CHECK_LE(view.fastest, kFastest + 1.0f);
+            CHECK(target_focus_held());
+        }
+}
+
+TEST(mira, voar_por_cima_do_alvo_vira_a_vista_uma_vez_so) {
+    for (const float fps : {30.0f, 60.0f, 144.0f})
+        for (const float up : {3.0f, 6.0f, 10.0f}) {
+            CASE(fps << " quadros, " << up << " m acima");
+            start(Hands::Mouse);
+            const uint32_t beast = add_creature(12.0f, 0.3f);
+            frame();
+            hold_aim(Hands::Mouse);
+            frames(0.5f);
+            REQUIRE(focused_on(beast));
+            game_clock_use_fixed_step(1.0f/fps);
+            Turning view;
+            for (int i = 0; i < 4*(int)fps; ++i) {
+                g_player.pos_y = (float)kGround*kHeightScale + up;
+                g_player.vel_y = 0.0f;
+                if (i < 3*(int)fps) g_player.pos.y -= 8.0f/fps;
+                view.add(turn_in_frame(fps), fps);
+            }
+            if (telling()) std::printf("      por cima a %.0f m, %.0f quadros: girou %.0f graus, maior %.0f graus/s\n", up, fps, view.total, view.fastest);
+            CHECK_GE(view.total, 150.0f);
+            CHECK_LE(view.total, 230.0f);
+            CHECK_LE(view.fastest, kFastestFollowing + 1.0f);
+            CHECK(focused_on(beast));
+            CHECK_LE(off_center(beast), 1.0f);          // do outro lado, a mira está nele de novo
+        }
+}
+
+TEST(mira, quem_se_afasta_volta_ao_centro_sem_tranco) {
+    for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        CASE(fps << " quadros");
+        start(Hands::Mouse);
+        const uint32_t beast = add_creature(5.0f, 0.0f, EnemyType::Crawler);
+        frame();
+        hold_aim(Hands::Mouse);
+        frames(0.5f);
+        REQUIRE(focused_on(beast));
+        game_clock_use_fixed_step(1.0f/fps);
+        for (int i = 0; i < (int)fps; ++i) {
+            keep_at(beast, 0.4f, 0.0f, 0.0f);
+            turn_in_frame(fps);
+        }
+        Turning view;
+        float first = 0.0f;
+        for (int i = 0; i < 2*(int)fps; ++i) {
+            keep_at(beast, 0.0f, 4.0f, 0.0f);           // salta para o lado direito
+            view.add(turn_in_frame(fps), fps);
+            if (i == 0) first = view.fastest;
+        }
+        CHECK_LE(first, 0.4f*kFastestFollowing);
+        CHECK_LE(view.fastest, kFastestFollowing + 1.0f);
+        CHECK_LE(view.total, 120.0f);
+        CHECK_LE(off_center(beast), 1.0f);
+    }
+}
+
+TEST(mira, a_vista_troca_de_alvo_depressa_mas_sem_pular) {
+    for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        CASE(fps << " quadros");
+        start(Hands::Mouse);
+        add_creature(10.0f, 0.0f);
+        const uint32_t beside = add_creature(4.0f, 9.0f);
+        frame();
+        hold_aim(Hands::Mouse);
+        frames(0.5f);
+        REQUIRE(!focused_on(beside));
+        game_clock_use_fixed_step(1.0f/fps);
+        Turning view;
+        for (int i = 0; i < (int)fps; ++i) {
+            simulate_mouse_motion(i < (int)(0.05f*fps) + 1 ? 200.0f : 0.0f, 0.0f);
+            view.add(turn_in_frame(fps), fps);
+        }
+        CHECK(focused_on(beside));
+        CHECK_GE(view.fastest, 0.8f*kFastest);
+        CHECK_LE(view.fastest, kFastest + 1.0f);
+        CHECK_LE(off_center(beside), 0.5f);
+    }
+}
+
+// O limite é só do que o foco faz sozinho: o que o jogador pede sai inteiro, no mesmo quadro.
+TEST(mira, o_comando_do_jogador_nunca_e_limitado) {
+    for (const float fps : {30.0f, 60.0f, 144.0f}) {
+        CASE(fps << " quadros");
+        start(Hands::Mouse);
+        const uint32_t beast = add_creature(3.0f, 0.0f, EnemyType::Brute);
+        frame();
+        hold_aim(Hands::Mouse);
+        frames(0.8f);
+        REQUIRE(focused_on(beast));
+        game_clock_use_fixed_step(1.0f/fps);
+        turn_in_frame(fps);
+        const float pitch = g_camera.pitch, asked = 60.0f*g_camera.sensitivity*0.55f;
+        simulate_mouse_motion(0.0f, -60.0f);            // dentro do corpo do alvo, para cima
+        turn_in_frame(fps);
+        simulate_mouse_motion(0.0f, 0.0f);
+        CHECK_GE(pitch - g_camera.pitch, 0.7f*asked);
+
+        // Com ele colado a vista é do jogador.
+        start(Hands::Mouse);
+        const uint32_t leaper = add_creature(3.0f, 0.0f, EnemyType::Crawler);
+        frame();
+        hold_aim(Hands::Mouse);
+        frames(0.8f);
+        REQUIRE(focused_on(leaper));
+        game_clock_use_fixed_step(1.0f/fps);
+        for (int i = 0; i < (int)fps; ++i) {
+            keep_at(leaper, 0.4f, 0.0f, 0.0f);
+            turn_in_frame(fps);
+        }
+        Turning view;
+        simulate_mouse_motion(120.0f, 0.0f);
+        for (int i = 0; i < 6; ++i) {
+            keep_at(leaper, 0.4f, 0.0f, 0.0f);
+            view.add(turn_in_frame(fps), fps);
+        }
+        simulate_mouse_motion(0.0f, 0.0f);
+        CHECK_NEAR(view.total, 6.0f*120.0f*g_camera.sensitivity*0.55f, 1.0f);
+        CHECK(target_focus_held());
+    }
+
+    start(Hands::Pad);
+    const uint32_t beast = add_creature(3.0f, 0.0f, EnemyType::Crawler);
+    frame();
+    hold_aim(Hands::Pad);
+    frames(0.5f);
+    REQUIRE(focused_on(beast));
+    for (int i = 0; i < 60; ++i) {
+        keep_at(beast, 0.4f, 0.0f, 0.0f);
+        turn_in_frame(60.0f);
+    }
+    simulate_pad_axis(0, GAMEPAD_AXIS_RIGHT_X, 1.0f);
+    Turning view;
+    for (int i = 0; i < 60; ++i) {
+        keep_at(beast, 0.4f, 0.0f, 0.0f);
+        view.add(turn_in_frame(60.0f), 60.0f);
+    }
+    CHECK_GE(view.total, 60.0f);
+}
+
+TEST(mira, mirar_com_o_alvo_ja_colado_nao_gira_a_vista) {
+    for (const Hands hands : kBoth)
+        for (const int level : {1, 2})
+            for (const float away : {0.0f, 0.3f, 0.6f}) {
+                CASE(name_of(hands) << ", nivel " << level << ", a " << away << " m");
+                start(hands);
+                g_settings.target_focus = level;
+                const uint32_t beast = add_creature(away, 0.0f, EnemyType::Crawler);
+                for (int i = 0; i < 30; ++i) {
+                    keep_at(beast, away, 0.0f, 0.0f);
+                    frame();
+                }
+                hold_aim(hands);
+                Turning view;
+                for (int i = 0; i < 60; ++i) {
+                    keep_at(beast, away, 0.0f, 0.0f);
+                    view.add(turn_in_frame(60.0f), 60.0f);
+                }
+                CHECK(aim_camera_active());
+                if (telling()) std::printf("      %s, nivel %d, %.1f m: %.1f graus\n", name_of(hands), level, away, view.total);
+                CHECK_LE(view.total, 5.0f);
+            }
+}
+
 // ============================================================================ tiro carregado
 
 namespace {
