@@ -437,6 +437,7 @@ void step_entered(const Step& step) {
     }
     if (is_fight(step.kind)) g_selected = Block::LaserPistol;
     if (step.kind == StepKind::Defend) creatures_dismiss_mission();      // a visita que sobrou dos farois contaria na primeira onda
+    if (step.kind == StepKind::Scene) g_player.vel = {};
     if (step.kind == StepKind::Credits) play_music_cue(MusicCue::Credits);
     if (step.kind == StepKind::Build) {
         bool shown = false;
@@ -523,11 +524,18 @@ bool update_interactions(float dt) {
     return touched(best_step, best_site);
 }
 
+// A cena para o corpo onde ele esta': quem chega a ela pulando ou de jato espera os pes no chao.
+static bool airborne_before_scene() {
+    const auto& steps = current_mission()->steps;
+    const size_t next = (size_t)g_progress.step + 1;
+    return next < steps.size() && steps[next].kind == StepKind::Scene && !g_run.in_vehicle && !g_player.on_ground && !g_physics.in_water;
+}
 
 bool update_step(const Step& step, float dt) {
     switch (step.kind) {
         case StepKind::GoTo:
         case StepKind::Drive:
+            if (airborne_before_scene()) return false;
             if (player_distance(site(step.site)) <= step.radius) return true;
             // O interior da base fica noutro canto do mapa: entrar nela nao e' sair de perto.
             return step.leave != Site::None && interior_at(g_player.pos.x, g_player.pos.y) < 0 && player_distance(site(step.leave)) >= step.leave_by;

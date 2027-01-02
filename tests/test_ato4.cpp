@@ -473,6 +473,28 @@ TEST(ato4, entrar_na_base_nao_conta_como_sair_de_perto) {
     CHECK_EQ(progress().step, outside + 1);
 }
 
+TEST(ato4, cena_final_espera_os_pes_no_chao) {
+    const int outside = step_of(kRainMission, StepKind::Scene) - 1;
+    begin_act_four(42, 1, kRainMission, outside);
+    Robot robot;
+    teleport_player_to(g_base_x + 2, g_base_y + 62);
+    g_player.pos_y += 3.0f;
+    g_player.vel = {4.0f, 0.0f};
+    g_player.on_ground = false;
+    int in_air = 0;
+    while (!in_scene() && in_air < 240) {
+        robot.frame();
+        ++in_air;
+    }
+    REQUIRE(in_scene());
+    const float floor = terrain_support_y(*g_world, g_player.pos.x, g_player.pos.y);
+    std::printf("      a cena esperou %d quadros; pes a %.2f m do chao\n", in_air, g_player.pos_y - floor);
+    CHECK(in_air > 10);
+    CHECK(g_player.on_ground);
+    CHECK(std::fabs(g_player.pos_y - floor) < 0.3f);
+    CHECK_EQ(g_player.vel.x, 0.0f);
+}
+
 // Do painel aos creditos sem mexer no clima nem na hora: so' o que o jogo faz sozinho.
 TEST(ato4, na_cena_final_chove_e_o_dia_anda) {
     begin_act_four(42, 1, kRainMission, step_of(kRainMission, StepKind::Interact));
