@@ -192,6 +192,7 @@ void warm_up(const VerifyScene& scene, const AppOptions& options, SceneResult& r
             inspect_frame(scene, result);
         }
         EndDrawing();
+        gfx::limit_queue();
         if (ready) return;
         if (result.warmup_steps >= kMaxWarmupSteps) throw SceneError("a cena nao ficou pronta a tempo");
     }
@@ -494,6 +495,7 @@ BenchResult bench_scene(const VerifyScene& scene, const WorldSource& source, con
         const double drawn = terrain::thread_cpu_ms();
         const auto submitted = Clock::now();
         EndDrawing();
+        gfx::limit_queue();
         const auto now = Clock::now();
         if (seconds < kBenchSettleSeconds) {
             gfx::take_timings();

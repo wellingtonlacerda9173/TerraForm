@@ -131,6 +131,9 @@ void draw_drops(const Drops& drops);
 void end_frame();
 float scene_scale();                        // resolução da cena sobre a da janela, neste quadro
 void restart_scale();                       // esquece a resolução escolhida até aqui: recomeça do máximo
+// Depois de cada troca de quadro com a janela oculta: nela a troca não espera ninguém, e a fila da placa cresceria sem
+// fim. Segura o processador dois quadros à frente da placa, como o driver faz com a janela à vista.
+void limit_queue();
 void shutdown();
 
 // Esfera que aparece no passe atual (câmera ou cascata de sombra).

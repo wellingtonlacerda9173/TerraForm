@@ -426,6 +426,19 @@ float scene_scale() { return s_scale; }
 
 void restart_scale() { s_dynamic = {}; }
 
+void limit_queue() {
+    constexpr int kAhead = 2;
+    static GLsync fences[kAhead] = {};
+    static int next = 0;
+    GLsync& oldest = fences[next];
+    next = (next + 1)%kAhead;
+    if (oldest) {
+        glClientWaitSync(oldest, GL_SYNC_FLUSH_COMMANDS_BIT, 2'000'000'000);
+        glDeleteSync(oldest);
+    }
+    oldest = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+}
+
 void shutdown() {
     post::unload();
     sky::unload();
