@@ -628,18 +628,20 @@ static std::string gain_of(const ModuleStats& s) {
     return "acelera a terraformação";
 }
 
+void advance_day(float dt) {
+    g_day_time += dt * campaign::day_speed();
+    update_shooting_stars(dt, std::fmod(g_day_time, kDayLength) / kDayLength);
+}
+
 void update_modules(World& world, float dt) {
     // Snapshot pro balanco liquido (ver g_rate_* em modules_building.h). Tem que ser a PRIMEIRA
     // coisa do tick: qualquer soma/subtracao daqui pra frente entra na conta.
     float rate_e0 = g_base_energy, rate_w0 = g_base_water;
     float rate_o0 = g_base_oxygen, rate_f0 = g_base_food;
 
-    g_day_time += dt * campaign::day_speed();
-
+    advance_day(dt);
     float day_phase = std::fmod(g_day_time, kDayLength) / kDayLength;
     float daylight = compute_daylight(day_phase);
-
-    update_shooting_stars(dt, day_phase);
 
     // ========== PROCESS CONSTRUCTION QUEUE ==========
     for (auto& job : g_construction_queue) {

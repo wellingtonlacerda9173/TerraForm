@@ -1296,8 +1296,13 @@ void update_game(float dt) {
     // update_menu_input() above.
     if (update_build_menu_input()) return;
 
-    animation_clock_advance(dt);         // antes: na cena o dia para, a agua nao
-    if (campaign::update(dt)) return;
+    animation_clock_advance(dt);
+    if (campaign::update(dt)) {          // cena: o jogador e a base param; o ceu, a chuva e o verde seguem
+        advance_day(dt);
+        weather_update(dt);
+        vegetation::update(dt);
+        return;
+    }
 
     if (pressed(Act::Recall)) {
         do_rare(Act::Recall);

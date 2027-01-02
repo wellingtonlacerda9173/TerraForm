@@ -356,6 +356,56 @@ TEST(ato4, som_do_ponto_de_controle_e_dos_creditos) {
     CHECK_EQ(ears.milestone(), MusicCue::Credits);
 }
 
+// Do painel aos creditos sem mexer no clima nem na hora: so' o que o jogo faz sozinho.
+TEST(ato4, na_cena_final_chove_e_o_dia_anda) {
+    begin_act_four(42, 1, kRainMission, step_of(kRainMission, StepKind::Interact));
+    Robot robot;
+    robot.watches = true;
+    robot.play_until(kRainMission, step_of(kRainMission, StepKind::Scene));
+    const float begun = g_day_time, damp = weather_now().rain;
+    for (int i = 0; i < 60 * 10; ++i) robot.play_one_frame();
+    REQUIRE(in_scene());
+    CHECK_GE(weather_now().rain, 0.99f);
+    CHECK(g_day_time > begun + 0.5f);
+    robot.play_until(kRainMission, step_of(kRainMission, StepKind::Credits));
+    float driest = 1.0f;
+    while (in_scene() && progress().timer < 45.0f) {
+        robot.play_one_frame();
+        driest = std::min(driest, weather_now().rain);
+    }
+    REQUIRE(in_scene());
+    const float hour = std::fmod(g_day_time, kDayLength) / kDayLength;
+    std::printf("      chuva %.2f ao comecar a cena, nunca menos de %.2f nos creditos; hora %.3f\n", damp, driest, hour);
+    CHECK_GE(driest, 0.99f);
+    CHECK(hour > 0.780f && hour < 0.880f);
+}
+
+// O clima nao vai no save: aberto ali, o jogo tem que chover de novo.
+TEST(ato4, abrir_o_jogo_no_meio_da_cena_final_volta_a_chover) {
+    const auto rains_again = [](Robot& robot) {
+        reopen("cena_final");
+        REQUIRE(in_scene());
+        CHECK_EQ(weather_now().rain, 0.0f);
+        const float hour = g_day_time;
+        for (int i = 0; i < 60 * 10; ++i) robot.play_one_frame();
+        CHECK(in_scene());
+        CHECK_GE(weather_now().rain, 0.99f);
+        CHECK(g_day_time > hour + 0.5f);
+    };
+    for (const StepKind kind : {StepKind::Scene, StepKind::Credits}) {
+        CASE((kind == StepKind::Scene ? "cena" : "creditos"));
+        begin_act_four(42, 1, kRainMission, step_of(kRainMission, StepKind::Interact));
+        Robot robot;
+        robot.watches = true;
+        robot.play_until(kRainMission, step_of(kRainMission, kind));
+        for (int i = 0; i < 60 * 5; ++i) robot.play_one_frame();
+        rains_again(robot);
+        if (kind == StepKind::Scene) continue;
+        g_progress.landing = kLandingSeconds;                 // nos ultimos segundos, com todas no chao
+        rains_again(robot);
+    }
+}
+
 // ============================================================================ jogado do comeco ao fim
 
 TEST(ato4, do_comeco_ao_fim_semente_42_facil) { begin_act_four(42, 0); Robot robot; play_act_four(robot, 0); }

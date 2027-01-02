@@ -112,6 +112,7 @@ void after_return();          // voltou ao ultimo ponto: ninguem renasce condena
 
 const Mission* current_mission();             // nullptr em jogo livre ou no respiro entre missoes
 const Step* current_step();
+bool in_scene();                              // cena ou creditos: o jogador so' assiste
 bool story();
 bool has(Flag flag);
 bool site_used(Site s);

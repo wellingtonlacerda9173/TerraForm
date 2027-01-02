@@ -47,10 +47,7 @@ Vec3 falling(Ground spot, float floor, float u) {
     return {spot.x + kDriftX * drift, floor + 0.6f + kFallHeight * std::pow(left, 1.7f), spot.z + kDriftZ * drift};
 }
 
-bool watching() {
-    const Step* step = current_step();
-    return step && g_progress.mission == kRainMission && (step->kind == StepKind::Scene || step->kind == StepKind::Credits);
-}
+bool watching() { return g_progress.mission == kRainMission && in_scene(); }
 
 // A primeira chuva e' a da historia: antes dela o ceu so' se enche de nuvens, e a luta com o Guardiao e' em dia limpo.
 void hold_the_rain() {
@@ -92,7 +89,8 @@ void update_rain(float dt) {
     if (before > 0.0f) g_progress.landing = std::min(kLandingSeconds, before + dt);
     else if (watching()) g_progress.landing = 0.01f;
     hear_landings(before, g_progress.landing);
-    if (g_progress.landing < kLandingSeconds) weather_request(Weather::Rain, 25.0f);
+    // O clima nao vai no save: quem abre o jogo no meio dos creditos, mesmo no fim deles, ainda ve' chover.
+    if (g_progress.landing < kLandingSeconds || watching()) weather_request(Weather::Rain, 25.0f);
 }
 
 bool pod_at(int index, Pod& out) {

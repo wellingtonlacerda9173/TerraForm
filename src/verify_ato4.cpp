@@ -6,6 +6,7 @@
 #include "campaign/campaign_act4.h"
 #include "campaign/colony.h"
 #include "creatures/internal.h"
+#include "game_clock.h"
 #include "game_state.h"
 #include "input.h"
 #include "inventory_crafting.h"
@@ -18,6 +19,7 @@
 #include "vehicle/rover.h"
 #include "verify_places.h"
 #include "weather.h"
+#include "win32_platform.h"
 #include "world.h"
 
 #include <algorithm>
@@ -204,8 +206,8 @@ void prepare_green() {
 
 // ============= 14. Primeira chuva =============
 
-// O planeta ja' verde, as capsulas chamadas e `landing` segundos de descida.
-void rain_at(int step, float day, float landing) {
+// Com as capsulas chamadas e o planeta ja' verde.
+void pods_called(int step, float day) {
     act_four(kRainMission, step, day, 3);
     g_progress.flags |= kPlantOn;
     g_progress.plant = kPlantSeconds;
@@ -214,30 +216,38 @@ void rain_at(int step, float day, float landing) {
     g_temperature = 26.0f;
     vegetation::hold_planet(0.85f);
     call_pods();
-    g_progress.landing = landing;
-    weather_request(Weather::Rain, 600.0f);
-    for (float t = 0.0f; t < 25.0f; t += 0.1f) weather_update(0.1f);
+}
+template <typename Done>
+void play_until(Done done) {
+    for (int i = 0; i < 60 * 120; ++i) {
+        if (done()) return;
+        game_clock_advance();
+        update_game(kStep);
+    }
+    throw SceneError("o jogo nao chegou ao momento da cena");
+}
+// Do painel em diante e' o jogo que anda: a chuva, a hora e as capsulas sao as que o jogador ve'.
+void prepare_rain() {
+    pods_called(step_of(kRainMission, StepKind::Scene) - 1, 0.69f);
+    look({(float)g_base_x + 3.0f, (float)g_base_y + 39.0f}, {(float)g_base_x + 30.0f, (float)g_base_y + 80.0f}, 6.0f, 5.0f, 8.0f);
+    play_until([] { return g_progress.timer >= 12.0f; });
     ui::hud_reiniciar();
 }
-void prepare_rain() { rain_at(2, 0.72f, 0.0f); look({(float)g_base_x + 3.0f, (float)g_base_y + 39.0f}, {(float)g_base_x + 30.0f, (float)g_base_y + 80.0f}, 6.0f, 5.0f, 8.0f); }
-void pods_at(int step, float day, float landing) {
-    rain_at(step, day, landing);
-    teleport_player_to(g_base_x + 2, g_base_y + 50);
-    for (int i = 0; i < 300; ++i) watch_the_sky(8.0f, kStep);
+void finale_at(StepKind kind, float t) {
+    prepare_rain();
+    teleport_player_to(g_base_x + 2, g_base_y + 58);
+    play_until([&] { return current_step()->kind == kind && g_progress.timer >= t; });
 }
-void prepare_pods() { pods_at(step_of(kRainMission, StepKind::Scene), 0.757f, 27.0f); g_progress.timer = 24.0f; }
-void prepare_first_pods() { pods_at(step_of(kRainMission, StepKind::Scene), 0.748f, 9.0f); g_progress.timer = 6.0f; }
-void credits_at(float t, float landing) {
-    pods_at(step_of(kRainMission, StepKind::Credits), 0.79f, landing);
-    g_progress.timer = t;
-}
-void prepare_final() { credits_at(4.5f, 36.0f); }
-void prepare_credits() { credits_at(19.5f, 50.0f); }
-void prepare_credits_art() { credits_at(27.0f, 58.0f); }
-void prepare_credits_sound() { credits_at(38.0f, 69.0f); }
-void prepare_thanks() { credits_at(47.0f, 77.0f); }
+void prepare_pods() { finale_at(StepKind::Scene, 25.0f); }
+void prepare_first_pods() { finale_at(StepKind::Scene, 8.0f); }
+void prepare_final() { finale_at(StepKind::Credits, 4.5f); }
+void prepare_credits() { finale_at(StepKind::Credits, 19.5f); }
+void prepare_credits_art() { finale_at(StepKind::Credits, 27.0f); }
+void prepare_credits_sound() { finale_at(StepKind::Credits, 38.0f); }
+void prepare_thanks() { finale_at(StepKind::Credits, 47.0f); }
 void prepare_free_life() {
-    rain_at(0, 0.40f, kLandingSeconds);
+    pods_called(0, 0.40f);
+    g_progress.landing = kLandingSeconds;
     g_progress.mission = (int)missions().size();
     leave_story();
     colony::planet_saved();

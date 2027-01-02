@@ -162,6 +162,10 @@ const Step* current_step() {
     const Mission* mission = current_mission();
     return mission && g_progress.step < (int)mission->steps.size() ? &mission->steps[(size_t)g_progress.step] : nullptr;
 }
+bool in_scene() {
+    const Step* step = current_step();
+    return step && (step->kind == StepKind::Scene || step->kind == StepKind::Credits);
+}
 bool has(Flag flag) { return (g_progress.flags & flag) != 0; }
 bool site_used(Site s) { return (g_progress.used >> (int)s & 1u) != 0; }
 int choice_of(int mission) { return (int)(g_progress.choices >> (mission * 2) & 3u) - 1; }
@@ -420,7 +424,7 @@ bool update(float dt) {
     const Step& step = *current_step();
     g_run.day_speed = sky_speed(step.sky, dt);
     g_progress.timer += dt;
-    const bool scene = step.kind == StepKind::Scene || step.kind == StepKind::Credits;
+    const bool scene = in_scene();
     const bool touched = !scene && update_interactions(dt);
     if (touched || update_step(step, dt)) finish_step();
     return scene && story();
