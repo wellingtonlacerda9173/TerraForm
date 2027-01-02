@@ -21,6 +21,10 @@ struct BipedInput {
     bool grounded = true;
     bool flying = false;                    // propulsor empurrando
     bool braking = false;                   // propulsor freando a queda
+    // Quem voa com inércia diz para onde se inclina, aceso ou apagado. Sem isto a inclinação sai da velocidade.
+    bool in_flight = false;
+    Vector3 lean{};                         // no mundo, em graus
+    float thrust = 1.0f;                    // 0..1
     bool swimming = false;
     bool sliding = false;                   // escorregando sem andar
     Hands hands = Hands::Free;
@@ -60,7 +64,9 @@ private:
     void update_states(float dt, const BipedInput& input);
     void update_yaw(float dt, const BipedInput& input);
     void pose_ground(float dt);
+    void update_flight(float dt, const BipedInput& input);
     void pose_air(const BipedInput& input);
+    void pose_flight(Pose& air, const BipedInput& input) const;
     void pose_water(const BipedInput& input);
     void pose_death();
     void place_body(const BipedInput& input);
@@ -84,7 +90,10 @@ private:
     bool m_fresh = true;
     float m_slide = 0.0f, m_air = 0.0f, m_air_time = 0.0f, m_fly = 0.0f, m_brake_level = 0.0f, m_swim = 0.0f, m_raised = 0.0f;
     float m_two_handed = 0.0f, m_carrying = 0.0f, m_stroke = 0.0f, m_dead_time = 0.0f, m_fall_speed = 0.0f;
+    float m_flight = 0.0f, m_thrust = 0.0f;
     Spring m_crouch, m_lean, m_bank, m_aim_yaw, m_aim_pitch, m_kick, m_hit_pitch, m_hit_roll, m_pack, m_lag;
+    // Voando: o tronco segue a inclinação pedida, as pernas vêm atrasadas.
+    Spring m_tilt, m_roll, m_legs_tilt, m_legs_roll, m_look;
     float m_shortfall[2] = {};
 };
 

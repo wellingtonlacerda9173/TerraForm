@@ -32,7 +32,7 @@
 #include <string>
 #include <vector>
 
-extern CameraConfig g_camera_cfg;
+extern GameSettings g_settings;
 extern int g_base_x, g_base_y;
 
 namespace {
@@ -403,6 +403,46 @@ TEST(camera, mesma_sensacao_a_30_60_e_144_quadros) {
             CASE(fps << " quadros, medida " << i);
             CHECK_NEAR(other[i], at60[i], 0.25f);
         }
+    }
+}
+
+// ============================================================================ voando
+
+TEST(camera, no_voo_vem_um_pouco_atras_e_abre_a_vista) {
+    for (const bool shake : {true, false}) {
+        CASE("tremor de camera " << shake);
+        make_plain();
+        g_settings.camera_shake = shake;
+        g_player.pos = {8.0f, (float)kMid};
+        g_player.pos_y += 10.0f;
+        reset_player_physics_runtime(true);
+        reset_camera_near_player(true);
+        play(0.5f);
+        const float still = camera_fov();
+        float worst = 0.0f, last = still, lag = 0.0f;
+        const auto run = [&](float seconds, const PlayerPhysicsInput& input) {
+            for (int i = 0; i < (int)std::lround(seconds*60.0f); ++i) {
+                step_player_physics(input, 1.0f/60.0f);
+                play(1.0f/60.0f);
+                // A vista da' para o norte e o voo vai para leste: o atraso e' o quanto o corpo saiu do eixo dela.
+                lag = get_player_render_pos().x - g_camera.position.x;
+                worst = std::max(worst, std::fabs(camera_fov() - last));
+                last = camera_fov();
+            }
+        };
+        PlayerPhysicsInput fly;
+        fly.move = {1.0f, 0.0f};
+        fly.has_move = fly.run = fly.jump_held = true;
+        run(3.0f, fly);
+        CHECK_GE(lag, 0.3f);
+        CHECK_LE(lag, 1.4f);
+        if (shake) CHECK_NEAR(camera_fov() - still, 6.0f, 1.5f);
+        else CHECK_EQ(camera_fov(), still);
+        run(6.0f, {});
+        REQUIRE(g_player.on_ground);
+        CHECK_NEAR(lag, 0.0f, 0.02f);
+        CHECK_NEAR(camera_fov(), still, 0.2f);
+        CHECK_LE(worst, 0.5f);
     }
 }
 

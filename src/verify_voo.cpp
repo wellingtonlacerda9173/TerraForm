@@ -7,6 +7,7 @@
 #include "inventory_crafting.h"
 #include "player_physics.h"
 #include "raylib_platform.h"
+#include "session_state.h"
 #include "terrain_surface.h"
 #include "vehicle/rover.h"
 #include "verify_places.h"
@@ -85,6 +86,70 @@ void prepare_wheel() {
 }
 template <int kPitch> void drive_pitched() { g_camera.pitch = (float)kPitch; }
 
+// ============= Voo =============
+// Cada sequência é um roteiro de teclas a partir do passo kCalm, quando o terreno em volta já carregou; cada quadro para
+// num passo do roteiro.
+constexpr int kCalm = 45;
+int s_step = 0;
+SESSION_STATE(s_step);
+
+void keys(bool up, int way) {       // way: 1 para a direita da tela, -1 para a esquerda
+    simulate_key(KEY_SPACE, up);
+    simulate_key(KEY_D, way > 0);
+    simulate_key(KEY_A, way < 0);
+    simulate_key(KEY_LEFT_SHIFT, way != 0);
+}
+
+// De lado para a câmera, com a base às costas dela, parado a `altitude` do chão.
+void side_view(float altitude, float pitch, float distance) {
+    stand(open_ground(9), 270.0f, pitch, distance);
+    g_camera.yaw = 180.0f;
+    g_player.pos_y += altitude;
+    reset_player_physics_runtime(true);
+}
+
+template <int kStep> bool reached() { return s_step >= kCalm + kStep; }
+
+void prepare_rise() { side_view(0.0f, 6.0f, 3.8f); }
+void rise() {
+    const int t = ++s_step - kCalm;
+    keys(t >= 0 && t < 75, 0);
+}
+
+// Sustenta-se até o roteiro começar.
+void prepare_ahead() { side_view(6.0f, 6.0f, 3.2f); }
+void hover() { simulate_key(KEY_SPACE, g_player.vel_y < 0.3f); }
+void fly_ahead() {
+    const int t = ++s_step - kCalm;
+    keys(false, t >= 0 ? 1 : 0);
+    hover();
+}
+void prepare_ahead_behind() {
+    prepare_ahead();
+    g_camera.yaw = 90.0f;
+}
+void fly_ahead_behind() {
+    const int t = ++s_step - kCalm;
+    simulate_key(KEY_W, t >= 0);
+    simulate_key(KEY_LEFT_SHIFT, t >= 0);
+    hover();
+}
+
+// Cem passos para a frente, solta, e depois puxa para trás.
+void fly_and_brake() {
+    const int t = ++s_step - kCalm;
+    keys(false, t < 0 ? 0 : (t < 100 ? 1 : (t < 130 ? 0 : -1)));
+    hover();
+}
+
+void prepare_landing() { side_view(26.0f, 8.0f, 4.2f); }
+void fall() {
+    // Segura no ar até o terreno carregar, e então deixa cair.
+    if (s_step < kCalm) hover();
+    else simulate_key(KEY_SPACE, false);
+    if (s_step < kCalm || g_physics.landing_dust_timer > 0.0f || g_player.landing_assist_active) ++s_step;
+}
+
 }  // namespace
 
 void add_camera_scenes(std::vector<VerifyScene>& scenes) {
@@ -119,6 +184,31 @@ void add_camera_scenes(std::vector<VerifyScene>& scenes) {
         {"cam_volante_1", "câmera: ao volante, olhando para o alto",           prepare_wheel, drive_pitched<-25>},
         {"cam_volante_2", "câmera: ao volante, quase a pino",                  prepare_wheel, drive_pitched<-75>},
         {"cam_volante_3", "câmera: ao volante, vista de cima",                 prepare_wheel, drive_pitched<80>},
+
+        {"voo_sobe_1",   "voo: pulou e o jato está pegando",                   prepare_rise, rise, reached<11>, 1},
+        {"voo_sobe_2",   "voo: o empuxo vencendo o peso",                      prepare_rise, rise, reached<22>, 1},
+        {"voo_sobe_3",   "voo: subindo a todo empuxo",                         prepare_rise, rise, reached<45>, 1},
+        {"voo_sobe_4",   "voo: soltou e ainda sobe",                           prepare_rise, rise, reached<88>, 1},
+        {"voo_sobe_5",   "voo: o alto do arco",                                prepare_rise, rise, reached<104>, 1},
+        {"voo_sobe_6",   "voo: caindo",                                        prepare_rise, rise, reached<128>, 1},
+        {"voo_frente_1", "voo: pairando",                                      prepare_ahead, fly_ahead, reached<-4>, 1},
+        {"voo_frente_2", "voo: o tronco inclina, as pernas ficam",             prepare_ahead, fly_ahead, reached<8>, 1},
+        {"voo_frente_3", "voo: inclinado, ganhando embalo",                    prepare_ahead, fly_ahead, reached<22>, 1},
+        {"voo_frente_4", "voo: as pernas chegaram",                            prepare_ahead, fly_ahead, reached<45>, 1},
+        {"voo_frente_5", "voo: velocidade de cruzeiro",                        prepare_ahead, fly_ahead, reached<100>, 1},
+        {"voo_frente_6", "voo: cruzeiro visto de trás",                        prepare_ahead_behind, fly_ahead_behind, reached<100>, 1},
+        {"voo_freia_1",  "voo: soltou a direção e segue no embalo",            prepare_ahead, fly_and_brake, reached<104>, 1},
+        {"voo_freia_2",  "voo: o corpo se ajeita",                             prepare_ahead, fly_and_brake, reached<118>, 1},
+        {"voo_freia_3",  "voo: puxa para trás",                                prepare_ahead, fly_and_brake, reached<138>, 1},
+        {"voo_freia_4",  "voo: freando, as pernas passam à frente",            prepare_ahead, fly_and_brake, reached<150>, 1},
+        {"voo_freia_5",  "voo: quase parado",                                  prepare_ahead, fly_and_brake, reached<168>, 1},
+        {"voo_freia_6",  "voo: de volta para o outro lado",                    prepare_ahead, fly_and_brake, reached<200>, 1},
+        {"voo_pouso_1",  "voo: caindo, o propulsor acaba de acender",          prepare_landing, fall, reached<2>, 1},
+        {"voo_pouso_2",  "voo: freando com força",                             prepare_landing, fall, reached<9>, 1},
+        {"voo_pouso_3",  "voo: a poeira abre antes de tocar o chão",           prepare_landing, fall, reached<18>, 1},
+        {"voo_pouso_4",  "voo: tocou o chão",                                  prepare_landing, fall, reached<25>, 1},
+        {"voo_pouso_5",  "voo: joelhos dobrando",                              prepare_landing, fall, reached<32>, 1},
+        {"voo_pouso_6",  "voo: de pé outra vez",                               prepare_landing, fall, reached<60>, 1},
     };
     scenes.insert(scenes.end(), std::begin(all), std::end(all));
 }

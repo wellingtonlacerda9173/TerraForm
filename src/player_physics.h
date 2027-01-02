@@ -1,5 +1,6 @@
 #pragma once
 
+#include "flight.h"
 #include "math_core.h"
 
 #include <array>
@@ -57,13 +58,10 @@ struct Player {
     float walk_blend = 0.0f;
 
     // === JETPACK ===
-    bool jetpack_active = false;  // Jetpack esta ativo
+    bool jetpack_active = false;  // Jato aceso, tambem no freio de pouso
     float jetpack_fuel = 100.0f;  // Combustivel do jetpack (0-100)
     float jetpack_flame_anim = 0.0f; // Animacao da chama
-    // Rajada de pouso (ver apply_single_physics_step) - true enquanto segurando a
-    // velocidade segura ate o pouso de fato. main.cpp usa isso pra desenhar a chama MAIOR
-    // que o voo manual normal nesse momento (deixa visivel que esta freando de verdade).
-    bool landing_assist_active = false;
+    bool landing_assist_active = false;     // freio de pouso (flight.h)
     
     // Movimento suave
     float speed_mult = 1.0f;  // Multiplicador de velocidade (acelera gradualmente)
@@ -114,12 +112,7 @@ struct PhysicsRuntime {
     bool hit_z = false;
     bool sliding = false;
 
-    // Assistencia de pouso engatada (rajada disparada, segurando a velocidade segura ate tocar o
-    // chao). Vive AQUI, e nao num `static` local de apply_single_physics_step: um static sobrevive a
-    // respawn, Novo Jogo e teleporte, e este projeto ja teve bug real por estado preso em global que
-    // ninguem reseta (ver a nota sobre g_shelter_door_x/y em modules_building.h). Em PhysicsRuntime
-    // ele e' limpo por reset_player_physics_runtime() junto com o resto.
-    bool landing_assist_engaged = false;
+    Flight flight;              // zerado por reset_player_physics_runtime(): nao sobrevive a respawn nem teleporte
 
     // True no frame em que o jogador esta gastando combustivel de jetpack pra SAIR da agua. Libera o
     // teto da superficie (ver float_in_water): sem isso, longe da margem a agua vira prisao.
@@ -146,19 +139,10 @@ struct PhysicsRuntime {
     std::array<PhysicsRayDebug, 8> debug_rays = {};
     int debug_ray_count = 0;
 
-    // Evento de poeira da rajada de pouso (ver apply_single_physics_step,
-    // player_physics.cpp) - >0 = poeira ativa, contagem regressiva. main.cpp desenha um
-    // anel de "puffs" procedural (mesmo estilo do fogo do jetpack, ja que o sistema
-    // generico de particulas de items_particles.cpp nunca e desenhado) enquanto > 0, e
-    // decrementa por frame.
+    // Poeira do freio de pouso e do impacto de meteoro: quando o tempo recomeca, a camera treme (camera.cpp).
     float landing_dust_timer = 0.0f;
     Vec3 landing_dust_pos = {0.0f, 0.0f, 0.0f};
-    // 0..1 - o quao forte era a queda no instante da rajada (velocidade de impacto
-    // relativa a faixa entre "mal disparou a assistencia" e "velocidade terminal") - ver
-    // apply_single_physics_step. main.cpp escala o tamanho/raio/alpha do efeito por isso,
-    // pra uma queda de pouca altura dar so um respingo pequeno e uma queda de verdade dar
-    // uma onda bem maior.
-    float landing_dust_intensity = 1.0f;
+    float landing_dust_intensity = 1.0f;    // 0..1
 };
 
 struct PlayerPhysicsInput {

@@ -715,6 +715,26 @@ TEST(controle, roda_diz_por_que_nao_e_nao_faz) {
     CHECK(!g_show_build_menu);
 }
 
+TEST(controle, voando_o_b_desce_em_vez_de_abrir_a_construcao) {
+    plug();
+    start_field();
+    hold(Act::Jump);
+    frames(2.0f);
+    hold(Act::Jump, false);
+    REQUIRE(g_physics.flight.airborne);
+    hold(Act::Descend);
+    frames(1.2f);
+    CHECK(!g_show_build_menu);
+    CHECK_LE(g_player.vel_y, -4.0f);
+    CHECK_GE(g_player.vel_y, -8.0f);
+    hold(Act::Descend, false);
+    frames(3.0f);
+    REQUIRE(g_player.on_ground);
+    CHECK_EQ(g_player.hp, 100);
+    tap(Act::Build);
+    CHECK(g_show_build_menu);
+}
+
 TEST(controle, roda_nao_para_o_jogo_nem_gira_a_camera) {
     plug();
     start_field();

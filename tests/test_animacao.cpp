@@ -264,6 +264,46 @@ TEST(animacao, pe_apoiado_nao_desliza) {
     }
 }
 
+TEST(animacao, voando_o_tronco_inclina_primeiro_e_as_pernas_depois) {
+    Walker walker;
+    walker.input.grounded = false;
+    walker.input.in_flight = walker.input.flying = true;
+    walker.input.thrust = 0.6f;
+    // Graus para a frente (+X) entre dois ossos, de baixo para cima.
+    const auto lean_of = [&](const char* low, const char* high) {
+        const Joint* bones = walker.body.bones();
+        const Vector3 way = Vector3Subtract(bones[walker.skeleton.bone(high)].position, bones[walker.skeleton.bone(low)].position);
+        return std::atan2(way.x, way.y)*RAD2DEG;
+    };
+    const auto torso = [&] { return lean_of("pelvis", "chest"); };
+    const auto legs = [&] { return 0.5f*(lean_of("shin_l", "pelvis") + lean_of("shin_r", "pelvis")); };
+    const auto fly = [&](float seconds, Vector3 velocity, float lean) {
+        walker.input.lean = {lean, 0.0f, 0.0f};
+        for (int i = 0; i < (int)std::lround(seconds/kFrame); ++i) walker.step(velocity);
+    };
+
+    fly(2.0f, {}, 0.0f);
+    float least = 1e9f, most = -1e9f;
+    for (int i = 0; i < 600; ++i) {
+        fly(kFrame, {}, 0.0f);
+        least = std::min(least, torso());
+        most = std::max(most, torso());
+    }
+    CHECK_GE(most - least, 0.5f);       // equilibra-se...
+    CHECK_LE(most - least, 5.0f);       // ...sem enjoar
+
+    const float still_torso = torso(), still_legs = legs();
+    fly(0.2f, {1.0f, 0.0f, 0.0f}, 26.0f);
+    CHECK_GE(torso() - still_torso, 10.0f);
+    CHECK_LE(legs() - still_legs, torso() - still_torso - 6.0f);
+    fly(2.0f, {10.0f, 0.0f, 0.0f}, 26.0f);
+    CHECK_GE(torso() - still_torso, 20.0f);
+    CHECK_GE(legs() - still_legs, 20.0f);       // arrastam atras
+
+    fly(0.6f, {6.0f, 0.0f, 0.0f}, -26.0f);      // freando
+    CHECK_LE(torso() - still_torso, -12.0f);
+}
+
 TEST(animacao, mesma_entrada_mesma_pose) {
     Walker a, b;
     for (int i = 0; i < 240; ++i) {

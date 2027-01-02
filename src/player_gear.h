@@ -21,7 +21,7 @@ void draw_fuel_gauge(const anim::Joint& panel, float fuel);     // fuel 0..1
 void draw_status_light(const anim::Joint& lamp, bool fuel_ok, float pulse);
 void draw_headlamp_glow(const anim::Joint& lamp, float intensity);
 
-// Chama do propulsor, no passe transparente. `phase` é g_player.jetpack_flame_anim; `braking`, a rajada de
-// pouso.
-void draw_flame(const anim::Joint& nozzle, float phase, bool braking);
-void draw_flame_glow(const anim::Joint& nozzle, float phase, bool braking);
+// Chama do propulsor, no passe transparente. `phase` é g_player.jetpack_flame_anim; `heat`, 0..1, quanto ela
+// embranquece (freio de pouso); `power`, o tamanho.
+void draw_flame(const anim::Joint& nozzle, float phase, float heat, float power = 1.0f);
+void draw_flame_glow(const anim::Joint& nozzle, float phase, float heat, float power = 1.0f);

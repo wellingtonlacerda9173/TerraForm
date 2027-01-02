@@ -38,7 +38,10 @@ constexpr float kNear = 0.9f, kFar = 2.3f;  // distancias em que ela esta' toda 
 struct Rig {
     double time = -1.0;         // do ultimo quadro; negativo = comecar sem transicao
     float feet = 0.0f;
-    float open = 1.0f;          // parcela da distancia pedida que os obstaculos deixam
+    Vec2 body;                  // voando, a camera vem um pouco atras
+    float glide = 0.0f;         // 0 com apoio, 1 voando
+    float rush = 0.0f;          // 0..1: quanto a velocidade do voo abre a vista
+    float open = 1.0f;         // parcela da distancia pedida que os obstaculos deixam
     float side = 0.0f;          // quanto esta' para a direita do pescoco
     float lift = 0.0f;          // quanto subiu por nao caber ao lado
     float reach = 0.0f;         // distancia ate' o pivo
@@ -102,6 +105,31 @@ float clear_reach(const Vec3& from, const Vec3& way, float reach, Fits fits) {
         break;
     }
     return clear;
+}
+
+// ============= Voo =============
+
+// Onde a camera ve o corpo: no voo ele sai na frente e ela alcanca, e no pouso o atraso se desfaz.
+Vec2 follow_body(Vec2 body, float chest_y, bool first, float dt) {
+    constexpr float kTrail = 0.055f, kSettleSeconds = 0.4f, kTeleport = 5.0f;
+    const Flight& flight = g_physics.flight;
+    s_rig.glide = first ? 0.0f : approach(s_rig.glide, flight.airborne ? 1.0f : 0.0f, dt/kSettleSeconds);
+    const float half_life = kTrail*s_rig.glide;
+    if (first || half_life < 1e-3f || vec2_length(vec2_sub(body, s_rig.body)) > kTeleport) return s_rig.body = body;
+    s_rig.body = vec2_lerp(s_rig.body, body, anim::ease_rate(half_life, dt));
+    const Vec2 behind = vec2_sub(s_rig.body, body);
+    const float trail = vec2_length(behind);
+    if (trail < 1e-3f) return body;
+    // Contornando uma parede o atraso cortaria por dentro dela.
+    const Vec2 way = vec2_scale(behind, 1.0f/trail);
+    return vec2_add(body, vec2_scale(way, clear_reach({body.x, chest_y, body.y}, {way.x, 0.0f, way.y}, trail, lens_fits)));
+}
+
+void open_view(bool first, float dt) {
+    constexpr float kFrom = 6.0f, kTo = 12.3f, kHalfLife = 0.22f;       // m/s; do jato parado 'a velocidade maxima
+    const float speed = std::hypot(vec2_length(g_player.vel), g_player.vel_y);
+    const float rush = g_physics.flight.airborne && g_settings.camera_shake ? smoothstep01(kFrom, kTo, speed) : 0.0f;
+    s_rig.rush = first ? 0.0f : anim::approach_value(s_rig.rush, rush, kHalfLife, dt);
 }
 
 // ============= Distancia =============
@@ -213,6 +241,11 @@ void reset_camera_near_player(bool reset_angles) {
 
 float camera_feet_y() { return s_rig.time < 0.0 ? get_player_render_y() : s_rig.feet; }
 
+float camera_fov() {
+    constexpr float kStill = 74.0f, kRush = 6.0f;
+    return kStill + kRush*s_rig.rush;
+}
+
 void update_camera_for_frame() {
     if (!g_world) return;
     if (rover::camera_apply(game_frame_time())) {
@@ -226,10 +259,11 @@ void update_camera_for_frame() {
     s_rig.time = now;
 
     constexpr float kStepHalfLife = 0.04f, kLargestLag = 0.6f, kTeleport = 5.0f;
-    const Vec2 body = get_player_render_pos();
     const float feet = get_player_render_y();
     if (first || std::fabs(feet - s_rig.feet) > kTeleport) s_rig.feet = feet;
     s_rig.feet = std::clamp(anim::approach_value(s_rig.feet, feet, kStepHalfLife, dt), feet - kLargestLag, feet + kLargestLag);
+    const Vec2 body = follow_body(get_player_render_pos(), s_rig.feet + kChestHeight, first, dt);
+    open_view(first, dt);
 
     const Vec3 view = view_direction(g_camera.yaw, g_camera.pitch), back = vec3_scale(view, -1.0f);
     const Vec3 right = vec3_normalize(vec3_cross(view, g_camera.up));
@@ -352,7 +386,7 @@ void apply_perspective(float fov_degrees, float aspect, float near_plane, float 
 // Calcular direcao do ray a partir da posicao do mouse na tela
 Vec3 get_mouse_ray_direction(int mouse_x, int mouse_y, int win_w, int win_h) {
     const float aspect = (float)win_w / (float)win_h;
-    const float tan_half_fov = std::tan(kCameraFovDegrees * (kPi / 180.0f) / 2.0f);
+    const float tan_half_fov = std::tan(camera_fov() * (kPi / 180.0f) / 2.0f);
 
     // Normalizar coordenadas do mouse para [-1, 1]
     const float ndc_x = (2.0f * (float)mouse_x / (float)win_w) - 1.0f;
@@ -381,7 +415,7 @@ bool world_to_screen(Vec3 world, int win_w, int win_h, float& out_x, float& out_
     if (z_view <= 0.0001f) return false;
 
     float aspect = (float)win_w / (float)std::max(1, win_h);
-    float tan_half = std::tan(kCameraFovDegrees * (kPi / 180.0f) * 0.5f);
+    float tan_half = std::tan(camera_fov() * (kPi / 180.0f) * 0.5f);
     float ndc_x = (x_view / z_view) / (tan_half * aspect);
     float ndc_y = (y_view / z_view) / tan_half;
 

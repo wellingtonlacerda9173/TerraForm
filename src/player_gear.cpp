@@ -230,25 +230,23 @@ struct Flame {
     float time, flicker, power, heat;
 };
 
-Flame flame_at(const anim::Joint& nozzle, float phase, bool braking) {
+Flame flame_at(const anim::Joint& nozzle, float phase, float heat, float power) {
     Flame f;
     f.axis = Vector3RotateByQuaternion({0.0f, 0.0f, 1.0f}, nozzle.rotation);
     f.from = Vector3Add(nozzle.position, Vector3Scale(f.axis, -0.015f));
     // Tremor em três compassos que não se repetem juntos; cada bocal num ponto diferente do ciclo.
     f.time = phase/15.0f + nozzle.position.x*3.0f;          // jetpack_flame_anim anda 15 por segundo
     f.flicker = 0.88f + 0.08f*std::sin(f.time*31.0f) + 0.06f*std::sin(f.time*47.3f + 1.3f) + 0.04f*std::sin(f.time*83.1f + 0.4f);
-    // Rajada de pouso: chama bem maior e mais branca que a do voo, para dar para ver que está freando
-    // (pedido do jogador).
-    f.power = braking ? 1.8f : 1.0f;
-    f.heat = braking ? 1.0f : 0.0f;
+    f.power = power;
+    f.heat = heat;
     return f;
 }
 
 }  // namespace
 
 // Corpo da chama: cobre o que está atrás, senão some contra o branco do traje.
-void draw_flame(const anim::Joint& nozzle, float phase, bool braking) {
-    const Flame f = flame_at(nozzle, phase, braking);
+void draw_flame(const anim::Joint& nozzle, float phase, float heat, float power) {
+    const Flame f = flame_at(nozzle, phase, heat, power);
     const float wide = std::sqrt(f.power), length = f.power*f.flicker;
     const gfx::Emissive bright(1.6f);
     tongue(f.from, f.axis, 0.66f*length, 0.066f*wide, {1.0f, 0.22f, 0.03f}, 0.75f);
@@ -256,13 +254,13 @@ void draw_flame(const anim::Joint& nozzle, float phase, bool braking) {
     tongue(f.from, f.axis, 0.30f*length, 0.034f*wide, {1.0f, 0.90f, 0.55f + 0.35f*f.heat}, 1.0f);
 }
 
-void draw_flame_glow(const anim::Joint& nozzle, float phase, bool braking) {
-    const Flame f = flame_at(nozzle, phase, braking);
+void draw_flame_glow(const anim::Joint& nozzle, float phase, float heat, float power) {
+    const Flame f = flame_at(nozzle, phase, heat, power);
     glow(Vector3Add(f.from, Vector3Scale(f.axis, 0.03f)), 0.10f*f.power, {1.0f, 0.66f + 0.2f*f.heat, 0.26f + 0.3f*f.heat}, 0.9f*f.flicker);
     glow(Vector3Add(f.from, Vector3Scale(f.axis, 0.24f*f.power)), 0.34f*f.power, {1.0f, 0.42f, 0.10f}, 0.32f*f.flicker);
 
     // Fagulhas que caem mais longe que a chama.
-    const int sparks = braking ? 8 : 4;
+    const int sparks = 4 + (int)(4.0f*heat);
     for (int i = 0; i < sparks; ++i) {
         const float life = std::fmod(std::fabs(f.time)*2.1f + (float)i*0.37f, 1.0f);
         const float sway = 0.07f*f.power*life*std::sin((float)i*2.4f + f.time*9.0f);
