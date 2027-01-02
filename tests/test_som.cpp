@@ -310,7 +310,7 @@ TEST(som, o_que_vibra_tambem_soa) {
     REQUIRE(feel_of(Rumble::Quake, 0.8f, pick, volume));
     CHECK_EQ(pick.sound, Sfx::Rumble);
     CHECK_NEAR(volume, 0.8f, 0.001f);
-    for (const Rumble own : {Rumble::Shot, Rumble::Hit, Rumble::Hurt, Rumble::Land, Rumble::Jet, Rumble::Road}) CHECK(!feel_of(own, 1.0f, pick, volume));
+    for (const Rumble own : {Rumble::Shot, Rumble::Charge, Rumble::Hit, Rumble::Hurt, Rumble::Land, Rumble::Jet, Rumble::Road}) CHECK(!feel_of(own, 1.0f, pick, volume));
 }
 
 TEST(som, passo_nao_repete_a_gravacao) {
@@ -440,6 +440,204 @@ TEST(som, pausa_e_morte_calam_o_mundo) {
     }
 }
 
+// ============= Tiro carregado =============
+namespace {
+
+// Volume percebido de um trecho, com os filtros da ITU-R BS.1770 (os de tools/audio/sinal.py).
+class Loudness {
+public:
+    void add(const std::vector<float>& stereo) {
+        for (size_t i = 0; i < stereo.size(); i += 2) {
+            double energy = 0.0;
+            for (size_t side = 0; side < 2; ++side) {
+                const double v = m_low[side](m_shelf[side](stereo[i + side]));
+                energy += v*v;
+            }
+            m_energy.push_back(energy);
+            m_mono.push_back(0.5f*(stereo[i] + stereo[i + 1]));
+            peak = std::max({peak, std::fabs(stereo[i]), std::fabs(stereo[i + 1])});
+        }
+    }
+    // LUFS dos 400 ms mais altos.
+    double loudest() const { return -0.691 + 10.0*std::log10(window(kRate*2/5).second); }
+    // Segundos ate' ficar 20 dB abaixo do instante mais alto.
+    double seconds() const {
+        constexpr size_t kStep = kRate/50;
+        const double floor = 0.01*window(kStep).second;
+        for (size_t at = m_energy.size()/kStep; at-- > 0;)
+            if (mean(at*kStep, kStep) >= floor) return (double)(at + 1)*kStep/kRate;
+        return 0.0;
+    }
+    // Hz medio do comeco, pelas passagens por zero.
+    double tone() const {
+        int crossings = 0;
+        constexpr size_t kPart = kRate/4;
+        for (size_t i = 1; i < kPart; ++i) crossings += (m_mono[i] >= 0.0f) != (m_mono[i - 1] >= 0.0f);
+        return 2.0*crossings;
+    }
+    float peak = 0.0f;
+
+private:
+    struct Filter {
+        double b0, b1, b2, a1, a2, x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0;
+        double operator()(double x) {
+            const double y = b0*x + b1*x1 + b2*x2 - a1*y1 - a2*y2;
+            x2 = x1; x1 = x; y2 = y1; y1 = y;
+            return y;
+        }
+    };
+    static Filter shelf() {
+        const double k = std::tan(3.14159265358979*1681.974450955533/kRate), q = 0.7071752369554196, high = std::pow(10.0, 3.999843853973347/20.0);
+        const double band = std::pow(high, 0.4996667741545416), a0 = 1.0 + k/q + k*k;
+        return {(high + band*k/q + k*k)/a0, 2.0*(k*k - high)/a0, (high - band*k/q + k*k)/a0, 2.0*(k*k - 1.0)/a0, (1.0 - k/q + k*k)/a0};
+    }
+    static Filter low_cut() {
+        const double k = std::tan(3.14159265358979*38.13547087602444/kRate), q = 0.5003270373238773, a0 = 1.0 + k/q + k*k;
+        return {1.0, -2.0, 1.0, 2.0*(k*k - 1.0)/a0, (1.0 - k/q + k*k)/a0};
+    }
+    double mean(size_t from, size_t count) const {
+        double sum = 0.0;
+        for (size_t i = from; i < std::min(from + count, m_energy.size()); ++i) sum += m_energy[i];
+        return sum/(double)count;
+    }
+    std::pair<size_t, double> window(size_t count) const {
+        std::pair<size_t, double> best{0, 1e-12};
+        for (size_t at = 0; at + count <= m_energy.size(); at += kRate/100)
+            if (const double now = mean(at, count); now > best.second) best = {at, now};
+        return best;
+    }
+    std::array<Filter, 2> m_shelf{shelf(), shelf()}, m_low{low_cut(), low_cut()};
+    std::vector<double> m_energy;
+    std::vector<float> m_mono;
+};
+
+// Um segundo e meio do que `start` puser a tocar, com os volumes de fabrica.
+template <class Start>
+Loudness measure(Start start) {
+    Speaker sound(0.0f, 0.8f);
+    sound.listen(walking(), 1.0f);
+    start(sound.system);
+    Loudness heard;
+    for (int i = 0; i < 90; ++i) {
+        sound.step(walking());
+        heard.add(sound.buffer);
+    }
+    return heard;
+}
+
+}  // namespace
+
+// Pesa mais por ser grave e longo, e nao por ser mais alto.
+TEST(som, tiro_carregado_no_nivel_dos_outros) {
+    double quietest = 0.0, loudest = -99.0, longest = 0.0, lowest = 1e9;
+    for (const Sfx shot : {Sfx::Laser1, Sfx::Laser2, Sfx::Laser3}) {
+        const Loudness heard = measure([&](System& system) { system.play(shot); });
+        quietest = std::min(quietest, heard.loudest());
+        loudest = std::max(loudest, heard.loudest());
+        longest = std::max(longest, heard.seconds());
+        lowest = std::min(lowest, heard.tone());
+        std::printf("      tiro comum %d: %.1f LUFS, pico %.2f, %.0f ms, %.0f Hz\n", (int)shot - (int)Sfx::Laser1 + 1, heard.loudest(), heard.peak, 1000.0*heard.seconds(), heard.tone());
+    }
+    for (const float charge : {0.35f, 1.0f}) {
+        CASE("carga " << charge);
+        float volume = 0.0f;
+        const Pick pick = charged_laser_of(charge, volume);
+        CHECK_EQ(pick.sound, Sfx::LaserCharged);
+        const Loudness heard = measure([&](System& system) { system.play(pick.sound, volume, pick.pitch); });
+        std::printf("      carregado a %.0f%%: %.1f LUFS, pico %.2f, %.0f ms, %.0f Hz\n", 100.0f*charge, heard.loudest(), heard.peak, 1000.0*heard.seconds(), heard.tone());
+        CHECK_GE(heard.loudest(), quietest - 1.0);
+        CHECK_LE(heard.loudest(), loudest + 1.0);
+        CHECK_LE(heard.peak, 0.9f);
+        CHECK(heard.seconds() > longest);
+        CHECK(heard.tone() < lowest);
+    }
+    const Loudness hum = measure([](System& system) { system.charge(1.0f); });
+    std::printf("      zumbido da carga cheia: %.1f LUFS, pico %.2f\n", hum.loudest(), hum.peak);
+    CHECK_LE(hum.loudest(), quietest - 2.0);
+}
+
+TEST(som, carga_sobe_com_o_nivel_e_some_ao_cancelar) {
+    Speaker sound;
+    const Scene scene = walking();
+    sound.listen(scene, 2.0f);
+    const double silence = sound.listen(scene, 0.5f);
+    double last = silence;
+    float pitch = 0.0f;
+    for (const float level : {0.05f, 0.35f, 1.0f}) {
+        CASE("nivel " << level);
+        sound.system.charge(level);
+        sound.listen(scene, 0.3f);
+        const double now = sound.listen(scene, 0.5f);
+        CHECK(now > 1.2*last);
+        CHECK(charge_tone(level).pitch > pitch);
+        last = now;
+        pitch = charge_tone(level).pitch;
+    }
+    sound.system.charge(0.0f);
+    sound.listen(scene, 4.0f*kDt);              // 67 ms
+    CHECK_LE(sound.listen(scene, 0.2f), 1.1*silence);
+}
+
+TEST(som, carga_para_na_pausa_na_morte_e_no_titulo) {
+    const Scene playing = walking();
+    for (bool Scene::*stop : {&Scene::paused, &Scene::dead, &Scene::title}) {
+        CASE((stop == &Scene::paused ? "pausa" : stop == &Scene::dead ? "morte" : "titulo"));
+        Speaker sound;
+        sound.listen(playing, 2.0f);
+        const double silence = sound.listen(playing, 0.5f);
+        sound.system.charge(1.0f);
+        sound.listen(playing, 0.3f);
+        REQUIRE(sound.listen(playing, 0.3f) > 2.0*silence);
+        Scene stopped = playing;
+        stopped.*stop = true;
+        sound.listen(stopped, 1.2f);
+        CHECK_LE(sound.listen(stopped, 0.5f), 1e-4);
+        sound.listen(playing, 2.0f);            // e nao volta sozinha
+        CHECK_LE(sound.listen(playing, 0.5f), 1.1*silence);
+    }
+}
+
+// Do gatilho de verdade: o clique soa como sempre, segurar zumbe, soltar dispara o som proprio, trocar de tela cala.
+TEST(som, carga_do_gatilho_ao_tiro) {
+    Game game;
+    field();
+    creatures_set_wild_spawns(false);
+    const auto trigger = [&](bool down, int frames) {
+        simulate_mouse_button(MOUSE_BUTTON_LEFT, down);
+        Heard heard;
+        for (int i = 0; i < frames; ++i) {
+            laser_trigger_frame();
+            try_fire_laser_pistol({(float)kMiddle, get_player_render_y() + 1.6f, (float)kMiddle}, {0.0f, 1.0f, 0.0f}, kDt);
+            update_creatures(kDt);
+            heard = game.play(kDt);
+        }
+        return heard;
+    };
+    const Voices& voices = game.system.voices();
+    trigger(false, 60);
+    trigger(true, 10);
+    CHECK_EQ(voices.playing(Sfx::Laser1), 1);
+    CHECK(!voices.playing(Loop::Charge));       // ate' aqui foi so' um clique demorado
+    trigger(true, 60);
+    CHECK(voices.playing(Loop::Charge));
+    CHECK_EQ(voices.playing(Sfx::LaserCharged), 0);
+    trigger(false, 1);
+    CHECK_EQ(voices.playing(Sfx::LaserCharged), 1);
+    CHECK_EQ(voices.playing(Sfx::Laser1), 0);
+
+    trigger(false, 120);
+    const double silence = game.play(0.5f).level();
+    trigger(true, 70);
+    REQUIRE(game.play(0.1f).level() > 1.5*silence);
+    for (int i = 0; i < 6; ++i) {               // o mapa aberto: ninguem mais le o gatilho
+        laser_trigger_frame();
+        game.play(kDt);
+    }
+    CHECK_LE(game.play(0.3f).level(), 1.2*silence);
+    CHECK_EQ(voices.playing(Sfx::LaserCharged), 0);
+    trigger(false, 1);
+}
+
 TEST(som, interface_sem_sala_nem_agua) {
     // Com o mundo calado pela pausa, so' o som da tela se ouve: tem de ser o mesmo sinal em qualquer lugar.
     const auto heard = [](bool base, bool water) {
@@ -544,9 +742,10 @@ TEST(som, impacto_do_laser_vem_de_onde_bateu) {
         const Vector3 from{scene.ear.x, scene.ear.y + 1.6f, scene.ear.z}, to{scene.ear.x + away, scene.ear.y, scene.ear.z};
         const Vector3 way = Vector3Normalize(Vector3Subtract(to, from));
         for (int i = 0; i < 60; ++i) update_creatures(kDt);     // a pistola esfria do tiro anterior
-        simulate_mouse_button(MOUSE_BUTTON_LEFT, true);
-        try_fire_laser_pistol({from.x, from.y, from.z}, {way.x, way.y, way.z}, kDt);
-        simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
+        for (const bool down : {true, false}) {
+            simulate_mouse_button(MOUSE_BUTTON_LEFT, down);
+            try_fire_laser_pistol({from.x, from.y, from.z}, {way.x, way.y, way.z}, kDt);
+        }
         CHECK_EQ(game.system.voices().playing(Sfx::LaserHit), 1);
         const Heard shot = game.play(0.25f);
         return shot.level(1)/shot.level(0);

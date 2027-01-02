@@ -23,14 +23,28 @@ def _queda(t, ataque, meia):
 
 
 def descarga(nivel):
-    """Ar que estala e um corpo que desce ate' o grave em centesimos: pesa como ferramenta, nao apita como brinquedo."""
-    de, ate, meia = ((620, 120, 0.030), (520, 85, 0.045), (430, 55, 0.075))[nivel - 1]
+    """Ar que estala e um corpo que desce ate' o grave em centesimos: pesa como ferramenta, nao apita como brinquedo.
+
+    De 1 a 3, as pistolas; 4 e' o tiro carregado de qualquer uma delas."""
+    de, ate, meia = ((620, 120, 0.030), (520, 85, 0.045), (430, 55, 0.075), (330, 42, 0.200))[nivel - 1]
     t = _tempo(0.35 + 0.15 * nivel)
     freq = ate + (de - ate) * np.exp(-t / (0.018 + 0.006 * nivel))
     corpo = np.tanh(2.2 * np.sin(2 * np.pi * np.cumsum(freq) / TAXA)) * _queda(t, 0.001, meia)
     estalo = _ruido(len(t), 700, 4200, 10 + nivel) * _queda(t, 0.0005, 0.007)
     rastro = _ruido(len(t), 250, 1800, 20 + nivel) * _queda(t, 0.004, 0.035 + 0.02 * nivel)
     return 0.8 * corpo + 0.7 * estalo + 0.45 * rastro
+
+
+def carga(segundos=6.0, cruzamento=1.0):
+    """Bobina da pistola enchendo: zumbido com os harmonicos dela e um tremor de 18 Hz. Quem sobe o tom e' o jogo.
+
+    Cada parcial chega ao fim do laco um quarto de volta adiante do comeco: no cruzamento de potencia constante, duas
+    ondas assim somam sempre o mesmo volume, e a volta nao incha nem falha."""
+    t = _tempo(segundos)
+    volta = segundos - cruzamento
+    parcial = lambda f: np.sin(2 * np.pi * (round(f * volta) + 0.25) / volta * t)
+    x = sum(peso * parcial(110 * h) for h, peso in ((1, 1.0), (2, 0.60), (3, 0.42), (4, 0.16), (5, 0.20), (7, 0.10), (10, 0.05)))
+    return x * (1 + 0.18 * np.sin(2 * np.pi * 18 * t)) + 0.10 * _ruido(len(t), 500, 2400, 51)
 
 
 def chiado(semente, segundos=0.35):
@@ -95,6 +109,7 @@ def sonar():
 
 VOZES = {
     "laser_1": lambda: descarga(1), "laser_2": lambda: descarga(2), "laser_3": lambda: descarga(3),
+    "laser_carregado": lambda: descarga(4), "carga": carga,
     "chiado_1": lambda: chiado(31), "chiado_2": lambda: chiado(32), "chiado_3": lambda: chiado(33),
     "faisca_1": lambda: faisca(41), "faisca_2": lambda: faisca(42, 0.35), "faisca_3": lambda: faisca(43, 0.55),
     "motor_parado": lambda: motor(38, agudo=0.03), "motor_andando": lambda: motor(62),

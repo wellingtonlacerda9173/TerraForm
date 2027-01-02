@@ -1,5 +1,6 @@
 #include "verify_scenes.h"
 
+#include "actions.h"
 #include "camera.h"
 #include "config_types.h"        // MiniMapRuntime
 #include "creatures.h"
@@ -29,6 +30,7 @@
 #include "verify_ato3.h"
 #include "verify_ato4.h"
 #include "verify_controle.h"
+#include "verify_mira.h"
 #include "verify_rover.h"
 #include "verify_sweep.h"
 #include "verify_voo.h"
@@ -407,9 +409,12 @@ void prepare_combat() {
     place_creature(EnemyType::Stalker, offset_from_player(12.0f, 5.0f), kNorth);
 }
 
+// Segurar carrega; aqui se clica.
+void click_trigger() { simulate_key(KEY_E, !act_down(Act::UseKey)); }
+
 void shoot_first_creature() {
     aim_at_first_creature();
-    simulate_key(KEY_E, true);
+    click_trigger();
 }
 
 bool just_fired() { return laser_cooldown_fraction() > 0.85f; }
@@ -417,7 +422,7 @@ bool just_fired() { return laser_cooldown_fraction() > 0.85f; }
 void aim_and_shoot() {
     aim_at_first_creature();
     simulate_mouse_button(MOUSE_BUTTON_RIGHT, true);
-    simulate_key(KEY_E, true);
+    click_trigger();
 }
 
 // ============= Animacoes do personagem ======// O quadro e' congelado num instante escolhido pelo proprio movimento (fase do passo, altura do pulo),
@@ -822,6 +827,7 @@ const std::vector<VerifyScene>& verify_scenes() {
         add_pad_scenes(all);
         add_sweep_scenes(all);
         add_camera_scenes(all);
+        add_aim_scenes(all);
         return all;
     }();
     return scenes;

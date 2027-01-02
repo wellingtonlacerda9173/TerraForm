@@ -81,6 +81,7 @@ LACOS = {
     "loop_alive": som(c(MATA, "08_Autumn_Forest_Morasko", trecho=(42.0, 60.0), graves=300), graves=180, agudos=7000),
     "loop_jet": som(c("oga_rocket_engine", graos=(8, 1.2), graves=60), c(SFX2, "sfx100v2_air_01", -4, trecho=(0.1, 1.6), tom=0.6, graos=(8, 0.5), graves=250, agudos=3800), mono=True),
     "loop_drill": som(c(OFICINA, "workshop - drill long", trecho=(0.7, 3.0), tom=0.45, graos=(7, 0.8), agudos=2600), c("oga_moving_boulder_1", ganho=-3, graos=(7, 0.35)), c(QUEDA, "bfh1_rock_falling_01", -7, graos=(7, 0.2), agudos=4500), graves=60, mono=True),
+    "loop_charge": som(c(SINTESE, "carga"), graves=60, agudos=3000, mono=True),
     "loop_suit": som(c(SFX2, "sfx100v2_loop_machine_01", graos=(12, 2.5), agudos=900), c("oga_ghost_breath", ganho=-8, trecho=(1.0, 2.4), graos=(12, 1.0), agudos=1500), graves=90, mono=True),
     "loop_rover_idle": som(c(SINTESE, "motor_parado", agudos=500), c("oga_electronic_device_loop", ganho=-7, graos=(15, 0.9), agudos=1500), c("oga_enginemechanic_working_sound_1", ganho=-8, graos=(15, 1.2), agudos=500), graves=35, mono=True),
     "loop_rover_run": som(c(SINTESE, "motor_andando", agudos=1400), c(SFX2, "sfx100v2_loop_machine_04", -6, tom=0.55, graos=(15, 1.5), agudos=1500), c("oga_enginemechanic_working_sound_1", ganho=-6, graos=(15, 1.2)), graves=40, mono=True),
@@ -158,6 +159,7 @@ TOQUES = {
     "laser_1": som(c(SINTESE, "laser_1"), c(TIROS, "shot_03", -2, tom=0.9), sala=(0.9, 0.16), agudos=6500, saida=0.25, alvo=-18),
     "laser_2": som(c(SINTESE, "laser_2"), c(TIROS, "shot_01", -1, tom=0.85), sala=(1.1, 0.18), agudos=6500, saida=0.3, alvo=-17),
     "laser_3": som(c(SINTESE, "laser_3"), c(TIROS, "cannon_02", -1, tom=0.95, trecho=(0.0, 1.0), saida=0.6), c(TIROS, "shot_01", -4, tom=0.7), sala=(1.4, 0.20), agudos=6500, saida=0.4, alvo=-16),
+    "laser_charged": som(c(SINTESE, "laser_carregado"), c(TIROS, "cannon_02", -2, tom=0.72, trecho=(0.0, 1.0), saida=0.6), c(TIROS, "shot_01", -5, tom=0.55), sala=(1.8, 0.22), agudos=5000, saida=0.6, alvo=-17),
     **{f"laser_hit_{i + 1}": som(c(SINTESE, f"chiado_{i + 1}", -3), c(QUEDA, q, tom=0.7, agudos=4500), c(SFX, "slam_04", -5, tom=0.9, agudos=500), saida=0.08)
        for i, q in enumerate(("bfh1_rock_hit_01", "bfh1_rock_falling_07", "bfh1_rock_falling_08"))},
 

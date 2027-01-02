@@ -1,10 +1,9 @@
-// O controle: a camada de ações, o jogo inteiro sem teclado, a roda, a mira sem cursor, a ajuda de mira, ligar e desligar
+// O controle: a camada de ações, o jogo inteiro sem teclado, a roda, a mira sem cursor, o freio da mira, ligar e desligar
 // no meio da partida, a vibração e os ajustes. Critérios em docs/design/controle-e-cooperativo.md, 1.14.
 
 #include "test_framework.h"
 
 #include "actions.h"
-#include "aim_assist.h"
 #include "aim_camera.h"
 #include "building_interaction.h"
 #include "camera.h"
@@ -28,6 +27,7 @@
 #include "rare_actions.h"
 #include "raylib_platform.h"
 #include "rumble.h"
+#include "target_focus.h"
 #include "ui/action_text.h"
 #include "ui/action_wheel.h"
 #include "ui/dial.h"
@@ -204,7 +204,7 @@ void fight() {
     const float away = std::hypot(target->x - g_player.pos.x, target->z - g_player.pos.y);
     steer_view({target->x, target->y + 0.4f, target->z});
     hold(Act::Aim, away < 30.0f);
-    hold(Act::Use, away < 30.0f);
+    hold(Act::Use, away < 30.0f && !act_down(Act::Use));        // um clique a cada dois quadros
     left_stick(0.0f, away < 30.0f ? 0.0f : 1.0f);
 }
 
@@ -845,62 +845,39 @@ TEST(controle, gatilho_mostra_antes_de_colocar) {
     let_go();
 }
 
-TEST(controle, ajuda_de_mira_segue_o_nivel) {
+TEST(controle, analogico_freia_sobre_a_criatura_conforme_o_foco_no_alvo) {
     plug();
     start_field();
     const Vec3 eye{g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y};
     Creature& beast = add_creature(g_player.pos.x, g_player.pos.y - 30.0f);
-    g_settings.pad_aim_assist = 2;
-    Vec3 at{};
-    REQUIRE(aim_assist_pull(eye, {0.0f, -0.03f, -1.0f}, at));
-    const auto view = [&](float degrees) {
-        const Vec3 to = vec3_sub(at, eye);
+    const Vec3 to = vec3_sub({beast.x, beast.y + 0.5f*enemy_archetype(beast.type).scale, beast.z}, eye);
+    const auto friction = [&](float degrees) {
         const float c = std::cos(degrees*DEG2RAD), s = std::sin(degrees*DEG2RAD);
-        return Vec3{to.x*c - to.z*s, to.y, to.x*s + to.z*c};
+        return target_focus_friction(eye, {to.x*c - to.z*s, to.y, to.x*s + to.z*c});
     };
-    struct Expected { int level; float off, friction; bool pull; };
-    for (const Expected& e : {Expected{0, 0.0f, 1.0f, false}, {1, 2.0f, 0.6f, true}, {1, 4.5f, 1.0f, true}, {1, 9.0f, 1.0f, false},
-                              {2, 2.0f, 0.4f, true}, {2, 4.5f, 0.4f, true}, {2, 9.0f, 1.0f, true}, {2, 20.0f, 1.0f, false}}) {
+    struct Expected { int level; float off, friction; };
+    for (const Expected& e : {Expected{0, 0.0f, 1.0f}, {1, 2.0f, 0.6f}, {1, 4.5f, 1.0f}, {2, 2.0f, 0.4f}, {2, 4.5f, 0.4f}, {2, 9.0f, 1.0f}}) {
         CASE("nivel " << e.level << " a " << e.off << " graus");
-        g_settings.pad_aim_assist = e.level;
-        Vec3 ignored{};
-        CHECK_NEAR(aim_assist(eye, view(e.off), false).friction, e.friction, 1e-4f);
-        CHECK_EQ(aim_assist_pull(eye, view(e.off), ignored), e.pull);
+        g_settings.target_focus = e.level;
+        CHECK_NEAR(friction(e.off), e.friction, 1e-4f);
     }
 
-    // Nem a criatura morta nem a que está atrás de uma parede puxam ou freiam.
-    g_settings.pad_aim_assist = 2;
-    const auto ignores = [&] {
-        Vec3 ignored{};
-        CHECK_NEAR(aim_assist(eye, view(0.0f), false).friction, 1.0f, 1e-4f);
-        CHECK(!aim_assist_pull(eye, view(0.0f), ignored));
-    };
+    // Nem a criatura morta nem a que está atrás de uma parede freiam.
+    g_settings.target_focus = 2;
     const int hp = beast.hp;
     beast.hp = 0;
-    ignores();
+    CHECK_NEAR(friction(0.0f), 1.0f, 1e-4f);
     beast.hp = hp;
-    const auto wall = [](int height) {
-        for (int x = kFieldX - 3; x <= kFieldX + 3; ++x)
-            for (int z = kFieldZ - 16; z <= kFieldZ - 14; ++z) g_world->set_height(x, z, (int16_t)height);
-    };
-    wall(48);
-    ignores();
-    wall(40);
-    // Forte acompanha 30% do movimento, e só com o gatilho de mira.
-    if (beast.body.ready()) return;
-    g_settings.pad_aim_assist = 2;
-    aim_assist(eye, view(0.0f), true);
-    beast.x += 0.5f;
-    CHECK_NEAR(aim_assist(eye, view(0.0f), true).yaw, -0.3f*std::atan(0.5f/30.0f)*RAD2DEG, 0.02f);
-    beast.x += 0.5f;
-    CHECK_EQ(aim_assist(eye, view(0.0f), false).yaw, 0.0f);
+    for (int x = kFieldX - 3; x <= kFieldX + 3; ++x)
+        for (int z = kFieldZ - 16; z <= kFieldZ - 14; ++z) g_world->set_height(x, z, 48);
+    CHECK_NEAR(friction(0.0f), 1.0f, 1e-4f);
 }
 
 TEST(controle, atira_onde_a_camera_aponta) {
     plug();
     start_field();
     fill_bag();
-    g_settings.pad_aim_assist = 0;
+    g_settings.target_focus = 0;
     g_selected = Block::LaserPistol;
     Creature& beast = add_creature(g_player.pos.x + 6.0f, g_player.pos.y - 12.0f);
     beast.hunting = false;
@@ -911,7 +888,7 @@ TEST(controle, atira_onde_a_camera_aponta) {
         const Creature& c = g_creatures.front();
         steer_view({c.x, c.y + 0.4f, c.z});
         hold(Act::Aim);
-        hold(Act::Use, i > 90);
+        hold(Act::Use, i > 90 && !act_down(Act::Use));
         frame();
     }
     CHECK(hurt);
@@ -951,7 +928,7 @@ TEST(controle, ajustes_salvam_e_voltam) {
     g_settings.pad_invert_y = true;
     g_settings.pad_vibration = 0.3f;
     g_settings.pad_dead_zone = 0.22f;
-    g_settings.pad_aim_assist = 2;
+    g_settings.target_focus = 1;
     g_settings.pad_glyphs = 2;
     save_game_settings();
     g_settings = GameSettings{};
@@ -961,7 +938,7 @@ TEST(controle, ajustes_salvam_e_voltam) {
     CHECK(g_settings.pad_invert_y);
     CHECK_NEAR(g_settings.pad_vibration, 0.3f, 1e-3f);
     CHECK_NEAR(g_settings.pad_dead_zone, 0.22f, 1e-3f);
-    CHECK_EQ(g_settings.pad_aim_assist, 2);
+    CHECK_EQ(g_settings.target_focus, 1);
     CHECK_EQ(g_settings.pad_glyphs, 2);
 
     const auto load = [](const char* text) {
@@ -969,13 +946,22 @@ TEST(controle, ajustes_salvam_e_voltam) {
         CHECK(reload_game_settings(false));
     };
     load(R"({"pad_sensitivity": 50, "pad_aim_sensitivity": -3, "pad_vibration": 7, "pad_dead_zone": 0.9,
-             "pad_aim_assist": 9, "pad_glyphs": -1})");
+             "target_focus": 9, "pad_glyphs": -1})");
     CHECK_NEAR(g_settings.pad_sensitivity, 2.0f, 1e-3f);
     CHECK_NEAR(g_settings.pad_aim_sensitivity, 0.5f, 1e-3f);
     CHECK_NEAR(g_settings.pad_vibration, 1.0f, 1e-3f);
     CHECK_NEAR(g_settings.pad_dead_zone, 0.40f, 1e-3f);
-    CHECK_EQ(g_settings.pad_aim_assist, 2);
+    CHECK_EQ(g_settings.target_focus, 2);
     CHECK_EQ(g_settings.pad_glyphs, 0);
+
+    // A "Ajuda de mira" gravada pela versão anterior vale como "Foco no alvo"; com os dois no arquivo, vale o novo.
+    for (const int old : {0, 1, 2}) {
+        CASE("ajuda de mira antiga " << old);
+        load(("{\"pad_aim_assist\": " + std::to_string(old) + "}").c_str());
+        CHECK_EQ(g_settings.target_focus, old);
+    }
+    load(R"({"pad_aim_assist": 0, "target_focus": 1})");
+    CHECK_EQ(g_settings.target_focus, 1);
 
     // Arquivo de antes do controle: valem os padrões.
     load(R"({"ui_scale": 1.25})");
@@ -983,7 +969,7 @@ TEST(controle, ajustes_salvam_e_voltam) {
     CHECK_NEAR(g_settings.ui_scale, 1.25f, 1e-3f);
     CHECK_NEAR(g_settings.pad_sensitivity, fresh.pad_sensitivity, 1e-3f);
     CHECK_NEAR(g_settings.pad_dead_zone, fresh.pad_dead_zone, 1e-3f);
-    CHECK_EQ(g_settings.pad_aim_assist, fresh.pad_aim_assist);
+    CHECK_EQ(g_settings.target_focus, 2);
     CHECK_EQ(g_settings.pad_glyphs, fresh.pad_glyphs);
     std::filesystem::remove(user_data_path("game_settings.json"));
 }

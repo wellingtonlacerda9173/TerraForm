@@ -126,5 +126,6 @@ void creatures_draw(gfx::Pass pass) {
 
 void creatures_collect_lights(std::vector<Light2D>& lights) {
     for (const CreatureProjectile& p : g_creature_projectiles) lights.push_back({p.x, p.z, p.y, 5.0f, 0.55f, p.r, p.g, p.b, false, 0.0f});
+    combat_collect_lights(lights);
     boss_collect_lights(lights);
 }

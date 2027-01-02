@@ -144,6 +144,20 @@ TEST(campanha, onda_pela_metade_continua_depois_de_carregar) {
     CHECK_EQ(progress().wave, 0);
 }
 
+TEST(campanha, primeira_noite_vencida_so_com_tiro_carregado) {
+    for (int level = 0; level < 3; ++level) {
+        CASE("dificuldade " << level);
+        g_settings.difficulty = level;
+        begin(42);
+        jump_to(3, 2);
+        Robot robot;
+        robot.charges = true;
+        robot.play_until(3, 3);
+        if (std::getenv("CAMPANHA_DIARIO")) std::printf("      nivel %d: %.0f s, mortes %d\n", level, robot.played, robot.deaths);
+        CHECK_LE(robot.deaths, level == 2 ? 4 : 2);
+    }
+}
+
 TEST(campanha, o_que_foi_feito_antes_da_hora_conta) {
     begin(42);
     // Construiu o extrator e o gerador antes de a missao pedir.

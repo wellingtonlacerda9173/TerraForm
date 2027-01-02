@@ -74,6 +74,12 @@ void play_world_sound(WorldSound sound, float strength = 1.0f);
 
 void play_laser_fire_sound();           // o timbre segue o nivel da pistola
 void play_laser_impact_sound();
+
+// Tiro carregado. Este e' o unico ponto de contato com o som, e quem chama e' so' o gatilho (creatures/combat.cpp):
+// Start uma vez, Level a cada quadro enquanto segura, e no fim Release (disparou) ou Cancel. `level` vai de 0 a 1.
+enum class ChargeSound { Start, Level, Release, Cancel };
+void laser_charge_sound(ChargeSound event, float level);
+
 void play_meteor_impact_sound();
 void play_steam_hiss_sound();
 

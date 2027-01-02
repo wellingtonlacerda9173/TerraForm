@@ -30,6 +30,8 @@ EngineTone engine_tone(float speed, float push, float battery) {
             (0.72f + 0.75f*turn + 0.10f*push)*weak};
 }
 
+ChargeTone charge_tone(float level) { return {level > 0.0f ? 0.25f + 0.75f*level : 0.0f, 0.70f + 0.80f*level}; }
+
 void Foley::update(float dt, const Scene& scene, Voices& voices) {
     const bool quiet = scene.title || scene.paused || scene.dead;
     drive(dt, scene, voices);
@@ -38,7 +40,10 @@ void Foley::update(float dt, const Scene& scene, Voices& voices) {
     m_jet = jet;
     voices.loop(Loop::Jet, hear_self(scene.ear, jet ? 1.0f : 0.0f, 1.0f), 0.08f);
     voices.loop(Loop::Drill, hear_self(scene.ear, scene.digging && !quiet ? 1.0f : 0.0f, 1.0f), 0.05f);
-    voices.loop(Loop::Suit, hear_self(scene.ear, quiet || scene.in_base ? 0.0f : 1.0f, 1.0f), 1.0f);
+    if (quiet) m_charge = 0.0f;                 // nao volta sozinha com o jogo, mesmo que o gatilho suma sem avisar
+    const ChargeTone tone = charge_tone(m_charge);
+    voices.loop(Loop::Charge, hear_self(scene.ear, tone.volume, tone.pitch), 0.03f);
+    voices.loop(Loop::Suit,hear_self(scene.ear, quiet || scene.in_base ? 0.0f : 1.0f, 1.0f), 1.0f);
     if (quiet) return;
     if (scene.on_foot) walk(dt, scene, voices);
     body(dt, scene, voices);

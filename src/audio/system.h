@@ -28,6 +28,7 @@ public:
 
     // `from` nulo: colado no jogador.
     bool play(Sfx sound, float strength = 1.0f, float pitch = 1.0f, const Source* from = nullptr);
+    void charge(float level) { m_foley.charge(level); }         // a pistola carregando, 0..1; zero cala
     void cue(MusicCue cue) { m_music.cue(cue); }
     void speech(float seconds, bool radio);
     void stop_speech();
@@ -76,6 +77,7 @@ float throat(float pitch);                      // EnemyArchetype::sound_pitch -
 Pick howl_of(float pitch);                      // abaixo de 0,6 quem ruge e' o Guardiao
 Pick stomp_of(float pitch);                     // de 1,5 em diante e' so' a pata de um bicho andando
 Pick laser_of(int weapon_level);
+Pick charged_laser_of(float charge, float& volume);     // quanto mais carga, mais grave e mais alto
 bool feel_of(Rumble event, float strength, Pick& out, float& volume);   // o que a vibracao tambem faz soar
 
 }  // namespace audio

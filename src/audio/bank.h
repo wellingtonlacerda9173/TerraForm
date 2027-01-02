@@ -15,7 +15,7 @@ enum class Sfx : uint8_t {
     StepSand, StepRock, StepIce, StepMetal, StepWater, StepGrass,
     LandSoft, LandHard, JetStart, Breath, Gasp, Heart,
     ToolHit, RockBreak, RockFall, MetalHit, MetalBreak, IceCrack, Build, BuildDone, Airlock,
-    Laser1, Laser2, Laser3, LaserHit,
+    Laser1, Laser2, Laser3, LaserCharged, LaserHit,
     CreatureStep, CreatureAlert, CreatureAttack, CreatureHitSoft, CreatureHitHard, CreatureHitWeak, CreatureDeath,
     CreatureHowl, GuardianRoar, GuardianStep, Hurt,
     RoverStart, RoverStop, RoverBrake, RoverCrash, RoverLow,
@@ -41,7 +41,7 @@ const SfxInfo& info(Sfx sound);
 enum class Loop : uint8_t {
     WindLow, WindHigh, Storm, RainSoft, RainHard, Water, River, Lava, Volcano,
     BaseHum, Machine, Night, Alive,
-    Jet, Drill, Suit,
+    Jet, Drill, Charge, Suit,
     RoverIdle, RoverRun, RoverRoll,
     Count
 };

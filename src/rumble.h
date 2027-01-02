@@ -8,6 +8,7 @@ enum class Rumble : uint8_t {
     Dig,        // golpe da ferramenta
     Break,      // o bloco cedeu
     Shot,       // disparo
+    Charge,     // a cada quadro, com a pistola carregando; força pela carga
     Hit,        // o disparo acertou
     Hurt,       // dano no jogador
     Land,       // pouso; força pela altura

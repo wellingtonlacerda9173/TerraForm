@@ -64,6 +64,7 @@ struct OnboardingState {
     bool shown_low_water = false;
     bool shown_pulse = false;
     bool shown_rover = false;
+    bool shown_charge = false;
     float tip_timer = 0.0f;        // Timer para mostrar dicas
     std::string current_tip = "";  // Dica atual
     std::string tecla;             // tecla que a dica mostra
@@ -99,6 +100,7 @@ struct GameSettings {
     int difficulty = 1;               // 0 facil, 1 normal, 2 dificil
     bool mouse_look_always = false;   // desligado: a camera so' gira com o botao do meio (pedido do jogador)
     bool camera_shake = true;
+    int target_focus = 2;             // ao mirar: 0 so' aproxima, 1 vira para a criatura, 2 vira e acompanha
     bool hud_always_visible = false;
     int subtitles = 1;                // 0 desligadas, 1 normais, 2 grandes
     // 0 baixa, 1 media, 2 alta: resolucao interna da cena (render_options, main.cpp). g_render_quality e'
@@ -113,7 +115,6 @@ struct GameSettings {
     bool pad_invert_y = false;
     float pad_vibration = 1.0f;       // 0 desliga
     float pad_dead_zone = 0.16f;      // 0 - 0.40 do curso do analogico
-    int pad_aim_assist = 1;           // 0 desligada, 1 leve, 2 forte
     int pad_glyphs = 0;               // desenho dos botoes: 0 automatico, 1 Xbox, 2 PlayStation
 };
 

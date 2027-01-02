@@ -153,6 +153,11 @@ Pick laser_of(int weapon_level) {
     return {kByLevel[std::clamp(weapon_level, 1, 3) - 1], 1.0f};
 }
 
+Pick charged_laser_of(float charge, float& volume) {
+    volume = 0.7f + 0.3f*charge;
+    return {Sfx::LaserCharged, 1.2f - 0.2f*charge};
+}
+
 bool feel_of(Rumble event, float strength, Pick& out, float& volume) {
     volume = 1.0f;
     switch (event) {
@@ -169,7 +174,7 @@ bool feel_of(Rumble event, float strength, Pick& out, float& volume) {
             out = {Sfx::Rumble, 1.0f};
             volume = strength;
             return strength > 0.35f;            // tranco pequeno de tiro ou pouso nao e' terremoto
-        default: return false;                  // tiro, golpe, pouso e jato ja' tem som proprio
+        default: return false;                  // tiro, carga, golpe, pouso e jato ja' tem som proprio
     }
 }
 

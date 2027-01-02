@@ -133,6 +133,17 @@ void play_world_sound(WorldSound sound, float strength) {
 
 void play_laser_fire_sound() { play(audio::laser_of(weapon_level()), 1.0f); }
 void play_laser_impact_sound() { play(audio::Sfx::LaserHit); }
+
+void laser_charge_sound(ChargeSound event, float level) {
+    if (!s_output) return;
+    const bool holding = event == ChargeSound::Start || event == ChargeSound::Level;
+    s_output->system.charge(holding ? level : 0.0f);
+    if (event != ChargeSound::Release) return;
+    float volume = 1.0f;
+    const audio::Pick shot = audio::charged_laser_of(level, volume);
+    play(shot, volume);
+}
+
 void play_meteor_impact_sound() { play(audio::Sfx::Explosion); }
 void play_steam_hiss_sound() { play(audio::Sfx::Steam); }
 

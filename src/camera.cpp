@@ -12,6 +12,7 @@
 #include "raylib_platform.h"
 #include "rumble.h"
 #include "session_state.h"
+#include "target_focus.h"
 #include "terrain_surface.h"
 #include "vehicle/rover.h"
 #include "world.h"
@@ -242,8 +243,8 @@ void reset_camera_near_player(bool reset_angles) {
 float camera_feet_y() { return s_rig.time < 0.0 ? get_player_render_y() : s_rig.feet; }
 
 float camera_fov() {
-    constexpr float kStill = 74.0f, kRush = 6.0f;
-    return kStill + kRush*s_rig.rush;
+    constexpr float kStill = 74.0f, kRush = 6.0f, kAimedPart = 0.75f;
+    return (kStill + kRush*s_rig.rush)*lerp(1.0f, kAimedPart, aim_camera_closeness());
 }
 
 void update_camera_for_frame() {
@@ -300,6 +301,7 @@ void update_camera_for_frame() {
     aim_camera_apply();
     if (vec3_length(vec3_sub(g_camera.position, unaimed)) > 1e-4f)
         fit_aiming_lens(above_ground({body.x, s_rig.feet + kShoulderHeight + kOverHelmet, body.y}));
+    target_focus_apply();
 }
 
 // ============= Tremor =============

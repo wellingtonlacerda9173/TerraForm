@@ -199,15 +199,23 @@ public:
     }
 
     void shoot(const Creature& target) {
-        g_selected = Block::LaserPistol;
         look_toward(target.x, target.z);
-        const Vec3 eye = {g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y};
-        const Vec3 to = vec3_sub({target.x, target.y + 0.45f, target.z}, eye);
-        // Sem janela nao ha tamanho de tela para o raio do mouse: o tiro sai do olho, pela mesma funcao.
-        simulate_mouse_button(MOUSE_BUTTON_LEFT, true);
-        try_fire_laser_pistol(eye, vec3_scale(to, 1.0f / std::sqrt(vec3_dot(to, to))), kDt);
-        simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
+        shoot_at({target.x, target.y + 0.45f, target.z});
     }
+
+    // Um clique por recarga: apertado durante ela, o tiro sairia no quadro do jogo, para onde a camera olha.
+    void shoot_at(Vector3 at) {
+        g_selected = Block::LaserPistol;
+        simulate_key(KEY_E, false);
+        const bool full = laser_charge() >= 1.0f;
+        if (laser_cooldown_fraction() > 0.0f || (laser_charge() > 0.0f && !full)) return;
+        const Vec3 eye = {g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y}, to = vec3_sub({at.x, at.y, at.z}, eye);
+        // Sem janela nao ha tamanho de tela para o raio do mouse: o tiro sai do olho, pela mesma funcao.
+        simulate_mouse_button(MOUSE_BUTTON_LEFT, !full);
+        try_fire_laser_pistol(eye, vec3_scale(to, 1.0f / std::sqrt(vec3_dot(to, to))), 0.0f);
+        if (!charges) simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
+    }
+    bool charges = false;       // aperta, segura ate' encher e solta, em vez de clicar
 
     // Seis segundos atirando sem tirar vida: dois segundos andando de lado.
     bool shots_blocked(const Creature& target) {
@@ -447,14 +455,6 @@ public:
             out = behind;
         }
         return best < 12.0f;
-    }
-
-    void shoot_at(Vector3 at) {
-        g_selected = Block::LaserPistol;
-        const Vec3 eye = {g_player.pos.x, g_player.pos_y + 1.6f, g_player.pos.y}, to = vec3_sub({at.x, at.y, at.z}, eye);
-        simulate_mouse_button(MOUSE_BUTTON_LEFT, true);
-        try_fire_laser_pistol(eye, vec3_scale(to, 1.0f / std::sqrt(vec3_dot(to, to))), kDt);
-        simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
     }
 
     int choice = 0;

@@ -85,7 +85,7 @@ void atualizar_dicas(bool tudo) {
     const bool feita = (o.tecla == "{andar}" && g_player.is_moving && o.tip_timer < 3.5f) || (o.tecla == "{pulso}" && tudo) ||
                        (o.tecla == "{construir}" && g_show_build_menu) ||
                        (o.tecla == "{base}" && (act_down(Act::Recall) || act_down(Act::Wheel))) ||
-                       (o.tecla == "{usar}" && g_player.is_mining && o.tip_timer < 4.0f);
+                       (o.tecla == "{usar}" && (g_player.is_mining || laser_charge() >= 1.0f) && o.tip_timer < 4.0f);
     if (feita) o.tip_timer = std::min(o.tip_timer, 0.26f);
 }
 
@@ -208,6 +208,7 @@ void hud_desenhar(int largura, int altura) {
     }
 
     desenhar_dano();
+    desenhar_foco();
     desenhar_vida_inimigos();
     desenhar_numeros_de_dano();
     desenhar_marcadores(objetivo);
