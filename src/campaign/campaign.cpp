@@ -185,6 +185,8 @@ float oxygen_use() {
 bool base_powered() { return !story() || has(kBaseLit); }
 bool wild_creatures() { return !story(); }
 bool reserved_ground(int x, int z) {
+    constexpr float kArenaKept = kArenaFlat + 20.0f;        // as pedras do impacto caem ate' 19,5 m dele
+    if (const Vec2 arena = arena_center(); has(kAct4Ready) && std::hypot(arena.x - (float)x, arena.y - (float)z) < kArenaKept) return true;
     return std::any_of(g_progress.sites.begin(), g_progress.sites.end(), [&](const SitePos& s) {
         return s.valid() && std::hypot((float)(s.x - x), (float)(s.z - z)) < 32.0f;      // raio da cratera e folga
     });

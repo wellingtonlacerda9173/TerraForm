@@ -186,6 +186,18 @@ TEST(ato4, triangulo_em_volta_da_sementeira_com_arena_plana) {
     }
 }
 
+TEST(ato4, meteoro_nao_cai_na_arena) {
+    begin(42);
+    const Vec2 middle = arena_center();
+    for (int i = 0; i < 16; ++i) {
+        const float a = 2.0f * kPi * (float)i / 16.0f;
+        const auto kept = [&](float away) { return reserved_ground(world_to_tile(middle.x + away * std::cos(a)), world_to_tile(middle.y + away * std::sin(a))); };
+        CASE("direcao " << i);
+        for (const float away : {0.0f, 15.0f, 31.0f, 45.0f}) CHECK(kept(away));
+        CHECK(!kept(90.0f));
+    }
+}
+
 // ============================================================================ 12. Tres farois
 
 TEST(ato4, farol_que_quase_apaga_recomeca_so_a_onda) {
