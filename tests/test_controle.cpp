@@ -204,7 +204,7 @@ void fight() {
     const float away = std::hypot(target->x - g_player.pos.x, target->z - g_player.pos.y);
     steer_view({target->x, target->y + 0.4f, target->z});
     hold(Act::Aim, away < 30.0f);
-    hold(Act::Use, away < 30.0f);
+    hold(Act::Use, away < 30.0f && !act_down(Act::Use));        // um clique a cada dois quadros
     left_stick(0.0f, away < 30.0f ? 0.0f : 1.0f);
 }
 
@@ -888,7 +888,7 @@ TEST(controle, atira_onde_a_camera_aponta) {
         const Creature& c = g_creatures.front();
         steer_view({c.x, c.y + 0.4f, c.z});
         hold(Act::Aim);
-        hold(Act::Use, i > 90);
+        hold(Act::Use, i > 90 && !act_down(Act::Use));
         frame();
     }
     CHECK(hurt);

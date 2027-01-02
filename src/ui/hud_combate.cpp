@@ -77,7 +77,7 @@ void desenhar_foco() {
     if (!foco || !projetar(foco->at, x, y)) return;
     const float longe = std::max(vec3_length(vec3_sub(foco->at, g_camera.position)), 0.1f);
     const float metro = vh() / 2 / (longe * std::tan(camera_fov() * kPi / 360.0f));
-    const float r = std::clamp(foco->radius * metro * 1.15f, 42.0f, 0.34f * vh()) * (foco->weak ? 0.86f : 1.0f);
+    const float r = std::clamp(foco->radius * metro, 42.0f, 0.34f * vh()) * (foco->weak ? 0.86f : 1.0f);
     const float meio = foco->weak ? 24.0f : 13.0f, grosso = foco->weak ? 3.6f : 2.6f;
     for (int i = 0; i < 4; ++i) {
         const float a = 45.0f + 90.0f * i;
@@ -109,6 +109,13 @@ void desenhar_mira() {
         anel(x, y, 27, 38, 112, 248, kTinta, 0.38f);
         aro(x, y, 32.5f, 13, 100,
             [&](int i) { return (float)i / 13 < calor ? Marca{k, 1.0f} : Marca{kOsso, 0.3f}; }, {240, 120, 3, 7, 7});
+    }
+    // O mesmo anel da mineracao. So' acende quando soltar ja' dispara, e cheio as marcas crescem.
+    if (const float carga = laser_charge(); carga > 0.0f) {
+        const bool vale = carga >= kLeastLaserCharge, cheio = carga >= 1.0f;
+        anel(x, y, 17, cheio ? 33.0f : 31.0f, 0, 360, kTinta, 0.34f);
+        aro(x, y, 24, 24, 6, aceso(carga, 24, vale ? kLume : kOsso, vale ? 1.0f : 0.6f, 0.26f),
+            {0, 360, cheio ? 3.8f : 3.0f, cheio ? 11.0f : 8.0f, cheio ? 14.0f : 11.0f});
     }
     if (g_laser_hit_timer > 0) {
         for (int i = 0; i < 4; ++i) {

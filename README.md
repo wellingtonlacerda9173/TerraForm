@@ -23,6 +23,7 @@ Hoje o jogo tem:
 | Interagir | `E` | X / □ |
 | Entrar e sair, também do rover | `V` | Y / △ |
 | Minerar ou atirar | botão esquerdo | RT / R2 |
+| Carregar o tiro da pistola | segurar o botão esquerdo e soltar | segurar RT / R2 e soltar |
 | Mirar com a pistola | botão direito | LT / L2 |
 | Colocar o elemento em mãos | botão direito | segurar LT / L2, colocar com RT / R2 |
 | Ferramenta ou pistola | `P` | RB / R1 |
@@ -47,6 +48,10 @@ o controle inteiro. Se o controle se desligar no meio da partida, o jogo pausa e
 **Foco no alvo** (com mouse ou controle): ao mirar, a vista vai até a criatura mais perto da mira e a acompanha.
 Movimentos pequenos ajustam o ponto dentro dela; um movimento forte para um lado passa à próxima criatura daquele lado.
 Em **Configurações > Jogo** dá para escolher Leve (só vira ao mirar) ou Desligado.
+
+**Tiro carregado**: cada aperto do gatilho dispara na hora. Continuar apertando junta carga, e soltar com o anel da mira
+aceso dispara com ela: cheia em cerca de um segundo, rende o mesmo que clicar nesse tempo, mas a carapaça desconta uma
+vez só e as criaturas pequenas são empurradas e perdem o golpe.
 
 ## Como compilar (Windows)
 

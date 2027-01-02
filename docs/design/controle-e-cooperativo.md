@@ -32,7 +32,7 @@ Nome interno por posição, para um só mapa servir aos dois tipos: sul, leste, 
 | Mergulhar | Ctrl | B segurado (`pad_b`) | ○ segurado (`pad_bola`) | só dentro da água |
 | Interagir | E segurado | X segurado (`pad_x`) | □ segurado (`pad_quadrado`) | o anel enche: 0,9 a 4 s |
 | Minerar | botão esquerdo ou E | RT segurado (`pad_rt`) | R2 segurado (`pad_r2`) | com a ferramenta |
-| Atirar | botão esquerdo ou E | RT | R2 | com a pistola |
+| Atirar | botão esquerdo ou E | RT | R2 | com a pistola; o tiro sai ao apertar. Segurar carrega (de 0,25 s a 1,1 s) e soltar com 35% ou mais dispara o tiro carregado |
 | Mirar | botão direito | LT segurado (`pad_lt`) | L2 segurado (`pad_l2`) | com a pistola |
 | Colocar elemento | botão direito | LT segurado mostra, RT coloca | L2 mostra, R2 coloca | segurar RT repete a cada 0,25 s |
 | Ferramenta ou pistola | P | RB (`pad_rb`) | R1 (`pad_r1`) | sem pistola, faz o mesmo que P: fabrica se houver material |
@@ -210,6 +210,7 @@ Grave = motor esquerdo, agudo = direito, de 0 a 1, antes do ajuste do jogador.
 | Batida da mineração | 0,12 | 0,10 | 40 ms |
 | Bloco quebrou | 0,30 | 0,20 | 90 ms |
 | Tiro | 0,15 | 0,35 | 60 ms |
+| Carga da pistola | 0 a 0,12 pela carga | 0,02 a 0,30 pela carga | enquanto carregar |
 | Acerto | 0 | 0,25 | 40 ms |
 | Golpe levado | 0,60 | 0,30 | 180 ms |
 | Queda | 0,2 a 0,6 pela altura | 0,20 | 160 ms |

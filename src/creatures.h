@@ -205,8 +205,15 @@ void reset_creature_state();
 bool creatures_hunting_player(float radius);
 
 // ============= PISTOLA DE LASER =============
-// Disparo com o botao segurado ou E, chamado de update_mining_and_placement() com o raio da mira.
+// O gatilho, lido uma vez por quadro com a pistola na mao e o raio da mira. Apertar dispara na hora; continuar
+// apertando junta carga, e soltar com kLeastLaserCharge ou mais dispara com ela.
 void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt);
+// No comeco do quadro. Se no anterior ninguem leu o gatilho (outra ferramenta, rover, menu, mapa, cena ou morte), a
+// carga se perde e o botao tem de ser solto antes de valer de novo.
+void laser_trigger_frame();
+constexpr float kLeastLaserCharge = 0.35f;
+float laser_charge();               // 0..1 enquanto carrega
+float laser_shot_charge();          // a carga do ultimo tiro; 0 = clique
 // Fracao 0..1 do cooldown que ainda falta. Usada pela celula de energia desenhada na arma.
 float laser_cooldown_fraction();
 // Calor do cano, 0..1: sobe com tiros seguidos e esfria sozinho.

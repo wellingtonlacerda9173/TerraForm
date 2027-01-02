@@ -1180,6 +1180,7 @@ static void update_meteors(float dt) {
 void update_game(float dt) {
     actions_update(input_screen(), dt);
     menu_pad_news();
+    laser_trigger_frame();
     rumble_update(dt);
     if (g_state == GameState::Menu) {
         update_menu_input(dt);

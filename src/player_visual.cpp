@@ -118,9 +118,10 @@ anim::BipedInput read_player(float dt) {
 void read_impacts() {
     const float cooldown = laser_cooldown_fraction();
     if (holding_pistol() && cooldown > s_visual.last_cooldown + 0.05f) {
-        s_visual.body.recoil(1.0f);
+        s_visual.body.recoil(1.0f + 1.3f*laser_shot_charge());
         s_visual.weapon_up = kWeaponStaysUp;
     }
+    if (holding_pistol() && laser_charge() > 0.0f) s_visual.weapon_up = kWeaponStaysUp;
     s_visual.last_cooldown = cooldown;
 
     const float strike = g_player.is_mining ? g_player.mine_anim : 0.0f;

@@ -141,9 +141,10 @@ Footing measure_march(EnemyType type, bool running, float degrees, bool curving)
 // Dispara a pistola do jogador contra um ponto, pela mesma funcao do jogo.
 void fire_at(Vector3 from, Vector3 to) {
     const Vector3 way = Vector3Normalize(Vector3Subtract(to, from));
-    simulate_mouse_button(MOUSE_BUTTON_LEFT, true);
-    try_fire_laser_pistol(v3(from), v3(way), kDt);
-    simulate_mouse_button(MOUSE_BUTTON_LEFT, false);
+    for (const bool down : {true, false}) {
+        simulate_mouse_button(MOUSE_BUTTON_LEFT, down);
+        try_fire_laser_pistol(v3(from), v3(way), kDt);
+    }
 }
 
 void cool_down() { for (int i = 0; i < 40; ++i) combat_update(kDt); }

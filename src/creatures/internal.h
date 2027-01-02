@@ -94,6 +94,7 @@ bool wound(size_t index, int damage, Vector3 at, Vector3 way, float push, Part p
 void sound_at(void (*play)(float, float), float pitch, float x, float z);
 void combat_update(float dt);
 void combat_reset();
+void combat_collect_lights(std::vector<Light2D>& lights);
 void draw_shots(bool glow);
 
 struct Corpse {

@@ -64,6 +64,7 @@ struct OnboardingState {
     bool shown_low_water = false;
     bool shown_pulse = false;
     bool shown_rover = false;
+    bool shown_charge = false;
     float tip_timer = 0.0f;        // Timer para mostrar dicas
     std::string current_tip = "";  // Dica atual
     std::string tecla;             // tecla que a dica mostra

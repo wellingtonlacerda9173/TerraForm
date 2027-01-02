@@ -29,9 +29,12 @@ constexpr float kPi2 = 6.28318530718f;
 // a propria sintese usou) elimina essa corrida por completo.
 constexpr float kAmbientLoopDuration = 8.0f; // 4 compassos de 2.0s (ver synth_ambient)
 constexpr float kJetpackLoopDuration = 2.0f;
+constexpr float kChargeLoopDuration = 3.0f;
 
 Sound g_laser_fire_sound{};
 Sound g_laser_impact_sound{};
+Sound g_charge_sound{};
+Sound g_charged_shot_sound{};
 Sound g_meteor_impact_sound{};
 Sound g_steam_hiss_sound{};
 Sound g_ambient_sound{};
@@ -40,6 +43,9 @@ bool g_audio_ready = false;
 bool g_jetpack_playing = false;
 float g_ambient_timer = 0.0f;
 float g_jetpack_timer = 0.0f;
+bool g_charge_playing = false;
+float g_charge_timer = 0.0f;
+float g_charge_pitch = 1.0f;
 
 float g_music_volume = 0.6f;
 bool g_music_enabled = true;
@@ -80,6 +86,48 @@ Sound synth_laser_fire() {
     Sound s = LoadSoundFromWave(w);
     UnloadWave(w);
     return s;
+}
+
+// Carga da pistola: zumbido eletrico que se repete. As frequencias cabem inteiras na duracao, entao a emenda nao
+// estala; quem sobe o tom e o volume e' laser_charge_sound().
+Sound synth_charge() {
+    const unsigned int n = (unsigned int)(kChargeLoopDuration * (float)kSampleRate);
+    Wave w = make_wave(n);
+    int16_t* samples = (int16_t*)w.data;
+    for (unsigned int i = 0; i < n; ++i) {
+        const float t = (float)i / (float)kSampleRate;
+        const float hum = std::sin(kPi2 * 220.0f * t) + 0.45f * std::sin(kPi2 * 441.0f * t) + 0.22f * std::sin(kPi2 * 662.0f * t);
+        const float buzz = 0.82f + 0.18f * std::sin(kPi2 * 18.0f * t);
+        samples[i] = to_sample(hum * buzz * 5200.0f);
+    }
+    Sound s = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return s;
+}
+
+// Tiro carregado: a mesma varredura do tiro comum, mais longa e uma oitava abaixo, com um baque por baixo. A fase e'
+// somada passo a passo: sin(f(t)*t) varreria ate' frequencia negativa num som deste tamanho.
+Sound synth_charged_shot() {
+    const float duration = 0.42f;
+    const unsigned int n = (unsigned int)(duration * (float)kSampleRate);
+    Wave w = make_wave(n);
+    int16_t* samples = (int16_t*)w.data;
+    float sweep = 0.0f, thump = 0.0f;
+    for (unsigned int i = 0; i < n; ++i) {
+        const float p = (float)i / (float)n;
+        sweep += kPi2 * (260.0f + 1100.0f * std::pow(1.0f - p, 3.0f)) / (float)kSampleRate;
+        thump += kPi2 * (48.0f + 80.0f * (1.0f - p)) / (float)kSampleRate;
+        const float body = (std::sin(sweep) + 0.35f * std::sin(2.0f * sweep)) * std::pow(1.0f - p, 2.4f);
+        samples[i] = to_sample((0.75f * body + 0.95f * std::sin(thump) * std::pow(1.0f - p, 1.8f)) * 12500.0f);
+    }
+    Sound s = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return s;
+}
+
+void stop_charge_sound() {
+    if (g_charge_playing) StopSound(g_charge_sound);
+    g_charge_playing = false;
 }
 
 // Impacto: ruido filtrado (LCG simples) + um "thump" grave descendo, decaimento rapido -
@@ -604,6 +652,8 @@ void init_game_audio() {
 
     g_laser_fire_sound = synth_laser_fire();
     g_laser_impact_sound = synth_laser_impact();
+    g_charge_sound = synth_charge();
+    g_charged_shot_sound = synth_charged_shot();
     g_meteor_impact_sound = synth_meteor_impact();
     g_steam_hiss_sound = synth_steam_hiss();
     g_hit_light_sound = synth_hit_light();
@@ -628,6 +678,8 @@ void shutdown_game_audio() {
     if (!g_audio_ready) return;
     UnloadSound(g_laser_fire_sound);
     UnloadSound(g_laser_impact_sound);
+    UnloadSound(g_charge_sound);
+    UnloadSound(g_charged_shot_sound);
     UnloadSound(g_meteor_impact_sound);
     UnloadSound(g_steam_hiss_sound);
     UnloadSound(g_ambient_sound);
@@ -679,6 +731,14 @@ void update_game_audio(float dt) {
         g_jetpack_playing = false;
         g_jetpack_timer = 0.0f;
     }
+
+    if (g_charge_playing) {
+        g_charge_timer += dt * g_charge_pitch;
+        if (g_charge_timer >= kChargeLoopDuration) {
+            g_charge_timer -= kChargeLoopDuration;
+            PlaySound(g_charge_sound);
+        }
+    }
 }
 
 void apply_audio_settings(float music_volume, bool music_enabled, float sfx_volume, bool sfx_enabled) {
@@ -695,6 +755,7 @@ void apply_audio_settings(float music_volume, bool music_enabled, float sfx_volu
     // update_game_audio() (unico lugar que sabe o estado atual, g_music_enabled + g_state) -
     // ter os dois lugares decidindo isso causava tiro duplo (musica tocando 2x sobreposta)
     // ao ligar pelo menu de Configuracoes.
+    if (!g_sfx_enabled) stop_charge_sound();
     if (!g_sfx_enabled && g_jetpack_playing) {
         StopSound(g_jetpack_sound);
         g_jetpack_playing = false;
@@ -712,6 +773,25 @@ void play_laser_impact_sound() {
     if (!g_audio_ready || !g_sfx_enabled) return;
     SetSoundVolume(g_laser_impact_sound, g_sfx_volume);
     PlaySound(g_laser_impact_sound);
+}
+
+void laser_charge_sound(ChargeSound event, float level) {
+    if (!g_audio_ready || !g_sfx_enabled) return;
+    if (event == ChargeSound::Release || event == ChargeSound::Cancel) stop_charge_sound();
+    if (event == ChargeSound::Cancel) return;
+    if (event == ChargeSound::Release) {
+        SetSoundPitch(g_charged_shot_sound, 1.25f - 0.30f * level);
+        SetSoundVolume(g_charged_shot_sound, g_sfx_volume * (0.60f + 0.40f * level));
+        PlaySound(g_charged_shot_sound);
+        return;
+    }
+    g_charge_pitch = 0.70f + 0.90f * level;
+    SetSoundPitch(g_charge_sound, g_charge_pitch);
+    SetSoundVolume(g_charge_sound, g_sfx_volume * (0.08f + 0.34f * level));
+    if (g_charge_playing) return;
+    PlaySound(g_charge_sound);
+    g_charge_playing = true;
+    g_charge_timer = 0.0f;
 }
 
 void play_meteor_impact_sound() {

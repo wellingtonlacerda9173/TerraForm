@@ -26,6 +26,11 @@ void apply_audio_settings(float music_volume, bool music_enabled, float sfx_volu
 void play_laser_fire_sound();
 void play_laser_impact_sound();
 
+// Tiro carregado. Este e' o unico ponto de contato com o som, e quem chama e' so' o gatilho (creatures/combat.cpp):
+// Start uma vez, Level a cada quadro enquanto segura, e no fim Release (disparou) ou Cancel. `level` vai de 0 a 1.
+enum class ChargeSound { Start, Level, Release, Cancel };
+void laser_charge_sound(ChargeSound event, float level);
+
 // Tocado quando um meteoro pousa de verdade (ver update_meteors(), main.cpp) - "boom"
 // bem maior/mais grave que o impacto da pistola. Respeita sfx_enabled/sfx_volume.
 void play_meteor_impact_sound();

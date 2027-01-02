@@ -209,7 +209,7 @@ struct Comando {
 void quadro_de_teclas() {
     static const Comando kTeclas[] = {
         {"W A S D", "Andar"}, {"Shift", "Correr"}, {"Espaço", "Pular; segure para o jato"}, {"Ctrl", "Descer"},
-        {"#mouse_roda", "Botão do meio gira a câmera; roda aproxima"}, {"#mouse_esq", "Minerar ou atirar"},
+        {"#mouse_roda", "Botão do meio gira a câmera; roda aproxima"}, {"#mouse_esq", "Minerar ou atirar; segure para carregar"},
         {"#mouse_dir", "Colocar o elemento em mãos"}, {"1 a 6", "Escolher elemento"},
         {"P", "Ferramenta ou pistola"}, {"E", "Interagir e minerar"}, {"V", "Entrar e sair, também do rover"}, {"Q", "Olhar o pulso"},
         {"T", "Scanner"}, {"B", "Construção"}, {"M", "Mapa"}, {"H", "Voltar à base"},
@@ -361,7 +361,7 @@ const Vista& vista_de_botoes(int i) {
          {{kL2, 20, {{kL2, "Mirar; posicionar o bloco"}}}, {kL1, 40, {{kL1, "Roda de ações (segurar)"}}},
           {kAnalogicoE, 42, {{kAnalogicoE, "Andar"}, {kL3, "Correr"}}},
           {kCruz, 46, {{kCima, "Olhar o pulso"}, {kCruzH, "Trocar de elemento"}, {kBaixo, "Scanner"}}}},
-         {{kR2, 20, {{kR2, "Minerar, atirar, colocar"}}}, {kR1, 40, {{kR1, "Ferramenta ou pistola"}}},
+         {{kR2, 20, {{kR2, "Minerar, atirar, colocar"}, {kR2, "Carregar o tiro (segurar)"}}}, {kR1, 40, {{kR1, "Ferramenta ou pistola"}}},
           {kLeste, 24, {{kNorte, "Entrar e sair"}, {kLeste, "Construção; mergulhar"}, {kOeste, "Interagir (segurar)"}, {kSul, "Pular; jato (segurar)"}}},
           {kAnalogicoD, 42, {{kAnalogicoD, "Olhar em volta"}, {kR3, "Distância da câmera"}}}},
          "Mapa", "Pausa"},
