@@ -24,14 +24,14 @@ vec3 mirror_world(vec3 d)
 
 void main()
 {
-    vec3 n = normalize(gl_FrontFacing ? fragNormal : -fragNormal);
     vec3 world = uCameraPos + fragOffset, v = -normalize(fragOffset);
+    vec3 n = unit(gl_FrontFacing ? fragNormal : -fragNormal, v), bindNormal = unit(fragBindNormal, n);
 
     // Poeira nova sobe das botas; o que já vem no modelo continua onde está.
     float splash = value_noise(fragBind*13.0)*0.35;
     float dust = uLook.x*(1.0 - smoothstep(0.10, 0.95, fragBind.y + splash - 0.2));
     Surface s = character_surface(fragMaterial, to_linear(fragColor.rgb), fragColor.a, min(fragWear + dust, 1.0),
-                                  fragOffset, n, fragBind, normalize(fragBindNormal));
+                                  pixel_step(fragOffset, fragBind, bindNormal), n, fragBind, bindNormal);
 
     float grain = value_noise(fragBind*27.0)*0.6 + value_noise(fragBind*140.0)*0.4;
     float rime = uLook.y*smoothstep(0.55, 1.0, grain*0.7 + 0.5*max(s.normal.y, 0.0) + 0.35*uLook.y);
@@ -46,8 +46,7 @@ void main()
     if (fragMaterial == MAT_GLASS)
     {
         // O ambiente comum é só um degradê; na viseira o céu tem de se reconhecer.
-        float nv = max(dot(s.normal, v), 0.0);
-        vec3 f = s.albedo + (1.0 - s.albedo)*pow(1.0 - nv, 5.0);
+        vec3 f = s.albedo + (1.0 - s.albedo)*grazing(dot(s.normal, v), 5.0);
         s.emissive = mirror_world(reflect(-v, s.normal))*f*(0.35 + 0.65*s.ao);
         s.ao = 0.0;
     }

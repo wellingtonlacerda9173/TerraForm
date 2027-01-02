@@ -281,13 +281,7 @@ static constexpr float kMaxZoom = 4.0f;
 // elsewhere in this file).
 Vec2 g_cam_pos = {0.0f, 0.0f};  // Mantido para compatibilidade temporaria
 
-// Camera3D/CameraMode/CameraDebugRay and the camera update/collision/visibility functions
-// (reset_camera_near_player, update_camera_position, apply_look_at, apply_perspective,
-// get_mouse_ray_direction, check_camera_collision, update_camera_for_frame, etc.) moved to
-// camera.h/camera.cpp. g_camera and its adaptive-mode state (g_camera_mode, ...) moved with
-// them; camera.h supplies the "extern Camera3D g_camera;" (and friends) this file relies on.
-bool g_debug = false;  // General debug toggle (not camera-specific); lost "static" here
-                       // because camera.cpp's update_camera_for_frame() also reads it.
+bool g_debug = false;  // painel de depuracao (F3)
 
 // struct Player + g_player, TerrainPhysicsType/PhysicsRayDebug/PhysicsRuntime/
 // PlayerPhysicsInput + g_physics, and get_player_render_pos()/get_player_render_y()
@@ -300,8 +294,6 @@ bool g_debug = false;  // General debug toggle (not camera-specific); lost "stat
 // g_terrain_cfg above / g_oxygen etc. in textures.cpp).
 PhysicsConfig g_physics_cfg = {};
 std::string g_physics_config_path = "physics_config.json";
-
-// update_camera_for_frame() moved to camera.cpp (camera.h supplies its declaration).
 
 // g_inventory/g_selected moved to inventory_crafting.h/.cpp (this stage) - their natural
 // owner among the modules extracted so far. inventory_crafting.h (included at the top of
@@ -605,11 +597,6 @@ static void build_physics_test_map(World& world) {
 bool reload_camera_config(bool) {
     bool loaded = reload_config<CameraConfig>("camera_config.json", g_camera_cfg, apply_camera_config_overrides,
                                                &g_camera_config_path);
-    // A faixa de pitch mora no config e e' copiada pra o objeto vivo da camera aqui - g_camera
-    // guarda min_pitch/max_pitch porque o input de mouse (win32_platform.cpp) e a projecao os leem
-    // toda hora, mas quem MANDA e' o camera_config.json.
-    g_camera.min_pitch = g_camera_cfg.min_pitch;
-    g_camera.max_pitch = g_camera_cfg.max_pitch;
     g_camera.distance = std::clamp(g_camera.distance, g_camera.min_distance, g_camera.max_distance);
     g_camera.pitch = std::clamp(g_camera.pitch, g_camera.min_pitch, g_camera.max_pitch);
     return loaded;
@@ -768,17 +755,6 @@ static void render_physics_debug_3d() {
         rlEnd();
     }
 
-    // Camera rays (obstruction checks).
-    for (int i = 0; i < g_camera_debug_ray_count; ++i) {
-        const CameraDebugRay& ray = g_camera_debug_rays[(size_t)i];
-        rlBegin(RL_LINES);
-        if (ray.blocked) rlColor4f(1.0f, 0.35f, 0.20f, 0.92f);
-        else rlColor4f(0.35f, 0.78f, 1.0f, 0.85f);
-        rlVertex3f(ray.from.x, ray.from.y, ray.from.z);
-        rlVertex3f(ray.to.x, ray.to.y, ray.to.z);
-        rlEnd();
-    }
-
     // Ground normal.
     Vec3 n0 = {rp.x, g_player.ground_height + 0.03f, rp.y};
     Vec3 n1 = {n0.x + g_physics.ground_normal.x * 1.1f,
@@ -874,15 +850,15 @@ void render_world(int win_w, int win_h) {
         return;
     }
     if (!g_world) return;
+    // Atualizar camera (target, colisao e FOV) para o frame atual
+    update_camera_for_frame();
+
     // Projecao perspectiva
     rlMatrixMode(RL_PROJECTION);
     rlLoadIdentity();
     float aspect = (float)win_w / (float)win_h;
     constexpr float kNearPlane = 0.1f, kFarPlane = 2200.0f;
-    apply_perspective(kCameraFovDegrees, aspect, kNearPlane, kFarPlane);
-
-    // Atualizar camera (target + colisao) para o frame atual
-    update_camera_for_frame();
+    apply_perspective(camera_fov(), aspect, kNearPlane, kFarPlane);
 
     // Aplicar view matrix
     rlMatrixMode(RL_MODELVIEW);
@@ -1009,8 +985,7 @@ static int input_screen() {
     if (g_minimap.world_map_open) return kInGame;
     if (g_show_build_menu) return kInGame + 1;
     if (ui::campanha_escolhendo()) return kInGame + 2;
-    const campaign::Step* step = campaign::current_step();
-    if (step && step->kind == campaign::StepKind::Scene) return kInGame + 3;
+    if (campaign::in_scene()) return kInGame + 3;
     return kInGame + (rover::driving() ? 4 : 5);
 }
 
@@ -1184,7 +1159,10 @@ static void update_meteors(float dt) {
             // ferro e' o recurso mais exigido da campanha e o mais raro do mapa.
             spawn_item_drop(Block::Iron, it->x, it->z, it->target_y + 0.3f);
             spawn_block_particles(Block::Iron, it->x, it->z, g_world->h);
-            play_meteor_impact_sound();
+            {
+                const SoundFrom here(it->x, it->z);
+                play_meteor_impact_sound();
+            }
             constexpr float kFelt = 40.0f;      // o mesmo alcance do tremor da camera
             rumble(Rumble::Quake, 1.0f - std::hypot(it->x - g_player.pos.x, it->z - g_player.pos.y) / kFelt);
             // Onda de choque na hora do impacto: reaproveita o efeito de poeira do pouso de
@@ -1204,6 +1182,7 @@ static void update_meteors(float dt) {
 void update_game(float dt) {
     actions_update(input_screen(), dt);
     menu_pad_news();
+    laser_trigger_frame();
     rumble_update(dt);
     if (g_state == GameState::Menu) {
         update_menu_input(dt);
@@ -1272,9 +1251,9 @@ void update_game(float dt) {
         return;
     }
 
-    // No controle o mesmo botao mergulha.
-    const bool diving = uses_pad() && g_physics.in_water && !rover::driving();
-    if (pressed(Act::Build) && !diving) {
+    // No controle o mesmo botao mergulha, e no voo desce.
+    const bool descending = uses_pad() && (g_physics.in_water || g_physics.flight.airborne) && !rover::driving();
+    if (pressed(Act::Build) && !descending && !campaign::in_scene()) {
         g_show_build_menu = !g_show_build_menu;
         if (g_show_build_menu) {
             g_build_menu_selection = 0;
@@ -1293,8 +1272,13 @@ void update_game(float dt) {
     // update_menu_input() above.
     if (update_build_menu_input()) return;
 
-    animation_clock_advance(dt);         // antes: na cena o dia para, a agua nao
-    if (campaign::update(dt)) return;
+    animation_clock_advance(dt);
+    if (campaign::update(dt)) {          // cena: o jogador e a base param; o ceu, a chuva e o verde seguem
+        advance_day(dt);
+        weather_update(dt);
+        vegetation::update(dt);
+        return;
+    }
 
     if (pressed(Act::Recall)) {
         do_rare(Act::Recall);
@@ -1335,8 +1319,6 @@ void update_game(float dt) {
     loose::update(*g_world, dt);
     const bool has_input = body.has_move && !rover::driving();
 
-    // Poeira da rajada de pouso (ver g_physics.landing_dust_timer, player_physics.h) -
-    // contagem regressiva por frame; render_world() desenha enquanto > 0.
     g_physics.landing_dust_timer = std::max(0.0f, g_physics.landing_dust_timer - dt);
     camera_shake_update(dt);
     if (g_player.jetpack_active) rumble(Rumble::Jet);

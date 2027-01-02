@@ -65,6 +65,7 @@ void input_simulation_start();
 bool input_is_simulated();
 void simulate_key(int vk, bool down);
 void simulate_mouse_position(float x, float y);
+void simulate_mouse_motion(float dx, float dy);     // pixels por quadro, ate' dizer outra coisa
 void simulate_mouse_button(int button, bool down);
 void simulate_pad(int pad, bool connected, const char* name = "Xbox Controller");
 void simulate_pad_button(int pad, int button, bool down);       // estes dois ja' conectam o controle

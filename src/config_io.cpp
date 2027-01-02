@@ -139,8 +139,6 @@ static void apply_physics_config_overrides(const std::string& text, PhysicsConfi
     setf("fall_damage_min_speed", cfg.fall_damage_min_speed);
     setf("fall_damage_per_unit", cfg.fall_damage_per_unit);
     setf("fall_damage_max", cfg.fall_damage_max);
-    setf("landing_assist_trigger_height", cfg.landing_assist_trigger_height);
-    setf("landing_assist_safe_margin", cfg.landing_assist_safe_margin);
     setf("ground_tolerance", cfg.ground_tolerance);
     setf("step_height", cfg.step_height);
     setf("step_down_snap", cfg.step_down_snap);
@@ -172,13 +170,12 @@ static void apply_physics_config_overrides(const std::string& text, PhysicsConfi
     setf("terrain_water_accel", cfg.terrain_water_accel);
     setf("terrain_water_friction", cfg.terrain_water_friction);
 
-    setf("jetpack_thrust", cfg.jetpack_thrust);
+    // jetpack_thrust, jetpack_gravity_mult, jetpack_max_up_speed, jetpack_air_accel e landing_assist_* eram do voo antigo:
+    // um arquivo que ainda os tenha nao muda o de agora (flight.cpp).
+    setf("swim_acceleration", cfg.swim_acceleration);
     setf("jetpack_fuel_consume", cfg.jetpack_fuel_consume);
     setf("jetpack_fuel_regen", cfg.jetpack_fuel_regen);
-    setf("jetpack_gravity_mult", cfg.jetpack_gravity_mult);
-    setf("jetpack_max_up_speed", cfg.jetpack_max_up_speed);
     setf("jetpack_speed_mult", cfg.jetpack_speed_mult);
-    setf("jetpack_air_accel", cfg.jetpack_air_accel);
 
     float substeps = (float)cfg.max_substeps;
     setf("max_substeps", substeps);
@@ -289,90 +286,24 @@ void apply_camera_config_overrides(const std::string& text, CameraConfig& cfg) {
     setf("spawn_pitch", cfg.spawn_pitch);
     setf("spawn_yaw", cfg.spawn_yaw);
 
-    setf("open_pitch", cfg.open_pitch);
-    setf("semi_pitch", cfg.semi_pitch);
-    setf("cave_pitch", cfg.cave_pitch);
-    setf("emergency_pitch", cfg.emergency_pitch);
-
-    setf("open_distance_scale", cfg.open_distance_scale);
-    setf("semi_distance_scale", cfg.semi_distance_scale);
-    setf("cave_distance_scale", cfg.cave_distance_scale);
-    setf("emergency_distance_scale", cfg.emergency_distance_scale);
-
-    setf("open_target_lift", cfg.open_target_lift);
-    setf("semi_target_lift", cfg.semi_target_lift);
-    setf("cave_target_lift", cfg.cave_target_lift);
-    setf("emergency_target_lift", cfg.emergency_target_lift);
-
-    setf("pitch_lerp", cfg.pitch_lerp);
-    setf("distance_lerp", cfg.distance_lerp);
-    setf("lift_lerp", cfg.lift_lerp);
-    setf("step_height_lerp", cfg.step_height_lerp);
+    // min_pitch, max_pitch e os *_pitch dos arquivos de versoes anteriores sao ignorados de proposito: eram a camera
+    // que prendia a vista, e um arquivo antigo na pasta do jogo ou do jogador a traria de volta.
     setf("pitch_sensitivity", cfg.pitch_sensitivity);
-    setf("min_pitch", cfg.min_pitch);
-    setf("max_pitch", cfg.max_pitch);
-
-    setf("cave_depth_start", cfg.cave_depth_start);
-    setf("cave_depth_end", cfg.cave_depth_end);
-    setf("enclosed_start", cfg.enclosed_start);
-    setf("enclosed_end", cfg.enclosed_end);
-    setf("occlusion_full", cfg.occlusion_full);
-    setf("emergency_hidden_time", cfg.emergency_hidden_time);
 
     setf("transparency_alpha", cfg.transparency_alpha);
     setf("transparency_fade_in", cfg.transparency_fade_in);
     setf("transparency_fade_out", cfg.transparency_fade_out);
-
-    setf("collision_probe_step", cfg.collision_probe_step);
-    setf("collision_padding", cfg.collision_padding);
-    setf("min_collision_distance", cfg.min_collision_distance);
-    setf("debug_ray_length", cfg.debug_ray_length);
 
     cfg.spawn_distance = std::clamp(cfg.spawn_distance, 1.6f, 25.0f);
     cfg.spawn_pitch = std::clamp(cfg.spawn_pitch, 8.0f, 88.0f);
     while (cfg.spawn_yaw < 0.0f) cfg.spawn_yaw += 360.0f;
     while (cfg.spawn_yaw >= 360.0f) cfg.spawn_yaw -= 360.0f;
 
-    cfg.open_pitch = std::clamp(cfg.open_pitch, 8.0f, 88.0f);
-    cfg.semi_pitch = std::clamp(cfg.semi_pitch, cfg.open_pitch, 88.0f);
-    cfg.cave_pitch = std::clamp(cfg.cave_pitch, cfg.semi_pitch, 88.0f);
-    cfg.emergency_pitch = std::clamp(cfg.emergency_pitch, cfg.cave_pitch, 89.0f);
-
-    cfg.open_distance_scale = std::clamp(cfg.open_distance_scale, 0.35f, 1.40f);
-    cfg.semi_distance_scale = std::clamp(cfg.semi_distance_scale, 0.35f, 1.40f);
-    cfg.cave_distance_scale = std::clamp(cfg.cave_distance_scale, 0.35f, 1.40f);
-    cfg.emergency_distance_scale = std::clamp(cfg.emergency_distance_scale, 0.35f, 1.40f);
-
-    cfg.open_target_lift = std::clamp(cfg.open_target_lift, 0.0f, 3.0f);
-    cfg.semi_target_lift = std::clamp(cfg.semi_target_lift, 0.0f, 3.0f);
-    cfg.cave_target_lift = std::clamp(cfg.cave_target_lift, 0.0f, 4.0f);
-    cfg.emergency_target_lift = std::clamp(cfg.emergency_target_lift, 0.0f, 4.0f);
-
-    cfg.pitch_lerp = std::clamp(cfg.pitch_lerp, 0.02f, 1.0f);
-    cfg.distance_lerp = std::clamp(cfg.distance_lerp, 0.02f, 1.0f);
-    cfg.lift_lerp = std::clamp(cfg.lift_lerp, 0.02f, 1.0f);
-    cfg.step_height_lerp = std::clamp(cfg.step_height_lerp, 0.02f, 1.0f);
     cfg.pitch_sensitivity = std::clamp(cfg.pitch_sensitivity, 0.10f, 2.0f);
-    // -80 e o piso pratico: abaixo disso a camera fica quase sob os pes e o corpo do jogador tapa
-    // a tela inteira. 89 no teto porque em 90 exato o vetor de view fica paralelo ao up e a
-    // matriz de camera degenera.
-    cfg.min_pitch = std::clamp(cfg.min_pitch, -80.0f, 0.0f);
-    cfg.max_pitch = std::clamp(cfg.max_pitch, 10.0f, 89.0f);
-
-    cfg.cave_depth_start = std::clamp(cfg.cave_depth_start, 0.0f, 10.0f);
-    cfg.cave_depth_end = std::clamp(cfg.cave_depth_end, cfg.cave_depth_start + 0.05f, 20.0f);
-    cfg.enclosed_start = std::clamp(cfg.enclosed_start, 0.0f, 1.0f);
-    cfg.enclosed_end = std::clamp(cfg.enclosed_end, cfg.enclosed_start + 0.01f, 1.0f);
-    cfg.occlusion_full = std::clamp(cfg.occlusion_full, 0.05f, 1.0f);
-    cfg.emergency_hidden_time = std::clamp(cfg.emergency_hidden_time, 0.05f, 3.0f);
 
     cfg.transparency_alpha = std::clamp(cfg.transparency_alpha, 0.05f, 0.95f);
     cfg.transparency_fade_in = std::clamp(cfg.transparency_fade_in, 0.1f, 40.0f);
     cfg.transparency_fade_out = std::clamp(cfg.transparency_fade_out, 0.1f, 40.0f);
-    cfg.collision_probe_step = std::clamp(cfg.collision_probe_step, 0.04f, 0.60f);
-    cfg.collision_padding = std::clamp(cfg.collision_padding, 0.05f, 1.50f);
-    cfg.min_collision_distance = std::clamp(cfg.min_collision_distance, 0.20f, 4.0f);
-    cfg.debug_ray_length = std::clamp(cfg.debug_ray_length, 1.0f, 20.0f);
 }
 
 // NOTE: reload_camera_config is intentionally NOT defined here — see the comment on its
@@ -495,6 +426,8 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     setf("sfx_volume", cfg.sfx_volume);
     setb("music_enabled", cfg.music_enabled);
     setb("sfx_enabled", cfg.sfx_enabled);
+    setf("narration_volume", cfg.narration_volume);
+    setb("narration_enabled", cfg.narration_enabled);
     setb("lighting_enabled", cfg.lighting_enabled);
     setb("lighting_shadows_enabled", cfg.lighting_shadows_enabled);
     setf("lighting_bloom_intensity", cfg.lighting_bloom_intensity);
@@ -517,7 +450,12 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     setb("pad_invert_y", cfg.pad_invert_y);
     setf("pad_vibration", cfg.pad_vibration);
     setf("pad_dead_zone", cfg.pad_dead_zone);
-    seti("pad_aim_assist", cfg.pad_aim_assist);
+    // A "Ajuda de mira" virou "Foco no alvo". O jogo gravava o padrao dela, Leve, sem ninguem escolher: so' quem a
+    // desligou escolheu de fato, e continua com ela desligada.
+    int old_assist = 2;
+    seti("pad_aim_assist", old_assist);
+    if (old_assist == 0) cfg.target_focus = 0;
+    seti("target_focus", cfg.target_focus);
     seti("pad_glyphs", cfg.pad_glyphs);
 
     cfg.pad_sensitivity = std::clamp(cfg.pad_sensitivity, 0.5f, 2.0f);
@@ -529,6 +467,7 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     cfg.brightness = std::clamp(cfg.brightness, 0.5f, 1.5f);
     cfg.music_volume = std::clamp(cfg.music_volume, 0.0f, 1.0f);
     cfg.sfx_volume = std::clamp(cfg.sfx_volume, 0.0f, 1.0f);
+    cfg.narration_volume = std::clamp(cfg.narration_volume, 0.0f, 1.0f);
     cfg.lighting_bloom_intensity = std::clamp(cfg.lighting_bloom_intensity, 0.0f, 1.0f);
     cfg.lighting_vignette_intensity = std::clamp(cfg.lighting_vignette_intensity, 0.0f, 0.6f);
 }
@@ -597,6 +536,8 @@ void save_game_settings() {
 "  \"sfx_volume\": " << g_settings.sfx_volume << ",\n"
 "  \"music_enabled\": " << (g_settings.music_enabled ? "true" : "false") << ",\n"
 "  \"sfx_enabled\": " << (g_settings.sfx_enabled ? "true" : "false") << ",\n"
+"  \"narration_volume\": " << g_settings.narration_volume << ",\n"
+"  \"narration_enabled\": " << (g_settings.narration_enabled ? "true" : "false") << ",\n"
 "  \"lighting_enabled\": " << (g_settings.lighting_enabled ? "true" : "false") << ",\n"
 "  \"lighting_shadows_enabled\": " << (g_settings.lighting_shadows_enabled ? "true" : "false") << ",\n"
 "  \"lighting_bloom_intensity\": " << g_settings.lighting_bloom_intensity << ",\n"
@@ -614,7 +555,7 @@ void save_game_settings() {
 "  \"pad_invert_y\": " << (g_settings.pad_invert_y ? "true" : "false") << ",\n"
 "  \"pad_vibration\": " << g_settings.pad_vibration << ",\n"
 "  \"pad_dead_zone\": " << g_settings.pad_dead_zone << ",\n"
-"  \"pad_aim_assist\": " << g_settings.pad_aim_assist << ",\n"
+"  \"target_focus\": " << g_settings.target_focus << ",\n"
 "  \"pad_glyphs\": " << g_settings.pad_glyphs << "\n"
 "}\n";
 }

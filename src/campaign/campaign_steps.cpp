@@ -5,6 +5,7 @@
 #include "actions.h"
 #include "audio.h"
 #include "campaign/campaign_act3.h"
+#include "campaign/campaign_act4.h"
 #include "campaign/colony.h"
 #include "camera.h"
 #include "creatures.h"
@@ -22,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 extern int g_base_x, g_base_y;
 
@@ -35,13 +37,13 @@ constexpr float kGuardReach = 70.0f;        // longe disto quem protege abandono
 constexpr float kProtectPause = 6.0f;
 constexpr float kChoiceSeconds = 0.8f, kSkipSeconds = 1.2f;
 
-float distance_to(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
 Site offset(Site first, int i) { return (Site)((int)first + i); }
 
 // Obelisco errado: a sequencia recomeca, e so' ela.
-void lose_sequence(const Step& step) {
+void lose_sequence(const Step& step, Site where) {
     for (int i = 0; i < step.count; ++i) g_progress.used &= ~(1u << (int)offset(step.site, i));
     g_progress.count = 0;
+    const SoundFrom here((float)site(where).x, (float)site(where).z);
     play_creature_stomp_sound(0.7f);
     ui::avisar("Símbolo fora de ordem. Os obeliscos se apagaram.", ui::TipoAviso::Aviso);
     if (++g_run.wrong_order % 2 == 0)
@@ -74,13 +76,13 @@ bool all_used(const Step& step) {
 bool touched(int index, Site where) {
     const Step& step = mission_at(g_progress.mission).steps[(size_t)index];
     if (step.ordered && where != next_obelisk()) {
-        lose_sequence(step);
+        lose_sequence(step, where);
         refresh_map();
         return false;
     }
     g_progress.used |= 1u << (int)where;
     if (step.ordered) {
-        play_steam_hiss_sound();
+        sound_from(where, WorldSound::Steam);
         if (all_used(step)) start_boss_calm();
     }
     apply(step.effect, where);
@@ -229,11 +231,12 @@ bool update_waves(const Step& step, float dt) {
 bool is_guardian(const Step& step) { return step.kind == StepKind::Boss && step.site == Site::Seeder; }
 
 // true = ele caiu.
-bool update_guardian(const Step& step, float dt) {
+bool update_guardian(float dt) {
+    // A vitoria vale na queda: quem morre enquanto ele ainda desaba nao luta de novo.
     const BossStage stage = boss_state().stage;
-    if (stage != BossStage::None) return stage == BossStage::Dead;
-    // Sobe da areia diante da Sementeira, no primeiro lugar em que cabe.
-    const SitePos door = site(step.site);
+    if (stage != BossStage::None) return stage == BossStage::Dying || stage == BossStage::Dead;
+    // Sobe da areia no meio da arena, diante da Sementeira, ou no primeiro lugar em que cabe.
+    const Vec2 middle = arena_center();
     // Se nao couber em nenhum, o menos apertado: a etapa nunca fica sem chefe.
     g_run.pause -= dt;
     if (g_run.pause > 0.0f) return false;
@@ -243,7 +246,7 @@ bool update_guardian(const Step& step, float dt) {
     for (float out = 0.0f; out <= 88.0f; out += 4.0f) {
         const int ways = out <= 40.0f ? 12 : 24;
         for (int i = 0; i < ways; ++i) {
-            const float a = (float)i * 2.0f * kPi / (float)ways, x = door.x + out * std::cos(a), z = door.z + out * std::sin(a);
+            const float a = (float)i * 2.0f * kPi / (float)ways, x = middle.x + out * std::cos(a), z = middle.y + out * std::sin(a);
             if (std::hypot(x - g_player.pos.x, z - g_player.pos.y) <= 14.0f) continue;
             const int crowded = boss_crowding(x, z);
             if (crowded == 0 && boss_spawn(x, z)) return false;
@@ -257,32 +260,19 @@ bool update_guardian(const Step& step, float dt) {
     return false;
 }
 
-// So' a etapa recomeca: a sonda se refaz, as criaturas vao embora e a contagem volta ao inicio.
-void restart_protect() {
-    g_run.object_life = 1.0f;
-    g_run.spawned = false;
-    g_run.pause = kProtectPause;
-    g_progress.timer = 0.0f;
-    g_progress.wave = 0;
-    g_progress.killed = {};
-    creatures_dismiss_mission();
-    ui::avisar("Sonda quebrada. A contagem recomeça.", ui::TipoAviso::Critico);
-    say({{Voice::Lia, "Quebraram a sonda. Tenho peças para mais uma. Fique perto e atire em quem encostar nela."}});
-}
-
 bool update_protect(const Step& step, float dt) {
-    const SitePos object = site(step.site);
     if (g_run.object_life <= 0.0f) {
-        restart_protect();
+        lose_post();
+        g_progress.timer = 0.0f;
+        g_progress.wave = 0;
+        ui::avisar("Sonda quebrada. A contagem recomeça.", ui::TipoAviso::Critico);
+        say({{Voice::Lia, "Quebraram a sonda. Tenho peças para mais uma. Fique perto e atire em quem encostar nela."}});
         return false;
     }
-    // Posto abandonado: o tempo para, ninguem nasce e a sonda nao apanha.
-    if (distance_to(object) > kGuardReach) {
-        creatures_clear_target();
+    if (!hold_post(site(step.site), probe_hit)) {
         g_progress.timer = std::max(0.0f, g_progress.timer - dt);
         return false;
     }
-    creatures_set_target({(float)object.x, (float)object.z, 1.3f, probe_hit});
     update_waves(step, dt);
     g_progress.wave = std::min(g_progress.wave, (int)step.waves.size() - 1);      // enquanto durar, elas nao param de vir
     return g_progress.timer >= step.seconds;
@@ -304,25 +294,77 @@ bool update_choice(const Step& step, float dt) {
     return true;
 }
 
-bool update_scene(const Step& step, float dt) {
-    if (act_down(Act::SkipScene)) g_run.skip += dt / kSkipSeconds;
+void hold_to_skip(float dt) {
+    const bool down = act_down(Act::SkipScene);
+    g_run.release_skip = g_run.release_skip && down;
+    if (down && !g_run.release_skip) g_run.skip += dt / kSkipSeconds;
     else g_run.skip = std::max(0.0f, g_run.skip - dt / kReleaseSeconds);
-    g_run.line_time += dt;
-    const std::string line = step.lines[(size_t)std::min(g_run.line, (int)step.lines.size() - 1)].text;
-    if (g_run.line_time >= 1.6f + 0.05f * (float)line.size()) {
-        g_run.line_time = 0.0f;
-        ++g_run.line;
+}
+
+// Uma fala da cena por vez; verdadeiro quando a ultima acaba. Antes dela termina o que o radio vinha dizendo.
+bool speak_scene(const Step& step, float dt) {
+    if (!ui::campanha_radio_no_ar().empty()) return false;
+    const Line& line = step.lines[(size_t)g_run.line];
+    const size_t next = (size_t)g_run.line + 1, count = step.lines.size();
+    if (g_run.line_time <= 0.0f) {
+        play_voice_line(recorded_as(line.voice), line.text);
+        if (next < count) prepare_voice_line(recorded_as(step.lines[next].voice), step.lines[next].text);
     }
-    // A camera comeca no visor e recua ate' a distancia normal.
-    const float total = (float)step.lines.size() * 6.0f;
-    g_camera.distance = 2.4f + 3.2f * smoothstep01(0.0f, total, g_progress.timer);
-    update_camera_for_frame();
-    if (g_run.line >= (int)step.lines.size() || g_run.skip >= 1.0f) return true;
+    g_run.line_time += dt;
+    // Com duracao propria, as falas se espalham por ela: ha' o que olhar entre uma e outra.
+    const float reading = 1.6f + 0.05f * (float)std::string_view(line.text).size();
+    if (g_run.line_time < std::max(reading, step.seconds / (float)count) || voice_line_playing()) return false;
+    g_run.line_time = 0.0f;
+    return (size_t)++g_run.line >= count;
+}
+
+bool update_scene(const Step& step, float dt) {
+    hold_to_skip(dt);
+    const bool over = speak_scene(step, dt);
+    if (g_progress.mission == kRainMission) {
+        watch_the_sky(g_progress.timer, dt);
+    } else {
+        // A camera comeca no visor e recua ate' a distancia normal.
+        const float total = (float)step.lines.size() * 6.0f;
+        g_camera.distance = 2.4f + 3.2f * smoothstep01(0.0f, total, g_progress.timer);
+        update_camera_for_frame();
+    }
+    if (over) return true;
+    if (g_run.skip >= 1.0f) {
+        ui::campanha_calar();
+        return true;
+    }
     show_scene(step);
     return false;
 }
 
+bool update_credits(float dt) {
+    hold_to_skip(dt);
+    watch_the_sky(100.0f, dt);             // a cena anterior ja' ergueu o olhar: ele fica la'
+    if (g_progress.timer >= ui::kSegundosDoFinal || g_run.skip >= 1.0f) return true;
+    const ui::TelaFinal credits{g_progress.timer, std::min(1.0f, g_run.skip)};
+    ui::campanha_final(&credits);
+    return false;
+}
+
 }  // namespace
+
+// ============================================================================ sonda e farol
+
+bool hold_post(SitePos post, void (*hit)(int damage)) {
+    const bool there = player_distance(post) <= kGuardReach;
+    if (there) creatures_set_target({(float)post.x, (float)post.z, 1.3f, hit});
+    else creatures_clear_target();
+    return there;
+}
+
+void lose_post() {
+    g_run.object_life = 1.0f;
+    g_run.spawned = false;
+    g_run.pause = kProtectPause;
+    g_progress.killed = {};
+    creatures_dismiss_mission();
+}
 
 // ============================================================================ consultas da luta
 
@@ -387,6 +429,7 @@ bool already_done(const Step& step) {
 void step_entered(const Step& step) {
     g_run.line = 0;
     g_run.line_time = g_run.skip = g_run.hold = g_run.option_hold = 0.0f;
+    g_run.release_skip = true;
     g_run.hold_site = Site::None;
     g_run.option = -1;
     g_run.spawned = false;
@@ -403,8 +446,14 @@ void step_entered(const Step& step) {
         bool shown = false;
         show_tip("{usar}", "Segure para quebrar o gelo", shown);
     }
-    if (is_guardian(step)) boss_reset();
+    if (is_guardian(step)) {
+        boss_reset();
+        raise_petals();
+    }
     if (is_fight(step.kind)) g_selected = Block::LaserPistol;
+    if (step.kind == StepKind::Defend) creatures_dismiss_mission();      // a visita que sobrou dos farois contaria na primeira onda
+    if (step.kind == StepKind::Scene) g_player.vel = {};
+    if (step.kind == StepKind::Credits) play_music_cue(MusicCue::Credits);
     if (step.kind == StepKind::Build) {
         bool shown = false;
         show_tip("{construir}", "Abrir construção", shown);
@@ -420,8 +469,12 @@ void step_entered(const Step& step) {
 }
 
 void step_left(const Step& step) {
-    // Quem sobrou nao persegue o jogador pela etapa seguinte, nem segura o ponto de controle.
-    if (is_fight(step.kind)) creatures_dismiss_mission();
+    // Quem sobrou nao persegue o jogador pela etapa seguinte, nem segura o ponto de controle: nem as da missao, nem as
+    // da regiao que o barulho atraiu, nem a matilha que um Alfa chamou antes de cair.
+    if (is_fight(step.kind)) {
+        creatures_dismiss_mission();
+        creatures_scatter(g_player.pos.x, g_player.pos.y, 60.0f);
+    }
     creatures_clear_target();
     clear_panels();
     g_run.prompt.reset();
@@ -437,8 +490,8 @@ bool update_interactions(float dt) {
     float best = kReach;
     auto consider = [&](int index, Site where) {
         const SitePos at = site(where);
-        if (!at.valid() || distance_to(at) >= best) return;
-        best = distance_to(at);
+        if (!at.valid() || player_distance(at) >= best) return;
+        best = player_distance(at);
         best_step = index;
         best_site = where;
     };
@@ -450,7 +503,7 @@ bool update_interactions(float dt) {
                 if (!site_used(offset(step.site, k))) consider(i, offset(step.site, k));
         }
     }
-    const bool refill = crate_needed() && distance_to(site(Site::Supplies)) < best;
+    const bool refill = crate_needed() && player_distance(site(Site::Supplies)) < best;
     if (refill) best_site = Site::Supplies;
 
     if (best_site == Site::None) {
@@ -486,12 +539,21 @@ bool update_interactions(float dt) {
     return touched(best_step, best_site);
 }
 
+// A cena para o corpo onde ele esta': quem chega a ela pulando ou de jato espera os pes no chao.
+static bool airborne_before_scene() {
+    const auto& steps = current_mission()->steps;
+    const size_t next = (size_t)g_progress.step + 1;
+    return next < steps.size() && steps[next].kind == StepKind::Scene && !g_run.in_vehicle && !g_player.on_ground && !g_physics.in_water;
+}
+
 bool update_step(const Step& step, float dt) {
     switch (step.kind) {
         case StepKind::GoTo:
         case StepKind::Drive:
-            if (distance_to(site(step.site)) <= step.radius) return true;
-            return step.leave != Site::None && distance_to(site(step.leave)) >= step.leave_by;
+            if (airborne_before_scene()) return false;
+            if (player_distance(site(step.site)) <= step.radius) return true;
+            // O interior da base fica noutro canto do mapa: entrar nela nao e' sair de perto.
+            return step.leave != Site::None && interior_at(g_player.pos.x, g_player.pos.y) < 0 && player_distance(site(step.leave)) >= step.leave_by;
         case StepKind::Collect:
             g_progress.count = std::max(g_progress.count, std::min(g_inventory[(size_t)step.block], step.count));
             return g_progress.count >= step.count || already_done(step);
@@ -499,8 +561,9 @@ bool update_step(const Step& step, float dt) {
         case StepKind::Kill:
         case StepKind::Defend:
         case StepKind::Boss: {
-            if (is_guardian(step)) return update_guardian(step, dt);     // ele mesmo cuida da barra
-            const bool won = update_waves(step, dt);
+            if (is_guardian(step)) return update_guardian(dt);           // ele mesmo cuida da barra
+            const bool at_post = !defending_beacon() || guard_beacon(dt);
+            const bool won = at_post && update_waves(step, dt);
             show_fight(step);
             return won;
         }
@@ -512,6 +575,7 @@ bool update_step(const Step& step, float dt) {
         case StepKind::Escape: return escaped(step);
         case StepKind::Choose: return update_choice(step, dt);
         case StepKind::Scene:  return update_scene(step, dt);
+        case StepKind::Credits: return update_credits(dt);
         case StepKind::Interact:
             // Quem termina e' update_interactions(); aqui so' o prazo, que nunca prende o jogador.
             if (countdown() != 0.0f) return false;

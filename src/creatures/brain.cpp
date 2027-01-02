@@ -542,7 +542,8 @@ void feed_body(Creature& c, float dt) {
         const float weight = c.type == EnemyType::Brute ? 0.11f : 0.09f;
         for (int i = 0; i < 4; ++i)
             if (landed >> i & 1) fx_dust(c.body.gait().foot(i).plant, weight + 0.04f*c.body.gait().run(), 2, 0.35f);
-        play_creature_stomp_sound(c.type == EnemyType::Brute ? 1.7f : 2.0f, 0.20f*std::clamp(1.0f - away/30.0f, 0.0f, 1.0f)*(0.4f + 0.6f*c.body.gait().run()));
+        const SoundFrom here(c.x, c.z);
+        play_creature_stomp_sound(c.type == EnemyType::Brute ? 1.7f : 2.0f, 0.4f + 0.6f*c.body.gait().run());
     }
 }
 

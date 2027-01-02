@@ -1,7 +1,9 @@
 #version 330
 #include "frame.glsl"
+#include "valid.glsl"
 #include "color.glsl"
-// Redução pela metade com 13 leituras (Jimenez). A primeira também separa o que passa do branco.
+// Redução pela metade com 13 leituras (Jimenez). A primeira também separa o que passa do branco, e é a barreira:
+// daqui para baixo cada texel cobre mais tela, e um valor inválido tomaria centenas de pixels.
 
 in vec2 uv;
 out vec3 finalColor;
@@ -12,7 +14,7 @@ vec3 tap(vec2 at)
 {
     vec3 c = textureLod(sourceMap, at, 0.0).rgb;
     if (uThreshold <= 0.0) return c;
-    c *= uExposure;
+    c = light_or(c, vec3(0.0))*uExposure;
     float top = max(c.r, max(c.g, c.b));
     float knee = clamp(top - 0.5*uThreshold, 0.0, uThreshold);
     c *= max(knee*knee/(2.0*uThreshold), top - uThreshold)/max(top, 1e-4);

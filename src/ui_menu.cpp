@@ -1,6 +1,7 @@
 #include "ui_menu.h"
 
 #include "actions.h"
+#include "audio.h"
 #include "campaign/campaign.h"
 #include "ui/hud.h"             // avisar
 #include "ui/menu_state.h"
@@ -93,6 +94,8 @@ std::vector<Ajuste> ajustes(int aba) {
             chave("Inverter eixo vertical do mouse", "Mover o mouse para cima passa a olhar para baixo.", "Não", "Sim", &s.invert_y),
             chave("Girar câmera sempre com o mouse", "Desligado, o mouse só gira a câmera com o botão do meio pressionado.",
                   "Desligado", "Ligado", &s.mouse_look_always),
+            opcao("Foco no alvo", "Ao mirar: Leve vira para a criatura mais perto; Forte vira e acompanha. Desligado só aproxima.",
+                  {"Desligado", "Leve", "Forte"}, &s.target_focus),
             chave("Tremor de câmera", "A câmera treme com impactos fortes.", "Desligado", "Ligado", &s.camera_shake),
             chave("Interface na tela", "Automática mostra cada informação só quando ela importa.", "Automática",
                   "Sempre visível", &s.hud_always_visible),
@@ -122,6 +125,8 @@ std::vector<Ajuste> ajustes(int aba) {
             regua_("Volume da música", ajuda, &s.music_volume, 0.0f, 1.0f, 0.02f),
             chave("Efeitos sonoros", ajuda, "Desligados", "Ligados", &s.sfx_enabled),
             regua_("Volume dos efeitos", ajuda, &s.sfx_volume, 0.0f, 1.0f, 0.02f),
+            chave("Narração", "As falas da história em voz alta. As legendas não mudam.", "Desligada", "Ligada", &s.narration_enabled),
+            regua_("Volume da narração", ajuda, &s.narration_volume, 0.0f, 1.0f, 0.02f),
         };
     }
     if (aba == kAbaControle) {
@@ -132,8 +137,6 @@ std::vector<Ajuste> ajustes(int aba) {
                    &s.pad_aim_sensitivity, 0.5f, 2.0f, 0.1f),
             chave("Inverter eixo vertical", "Com Sim, empurrar o analógico para cima passa a olhar para baixo.", "Não", "Sim",
                   &s.pad_invert_y),
-            opcao("Ajuda de mira", "A mira freia sobre a criatura e puxa um pouco para ela. O tiro continua sendo seu.",
-                  {"Desligada", "Leve", "Forte"}, &s.pad_aim_assist),
             regua_("Vibração", "Em 0% o controle não vibra. Ao mudar, ele dá uma amostra.", &s.pad_vibration, 0.0f, 1.0f, 0.1f),
             regua_("Zona morta", "Se a câmera anda sozinha com o analógico solto, aumente até ela parar.", &s.pad_dead_zone,
                    0.0f, 0.40f, 0.02f),
@@ -198,6 +201,7 @@ bool carregar_mundo(int slot) {
         avisar("Não deu para carregar este mundo.");
         return false;
     }
+    campaign::after_load();
     // O save guarda a sensibilidade de quando foi gravado; vale a das configuracoes.
     g_camera.sensitivity = g_settings.camera_sensitivity;
     g_state = GameState::Playing;
@@ -235,6 +239,7 @@ void abrir_mundos(bool novo) {
 }
 
 void executar(Acao acao) {
+    play_ui_sound(UiSound::Confirm);
     switch (acao) {
         case Acao::Continuar:
             if (g_state == GameState::Paused) g_state = GameState::Playing;
@@ -276,6 +281,7 @@ void confirmar_mundo() {
     const int i = g_menu.foco_mundo;
     if (i < 0 || i >= (int)g_menu.mundos.size()) return;
     const bool existe = g_menu.mundos[i].existe;
+    play_ui_sound(existe == g_menu.mundos_novo ? UiSound::Denied : UiSound::Confirm);
     if (g_menu.mundos_novo) {
         if (existe) return;   // novo mundo so' ocupa espaco vazio
         g_menu.mundos_aberto = false;
@@ -302,6 +308,7 @@ void apagar_mundo(int i) {
 }
 
 void aplicar() {
+    play_ui_sound(UiSound::Focus);
     apply_game_settings();
     save_game_settings();
 }
@@ -348,6 +355,7 @@ int linhas_da_tela(Tela t) {
 void mover_foco(Tela t, int novo) {
     int& foco = foco_da_tela(t);
     if (novo == foco) return;
+    play_ui_sound(UiSound::Focus);
     foco = novo;
     g_menu.confirmar = -1;
     g_menu.segurando_apagar = 0.0f;
@@ -356,6 +364,7 @@ void mover_foco(Tela t, int novo) {
 }
 
 void voltar(Tela t) {
+    play_ui_sound(UiSound::Back);
     if (t == Tela::Configuracoes) {
         if (g_menu.config_no_titulo) g_menu.config_no_titulo = false;
         else g_state = GameState::Paused;

@@ -185,7 +185,8 @@ void apply_game_settings() {
     g_lighting.bloom_intensity = g_settings.lighting_bloom_intensity;
     g_lighting.vignette_intensity = g_settings.lighting_vignette_intensity;
     apply_audio_settings(g_settings.music_volume, g_settings.music_enabled,
-                          g_settings.sfx_volume, g_settings.sfx_enabled);
+                          g_settings.sfx_volume, g_settings.sfx_enabled,
+                          g_settings.narration_volume, g_settings.narration_enabled);
     apply_video_settings();
 }
 

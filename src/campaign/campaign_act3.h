@@ -42,7 +42,7 @@ struct Crack { float x0, z0, x1, z1, width, away; };
 const std::vector<Crack>& lake_cracks();   // `away`: metros da sonda ate' ela, seguindo a rachadura
 struct Floe { float x, z, size, turn, freed; };
 const std::vector<Floe>& lake_floes();     // os pedacos que sobram boiando a partir do segundo `freed`
-std::vector<RiverNode> trace_river(const World& world, SitePos probe);     // vazio = nao ha' por onde
+std::vector<RiverNode> trace_river(SitePos probe);     // termina a busca comecada por update_thaw(); vazio = nao ha' por onde
 int river_front();                         // ate' que metro do rio a agua ja' chegou
 
 float river_foam_y(const RiverNode& node);   // altura, em metros, da espuma sobre aquele trecho

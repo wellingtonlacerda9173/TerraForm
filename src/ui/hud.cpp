@@ -4,6 +4,7 @@
 
 #include "action_wheel.h"
 #include "actions.h"
+#include "audio.h"
 #include "building_interaction.h"       // pad_aim
 #include "config_types.h"
 #include "creatures.h"
@@ -31,7 +32,10 @@ HudEstado g_hud;
 SESSION_STATE(g_hud);
 Quadro g_q;
 
-void hud_reiniciar() { g_hud = HudEstado{}; }
+void hud_reiniciar() {
+    g_hud = HudEstado{};
+    stop_voice_line();
+}
 
 namespace {
 
@@ -81,8 +85,18 @@ void atualizar_dicas(bool tudo) {
     const bool feita = (o.tecla == "{andar}" && g_player.is_moving && o.tip_timer < 3.5f) || (o.tecla == "{pulso}" && tudo) ||
                        (o.tecla == "{construir}" && g_show_build_menu) ||
                        (o.tecla == "{base}" && (act_down(Act::Recall) || act_down(Act::Wheel))) ||
-                       (o.tecla == "{usar}" && g_player.is_mining && o.tip_timer < 4.0f);
+                       (o.tecla == "{usar}" && (g_player.is_mining || laser_charge() >= 1.0f) && o.tip_timer < 4.0f);
     if (feita) o.tip_timer = std::min(o.tip_timer, 0.26f);
+}
+
+void atualizar_radio(float dt) {
+    if (g_hud.cinema) audio_speech(0.5f, false);
+    FilaRadio& radio = g_hud.radio;
+    if (!radio.passo(dt, g_hud.escolha.has_value(), voice_line_playing())) return;
+    audio_speech(tempo_de_leitura(radio.atual.fala), true);
+    if (radio.atual.voz.empty()) return;
+    play_voice_line(radio.atual.voz, radio.atual.fala);
+    if (!radio.espera.empty()) prepare_voice_line(radio.espera.front().voz, radio.espera.front().fala);
 }
 
 void atualizar(float dt, const Objetivo& objetivo) {
@@ -101,12 +115,6 @@ void atualizar(float dt, const Objetivo& objetivo) {
     }
     const bool combate = g_hud.sem_combate < 4.0f;
 
-    // Missao aparece tambem ao entrar no mundo; meta secundaria so' quando muda.
-    const std::string chave = objetivo.titulo + '|' + objetivo.texto + '|' + objetivo.contador;
-    const bool missao = objetivo.ativo && !objetivo.secundario;
-    if (chave != g_hud.chave_objetivo && (missao || !g_hud.chave_objetivo.empty())) g_hud.rastreador_resta = missao ? 9.0f : 6.0f;
-    g_hud.chave_objetivo = chave;
-
     if (g_hud.fase >= 0 && g_hud.fase != (int)g_phase) g_hud.planeta_resta = 5;
     g_hud.fase = (int)g_phase;
 
@@ -119,26 +127,14 @@ void atualizar(float dt, const Objetivo& objetivo) {
     if (g_hud.item >= 0 && g_hud.item != (int)g_selected) g_hud.nome_resta = 2;
     g_hud.item = (int)g_selected;
 
-    // Radio: fila sem cortar; a escolha pausa e o radio retoma.
-    if (g_hud.radios.size() && g_hud.radio_tempo <= 0 && !g_hud.escolha) {
-        g_hud.radio_visto = g_hud.radios.front();
-    }
-    bool falando = false;
-    if (g_hud.radios.size() && !g_hud.escolha) {
-        int letras = 0;
-        for (char c : g_hud.radio_visto.fala) letras += (c & 0xC0) != 0x80;
-        g_hud.radio_tempo += dt;
-        falando = g_hud.radio_tempo < 1.5f + 0.06f * letras;
-        if (!falando) {
-            g_hud.radios.pop_front();
-            g_hud.radio_tempo = 0;
-        }
-    }
+    atualizar_radio(dt);
 
     if (g_hud.anuncio_tempo <= 0 && g_hud.anuncios.size() && !combate) {
         g_hud.anuncio_visto = g_hud.anuncios.front();
         g_hud.anuncio_tempo = g_hud.anuncio_visto.fim ? 5.0f : 4.0f;
         g_hud.anuncios.pop_front();
+        play_ui_sound(g_hud.anuncio_visto.fim ? UiSound::MissionDone : UiSound::MissionNew);
+        if (g_hud.anuncio_visto.fim) play_music_cue(MusicCue::MissionDone);
     }
 
     Pedidos p;
@@ -148,8 +144,10 @@ void atualizar(float dt, const Objetivo& objetivo) {
     p.aviso = g_hud.avisos.atual() != nullptr;
     p.planeta = resta(g_hud.planeta_resta, dt) || tudo;
     p.escolha = g_hud.escolha.has_value();
-    p.radio = falando;
-    p.rastreador = resta(g_hud.rastreador_resta, dt) || tudo || (objetivo.ativo && objetivo.com_tempo);
+    p.radio = g_hud.radio.no_ar;
+    p.rastreador = objetivo.ativo;
+    p.rastreador_inteiro = g_hud.objetivo.passo(objetivo, tudo, dt);
+    p.cabe_com_chefe = rastreador_cabe_com_chefe(vw());
     p.base = resta(g_hud.base_resta, dt) || tudo || player_in_base_complex();
     p.combate = combate;
     p.rover = g_hud.rover.has_value();
@@ -165,7 +163,10 @@ void atualizar(float dt, const Objetivo& objetivo) {
     g_hud.t_aviso.passo(l.aviso, dt);
     g_hud.t_anuncio.passo(l.anuncio, dt, 0.42f, 0.6f);
     g_hud.t_radio.passo(l.radio, dt, 0.22f, 0.3f);
+    // Quem entra ja' na forma certa nao muda de tamanho; com o chefe encolhe na hora, antes de bater na barra.
+    if (g_hud.t_rastreador.t <= 0 || p.chefe) g_hud.t_objetivo_inteiro.t = l.rastreador_inteiro ? 1.0f : 0.0f;
     g_hud.t_rastreador.passo(l.rastreador, dt);
+    g_hud.t_objetivo_inteiro.passo(l.rastreador_inteiro, dt, 0.22f, 0.4f);
     g_hud.t_planeta.passo(l.planeta, dt);
     g_hud.t_base.passo(l.base, dt);
     g_hud.t_nome.passo(resta(g_hud.nome_resta, dt) || tudo, dt);
@@ -198,14 +199,16 @@ void hud_desenhar(int largura, int altura) {
     const bool clicou = g_q.clique;
     atualizar(g_q.dt, objetivo);
 
-    if (g_hud.cinema) {
+    if (g_hud.cinema || g_hud.final) {
         g_hud_pointer_over_button = g_hud_pointer_over_elements = false;
-        desenhar_cinema();
+        if (g_hud.final) desenhar_final();
+        else desenhar_cinema();
         terminar();
         return;
     }
 
     desenhar_dano();
+    desenhar_foco();
     desenhar_vida_inimigos();
     desenhar_numeros_de_dano();
     desenhar_marcadores(objetivo);

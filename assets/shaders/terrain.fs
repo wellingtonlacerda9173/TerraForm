@@ -141,10 +141,10 @@ void main()
 
     vec2 lean = (surface.rg*255.0 - 128.0)/127.0;
     vec3 smooth_n = normalize(vec3(lean.x*uCopy.x, sqrt(max(1.0 - dot(lean, lean), 0.01)), lean.y*uCopy.y));
-    vec3 mesh_n = normalize(fragNormal);
+    vec3 mesh_n = unit(fragNormal, smooth_n);
     // Buraco e quina têm detalhe que o mapa de 1 m não guarda; ali, de perto, vale a normal da malha.
     float close = 1.0 - smoothstep(34.0, 60.0, dist);
-    vec3 n = normalize(mix(smooth_n, mesh_n, close*smoothstep(0.05, 0.22, length(mesh_n - smooth_n))));
+    vec3 n = unit(mix(smooth_n, mesh_n, close*smoothstep(0.05, 0.22, length(mesh_n - smooth_n))), mesh_n);
 
     // ---- Quanto há de cada solo ----
     // A areia vem do mapa desfocado e avança em línguas de vários metros sobre o regolito.
@@ -253,7 +253,7 @@ void main()
         m.albedo = mix(m.albedo, rock, hold);
         m.roughness = mix(m.roughness, rough, hold);
         m.height = mix(m.height, high, hold);
-        bent = normalize(mix(bent, normalize(rock_n), hold));
+        bent = unit(mix(bent, unit(rock_n, n), hold), n);
     }
 
     // ---- Tom ----

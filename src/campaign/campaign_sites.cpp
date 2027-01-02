@@ -440,6 +440,9 @@ private:
         }
         const auto [x, z] = beside(post, -6.0f, 1.6f);
         if (!place_beside(Site::VesperLab, x, z, 0.0f, 2.5f, x, z, 3.5f)) put(Site::VesperLab, x, z);
+        // A bancada dos farois: 'a vista da eclusa, fora das vagas de obra e da vaga do rover.
+        const int bench_x = m_base_x + 15, bench_z = m_base_z + 43;
+        if (!place_beside(Site::CoreStand, bench_x, bench_z, 0.0f, 3.0f, bench_x, bench_z, 6.0f)) put(Site::CoreStand, bench_x, bench_z);
     }
 
     const World& m_world;

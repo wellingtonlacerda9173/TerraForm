@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <random>
 
@@ -41,6 +42,7 @@ struct Controls {
     Vec2 move = {0.0f, 0.0f};
     bool run = false;
     bool jump = false;
+    bool down = false;
 };
 
 // Mesma montagem de update_game(): apertar e soltar o pulo sao bordas entre dois quadros.
@@ -52,6 +54,7 @@ void step(const Controls& controls, float frame = kFrame) {
     input.jump_held = controls.jump;
     input.jump_pressed = controls.jump && !g_physics.jump_was_held;
     input.jump_released = !controls.jump && g_physics.jump_was_held;
+    input.descend_held = controls.down;
     g_physics.jump_was_held = controls.jump;
     step_player_physics(input, frame);
 }
@@ -75,7 +78,9 @@ const Controls kIdle{};
 const Controls kHoldJump{{0.0f, 0.0f}, false, true};
 
 bool standing() { return g_player.on_ground; }
-bool landing_assist() { return g_physics.landing_assist_engaged; }
+bool landing_assist() { return g_physics.flight.braking; }
+float climb_rate() { return g_player.vel_y; }
+float pace_of(const Vec2& v) { return vec2_length(v); }
 
 // ---------------------------------------------------------------- mundos de teste
 
@@ -306,23 +311,50 @@ TEST(fisica, cair_e_pousar_sem_afundar_nem_se_ferir) {
 
 // ==================================================================== mochila a jato e pouso
 
-// Pedido do dono: queda livre de verdade e uma rajada unica "a poucos metros do chao".
-TEST(fisica, assistencia_de_pouso_so_dispara_perto_do_chao) {
-    make_plain(Block::Dirt, 40.0f);
-    float fastest_fall = 0.0f;
-    REQUIRE(play_until(10.0f, kIdle, [&] {
-        fastest_fall = std::max(fastest_fall, -g_player.vel_y);
-        return landing_assist();
-    }));
-    CHECK_GE(fastest_fall, 30.0f);   // caiu livre ate ali
-    CHECK_LE(g_player.pos_y - kFloor, g_physics_cfg.landing_assist_trigger_height);
-    CHECK_GE(g_player.pos_y - kFloor, g_physics_cfg.landing_assist_trigger_height - 1.0f);
-    CHECK_LE(-g_player.vel_y, g_physics_cfg.fall_damage_min_speed);
+// Pedido do dono: queda livre de verdade e o propulsor so' perto do chao, "bem forte". Ele freia em uns 0,35 s, sem
+// trocar a velocidade de um quadro para o outro.
+TEST(fisica, freio_de_pouso_perto_do_chao_forte_mas_continuo) {
+    for (const float height : {12.0f, 25.0f, 40.0f}) {
+        CASE("queda de " << height);
+        make_plain(Block::Dirt, height);
+        float fastest_fall = 0.0f;
+        REQUIRE(play_until(10.0f, kIdle, [&] {
+            fastest_fall = std::max(fastest_fall, -g_player.vel_y);
+            return landing_assist();
+        }));
+        CHECK_GE(fastest_fall, std::min(36.0f, 0.68f*std::sqrt(2.0f*49.2f*height)));     // caiu livre ate ali
+        CHECK_LE(g_player.pos_y - kFloor, 9.0f);
 
-    CHECK(play_until(2.0f, kIdle, standing));
-    step(kIdle);
-    CHECK(!landing_assist());
-    CHECK_EQ(g_player.hp, 100);
+        float seconds = 0.0f, last = -g_player.vel_y, touchdown = last, hardest = 0.0f;
+        while (!standing() && seconds < 2.0f) {
+            touchdown = -g_player.vel_y;
+            step(kIdle);
+            seconds += kFrame;
+            if (!standing()) hardest = std::max(hardest, last + g_player.vel_y);
+            last = -g_player.vel_y;
+        }
+        CHECK_GE(seconds, 0.25f);
+        CHECK_LE(seconds, 0.55f);
+        CHECK_LE(touchdown, 9.0f);
+        CHECK_LE(hardest, 2.6f);     // m/s por quadro: nenhum corte
+        step(kIdle);
+        CHECK(!landing_assist());
+        CHECK_EQ(g_player.hp, 100);
+    }
+}
+
+// Sem combustivel o freio so' tira metade da velocidade: degrau e queda media nao ferem, queda alta machuca sem matar.
+TEST(fisica, queda_alta_com_o_tanque_vazio_machuca) {
+    const auto fall = [](float height) {
+        make_plain(Block::Dirt, height);
+        g_player.jetpack_fuel = 0.0f;
+        REQUIRE(play_until(10.0f, kIdle, standing));
+        return 100 - g_player.hp;
+    };
+    CHECK_EQ(fall(5.0f), 0);
+    const int hurt = fall(40.0f);
+    CHECK_GE(hurt, 10);
+    CHECK_LE(hurt, 30);
 }
 
 // Relato: "propulsao infinita apertando shift com espaco rapido". A assistencia ficava engatada com a
@@ -353,6 +385,214 @@ TEST(fisica, mochila_sobe_gastando_combustivel_e_o_tanque_acaba) {
     CHECK_GE(g_player.pos_y - kFloor, 3.0f);
     CHECK_LE(g_player.jetpack_fuel, 100.0f - 1.5f * g_physics_cfg.jetpack_fuel_consume);
     CHECK(play_until(40.0f, kHoldJump, standing));   // nem segurando para sempre
+}
+
+// ---- O voo tem peso: nada muda de um quadro para o outro ----
+
+namespace {
+// Ja' voando a `altitude`, parado no ar.
+void lift_off(float altitude) {
+    make_plain(Block::Dirt, altitude);
+    play(0.5f, kHoldJump);
+}
+const Controls kFlyAhead{{1.0f, 0.0f}, true, true};
+const Controls kDriftAhead{{1.0f, 0.0f}, true, false};
+}  // namespace
+
+TEST(fisica, empuxo_cresce_aos_poucos_e_perde_forca_perto_do_maximo) {
+    make_plain(Block::Dirt, 20.0f);
+    step(kHoldJump);
+    CHECK_LE(g_physics.flight.throttle, 0.25f);
+    const int frames = (int)std::lround(0.2f/kFrame);
+    for (int i = 0; i < frames; ++i) step(kHoldJump);
+    CHECK_GE(g_physics.flight.throttle, 0.95f);
+
+    // Da arrancada ao teto de subida o ganho por quadro so' diminui.
+    REQUIRE(play_until(3.0f, kHoldJump, [] { return climb_rate() > 1.0f; }));
+    float last = climb_rate(), gain = 1e9f;
+    for (int i = 0; i < 90; ++i) {
+        step(kHoldJump);
+        CHECK_LE(climb_rate() - last, gain + 1e-3f);
+        gain = climb_rate() - last;
+        last = climb_rate();
+    }
+    CHECK_LE(gain, 0.02f);
+    CHECK_GE(last, 5.0f);
+    CHECK_LE(last, 6.0f);
+}
+
+TEST(fisica, soltar_o_jato_ainda_sobe_faz_o_arco_e_cai) {
+    lift_off(10.0f);
+    play(1.5f, kHoldJump);
+    const float let_go = g_player.pos_y;
+    float top = let_go, seconds = 0.0f;
+    while (climb_rate() > 0.0f && seconds < 2.0f) {
+        step(kIdle);
+        seconds += kFrame;
+        top = std::max(top, g_player.pos_y);
+    }
+    CHECK_GE(seconds, 0.3f);
+    CHECK_GE(top - let_go, 0.8f);
+    CHECK_LE(top - let_go, 3.0f);
+    CHECK(play_until(6.0f, kIdle, standing));
+    CHECK_EQ(g_player.hp, 100);
+}
+
+TEST(fisica, no_ar_a_velocidade_nasce_da_inclinacao_do_corpo) {
+    lift_off(15.0f);
+    step(kFlyAhead);
+    CHECK_LE(pace_of(g_player.vel), 0.3f);      // nao arranca de uma vez
+    play(0.4f, kFlyAhead);
+    const float early = pace_of(g_player.vel);
+    CHECK_GE(flight_lean_degrees(g_physics.flight, g_physics_cfg.gravity), 20.0f);
+    CHECK_LE(flight_lean_degrees(g_physics.flight, g_physics_cfg.gravity), kMaxLeanDegrees + 0.1f);
+    CHECK_LE(early, 6.0f);
+    play(1.6f, kFlyAhead);
+    const float top = g_physics_cfg.max_speed*g_physics_cfg.run_multiplier*g_physics_cfg.jetpack_speed_mult;
+    CHECK_GE(pace_of(g_player.vel), 0.88f*top);
+    CHECK_LE(pace_of(g_player.vel), 1.02f*top);
+
+    // Freia inclinando para tras, ainda andando para a frente.
+    play(0.3f, {{-1.0f, 0.0f}, true, true});
+    CHECK_LE(g_physics.flight.lean.x, -8.0f);
+    CHECK_GE(g_player.vel.x, 3.0f);
+}
+
+TEST(fisica, soltar_a_direcao_mantem_parte_do_embalo) {
+    lift_off(15.0f);
+    play(2.0f, kFlyAhead);
+    const float speed = pace_of(g_player.vel);
+    step(kHoldJump);
+    CHECK_GE(pace_of(g_player.vel), 0.95f*speed);
+    play(0.5f, kHoldJump);
+    CHECK_GE(pace_of(g_player.vel), 0.45f*speed);
+    play(3.0f, kHoldJump);
+    CHECK_LE(pace_of(g_player.vel), 0.10f*speed);
+}
+
+TEST(fisica, devagar_ajusta_fino_e_depressa_faz_curva_aberta) {
+    // Um toque na direcao anda pouco.
+    lift_off(15.0f);
+    const Vec2 from = g_player.pos;
+    play(0.12f, {{1.0f, 0.0f}, false, true});
+    play(1.5f, kHoldJump);
+    CHECK_LE(pace_of(vec2_sub(g_player.pos, from)), 1.2f);
+
+    lift_off(15.0f);
+    play(1.6f, kFlyAhead);
+    const Vec2 turn_at = g_player.pos;
+    REQUIRE(play_until(3.0f, {{0.0f, 1.0f}, true, true}, [] { return g_player.vel.x < 1.0f; }));
+    CHECK_GE(g_player.pos.x - turn_at.x, 3.0f);
+}
+
+TEST(fisica, com_toques_no_jato_ele_se_sustenta) {
+    lift_off(10.0f);
+    const float altitude = g_player.pos_y;
+    float low = altitude, high = altitude;
+    for (int i = 0; i < 6*60; ++i) {
+        step({{0.0f, 0.0f}, false, g_player.pos_y + 0.25f*climb_rate() < altitude});
+        low = std::min(low, g_player.pos_y);
+        high = std::max(high, g_player.pos_y);
+    }
+    CHECK_LE(high - low, 2.5f);
+    CHECK_GE(g_player.jetpack_fuel, 10.0f);
+}
+
+TEST(fisica, descer_controlado_gasta_menos_e_pousa_manso) {
+    lift_off(25.0f);
+    PlayerPhysicsInput down;
+    down.descend_held = true;
+    float fastest = 0.0f;
+    bool landed = false;
+    for (int i = 0; i < 10*60 && !landed; ++i) {
+        step_player_physics(down, kFrame);
+        if (i > 60) fastest = std::max(fastest, -climb_rate());
+        landed = standing();
+    }
+    CHECK(landed);
+    CHECK_LE(fastest, 8.0f);
+    CHECK_EQ(g_player.hp, 100);
+}
+
+// O que um tanque rende nao mudou: a campanha conta com a subida ao pico e ao vulcao. E tocar Espaco depressa nao rende
+// mais do que segurar: o empuxo que sobrava depois de soltar era de graca, e um tanque subia 59 m em vez de 38.
+TEST(fisica, um_tanque_rende_a_mesma_altura_e_distancia) {
+    constexpr float kOldTankHeight = 37.9f, kOldTankRange = 75.0f;      // medidos no voo antigo, andando
+    struct Flown { float top, away; };
+    // Um voo so', ate' tocar o chao (nele o tanque recarrega). `on` e `off` em quadros, depois de `held` segurando.
+    const auto fly = [](const Controls& controls, int on = 1, int off = 0, int held = 0) {
+        make_plain();
+        const Vec2 from = g_player.pos = {6.0f, (float)kMid};     // de ponta a ponta do mapa de teste
+        reset_player_physics_runtime(true);
+        Flown flown{};
+        for (int i = 0; i < 60*60; ++i) {
+            Controls now = controls;
+            now.jump = g_player.jetpack_fuel > 0.0f && (i < held || i % (on + off) < on);
+            now.down = controls.down && g_player.jetpack_fuel > 0.0f && !now.jump;
+            step(now);
+            flown.top = std::max(flown.top, g_player.pos_y - kFloor);
+            flown.away = pace_of(vec2_sub(g_player.pos, from));
+            if (i > 10 && g_player.pos_y - kFloor < 0.2f) break;       // quicar no chao e' pulo, e nao sai do tanque
+        }
+        return flown;
+    };
+    const Flown up = fly({}), walking = fly({{1.0f, 0.0f}, false}), running = fly({{1.0f, 0.0f}, true});
+    CHECK_GE(up.top, kOldTankHeight);
+    CHECK_LE(up.top, 1.06f*kOldTankHeight);
+    CHECK_GE(walking.away, 0.85f*kOldTankRange);
+    CHECK_LE(walking.away, 1.10f*kOldTankRange);
+    CHECK_NEAR(up.top, 38.3f, 0.5f);
+    CHECK_NEAR(walking.away, 68.0f, 1.5f);
+    CHECK_NEAR(running.away, 94.0f, 2.0f);
+
+    const bool telling = std::getenv("VOO_DIARIO") != nullptr;
+    if (telling) std::printf("      segurando: %.1f m de altura, %.1f m andando, %.1f m correndo\n", up.top, walking.away, running.away);
+    struct Rhythm { const char* name; int on, off; };
+    for (const Rhythm& r : {Rhythm{"2 toques/s", 15, 15}, {"5 toques/s", 6, 6}, {"7,5 toques/s", 4, 4}, {"15 toques/s", 2, 2},
+                            {"2 toques/s curtos", 8, 22}, {"5 toques/s curtos", 4, 8}, {"5 toques/s longos", 8, 4}, {"30 toques/s", 1, 1},
+                            {"meio segundo sim, um quarto nao", 30, 15}})
+        for (const int held : {0, 30, 60}) {
+            CASE(r.name << ", depois de " << held << " quadros segurando");
+            const Flown tapped = fly({}, r.on, r.off, held), walked = fly({{1.0f, 0.0f}, false}, r.on, r.off, held),
+                        ran = fly({{1.0f, 0.0f}, true}, r.on, r.off, held),
+                        swapped = fly({{1.0f, 0.0f}, false, false, true}, r.on, r.off, held);     // Ctrl entre os toques
+            if (telling) std::printf("      %s (+%d): %.1f m de altura, %.1f m andando, %.1f m correndo, %.1f m com Ctrl\n", r.name, held, tapped.top, walked.away, ran.away, swapped.away);
+            CHECK_LE(tapped.top, 1.05f*up.top);
+            CHECK_LE(walked.away, 1.05f*walking.away);
+            CHECK_LE(ran.away, 1.05f*running.away);
+        }
+}
+
+// Os dois juntos seguram a altura, e o empuxo inteiro continua aceso: gastando menos, pairar levaria mais longe que voar.
+TEST(fisica, subir_e_descer_ao_mesmo_tempo_gasta_como_subir) {
+    const auto spent = [](bool down) {
+        lift_off(10.0f);
+        const float before = g_player.jetpack_fuel;
+        play(3.0f, {{1.0f, 0.0f}, true, true, down});
+        return before - g_player.jetpack_fuel;
+    };
+    CHECK_NEAR(spent(true), spent(false), 0.1f);
+    CHECK_NEAR(spent(false), 3.0f*g_physics_cfg.jetpack_fuel_consume, 0.5f);
+}
+
+TEST(fisica, voo_igual_a_30_60_e_144_quadros) {
+    const auto flight = [](float fps) {
+        make_plain();
+        const float frame = 1.0f/fps;
+        const auto hold = [&](float seconds, const Controls& controls) {
+            for (int i = 0; i < (int)std::lround(seconds*fps); ++i) step(controls, frame);
+        };
+        hold(1.5f, kFlyAhead);
+        hold(0.5f, kDriftAhead);
+        hold(1.0f, {{0.0f, 1.0f}, true, true});
+        hold(0.5f, kIdle);
+        return Vec3{g_player.pos.x, g_player.pos_y, g_player.pos.y};
+    };
+    const Vec3 at60 = flight(60.0f);
+    for (const float fps : {30.0f, 144.0f}) {
+        CASE(fps << " quadros por segundo");
+        CHECK_LE(vec3_length(vec3_sub(flight(fps), at60)), 0.5f);
+    }
 }
 
 TEST(fisica, mochila_recarrega_no_chao) {

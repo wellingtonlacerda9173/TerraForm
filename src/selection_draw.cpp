@@ -73,7 +73,7 @@ void face(const Vec3& a, const Vec3& b, const Vec3& c, const Vec3& d, Color cor,
 // Traco virado para a camera, com a mesma largura na tela (px de 1080) a qualquer distancia.
 void stroke(const Vec3& a, const Vec3& b, float px, Color cor, float alpha) {
     const Vec3 eye = vec3_sub(g_camera.position, a);
-    const float metres = px * vec3_length(eye) * 2.0f * std::tan(kCameraFovDegrees * kPi / 360.0f) / 1080.0f;
+    const float metres = px * vec3_length(eye) * 2.0f * std::tan(camera_fov() * kPi / 360.0f) / 1080.0f;
     const Vec3 side = vec3_scale(vec3_normalize(vec3_cross(vec3_sub(b, a), eye)), 0.5f * metres);
     face(vec3_sub(a, side), vec3_add(a, side), vec3_add(b, side), vec3_sub(b, side), cor, alpha);
 }

@@ -45,8 +45,9 @@ de dados do código.
 
 ### Estado
 
-Jogáveis: Atos I, II e III (missões 1 a 11). Da 12 em diante a tabela existe com `ready = false` e o motivo em `needs`; quem
-termina a 11 segue em jogo livre e retoma sozinho quando a próxima ficar pronta.
+Jogável inteira: Atos I a IV (missões 1 a 14), até os créditos; depois deles o jogo segue livre no planeta verde. Quem tinha
+parado no fim do Ato III, em jogo livre, retoma sozinho na missão 12. Uma missão futura entra na tabela com `ready = false` e
+o motivo em `needs`.
 
 O que o Ato II fixou:
 
@@ -56,7 +57,8 @@ O que o Ato II fixou:
 - **Helena** anda pelo rastro do jogador, embarca se estiver perto do rover e reaparece ao lado de quem se afastar demais.
   Criatura não a ataca: ela nunca é motivo de derrota. O lugar dela sai dos sinais da campanha, não do save.
 - **Céu novo**: 60 s de mudança a partir da detonação, gravados no save (`Progress::burst`). Depois disso o clima muda
-  sozinho. Até a missão 9 a atmosfera e o CO₂ têm teto, para a fábrica não derreter o gelo que o Ato III usa.
+  sozinho. Até a usina da missão 13 ligar, a atmosfera e o CO₂ têm teto (60 e 40, mais 7 e 3 por farol aceso): a fábrica
+  não derrete o gelo que o Ato III usa, e a mudança do planeta fica para a história.
 - **Obeliscos**: a ordem muda por mundo e está na parede atrás do altar. Errar apaga só a sequência; na segunda vez LIA
   diz onde olhar.
 - **Scanner (T)**: na etapa das ruínas ele responde sempre, sem espera, e o marcador fica 25 s.
@@ -76,6 +78,25 @@ O que o Ato III fixou:
 - **Calor**: enche em cerca de 55 s na borda da cratera e esvazia em 16 s longe dela; só fere quando está cheio. O rover corta
   o calor pela metade e o traje térmico, para um quarto; o traje também segura dois terços da queimadura de lava.
 - **Erupção**: 100 s. As pedras marcam o chão 2,6 s antes de cair. A lava sobe dentro do poço, sem alcançar a borda.
+
+O que o Ato IV fixou:
+
+- **Triângulo**: uma vez por mundo (`kAct4Ready`) a Sementeira e os três faróis mudam para um lugar com arena plana e os
+  faróis em volta dela, a 180 a 320 m, longe do rio, da lava e dos outros lugares. O rio do Ato III também desvia da arena.
+- **Faróis**: `Progress::beacon` guarda há quantos segundos cada um está aceso; zero é apagado. Luz, vegetação, nuvens, ar do
+  traje e mapa saem daí, em qualquer modo de jogo. Os dois primeiros atraem uma visita curta; o terceiro é defendido em ondas.
+  Farol que apaga na defesa recomeça a onda, nunca a missão. Ele se refaz sozinho 5 s depois do último golpe.
+- **Arena**: fica 38 m à frente da porta. Quatro pétalas de pedra param o feixe do Guardião e caem quando ele encosta nelas
+  (`campaign::petal_stops` e `petal_falls`). Morrer ou recarregar recomeça a luta com todas de pé. A porta só abre quando ele cai.
+- **Usina**: 60 s de mudança (`Progress::plant`) até atmosfera 94, CO₂ 72 e 26 °C, com o verde correndo 320 m a partir dela.
+  Depois disso ela segura o clima, e o traje não gasta mais oxigênio do lado de fora.
+- **Cápsulas**: as 312 não guardam estado; a posição de cada uma sai de `Progress::landing` e de um sorteio fixo. Pousadas,
+  viram luzes no vale, para sempre. No ar, são desenhadas perto do olho, na mesma direção: a névoa da chuva apagaria qualquer luz a meio quilômetro.
+- **Créditos**: etapa `StepKind::Credits`, sobre a cena viva, desenhada em `src/ui/final_screen.cpp`. Pulam como as cenas, pela
+  mesma leitura de tecla (`hold_to_skip`). A lista segue `assets/CREDITS.md`: asset novo de terceiro entra nos dois lugares.
+- **Depois dos créditos**: jogo livre no planeta verde. As metas de principiante da colônia são puladas (`colony::planet_saved`);
+  ficam só as de legado.
+- **Save**: o que é do Ato IV mora no bloco `ATO4`, separado do `CAMP`. Save sem ele abre com tudo apagado.
 
 ## Atividades secundárias
 
@@ -97,7 +118,12 @@ O que o Ato III fixou:
    aponta para a etapa atual.
 2. Nunca pedir "colete 50". Quantidade máxima em missão: 12 de algo que se acha no caminho.
 3. Nenhuma missão pode travar. Construiu antes da hora? Conta. Perdeu o item? Reaparece. Morreu?
-   Volta ao último ponto de controle, no máximo 3 minutos atrás.
+   Volta ao último ponto de controle, no máximo 3 minutos atrás, com vida cheia e comida para se curar.
+   Vencida uma luta, quem sobrou foge, inclusive a matilha chamada por um Alfa. Passados quase 3 minutos, o
+   ponto é gravado mesmo no meio de um aperto: o save não guarda criaturas, e a volta repõe vida, ar, água e comida.
+   Só espera enquanto houver morte certa (pavio aceso, gelo abrindo, erupção, traje superaquecido) e no ar.
+   A base acesa nunca fica sem um mínimo de energia, ar, água e comida: a história não pede estufa, e com menos de 40
+   de comida o corpo não se cura.
 4. Mudança do planeta é evento, não espera: ao fim da missão, clima e céu se transformam em cerca de 60
    segundos, à vista do jogador.
 5. Depois de combate, trecho calmo. Depois de trecho longo, paisagem que valha a subida.
@@ -108,7 +134,7 @@ O que o Ato III fixou:
 
 - `src/campaign/`: dados das missões em tabela, separados do motor que os executa.
 - Tipos de etapa: ir até, interagir (segurar), coletar, construir, eliminar, defender (tempo ou ondas),
-  proteger objeto, dirigir, escolher, chefe, cena.
+  proteger objeto, dirigir, escolher, chefe, escapar, cena, créditos.
 - Eventos recebidos: construção, eliminação, coleta, interação, entrada em veículo, onda vencida, morte.
 - Locais (`campaign_sites`): calculados a partir do mundo já existente (pico mais alto, destroço, lago,
   vulcão, área plana), sem depender de gerar mundo novo, e gravados no save.

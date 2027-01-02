@@ -3,6 +3,8 @@
 
 #include "robo_campanha.h"
 
+extern float g_player_food, g_base_food;
+
 // ============================================================================ tabela
 
 TEST(campanha, a_tabela_esta_completa_e_sem_numero_alto_de_coleta) {
@@ -10,7 +12,7 @@ TEST(campanha, a_tabela_esta_completa_e_sem_numero_alto_de_coleta) {
     for (size_t m = 0; m < missions().size(); ++m) {
         const Mission& mission = missions()[m];
         CASE("missao " << m + 1 << " " << mission.title);
-        CHECK_EQ(mission.ready, m < 11);
+        CHECK(mission.ready);
         CHECK_EQ(mission.needs[0] == '\0', mission.ready);   // quem nao esta' pronta diz do que precisa
         CHECK(!mission.steps.empty());
         CHECK(!mission.rewards.empty() && mission.rewards.size() <= 2u);
@@ -140,6 +142,20 @@ TEST(campanha, onda_pela_metade_continua_depois_de_carregar) {
     for (int i = 0; i < 600 && (int)g_creatures.size() < total - 1; ++i) robot.frame();
     CHECK_EQ((int)g_creatures.size(), total - 1);      // voltam so' as que faltam
     CHECK_EQ(progress().wave, 0);
+}
+
+TEST(campanha, primeira_noite_vencida_so_com_tiro_carregado) {
+    for (int level = 0; level < 3; ++level) {
+        CASE("dificuldade " << level);
+        g_settings.difficulty = level;
+        begin(42);
+        jump_to(3, 2);
+        Robot robot;
+        robot.charges = true;
+        robot.play_until(3, 3);
+        if (std::getenv("CAMPANHA_DIARIO")) std::printf("      nivel %d: %.0f s, mortes %d\n", level, robot.played, robot.deaths);
+        CHECK_LE(robot.deaths, level == 2 ? 4 : 2);
+    }
 }
 
 TEST(campanha, o_que_foi_feito_antes_da_hora_conta) {
@@ -320,10 +336,14 @@ TEST(campanha, animacoes_nao_seguem_o_relogio_do_dia) {
     jump_to(0, 0);
     REQUIRE(current_step()->kind == StepKind::Scene);
     Robot robot;
-    float day = g_day_time;
-    float before = shown().time;
-    for (int i = 0; i < 30; ++i) robot.frame();
-    CHECK_EQ(g_day_time, day);                      // na cena o dia para
+    const float day = g_day_time;
+    float before = shown().time, walked = 0.0f;
+    for (int i = 0; i < 30; ++i) {
+        robot.frame();
+        walked += kDt * day_speed();
+    }
+    CHECK(walked < 0.1f);                           // na abertura o dia quase nao anda, e as animacoes seguem inteiras
+    CHECK_NEAR(g_day_time - day, walked, 0.01f);
     CHECK_NEAR(shown().time - before, 0.5f, 0.01f);
     // Na pausa o mundo inteiro congela.
     g_state = GameState::Paused;
@@ -343,6 +363,35 @@ TEST(campanha, animacoes_nao_seguem_o_relogio_do_dia) {
     CHECK(before >= 0.0f && before < gfx::kTimeLoop);
     animation_clock_advance(0.25f);
     CHECK_NEAR(shown().time - before, 0.25f, 0.001f);
+}
+
+// O dia anda tambem nas cenas, para o sol se por na do fim. Nas dos tres primeiros atos a luz fica onde estava.
+TEST(campanha, cena_antes_do_ato_4_nao_muda_de_luz) {
+    const auto light = [] {
+        const gfx::Environment e = lighting_environment(sky_now(std::fmod(g_day_time, kDayLength) / kDayLength, 0.0f), 1000.0f);
+        const auto sum = [](Vector3 c) { return c.x + c.y + c.z; };
+        return e.exposure * (sum(e.sun_color) * std::max(0.0f, e.sun_dir.y) + sum(e.sky_ambient) + sum(e.ground_ambient));
+    };
+    int seen = 0;
+    for (int mission = 0; mission < (int)missions().size() && missions()[(size_t)mission].act < 4; ++mission) {
+        const std::vector<Step>& steps = missions()[(size_t)mission].steps;
+        for (int step = 0; step < (int)steps.size(); ++step) {
+            if (steps[(size_t)step].kind != StepKind::Scene) continue;
+            CASE("missao " << mission + 1 << " etapa " << step + 1);
+            ++seen;
+            begin(42);
+            jump_to(mission, step);
+            Robot robot;
+            const float day = g_day_time, before = light();
+            while (in_scene() && robot.played < 90.0f) robot.frame();
+            CHECK(!in_scene());
+            const float minutes = (g_day_time - day) / kDayLength * 24.0f * 60.0f, after = light();
+            std::printf("      cena de %.0f s: o dia andou %.0f min, a luz foi de %.4f a %.4f\n", robot.played, minutes, before, after);
+            CHECK_LE(minutes, 20.0f);
+            CHECK_NEAR(after / before, 1.0f, 0.05f);
+        }
+    }
+    CHECK(seen > 0);
 }
 
 TEST(campanha, alvo_destruido_volta_na_etapa_de_proteger) {
@@ -421,6 +470,116 @@ TEST(campanha, no_maximo_tres_minutos_entre_pontos_de_controle) {
     CHECK_LE(longest, 180.0f);                 // mas nao para sempre
 }
 
+// Ferido, sem ar e com a matilha em cima, nos Atos II, III e IV: o ponto sai no prazo, e quem volta dele volta inteiro.
+TEST(campanha, ponto_de_controle_sai_no_prazo_mesmo_no_aperto) {
+    for (const int mission : {7, kFireMission, kPlantMission}) {
+        CASE("missao " << mission + 1);
+        begin(42);
+        jump_to(mission, 0);
+        Robot robot;
+        g_run.save_pending = false;
+        g_run.since_save = 150.0f;
+        float longest = 0.0f;
+        for (int i = 0; i < 60 * 35; ++i) {
+            g_player.hp = 20;
+            g_player_oxygen = 5.0f;
+            g_player_food = 3.0f;
+            g_creatures.clear();
+            for (const float side : {-2.0f, 0.0f, 2.0f}) {
+                Creature hound = make_creature(EnemyType::Crawler, g_player.pos.x + 4.0f, g_player.pos.y + side);
+                hound.state = Creature::State::Chasing;
+                g_creatures.push_back(hound);
+            }
+            robot.frame();
+            longest = std::max(longest, g_run.since_save);
+        }
+        CHECK(longest > 160.0f);                // ate' o prazo ele espera a calma
+        CHECK_LE(longest, 180.0f);
+        player_died(DeathCause::Creature, "Rastejador");
+        robot.come_back();
+        CHECK_EQ(progress().mission, mission);
+        CHECK(g_creatures.empty());
+        CHECK_EQ(g_player.hp, 100);
+        CHECK_GE(g_player_oxygen, 59.0f);
+    }
+}
+
+// A matilha que um Alfa chama nao e' da missao: sobrevivia a ele e seguia o jogador ate' a missao seguinte.
+TEST(campanha, vencida_a_luta_a_matilha_foge_e_o_ponto_de_controle_sai) {
+    const struct { int mission; StepKind kind; } fights[] = {
+        {5, StepKind::Defend}, {7, StepKind::Boss}, {kNestMission, StepKind::Defend}, {kBeaconMission, StepKind::Defend}};
+    for (const auto& fight : fights) {
+        CASE("missao " << fight.mission + 1);
+        begin(42);
+        const auto& steps = missions()[(size_t)fight.mission].steps;
+        const int step = (int)(std::find_if(steps.begin(), steps.end(), [&](const Step& s) { return s.kind == fight.kind; }) - steps.begin());
+        jump_to(fight.mission, step);
+        if (fight.mission >= kNestMission) {
+            g_progress.flags |= kNestsBlown;        // ninho vivo solta mais delas
+            g_progress.nests = 0xF;
+        }
+        if (fight.mission == kBeaconMission)        // os tres acesos, o da etapa por ultimo: e' ele que se defende
+            for (int i = 0; i < kBeacons; ++i) g_progress.beacon[(size_t)i] = 60.0f - 10.0f * (float)i;
+        const SitePos at = site(steps[(size_t)step].site);
+        teleport_player_to(at.x + 12, at.z);
+        for (const float side : {-3.0f, 0.0f, 3.0f}) {
+            Creature hound = make_creature(EnemyType::Crawler, g_player.pos.x + 9.0f, g_player.pos.y + side);
+            hound.hunting = true;
+            g_creatures.push_back(hound);
+        }
+        const auto hunters = [] {
+            return std::count_if(g_creatures.begin(), g_creatures.end(), [](const Creature& c) { return !c.mission && c.state == Creature::State::Chasing; });
+        };
+        Robot robot;
+        for (int i = 0; i < 60; ++i) robot.frame();
+        CHECK(hunters() > 0);
+        g_progress.wave = (int)steps[(size_t)step].waves.size() - 1;
+        g_progress.killed.fill(99);             // caiu a ultima onda
+        robot.frame();
+        REQUIRE(progress().step != step);
+        for (int i = 0; i < 60 * 15 && g_run.save_pending; ++i) {
+            g_player.hp = 100;
+            robot.frame();
+            CHECK_EQ(hunters(), 0);
+        }
+        CHECK(!g_run.save_pending);
+        CHECK_LE(g_run.since_save, 15.0f);
+    }
+}
+
+// ============================================================================ fome
+
+// Abaixo de 40 de comida o corpo nao se cura: quem morria com fome voltava ferido, e ferido ficava.
+TEST(campanha, quem_volta_com_fome_se_cura) {
+    begin(42);
+    jump_to(7, 0);
+    Robot robot;
+    g_player.hp = 15;
+    g_player_food = 2.0f;
+    REQUIRE(save_checkpoint());
+    player_died(DeathCause::Creature, "Rastejador");
+    robot.come_back();
+    CHECK_EQ(g_player.hp, 100);
+    g_player.hp = 50;
+    for (int i = 0; i < 60 * 20; ++i) robot.frame();
+    CHECK_GE(g_player.hp, 75);
+}
+
+// A historia nao pede estufa: a base acesa da' de comer a quem chega com fome, sem estoque nenhum.
+TEST(campanha, base_da_historia_tem_reserva_de_comida) {
+    for (const int mission : {4, 8, kBeaconMission}) {
+        CASE("missao " << mission + 1);
+        begin(42);
+        jump_to(mission, 0);
+        teleport_player_to(g_base_x, g_base_y);
+        g_base_food = 0.0f;
+        g_player_food = 5.0f;
+        Robot robot;
+        for (int i = 0; i < 60 * 45; ++i) robot.frame();
+        CHECK_GE(g_player_food, 41.0f);
+    }
+}
+
 // ============================================================================ dificuldade, saves antigos
 
 TEST(campanha, dificuldade_muda_dano_consumo_ondas_e_prazo) {
@@ -476,15 +635,24 @@ TEST(campanha, historia_continua_quando_a_proxima_missao_fica_pronta) {
     begin(42);
     Progress waiting = progress();
     waiting.mode = Mode::Free;
-    waiting.mission = 3;                    // parado antes de uma missao que hoje esta' pronta
     waiting.step = 2;
-    restore(waiting);
-    CHECK(story());
-    CHECK_EQ(progress().mission, 3);
-    CHECK_EQ(progress().step, 0);
-    waiting.mission = 11;                   // esta ainda nao: jogo livre
-    restore(waiting);
-    CHECK(!story());
+    for (const int mission : {3, kBeaconMission}) {     // a 12 e' onde paravam os saves do fim do Ato III
+        CASE("parado antes da missao " << mission + 1);
+        waiting.mission = mission;
+        restore(waiting);
+        CHECK(story());
+        CHECK_EQ(progress().mission, mission);
+        CHECK_EQ(progress().step, 0);
+    }
+    // Historia terminada, ou mundo que nunca teve uma: jogo livre, e a etapa guardada nao vale nada.
+    for (const int mission : {(int)missions().size(), 0}) {
+        CASE("jogo livre com a missao " << mission);
+        waiting.mission = mission;
+        restore(waiting);
+        CHECK(!story());
+        CHECK_EQ(progress().mission, mission);
+        CHECK(current_step() == nullptr);
+    }
 }
 
 TEST(campanha, save_v12_real_entra_na_campanha) {

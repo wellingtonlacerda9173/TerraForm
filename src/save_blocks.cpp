@@ -362,6 +362,7 @@ constexpr SaveBlock kBlocks[] = {
     {"MARC", write_waypoint_block, read_waypoints},
     {"OBJE", write_objectives, read_objectives},
     {"CAMP", campaign::write, [](SaveReader& in, SaveData& data) { data.campaign = campaign::read(in); }},
+    {"ATO4", campaign::write_act_four, [](SaveReader& in, SaveData& data) { if (data.campaign) campaign::read_act_four(in, *data.campaign); }},
     {"MISS", write_missions, read_missions},
     {"APRI", write_upgrades, read_upgrades},
     {"DANO", write_damage, read_damage},

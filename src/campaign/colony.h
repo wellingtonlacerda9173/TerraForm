@@ -32,5 +32,6 @@ const bool* built_snapshot();         // kBlockTypeCount valores, para o save
 void restore(int goal, const bool* built, int count);
 
 void update(bool quiet);              // quiet: avanca sem anunciar
+void planet_saved();                  // a campanha terraformou o planeta: daqui em diante so' as metas de legado
 
 }  // namespace colony

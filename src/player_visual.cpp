@@ -5,6 +5,7 @@
 #include "camera.h"
 #include "config_types.h"
 #include "creatures.h"
+#include "creatures/internal.h"     // fx_dust
 #include "game_clock.h"
 #include "game_state.h"
 #include "gfx/model.h"
@@ -19,6 +20,7 @@
 #include "world.h"
 
 extern PlayerVisualConfig g_player_visual_cfg;
+extern PhysicsConfig g_physics_cfg;
 extern int g_target_x, g_target_y;          // bloco sob a mira
 extern float g_player_oxygen, g_temperature;
 
@@ -36,6 +38,7 @@ struct Visual {
     float weapon_up = 0.0f;                 // segundos que faltam para baixar a arma
     float tool = 0.0f;                      // ferramenta na mão, 0..1
     float drill_angle = 0.0f, drill_speed = 0.0f;
+    float dust_wait = 0.0f, last_landing = 0.0f;
     Vector3 cut{};                          // onde a ferramenta está cortando
     gfx::ModelLook look;
 };
@@ -85,6 +88,13 @@ anim::BipedInput read_player(float dt) {
     in.grounded = g_player.on_ground;
     in.flying = g_player.jetpack_active;
     in.braking = g_player.landing_assist_active;
+    const Flight& flight = g_physics.flight;
+    in.in_flight = flight.airborne;
+    in.thrust = std::max(flight.power, flight.brake);
+    if (const float pull = vec2_length(flight.lean); pull > 0.01f) {
+        const float degrees = flight_lean_degrees(flight, g_physics_cfg.gravity)/pull;
+        in.lean = {flight.lean.x*degrees, 0.0f, flight.lean.y*degrees};
+    }
     // No gelo, sem apertar nada, o corpo desliza de pé: as pernas não continuam andando (pedido do jogador).
     in.sliding = g_physics.terrain == TerrainPhysicsType::Ice && g_player.walk_blend < 0.3f;
     in.dead = dead();
@@ -108,9 +118,10 @@ anim::BipedInput read_player(float dt) {
 void read_impacts() {
     const float cooldown = laser_cooldown_fraction();
     if (holding_pistol() && cooldown > s_visual.last_cooldown + 0.05f) {
-        s_visual.body.recoil(1.0f);
+        s_visual.body.recoil(1.0f + 1.3f*laser_shot_charge());
         s_visual.weapon_up = kWeaponStaysUp;
     }
+    if (holding_pistol() && laser_charge() > 0.0f) s_visual.weapon_up = kWeaponStaysUp;
     s_visual.last_cooldown = cooldown;
 
     const float strike = g_player.is_mining ? g_player.mine_anim : 0.0f;
@@ -139,6 +150,46 @@ void update_look(float dt) {
 }
 
 anim::Joint at(const char* socket) { return s_visual.body.socket(socket); }
+
+// O jato levanta poeira do chão seco quando passa baixo, e uma nuvem no freio de pouso.
+void raise_dust(float dt) {
+    constexpr float kReach = 3.2f, kEvery = 0.06f;
+    const float landing = g_physics.landing_dust_timer;
+    const bool landed = landing > s_visual.last_landing + 0.01f;
+    s_visual.last_landing = landing;
+    if (landed) {
+        const Vec3& spot = g_physics.landing_dust_pos;
+        const float force = g_physics.landing_dust_intensity;
+        creatures::fx_dust({spot.x, spot.y + 0.08f, spot.z}, 0.34f + 0.30f*force, 9 + (int)(9.0f*force), 2.2f + 2.6f*force);
+    }
+    s_visual.dust_wait = std::max(0.0f, s_visual.dust_wait - dt);
+    if (!g_player.jetpack_active || g_physics.in_water || s_visual.dust_wait > 0.0f || !g_world) return;
+    const Vector3 body = body_position();
+    const float height = body.y - g_player.ground_height, near = 1.0f - height/kReach;
+    float level = 0.0f;
+    if (near <= 0.0f || ground_block() == Block::Ice || terrain_water_level(*g_world, body.x, body.z, level)) return;
+    s_visual.dust_wait = kEvery;
+    const float force = near*std::max(g_physics.flight.power, 1.6f*g_physics.flight.brake);
+    if (force > 0.08f) creatures::fx_dust({body.x, g_player.ground_height + 0.06f, body.z}, 0.14f + 0.20f*force, 2, 1.2f + 2.2f*force);
+}
+
+// O bocal gira no suporte: a chama sai contra o empuxo, com o corpo atrasado ou não.
+anim::Joint thrusting(const char* nozzle) {
+    anim::Joint joint = at(nozzle);
+    const Flight& flight = g_physics.flight;
+    if (!flight.airborne) return joint;
+    const Vector3 out = Vector3RotateByQuaternion({0.0f, 0.0f, 1.0f}, joint.rotation);
+    const Vector3 against = Vector3Normalize({-flight.lean.x, -g_physics_cfg.gravity, -flight.lean.y});
+    const Vector3 way = Vector3Normalize(Vector3Lerp(out, against, 0.75f));
+    joint.rotation = QuaternionNormalize(QuaternionMultiply(QuaternionFromVector3ToVector3(out, way), joint.rotation));
+    return joint;
+}
+
+// Perto de 1 sustentando o peso, maior na arrancada; o freio de pouso é o maior de todos (pedido do jogador).
+float flame_power() {
+    constexpr float kFlight = 1.3f, kBrake = 1.8f;
+    return std::max(kFlight*std::sqrt(g_physics.flight.power), kBrake*g_physics.flight.brake);
+}
 
 // Disco macio rente ao chão: sombra de contato ou aviso de perigo.
 void ground_disc(Vector3 center, float radius, Vector3 color, float alpha) {
@@ -203,6 +254,7 @@ void player_visual_update() {
     read_impacts();
     s_visual.body.update(dt, read_player(dt));
     update_look(first ? 100.0f : dt);
+    raise_dust(dt);
 
     s_visual.tool = anim::approach_value(s_visual.tool, g_player.is_mining ? 1.0f : 0.0f, 0.05f, dt);
     s_visual.drill_speed = anim::approach_value(s_visual.drill_speed, g_player.is_mining ? 1500.0f : 0.0f, 0.12f, dt);
@@ -252,10 +304,10 @@ void player_visual_draw(gfx::Pass pass) {
     // jogador mais espera ver a chama (defeito já relatado por ele).
     const char* const nozzles[] = {"socket_nozzle_l", "socket_nozzle_r"};
     const bool burning = g_player.jetpack_active;
-    const float phase = g_player.jetpack_flame_anim;
+    const float phase = g_player.jetpack_flame_anim, power = flame_power(), heat = g_physics.flight.brake;
     draw_ground_marks();
     for (const char* nozzle : nozzles)
-        if (burning) draw_flame(at(nozzle), phase, g_player.landing_assist_active);
+        if (burning) draw_flame(thrusting(nozzle), phase, heat, power);
     gfx::begin_glow();
     const float lamp = std::clamp(g_player_visual_cfg.headlamp_intensity, 0.0f, 2.0f);
     draw_headlamp_glow(at("socket_headlamp_l"), lamp);
@@ -264,7 +316,7 @@ void player_visual_draw(gfx::Pass pass) {
     if (tool && g_player.is_mining)
         draw_tool_glow(at("socket_tool_r"), s_visual.cut, clamp01(0.45f + 2.6f*g_player.mine_anim)*s_visual.tool);
     for (const char* nozzle : nozzles)
-        if (burning) draw_flame_glow(at(nozzle), phase, g_player.landing_assist_active);
+        if (burning) draw_flame_glow(thrusting(nozzle), phase, heat, power);
     gfx::end_glow();
 }
 
@@ -290,6 +342,8 @@ PlayerLights player_visual_lights() {
 }
 
 float player_visual_stride() { return s_visual.body.gait().phase(); }
+bool player_visual_planted(int foot) { return s_visual.body.gait().foot(foot).planted; }
+float player_visual_run() { return s_visual.body.gait().run(); }
 
 // Ponta do cano: é de onde sai o traço do tiro (creatures.cpp).
 Vec3 get_weapon_muzzle_pos() {

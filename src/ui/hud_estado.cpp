@@ -1,5 +1,7 @@
 #include "hud_estado.h"
 
+#include "ui_theme.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -74,10 +76,46 @@ void FilaAvisos::passo(float dt, bool na_tela) {
     if (fila.front().resta <= 0.0f) fila.pop_front();
 }
 
+float tempo_de_leitura(const std::string& fala) {
+    const auto letras = std::count_if(fala.begin(), fala.end(), [](char c) { return (c & 0xC0) != 0x80; });
+    return 1.5f + 0.06f * (float)letras;
+}
+
+bool FilaRadio::passo(float dt, bool escolha, bool gravacao) {
+    if (escolha || dt <= 0.0f) return false;
+    if (no_ar) {
+        tempo += dt;
+        no_ar = gravacao || tempo < tempo_de_leitura(atual.fala);
+    }
+    if (no_ar || gravacao || espera.empty()) return false;
+    atual = espera.front();
+    espera.pop_front();
+    tempo = 0.0f;
+    no_ar = true;
+    return true;
+}
+
 float alfa_vida_inimigo(float desde_o_dano, float distancia) {
     if (distancia > 40.0f) return 0.0f;
     return std::clamp((kVidaInimigoSegundos - desde_o_dano) / 0.26f, 0.0f, 1.0f);
 }
+
+bool RelogioObjetivo::passo(const Objetivo& o, bool pulso, float dt) {
+    // Missao abre tambem ao entrar no mundo; meta secundaria so' quando muda.
+    const std::string agora = o.titulo + '|' + o.texto + '|' + o.contador;
+    const bool missao = o.ativo && !o.secundario;
+    if (agora != chave && (missao || !chave.empty())) resta = missao ? 9.0f : 6.0f;
+    chave = agora;
+    resta = std::max(0.0f, resta - dt);
+    return o.ativo && (resta > 0.0f || pulso || o.com_tempo);
+}
+
+float largura_do_rastreador(float vw, bool chefe) {
+    const float livre = vw * 0.3f;
+    return chefe ? std::min(livre, vw / 2 - 400.0f - kMargemHud - 24.0f) : livre;
+}
+
+bool rastreador_cabe_com_chefe(float vw) { return largura_do_rastreador(vw, true) >= 360.0f; }
 
 Lugares disputar(const Pedidos& p) {
     Lugares l{};
@@ -90,7 +128,8 @@ Lugares disputar(const Pedidos& p) {
     l.planeta = p.planeta && !luta && !l.anuncio && !l.aviso;
     l.escolha = p.escolha;
     l.radio = p.radio && !p.escolha;
-    l.rastreador = p.rastreador && !p.chefe;
+    l.rastreador = p.rastreador && (!p.chefe || p.cabe_com_chefe);
+    l.rastreador_inteiro = l.rastreador && p.rastreador_inteiro && !p.chefe;
     l.base = p.base && !p.combate;
     l.rover = p.rover;
     l.barra = p.barra && !p.rover;

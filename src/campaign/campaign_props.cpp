@@ -1,6 +1,7 @@
 #include "campaign/campaign_props.h"
 
 #include "campaign/campaign_act3.h"
+#include "campaign/campaign_act4.h"
 #include "campaign/campaign_state.h"
 #include "camera.h"
 #include "game_clock.h"
@@ -21,6 +22,7 @@ extern int g_base_x, g_base_y;
 namespace {
 
 using campaign::Site;
+using campaign::facing_base;
 
 struct Rgb { float r, g, b; };
 constexpr Rgb kAmber{1.0f, 0.62f, 0.20f}, kRed{1.0f, 0.20f, 0.14f}, kCool{0.62f, 0.90f, 1.0f}, kWarm{1.0f, 0.90f, 0.70f},
@@ -72,11 +74,6 @@ private:
     PropPlace m_place;
     float m_sin = 0.0f, m_cos = 1.0f, m_yaw = 0.0f;
 };
-
-float facing_base(Site site) {
-    const campaign::SitePos at = campaign::site(site);
-    return std::atan2((float)g_base_x - at.x, (float)g_base_y - at.z);
-}
 
 float alarm_pulse() { return 0.35f + 0.65f * std::fabs(std::sin((float)game_time() * 3.4f)); }
 
@@ -331,19 +328,29 @@ namespace campaign {
 namespace {
 void push_out(const Obstacle& o) {
     const float dx = g_player.pos.x - o.x, dz = g_player.pos.y - o.z, d = std::hypot(dx, dz), reach = o.radius + 0.3f;
-    if (d >= reach || d < 0.01f || g_player.pos_y > terrain_surface_y(*g_world, o.x, o.z) + 3.0f) return;
+    if (d >= reach || d < 0.01f || g_player.pos_y > terrain_surface_y(*g_world, o.x, o.z) + o.height) return;
     g_player.pos.x = o.x + dx / d * reach;
     g_player.pos.y = o.z + dz / d * reach;
 }
 }  // namespace
 
+float facing_base(Site s) {
+    const SitePos at = site(s);
+    return std::atan2((float)g_base_x - at.x, (float)g_base_y - at.z);
+}
+
+Vec2 beside(Site s, float right, float front) {
+    const SitePos at = site(s);
+    const float yaw = facing_base(s), sn = std::sin(yaw), cs = std::cos(yaw);
+    return {at.x + right * cs + front * sn, at.z - right * sn + front * cs};
+}
+
 std::vector<Obstacle> obstacles() {
     std::vector<Obstacle> out;
     if (!site(Site::Panel).valid()) return out;
     const auto add = [&](Site where, float right, float front, float radius) {
-        const SitePos at = site(where);
-        const float yaw = facing_base(where), s = std::sin(yaw), c = std::cos(yaw);
-        out.push_back({at.x + right * c + front * s, at.z - right * s + front * c, radius});
+        const Vec2 at = beside(where, right, front);
+        out.push_back({at.x, at.y, radius});
     };
     for (const Solid& solid : kSolids)
         if (standing(solid.site)) add(solid.site, solid.right, solid.front, solid.radius);
@@ -351,6 +358,7 @@ std::vector<Obstacle> obstacles() {
         for (const Stone& stone : kRuinStones)
             if (stone.radius > 0.0f && stone_fits(stone)) add(Site::Ruins, stone.right, stone.front, stone.radius);
     act_three_obstacles(out);
+    act_four_obstacles(out);
     if (playing(kFissureMission)) {
         add(Site::Panel, -kDetonatorRight, 0.0f, 0.45f);     // o painel olha para fora da base
         for (int i = 0; i < 3; ++i) {

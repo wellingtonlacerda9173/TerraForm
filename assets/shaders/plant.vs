@@ -46,7 +46,7 @@ void main()
     {
         vec3 l = uLightPos[i].xyz - v.at;
         float f = 1.0 - dot(l, l)*uLightPos[i].w;
-        if (f > 0.0) light += uLightColor[i].rgb*f*f*(0.5 + 0.5*dot(v.normal, normalize(l)))*v.open;
+        if (f > 0.0) light += uLightColor[i].rgb*f*f*(0.5 + 0.5*dot(v.normal, unit(l, v.normal)))*v.open;
     }
     // Do verde fechado e frio ao claro e seco.
     vec3 tone = mix(vec3(0.76, 0.88, 0.80), vec3(1.14, 1.10, 0.84), v.tone);

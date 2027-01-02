@@ -24,9 +24,7 @@ struct HudEstado {
     Aviso aviso_visto;
     Transicao t_aviso;
 
-    std::deque<Radio> radios;
-    Radio radio_visto;
-    float radio_tempo = 0;
+    FilaRadio radio;
     Transicao t_radio;
 
     std::deque<Anuncio> anuncios;
@@ -36,13 +34,15 @@ struct HudEstado {
 
     std::optional<Escolha> escolha;
     std::optional<Cinema> cinema;
+    std::optional<TelaFinal> final;
     std::optional<Ondas> ondas;
     std::optional<Medidor> medidor;
     std::optional<Chefe> chefe;
     std::optional<PainelRover> rover;
 
-    float rastreador_resta = 0, planeta_resta = 0, base_resta = 0, nome_resta = 0, barra_resta = 0;
-    std::string chave_objetivo;
+    float planeta_resta = 0, base_resta = 0, nome_resta = 0, barra_resta = 0;
+    RelogioObjetivo objetivo;
+    Transicao t_objetivo_inteiro;
     int fase = -1, item = -1;
     float base_antes[5] = {-1, -1, -1, -1, -1};
     float sem_combate = 100;
@@ -86,6 +86,7 @@ struct Instr {
     int partes = 0, acesas = 0;
     float t = 0;          // tamanho do icone (0 = padrao)
     float alfa_icone = 1;
+    bool fundo = true;    // false: quem chama ja' desenhou o fundo
 };
 void instrumento(float x, float y, float r, const char* ic, const Instr& o);
 
@@ -122,11 +123,14 @@ void desenhar_aviso();
 void desenhar_vida_inimigos();
 void desenhar_numeros_de_dano();
 void desenhar_dano();
+void desenhar_foco();
 void desenhar_mira();
 void desenhar_radio();
 void desenhar_anuncio();
 void desenhar_escolha();
 void desenhar_cinema();
+void desenhar_final();
+void desenhar_pular(float x, float y, float segurado);      // "Segure para pular", com o anel a' direita
 void desenhar_ondas();
 void desenhar_medidor();
 void desenhar_chefe();

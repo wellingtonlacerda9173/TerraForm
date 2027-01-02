@@ -1,6 +1,7 @@
 #include "rumble.h"
 
 #include "actions.h"
+#include "audio.h"
 #include "game_state.h"
 #include "input.h"
 #include "session_state.h"
@@ -24,6 +25,7 @@ constexpr std::array<Feel, (size_t)Rumble::Count> kFeel = {{
     {0.12f, 0.12f, 0.10f, 0.10f, 0.04f},    // Dig
     {0.30f, 0.30f, 0.20f, 0.20f, 0.09f},    // Break
     {0.15f, 0.15f, 0.35f, 0.35f, 0.06f},    // Shot
+    {0.00f, 0.12f, 0.02f, 0.30f, 0.05f},    // Charge
     {0.00f, 0.00f, 0.25f, 0.25f, 0.04f},    // Hit
     {0.60f, 0.60f, 0.30f, 0.30f, 0.18f},    // Hurt
     {0.20f, 0.60f, 0.20f, 0.20f, 0.16f},    // Land
@@ -138,6 +140,7 @@ void send_all() {
 }  // namespace
 
 void rumble(Rumble event, float strength, int player) {
+    play_feel_sound(event, strength);
     if (uses_pad(player) && strength > 0.0f)
         s_hands[(size_t)player][(size_t)event] = {std::clamp(strength, 0.0f, 1.0f), kFeel[(size_t)event].seconds};
 }

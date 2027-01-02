@@ -1,5 +1,6 @@
 #include "creatures/internal.h"
 
+#include "actions.h"
 #include "audio.h"
 #include "building_interaction.h"       // using_tool
 #include "campaign/campaign.h"
@@ -7,6 +8,7 @@
 #include "loose_objects.h"
 #include "game_state.h"
 #include "inventory_crafting.h"
+#include "lighting.h"
 #include "player_physics.h"
 #include "raymath.h"
 #include "render_primitives.h"
@@ -80,6 +82,50 @@ SESSION_STATE(s_heat);
 SESSION_STATE(s_heat_puff);
 SESSION_STATE(s_trace_a);
 SESSION_STATE(s_trace_b);
+float s_shot_charge = 0.0f;
+SESSION_STATE(s_shot_charge);
+
+// ============= GATILHO =============
+constexpr float kChargeDelay = 0.25f;           // ate' aqui foi so' um clique demorado
+constexpr float kChargeFull = 1.10f;            // desde o tiro do aperto
+
+struct Trigger {
+    int buttons = 0;            // os apertados na ultima leitura
+    int frame_buttons = 0;      // os apertados no comeco do quadro, com a pistola na mao ou nao
+    bool read = false;          // alguem leu o gatilho neste quadro
+    bool wanted = false;        // apertado durante a recarga: o tiro sai assim que der
+    bool charging = false;
+    float held = 0.0f;          // segundos desde o tiro do aperto
+};
+Trigger s_trigger;
+SESSION_STATE(s_trigger);
+
+int trigger_buttons() { return (act_down(::Act::Use) ? 1 : 0) | (act_down(::Act::UseKey) ? 2 : 0); }
+
+float charge_level() { return s_trigger.charging ? clamp01((s_trigger.held - kChargeDelay)/(kChargeFull - kChargeDelay)) : 0.0f; }
+
+// O som da carga comeca, sobe e acaba nestas duas funcoes, e em nenhum outro lugar.
+void feed_charge(float dt) {
+    const bool started = charge_level() > 0.0f;
+    s_trigger.held += dt;
+    const float level = charge_level();
+    if (level <= 0.0f) return;
+    laser_charge_sound(started ? ChargeSound::Level : ChargeSound::Start, level);
+    rumble(Rumble::Charge, level);
+}
+void end_charge(ChargeSound how) {
+    if (charge_level() > 0.0f) laser_charge_sound(how, charge_level());
+    s_trigger.charging = false;
+    s_trigger.held = 0.0f;
+}
+
+// Carregar custa o tiro do aperto, o tempo ate' soltar e uma recarga. O tiro carregado vale o que falta para esse
+// ciclo render `gain` vezes o de clicar no mesmo tempo. A vantagem de verdade e' pagar a defesa uma vez so'.
+float shot_damage(const WeaponTier& w, float charge) {
+    if (charge <= 0.0f) return (float)w.damage;
+    const float seconds = kChargeDelay + charge*(kChargeFull - kChargeDelay), gain = 1.0f + 0.05f*charge;
+    return (float)w.damage*(gain*(seconds + w.cooldown)/w.cooldown - 1.0f);
+}
 
 Vector3 player_chest() { return {g_player.pos.x, g_player.pos_y + 0.95f, g_player.pos.y}; }
 
@@ -92,7 +138,10 @@ void strike(Creature& c, bool entered) {
         c.attack.landed = true;
         const Vector3 at{c.x + 0.7f*(c.attack.aim_x - c.x), c.y + 0.5f*a.scale, c.z + 0.7f*(c.attack.aim_z - c.z)};
         fx_sparks(at, {-c.attack.dir_x, 0.5f, -c.attack.dir_z}, 7, 3.0f, {1.0f, 0.78f, 0.45f});
-        sound_at(play_creature_hit_armored_sound, 1.2f*a.sound_pitch, c.x, c.z);
+        {
+            const SoundFrom here(at.x, at.z);           // sonda ou farol: os dois sao de metal
+            play_world_sound(WorldSound::MetalHit);
+        }
         mission_target().hit(a.contact_damage);
         return;
     }
@@ -202,9 +251,8 @@ void die(size_t index, Vector3 way) {
 }  // namespace
 
 void sound_at(void (*play)(float, float), float pitch, float x, float z) {
-    const float d = std::hypot(x - g_player.pos.x, z - g_player.pos.y);
-    const float volume = std::clamp(1.0f - (d - 6.0f)/48.0f, 0.0f, 1.0f);
-    if (volume > 0.02f) play(pitch, volume*volume);
+    const SoundFrom here(x, z);
+    play(pitch, 1.0f);
 }
 
 void start_attack(Creature& c, Act act, float wind, float hit, float rest) {
@@ -313,7 +361,7 @@ void hurt_player(int damage, float from_x, float from_z, const char* who, float 
     if (player_hidden() || g_player.hp <= 0) return;
     if (rover::driving() && rover::state().hull > 0.0f) {       // enquanto houver casco, ele leva o golpe
         rover::damage(0.8f*(float)damage);
-        play_creature_attack_hit_sound(0.7f);
+        play_world_sound(WorldSound::MetalHit);
         return;
     }
     const int dealt = campaign::scaled_damage(damage);
@@ -493,17 +541,33 @@ void combat_reset() {
     g_corpses.clear();
 }
 
+// A carga e o tiro carregado iluminam em volta; o tiro comum, nao.
+void combat_collect_lights(std::vector<Light2D>& lights) {
+    const float level = charge_level(), blast = s_muzzle_time > 0.0f ? s_shot_charge : 0.0f;
+    if (std::max(level, blast) <= 0.0f) return;
+    const Vec3 at = get_weapon_muzzle_pos();
+    const Vector3& color = tier().halo;
+    lights.push_back({at.x, at.z, at.y, 2.5f + 2.5f*level + 5.0f*blast, clamp01(0.45f*level + 0.85f*blast), color.x, color.y, color.z, false, 0.0f});
+}
+
 void draw_shots(bool glow) {
     if (!glow) return;
     const WeaponTier& w = tier();
+    const float wider = 1.0f + 1.8f*s_shot_charge;
     if (s_trace_time > 0.0f) {
-        const float alpha = clamp01(s_trace_time/w.trace);
+        const float alpha = clamp01(s_trace_time/(w.trace*(1.0f + s_shot_charge)));
         s_trace_a = get_weapon_muzzle_pos();        // o cano se mexe com o coice
-        render_beam_3d(s_trace_a, s_trace_b, w.halo_width, w.halo.x, w.halo.y, w.halo.z, 0.30f*alpha);
-        render_beam_3d(s_trace_a, s_trace_b, w.core_width*(0.5f + 0.5f*alpha), w.core.x, w.core.y, w.core.z, 0.9f*alpha);
+        render_beam_3d(s_trace_a, s_trace_b, wider*w.halo_width, w.halo.x, w.halo.y, w.halo.z, 0.30f*alpha);
+        render_beam_3d(s_trace_a, s_trace_b, wider*w.core_width*(0.5f + 0.5f*alpha), w.core.x, w.core.y, w.core.z, 0.9f*alpha);
     }
     if (s_muzzle_time > 0.0f)
-        soft_disc(v3(get_weapon_muzzle_pos()), w.muzzle_radius, w.core, 0.85f*clamp01(s_muzzle_time/kMuzzleSeconds));
+        soft_disc(v3(get_weapon_muzzle_pos()), wider*w.muzzle_radius, w.core, 0.85f*clamp01(s_muzzle_time/kMuzzleSeconds));
+    if (const float level = charge_level(); level > 0.0f) {
+        const Vector3 muzzle = v3(get_weapon_muzzle_pos());
+        const float pulse = level < 1.0f ? 1.0f : 1.0f + 0.14f*std::sin(20.0f*s_trigger.held);
+        soft_disc(muzzle, (0.06f + 0.20f*level)*pulse, w.halo, 0.25f + 0.45f*level);
+        soft_disc(muzzle, (0.02f + 0.07f*level)*pulse, w.core, 0.50f + 0.45f*level);
+    }
     if (s_heat > 0.25f)
         soft_disc(v3(get_weapon_muzzle_pos()), 0.045f, {1.0f, 0.42f, 0.14f}, 0.55f*smooth01(0.25f, 1.0f, s_heat));
 }
@@ -521,12 +585,19 @@ float creatures_ray_distance(const Vec3& ray_o, const Vec3& ray_d, float reach) 
     return nest_ray(v3(ray_o), v3(ray_d), reach, distance, nest) ? distance : reach;
 }
 
-void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
-    if (!using_tool() || s_cooldown > 0.0f) return;
+bool creature_weak_ahead(const Creature& c, const Vec3& ray_o, const Vec3& ray_d) {
+    RayHit hit;
+    return (c.type != EnemyType::Guardian || boss_state().core_open) &&
+           ray_hits(c, v3(ray_o), v3(ray_d), tier().range, tier().hit_radius, hit) && hit.part == Part::Core;
+}
+
+static void fire(const Vec3& ray_o, const Vec3& ray_d, float charge) {
     const WeaponTier& w = tier();
+    const float raw = shot_damage(w, charge);
     s_cooldown = w.cooldown;
+    s_shot_charge = charge;
     s_muzzle_time = kMuzzleSeconds;
-    s_heat = std::min(1.0f, s_heat + 0.42f*w.cooldown);
+    s_heat = std::min(1.0f, s_heat + 0.42f*w.cooldown + 0.25f*charge);
 
     const Vector3 origin = v3(ray_o), way = v3(ray_d);
     float reach = w.range;
@@ -569,7 +640,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
         }
     }
     // Caixa ou pedra solta na frente: leva o tiro e sai do lugar.
-    const bool at_object = loose::shoot(ray_o, ray_d, reach, 14.0f + 6.0f*(float)weapon_level());
+    const bool at_object = loose::shoot(ray_o, ray_d, reach, (14.0f + 6.0f*(float)weapon_level())*(1.0f + 2.5f*charge));
     if (at_object) {
         at_ground = false;
         target = -1;
@@ -577,15 +648,20 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
     // O traco sai do cano, nao do olho da camera (pedido do jogador).
     s_trace_a = get_weapon_muzzle_pos();
     s_trace_b = vec3_add(ray_o, vec3_scale(ray_d, reach));
-    s_trace_time = w.trace;
-    play_laser_fire_sound();
+    s_trace_time = w.trace*(1.0f + charge);
+    if (charge > 0.0f) fx_shake(0.30f*charge, player_chest());      // o som deste ja' saiu, ao soltar
+    else play_laser_fire_sound();
     rumble(Rumble::Shot);
     make_noise(g_player.pos.x, g_player.pos.y, kHearShot);
     if (target < 0 && !at_ground && !at_nest && !at_object) return;
 
     const Vector3 at = v3(s_trace_b), back = Vector3Scale(way, -1.0f);
-    play_laser_impact_sound();
-    fx_flash(at, 0.16f + 0.05f*(float)weapon_level(), w.core, 0.10f);
+    {
+        const SoundFrom here(at.x, at.z);
+        play_laser_impact_sound();
+    }
+    fx_flash(at, (0.16f + 0.05f*(float)weapon_level())*(1.0f + 1.4f*charge), w.core, 0.10f + 0.06f*charge);
+    if (charge > 0.0f) fx_sparks(at, back, (int)std::lround(14.0f*charge), 5.5f, w.halo);
     if (at_object) {
         fx_sparks(at, back, 8, 3.6f, {1.0f, 0.72f, 0.36f});
         fx_chips(at, back, 3, 0.02f, {0.34f, 0.29f, 0.25f});
@@ -594,14 +670,14 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
     if (at_ground) {
         const Vector3 normal = v3(terrain_surface_normal(*g_world, at.x, at.z));
         fx_sparks(at, Vector3Scale(normal, 0.9f), 6, 3.2f, {1.0f, 0.72f, 0.36f});
-        fx_ring(at, w.ring_radius, w.ring_chunks);
-        fx_smoke(at, normal, 0.07f, 1.1f, 0.24f);
-        fx_scorch(at, 0.22f + 0.05f*(float)weapon_level());
+        fx_ring(at, w.ring_radius*(1.0f + 0.6f*charge), w.ring_chunks);
+        fx_smoke(at, normal, 0.07f*(1.0f + charge), 1.1f, 0.24f);
+        fx_scorch(at, (0.22f + 0.05f*(float)weapon_level())*(1.0f + charge));
         return;
     }
     rumble(Rumble::Hit);
     if (at_nest) {
-        wound_nest(nest, w.damage, at);
+        wound_nest(nest, (int)std::lround(raw), at);
         g_laser_hit_timer = 0.12f;
         return;
     }
@@ -610,14 +686,14 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
     const EnemyArchetype& a = enemy_archetype(c.type);
     const Habits& habits = habits_of(c.type);
     // A defesa sai de CADA tiro, com piso 1: arma fraca sofre muito mais contra carapaca.
-    float dealt = std::max(1.0f, (float)(w.damage - a.defense));
+    float dealt = std::max(1.0f, raw - (float)a.defense);
     bool weak = hit.part == Part::Core, guarded = false;
     if (c.type == EnemyType::Guardian) {
-        dealt = boss_damage(c, hit.part, hit.bone, (float)w.damage, weak);
+        dealt = boss_damage(c, hit.part, hit.bone, raw, weak);
         guarded = !weak;
         if (!weak && hit.part == Part::Core) hit.part = Part::Body;     // nucleo fechado nao e' ponto fraco
     } else if (weak) {
-        dealt = habits.weak_bonus*(float)w.damage;
+        dealt = habits.weak_bonus*raw;
     } else if (hit.part == Part::Head) {
         dealt *= habits.head_bonus;
     } else if (hit.part == Part::Leg) {
@@ -626,7 +702,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
         dealt *= 0.6f;
     }
     // De frente, o Bruto esta' atras dos paveses; cansado do ariete, nao.
-    const bool tired = c.attack.act == Act::Rush && c.attack.stage == Attack::Stage::Rest;
+    const bool tired = c.attack.act == creatures::Act::Rush && c.attack.stage == Attack::Stage::Rest;
     if (c.type == EnemyType::Brute && !weak && !tired && back.x*std::cos(c.yaw) + back.z*std::sin(c.yaw) > 0.35f) {
         dealt *= 0.5f;
         guarded = true;
@@ -648,9 +724,54 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
         fx_chips(at, back, 4, 0.022f, {0.24f, 0.20f, 0.22f});
     }
     fx_smoke(at, back, 0.05f, 0.9f, 0.22f);
-    wound((size_t)target, std::max(1, (int)std::lround(dealt)), at, way, 2.6f, hit.part, hit.bone);
+    if (wound((size_t)target, std::max(1, (int)std::lround(dealt)), at, way, 2.6f + 6.5f*charge, hit.part, hit.bone)) return;
+    // O carregado corta o golpe de quem e' leve, onde quer que pegue, e a deixa um instante sem reagir.
+    if (charge <= 0.0f || a.flinch_scale < 0.5f || c.hop > 0.0f) return;
+    if (c.attack.act != creatures::Act::None) cancel_attack(c);
+    c.stun = std::max(c.stun, 0.45f*charge);
+    c.melee_wait = std::max(c.melee_wait, 0.6f);
+    c.ranged_wait = std::max(c.ranged_wait, 1.0f);
 }
 
+void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float dt) {
+    if (g_onboarding.tip_timer <= 0.0f) show_tip("{usar}", "Segure para carregar o tiro", g_onboarding.shown_charge);
+    Trigger& t = s_trigger;
+    const int buttons = trigger_buttons(), pressed = buttons & ~t.buttons;
+    t.buttons = buttons;
+    t.read = true;
+    if (pressed && !t.charging && using_tool()) t.wanted = true;
+    if (t.charging) {
+        const bool interacting = buttons == 2 && campaign::interact_in_reach();
+        if (g_physics.submerged || interacting) end_charge(ChargeSound::Cancel);
+        else if (buttons) feed_charge(dt);
+        else {
+            t.held += dt;
+            const float charge = charge_level();
+            const bool enough = charge >= kLeastLaserCharge;
+            end_charge(enough ? ChargeSound::Release : ChargeSound::Cancel);
+            if (enough) fire(ray_o, ray_d, charge);
+        }
+    }
+    if (!t.wanted || s_cooldown > 0.0f) return;
+    t.wanted = false;
+    fire(ray_o, ray_d, 0.0f);
+    t.charging = buttons != 0 && !g_physics.submerged;
+    t.held = 0.0f;
+}
+
+void laser_trigger_frame() {
+    Trigger& t = s_trigger;
+    if (!t.read) {
+        end_charge(ChargeSound::Cancel);
+        t.wanted = false;
+        t.buttons = t.frame_buttons;
+    }
+    t.read = false;
+    t.frame_buttons = trigger_buttons();
+}
+
+float laser_charge() { return charge_level(); }
+float laser_shot_charge() { return s_shot_charge; }
 float laser_cooldown_fraction() { return clamp01(s_cooldown/tier().cooldown); }
 float laser_heat() { return s_heat; }
 int weapon_level() { return std::clamp(g_inventory[(int)Block::LaserPistol], 1, kWeaponMaxLevel); }

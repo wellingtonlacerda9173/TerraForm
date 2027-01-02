@@ -67,12 +67,15 @@ bool camera_apply(float dt) {
 
     if (s_chase.idle > kReturnDelay && std::fabs(speed()) > 1.2f) {
         const float want = heading() + (speed() > -0.5f ? 180.0f : 0.0f);
+        // So' o giro acompanha as curvas: a inclinacao e' a que o jogador deixou.
         g_camera.yaw += std::remainder(want - g_camera.yaw, 360.0f)*ease(1.8f, dt);
-        g_camera.pitch += (17.0f - g_camera.pitch)*ease(0.8f, dt);
     }
-    g_camera.pitch = std::clamp(g_camera.pitch, -4.0f, 70.0f);
+    g_camera.pitch = std::clamp(g_camera.pitch, g_camera.min_pitch, g_camera.max_pitch);
+    // Olhando para o ceu, o olho para rente ao chao atras do rover e so' a vista continua subindo.
+    constexpr float kLowest = 4.0f;
+    const float elevation = g_camera.pitch > 0.0f ? g_camera.pitch : -kLowest*(1.0f - std::exp(g_camera.pitch/kLowest));
     const float want = std::clamp(g_camera.distance, kNearest, kFarthest);
-    const Vec3 way = behind(g_camera.yaw, g_camera.pitch);
+    const Vec3 way = behind(g_camera.yaw, elevation);
 
     // Do rover para fora: o primeiro ponto que o relevo ou uma parede cobre encurta a distancia. Uma lombada
     // baixa so' levanta o olho.
@@ -93,8 +96,8 @@ bool camera_apply(float dt) {
         low = std::max(low, floor_at(eye.x + around.x, eye.z + around.y));
     eye.y = std::max(eye.y, low + kClearance);
 
-    g_camera.target = s_chase.target;
     g_camera.position = eye;
+    g_camera.target = vec3_sub(eye, vec3_scale(behind(g_camera.yaw, g_camera.pitch), s_chase.distance));
     g_camera.effective_distance = s_chase.distance;
     s_chase.yaw = g_camera.yaw;
     s_chase.pitch = g_camera.pitch;

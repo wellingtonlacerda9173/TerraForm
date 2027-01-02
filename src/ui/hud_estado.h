@@ -57,9 +57,32 @@ struct FilaAvisos {
     const Aviso* atual() const { return fila.empty() ? nullptr : &fila.front(); }
 };
 
+float tempo_de_leitura(const std::string& fala);     // segundos de uma fala do radio na tela
+
+// Radio: uma fala por vez, sem cortar nenhuma, pelo maior entre o tempo de ler e a gravacao. Uma escolha na tela para tudo, e
+// a fala continua de onde estava. A de uma cena usa a mesma voz: enquanto ela soa, as daqui esperam.
+struct FilaRadio {
+    std::deque<Radio> espera;
+    Radio atual;             // continua aqui depois de acabar: a legenda some com o texto
+    float tempo = 0.0f;      // segundos da atual
+    bool no_ar = false;
+    bool passo(float dt, bool escolha, bool gravacao);   // true = comecou outra; `gravacao`: ha' uma voz soando
+};
+
 // Vida de inimigo: so' em combate, some 4 s depois do ultimo dano e alem de 40 blocos.
 constexpr float kVidaInimigoSegundos = 4.0f;
 float alfa_vida_inimigo(float desde_o_dano, float distancia);
+
+// Objetivo: abre inteiro quando muda e depois fica na forma compacta.
+struct RelogioObjetivo {
+    float resta = 0.0f;
+    std::string chave;
+    bool passo(const Objetivo& o, bool pulso, float dt);   // true = forma inteira
+};
+
+// Largura maxima da caixa do objetivo. Ao lado do chefe, so' o que sobra ate' a barra dele (800 no centro).
+float largura_do_rastreador(float vw, bool chefe);
+bool rastreador_cabe_com_chefe(float vw);
 
 // Disputa de lugar (secao 3): o maior vence, o outro espera ou some.
 struct Pedidos {
@@ -67,6 +90,7 @@ struct Pedidos {
     bool escolha = false, radio = false;
     bool rastreador = false, base = false, combate = false;
     bool rover = false, barra = false;
+    bool rastreador_inteiro = false, cabe_com_chefe = false;
 };
 struct Lugares {
     bool chefe, ondas, anuncio, aviso, planeta;
@@ -74,6 +98,7 @@ struct Lugares {
     bool escolha, radio;
     bool rastreador, base;
     bool rover, barra, maos;
+    bool rastreador_inteiro;
 };
 Lugares disputar(const Pedidos& p);
 

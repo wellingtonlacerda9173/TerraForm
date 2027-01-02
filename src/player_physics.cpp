@@ -849,6 +849,14 @@ static bool fall_and_land(Player& p, const World& world, const PhysicsConfig& cf
     return true;
 }
 
+// Avisa a camera, o controle e o desenho. A intensidade vai da queda que mal feriria ate' a velocidade terminal.
+static void raise_landing_dust(const Player& p, const PhysicsConfig& cfg, float ground_y, float speed) {
+    constexpr float kSeconds = 1.1f, kFaintest = 0.25f;
+    g_physics.landing_dust_timer = kSeconds;
+    g_physics.landing_dust_pos = {p.pos.x, ground_y, p.pos.y};
+    g_physics.landing_dust_intensity = std::clamp((speed - cfg.fall_damage_min_speed) / (cfg.terminal_velocity - cfg.fall_damage_min_speed), kFaintest, 1.0f);
+}
+
 static void apply_single_physics_step(const PlayerPhysicsInput& input, float fixed_dt) {
     if (!g_world) return;
     Player& p = g_player;
@@ -870,7 +878,9 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
 
     const Vec2 move_dir = input.has_move ? vec2_normalize(input.move) : Vec2{0.0f, 0.0f};
     const GroundContact ground = probe_ground(world, cfg, p, p.pos_y + kStepOver);
-    const auto touches_ground = [&] { return p.vel_y <= 0.0f && p.pos_y <= ground.height + cfg.ground_tolerance; };
+    // A um palmo do chao mas depressa, ele ainda nao pousou: o baque, com dano e tremor, e' de fall_and_land().
+    constexpr float kSoftLanding = 6.0f;
+    const auto touches_ground = [&] { return p.vel_y <= 0.0f && p.vel_y > -kSoftLanding && p.pos_y <= ground.height + cfg.ground_tolerance; };
     p.on_ground = touches_ground();
 
     const WaterHere water = water_at(world, p);
@@ -912,24 +922,21 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
     else g_physics.coyote_timer = std::max(0.0f, g_physics.coyote_timer - fixed_dt);
 
     g_physics.water_exit_thrust = false;
-    bool jetpack_now = false;
+    Flight& flight = g_physics.flight;
     if (g_physics.bank_climbing) {
         g_physics.jump_buffer_timer = 0.0f;
         g_physics.coyote_timer = 0.0f;
-        p.jetpack_active = false;
+        flight_settle(flight, false, fixed_dt);
         p.vel_y = cfg.jump_velocity * 0.5f;
     } else if (in_water) {
         g_physics.jump_buffer_timer = 0.0f;
         g_physics.coyote_timer = 0.0f;
-        p.jetpack_active = false;
 
         // SAIDA DA AGUA COM PROPULSOR. Longe da margem so' a mochila tira o jogador da agua ("buguei
         // dentro da agua, nao consigo sair", relato): segurar o pulo gasta combustivel e libera o teto
         // da superficie. Nao e' voo infinito, porque o tanque acaba.
         if (input.jump_held && !input.descend_held && p.jetpack_fuel > 0.0f) {
             p.jetpack_fuel = std::max(0.0f, p.jetpack_fuel - cfg.jetpack_fuel_consume * fixed_dt);
-            p.jetpack_active = true;
-            p.jetpack_flame_anim += fixed_dt * 15.0f;
             g_physics.water_exit_thrust = true;
         } else if (!input.jump_held) {
             // RECARGA DENTRO DA AGUA, a metade da taxa de terra firme. Sem ela, gastar o tanque para
@@ -938,8 +945,10 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
             p.jetpack_fuel = std::min(100.0f, p.jetpack_fuel + cfg.jetpack_fuel_regen * 0.5f * fixed_dt);
         }
 
+        flight_settle(flight, g_physics.water_exit_thrust, fixed_dt);
+
         float swim_speed = cfg.jump_velocity * 0.7f;
-        float swim_accel = cfg.jetpack_thrust;
+        float swim_accel = cfg.swim_acceleration;
         const float below_surface = water.level - p.pos_y;
         if (input.jump_held && !input.descend_held) {
             p.vel_y = approach(p.vel_y, swim_speed, swim_accel * fixed_dt);
@@ -963,107 +972,38 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
             g_physics.coyote_timer = 0.0f;
         }
 
-        if (input.jump_released && p.vel_y > 0.0f) {
+        if (input.jump_released && p.vel_y > 0.0f && !flight.airborne) {
             p.vel_y -= cfg.gravity * (cfg.jump_cancel_multiplier - 1.0f) * fixed_dt;
         }
 
-        jetpack_now = (!p.on_ground || sliding) && input.jump_held && p.jetpack_fuel > 0.0f &&
-                      p.vel_y <= cfg.jump_velocity * 0.60f;
-
-        // Assistencia de pouso: RAJADA INSTANTANEA disparada so a poucos METROS do chao
-        // (cfg.landing_assist_trigger_height), nao poucos segundos - pedido do jogador:
-        // "o propulsor deve ligar a poucos metros do chao e dar uma rajada bem forte pra
-        // desacelerar de uma vez e nao ja vir desacelerando na queda". A queda ate ali e
-        // livre de verdade (gravidade normal, acelerando) - so no gatilho a velocidade
-        // muda NA HORA (nao gradual) pra uma velocidade segura, e fica segurada (mantida,
-        // sem a gravidade voltar a acelerar) nos poucos frames residuais ate o pouso de
-        // fato. `g_physics.landing_assist_engaged` (estado persistente, resetado no pouso de
-        // verdade abaixo) faz a rajada disparar so 1x por queda - sem ela, a mesma
-        // checagem repetiria (inofensivo pra velocidade, mas geraria poeira repetida).
-        float safe_landing_speed = cfg.fall_damage_min_speed - cfg.landing_assist_safe_margin;
-        bool landing_burst_fired_now = false;
-        float burst_impact_speed = 0.0f; // -vel_y no instante do gatilho (antes da rajada resetar)
-
-        if (p.on_ground) {
-            g_physics.landing_assist_engaged = false;
-        } else if (!g_physics.landing_assist_engaged && p.vel_y < 0.0f) {
-            float height_above_ground = p.pos_y - p.ground_height;   // sobre a agua, conta a superficie
-            if (height_above_ground <= cfg.landing_assist_trigger_height && -p.vel_y > safe_landing_speed) {
-                burst_impact_speed = -p.vel_y;
-                p.vel_y = -safe_landing_speed; // rajada na hora, nao "approach" gradual
-                g_physics.landing_assist_engaged = true;
-                landing_burst_fired_now = true;
-            }
-        }
-
-        // DESENGATE: a assistencia so' faz sentido enquanto o jogador esta CAINDO e sem controle.
-        // Sem isto ela ficava engatada ate tocar o chao, e como o ramo de gravidade abaixo era
-        // "engatada ? segura a velocidade : aplica gravidade", segurar o espaco durante a assistencia
-        // somava empuxo COM GRAVIDADE DESLIGADA: o jogador subia no maximo pra sempre, nunca tocava o
-        // chao, nunca desengatava - e quando o combustivel zerava a velocidade positiva ficava
-        // congelada (sem gravidade pra derrubar), voando eternamente. Era o "propulsao infinita
-        // apertando shift com espaco rapido".
-        if (g_physics.landing_assist_engaged && (jetpack_now || p.vel_y >= 0.0f)) {
-            g_physics.landing_assist_engaged = false;
-        }
-
-        p.jetpack_active = jetpack_now || g_physics.landing_assist_engaged;
-        p.landing_assist_active = g_physics.landing_assist_engaged;
-        if (jetpack_now) {
-            p.jetpack_fuel = std::max(0.0f, p.jetpack_fuel - cfg.jetpack_fuel_consume * fixed_dt);
-            p.vel_y += cfg.jetpack_thrust * fixed_dt;
-            p.vel_y = std::min(p.vel_y, cfg.jetpack_max_up_speed);
-            p.jetpack_flame_anim += fixed_dt * 15.0f;
-        } else if (p.on_ground && !(sliding && input.jump_held)) {   // senao o tanque vazio pairaria no paredao
+        const float height = p.pos_y - p.ground_height;     // sobre a agua, conta a superficie
+        if (p.on_ground && !sliding) flight_settle(flight, false, fixed_dt);
+        flight_climb(flight, p, cfg, input, !p.on_ground || sliding, height, fixed_dt);
+        if (p.on_ground && !flight.burning && !(sliding && input.jump_held))   // senao o tanque vazio pairaria no paredao
             p.jetpack_fuel = std::min(100.0f, p.jetpack_fuel + cfg.jetpack_fuel_regen * fixed_dt);
-        }
 
-        // O `&& p.vel_y < 0.0f` e' a rede de seguranca ESTRUTURAL: a gravidade so' pode ser pulada
-        // enquanto o jogador esta DESCENDO. Com isso, "voo infinito" fica impossivel por construcao,
-        // nao por calibragem - descendo a uma velocidade fixa de -safe_landing_speed ele
-        // necessariamente alcanca o chao, on_ground vira true e a assistencia desengata. Qualquer
-        // caminho futuro que deixe g_physics.landing_assist_engaged preso em true deixa de ser catastrofico.
-        if (g_physics.landing_assist_engaged && p.vel_y < 0.0f) {
-            // Segura a velocidade segura ate o pouso de fato - gravidade normal nao volta
-            // a acelerar no trechinho final (poucos metros restantes).
-            p.vel_y = std::max(p.vel_y, -safe_landing_speed);
-            p.jetpack_flame_anim += fixed_dt * 15.0f;
-        } else {
-            float gravity_mult = (p.vel_y < 0.0f) ? cfg.fall_multiplier : cfg.rise_multiplier;
-            if (jetpack_now) gravity_mult *= cfg.jetpack_gravity_mult;
-            p.vel_y -= cfg.gravity * gravity_mult * fixed_dt;
-            p.vel_y = std::max(-cfg.terminal_velocity, p.vel_y);
-        }
-
-        // Sobre a agua a rajada freia a queda do mesmo jeito, mas sem nuvem de poeira.
-        if (landing_burst_fired_now && !water.present) {
-            const float kLandingDustDuration = 1.1f; // deve bater com main.cpp (render)
-            g_physics.landing_dust_timer = kLandingDustDuration;
-            g_physics.landing_dust_pos = {p.pos.x, ground.height, p.pos.y};
-            // Intensidade 0..1: 0 = mal passou do limiar que dispara a rajada (queda
-            // pequena), 1 = vinha na velocidade terminal (queda de verdade) - piso de
-            // 0.25 pra uma queda pequena ainda deixar um respingo visivel, nao efeito zero.
-            float speed_range = std::max(1.0f, cfg.terminal_velocity - safe_landing_speed);
-            float raw_intensity = (burst_impact_speed - safe_landing_speed) / speed_range;
-            g_physics.landing_dust_intensity = std::clamp(raw_intensity, 0.25f, 1.0f);
+        constexpr float kDustHeight = 2.5f;
+        if (flight.dust_due && height <= kDustHeight) {
+            flight.dust_due = false;
+            if (!water.present) raise_landing_dust(p, cfg, ground.height, flight.fell_at);
         }
     }
+    // A chama aparece ate' o empuxo morrer, e no freio de pouso tambem com o tanque vazio.
+    p.landing_assist_active = flight.braking;
+    p.jetpack_active = flight.burning || flight.braking || flight.power > 0.02f;
+    if (p.jetpack_active) p.jetpack_flame_anim += fixed_dt * 15.0f;
 
     float slope_mult = slope_speed_multiplier(ground.normal, move_dir, cfg);
-    // Voo com jetpack usava a mesma velocidade/aceleracao horizontal fraca de uma queda livre
-    // comum - dava pra subir rapido (jetpack_thrust) mas quase nao avancava pra frente. Com o
-    // jetpack ativo, aplica um boost de velocidade-alvo e usa uma aceleracao bem mais responsiva
-    // (jetpack_air_accel) em vez da air_acceleration padrao.
-    float jetpack_boost = p.jetpack_active ? cfg.jetpack_speed_mult : 1.0f;
-    float target_speed = cfg.max_speed * terrain.speed_mult * slope_mult * (input.run ? cfg.run_multiplier : 1.0f) * jetpack_boost * input.pace;
+    float target_speed = cfg.max_speed * terrain.speed_mult * slope_mult * (input.run ? cfg.run_multiplier : 1.0f) * input.pace;
     Vec2 target_vel = input.has_move ? vec2_scale(move_dir, target_speed) : Vec2{0.0f, 0.0f};
 
     const bool has_traction = p.on_ground || in_water;
     if (sliding) {
         slide_down(p, cfg, ground, move_dir, terrain.slide_mult, fixed_dt);
+    } else if (flight.airborne) {
+        flight_steer(flight, p, cfg, input, move_dir, fixed_dt);
     } else if (input.has_move) {
-        float accel = has_traction ? (cfg.ground_acceleration * terrain.accel_mult)
-                                   : (p.jetpack_active ? cfg.jetpack_air_accel : cfg.air_acceleration);
+        float accel = has_traction ? (cfg.ground_acceleration * terrain.accel_mult) : cfg.air_acceleration;
         p.vel.x = approach(p.vel.x, target_vel.x, accel * fixed_dt);
         p.vel.y = approach(p.vel.y, target_vel.y, accel * fixed_dt);
     } else {
@@ -1088,7 +1028,7 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
         p.vel = vec2_scale(p.vel, max_hspeed / hspeed);
     }
 
-    bool attached = p.on_ground && !jetpack_now;
+    bool attached = p.on_ground && !flight.burning;
     const bool was_attached = attached;
     const float sink_speed = std::max(0.0f, vec2_dot(p.vel, ground.downhill) * ground.slope);
     const bool may_climb = (p.on_ground && !sliding) || in_water;
@@ -1132,7 +1072,11 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
         }
     }
 
-    if (input.has_move) {
+    // Voando depressa, quem puxa para tras freia de frente, inclinado para tras, e so' entao se vira.
+    constexpr float kFastFlight = 4.0f, kAgainst = -0.5f;
+    const float flying_speed = flight.airborne ? vec2_length(p.vel) : 0.0f;
+    const bool backing = flying_speed > kFastFlight && vec2_dot(move_dir, p.vel) < kAgainst * flying_speed;
+    if (input.has_move && !backing) {
         p.target_rotation = std::atan2(move_dir.x, move_dir.y) * (180.0f / kPi);
         if (p.target_rotation < 0.0f) p.target_rotation += 360.0f;
     }
@@ -1140,7 +1084,8 @@ static void apply_single_physics_step(const PlayerPhysicsInput& input, float fix
     float rot_diff = p.target_rotation - p.rotation;
     while (rot_diff > 180.0f) rot_diff -= 360.0f;
     while (rot_diff < -180.0f) rot_diff += 360.0f;
-    p.rotation += rot_diff * std::min(1.0f, cfg.rotation_smoothing * fixed_dt);
+    constexpr float kTurnInFlight = 6.0f;       // 1/s: sem apoio o corpo vira mais devagar
+    p.rotation += rot_diff * std::min(1.0f, (flight.airborne ? kTurnInFlight : cfg.rotation_smoothing) * fixed_dt);
     while (p.rotation >= 360.0f) p.rotation -= 360.0f;
     while (p.rotation < 0.0f) p.rotation += 360.0f;
 
@@ -1172,11 +1117,8 @@ void reset_player_physics_runtime(bool clear_timers) {
     g_physics.hit_x = false;
     g_physics.hit_z = false;
     g_physics.sliding = false;
-    // Estado de assistencia de pouso e de saida da agua: limpos AQUI (respawn/Novo Jogo/teleporte),
-    // nao a cada frame. Eram um `static` local de apply_single_physics_step, que sobrevive a tudo
-    // isso - mesmo footgun de estado preso em global que ja mordeu este projeto (ver a nota sobre
-    // g_shelter_door_x/y em modules_building.h).
-    g_physics.landing_assist_engaged = false;
+    // Voo e saida da agua: limpos AQUI (respawn/Novo Jogo/teleporte), nao a cada frame.
+    g_physics.flight = {};
     g_physics.water_exit_thrust = false;
     g_physics.bank_climbing = false;
     g_physics.climb_base_y = g_player.pos_y;

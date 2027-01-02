@@ -49,56 +49,13 @@ struct CameraConfig {
     // um Novo Jogo mostrava deserto vazio com a base inteira atras da camera.
     float spawn_yaw = 0.0f;
 
-    float open_pitch = 26.0f;
-    float semi_pitch = 50.0f;
-    float cave_pitch = 72.0f;
-    float emergency_pitch = 87.0f;
-
-    float open_distance_scale = 1.00f;
-    float semi_distance_scale = 0.86f;
-    float cave_distance_scale = 0.74f;
-    float emergency_distance_scale = 0.62f;
-
-    float open_target_lift = 0.06f;
-    float semi_target_lift = 0.46f;
-    float cave_target_lift = 1.16f;
-    float emergency_target_lift = 1.72f;
-
-    float pitch_lerp = 0.14f;
-    float distance_lerp = 0.14f;
-    float lift_lerp = 0.15f;
-    // Suaviza especificamente a altura vertical do foco da camera (nao a posicao X/Z, nem a
-    // do proprio personagem): pulo, pouso e barranco escalado nao viram solavanco na camera.
-    // Valor mais baixo = mais suave (mais atraso), mais alto = segue o jogador mais de perto.
-    float step_height_lerp = 0.22f;
-    // Sensibilidade VERTICAL propria (era o literal 0.5 escondido aqui, metade da horizontal).
-    // Junto com o auto-recentrar do adaptativo, isso fazia o olhar vertical parecer morto: o
-    // movimento ja rendia metade e ainda era desfeito em ~1.2s. Com o recentrar corrigido
-    // (camera.cpp), 0.85 deixa cima/baixo quase tao responsivo quanto esquerda/direita, sem ficar
-    // nervoso - o eixo vertical tem menos curso util (127 graus contra 360) e merece um pouco menos.
+    // Sensibilidade vertical em relacao a horizontal: o eixo vertical tem menos curso util (155 graus contra 360).
     float pitch_sensitivity = 0.85f;
-    // FAIXA DE PITCH, no config pra dar pra ajustar sem recompilar. Ver a nota longa em camera.h:
-    // esta e' uma camera em ORBITA que olha sempre pro jogador, entao pitch negativo = camera ABAIXO
-    // do jogador olhando pra CIMA, que e' o que mostra o ceu. Era travado em 2.0 (nunca descia
-    // abaixo do jogador) e o ceu nunca passava de uma faixa no topo da tela.
-    float min_pitch = -38.0f;
-    float max_pitch = 89.0f;
 
-    float cave_depth_start = 0.45f;
-    float cave_depth_end = 2.60f;
-    float enclosed_start = 0.28f;
-    float enclosed_end = 0.76f;
-    float occlusion_full = 0.64f;
-    float emergency_hidden_time = 0.50f;
-
+    // Blocos colados na lente, que tapariam a vista.
     float transparency_alpha = 0.30f;
     float transparency_fade_in = 10.0f;
     float transparency_fade_out = 5.0f;
-
-    float collision_probe_step = 0.14f;
-    float collision_padding = 0.34f;
-    float min_collision_distance = 0.70f;
-    float debug_ray_length = 8.0f;
 };
 
 struct MiningConfig {
@@ -169,15 +126,6 @@ struct PhysicsConfig {
     float fall_damage_per_unit = 3.5f;
     float fall_damage_max = 70.0f;
 
-    // Assistencia de pouso do jato (pedido do jogador: "so ligue poucos segundos/metros
-    // antes de atingir o chao e de aquele efeito de flutuar", rajada instantanea, nao
-    // freio gradual durante a queda inteira - ver apply_single_physics_step,
-    // player_physics.cpp). trigger_height e' a distancia do chao (em unidades de mundo,
-    // "poucos metros") que dispara a rajada; safe_margin e' a folga abaixo de
-    // fall_damage_min_speed que a rajada garante (maior folga = pouso mais suave).
-    float landing_assist_trigger_height = 4.0f;
-    float landing_assist_safe_margin = 1.0f;
-
     // Folga entre o pe e o solo em que o jogador ainda esta' no chao.
     float ground_tolerance = 0.06f;
 
@@ -221,16 +169,12 @@ struct PhysicsConfig {
     float terrain_water_accel = 0.45f;
     float terrain_water_friction = 1.70f;
 
-    float jetpack_thrust = 12.0f;
-    float jetpack_fuel_consume = 15.0f;
+    float swim_acceleration = 12.0f;
+
+    // O resto do voo esta' em flight.cpp.
+    float jetpack_fuel_consume = 15.0f;     // % do tanque por segundo
     float jetpack_fuel_regen = 25.0f;
-    float jetpack_gravity_mult = 0.35f;
-    float jetpack_max_up_speed = 6.0f;
-    // Voo horizontal com o jetpack usava a mesma aceleracao/velocidade fraca de uma queda
-    // livre comum (air_acceleration/max_speed sem boost) - dava pra subir rapido mas quase
-    // nao avancava pra frente. Esses dois so entram em jogo quando p.jetpack_active==true.
-    float jetpack_speed_mult = 1.8f;
-    float jetpack_air_accel = 22.0f;
+    float jetpack_speed_mult = 1.8f;        // velocidade de cruzeiro, sobre a de andar ou correr
 };
 
 struct BaseConfig {

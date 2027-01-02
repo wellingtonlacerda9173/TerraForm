@@ -12,15 +12,9 @@ namespace {
 void begin_act_three(unsigned seed, int level, int mission = kThawMission, int step = 0) {
     g_settings.difficulty = level;
     begin(seed);
-    for (const Block b : {Block::SolarPanel, Block::WaterExtractor, Block::OxygenGenerator, Block::Habitat, Block::CO2Factory}) colony::note_built(b);
-    apply(Effect::PistolMk2, Site::Supplies);
-    for (int i = 0; i < 3; ++i) apply(Effect::LightPost, (Site)((int)Site::Post1 + i));
-    g_progress.flags |= kHasPostParts | kBlackBox | kAntennaAligned | kRegionRevealed | kHelenaMet | kHelenaHome | kChargesBlown | kRuinsFound | kRuinsOpen | kHasSeed;
-    g_progress.burst = kBurstSeconds;
+    acts_done(2);
     g_atmosphere = 47.0f;
     g_co2_level = 16.0f;
-    g_player.hp = 100;
-    g_player_oxygen = 100.0f;
     g_day_time = kDayLength * 0.30f;
     teleport_player_to(g_base_x, g_base_y + 38);
     jump_to(mission, step);
@@ -77,7 +71,7 @@ void play_act_three(unsigned seed, int level) {
     }
     std::printf("      semente %u nivel %d: Degelo %.0f s, Ninho %.0f s, Fogo %.0f s; mortes %d, menor O2 %.0f\n", seed, level, ends[0],
                 ends[1] - ends[0], ends[2] - ends[1], robot.deaths, robot.lowest_oxygen);
-    CHECK(!story());                           // o Ato IV ainda nao existe: jogo livre
+    CHECK(story());                            // segue para o Ato IV
     CHECK_EQ(progress().mission, 11);
     CHECK(has(kLakeThawed) && has(kNestsBlown) && has(kHasCore) && has(kThermalSuit));
     CHECK_EQ(weapon_level(), 3);
@@ -113,7 +107,7 @@ TEST(ato3, morrer_no_meio_de_cada_missao) {
         CHECK_GE(progress().step, step - 1);                // no maximo uma etapa perdida
     }
     robot.play_until(kFireMission + 1, 0, 1500.0f);
-    CHECK(!story());
+    CHECK(story());
     CHECK(has(kThermalSuit));
 }
 
@@ -139,7 +133,7 @@ TEST(ato3, salvar_e_carregar_em_cada_etapa) {
             CHECK_EQ(site(Site::FrozenLake).x, saved.sites[(size_t)Site::FrozenLake].x);
         }
     robot.play_until(kFireMission + 1, 0, 1500.0f);
-    CHECK(!story());
+    CHECK(story());
 }
 
 // ============================================================================ saves de antes do Ato III
@@ -215,18 +209,36 @@ TEST(ato3, rio_nasce_desce_e_nao_isola_ninguem) {
         while (progress().thaw < kThawSeconds + 1.0f) update_thaw(kDt);
         std::printf("      semente %u: rio de %d m, desce %.1f m, tracado em %.0f ms, gelo que sobrou %d\n", seed, (int)river.size(),
                     0.25f * (float)(river.front().level - river.back().level), ms, count_ground(site(Site::FrozenLake), 100, Block::Ice));
-        // Agua no leito inteiro, e margem acima dela dos dois lados.
+        // Agua no leito inteiro; dos dois lados a praia no nivel dela e, atras, o barranco.
         int wet = 0, low_banks = 0;
-        for (const RiverNode& n : river) {
-            wet += g_world->get_ground(n.x, n.z) == Block::Water;
-            for (int dz = -1; dz <= 1; ++dz)
-                for (int dx = -1; dx <= 1; ++dx) {
-                    const int x = n.x + 4 * dx, z = n.z + 4 * dz;
-                    low_banks += g_world->get_ground(x, z) != Block::Water && !on_lake((float)x, (float)z) && g_world->height_at(x, z) <= n.level;
+        // Do meio do rio para fora, ate' a agua acabar: o leito tem de 2,5 a 8,5 m de cada lado, e distancia fixa nao serve.
+        const auto leaks = [&](const RiverNode& n, float dx, float dz) {
+            constexpr float kLevee = 3.5f, kFarthest = 14.0f;
+            int water = n.level;
+            float edge = 0.0f;
+            for (float d = 0.0f; d <= kFarthest; d += 0.5f) {
+                const int x = n.x + (int)std::lround(d * dx), z = n.z + (int)std::lround(d * dz), height = g_world->height_at(x, z);
+                if (on_lake((float)x, (float)z)) return false;
+                if (g_world->get_ground(x, z) == Block::Water) {
+                    water = height;
+                    edge = d;
+                } else if (height != water) {
+                    return height < water;          // desce antes do barranco: a agua vazaria por ali
+                } else if (d - edge > kLevee) {
+                    return true;                    // praia sem barranco atras
                 }
+            }
+            return true;
+        };
+        for (size_t i = 0; i < river.size(); ++i) {
+            const RiverNode &n = river[i], &behind = river[i - std::min<size_t>(i, 4)], &ahead = river[std::min(i + 4, river.size() - 1)];
+            wet += g_world->get_ground(n.x, n.z) == Block::Water;
+            const float along_x = (float)(ahead.x - behind.x), along_z = (float)(ahead.z - behind.z), length = std::hypot(along_x, along_z);
+            for (const float side : {-1.0f / length, 1.0f / length}) low_banks += leaks(n, side * along_z, -side * along_x);
         }
         CHECK_GE(wet, (int)river.size() * 95 / 100);
-        CHECK_LE(low_banks, (int)river.size() * 9 / 50);
+        std::printf("        margem baixa em %d de %d travessias\n", low_banks, 2 * (int)river.size());
+        CHECK_LE(low_banks, (int)river.size() * 2 / 25);
         CHECK_LE(count_ground(site(Site::FrozenLake), 30, Block::Ice), 0);
         const WalkField walk = walk_from(*g_world, g_base_x, g_base_y + 34);
         for (const Site s : {Site::Nest, Site::Volcano, Site::Vesper, Site::Peak, Site::Ruins, Site::Lighthouse1, Site::Lighthouse2, Site::Lighthouse3, Site::Seeder, Site::Aurora}) {
@@ -289,6 +301,65 @@ TEST(ato3, rio_volta_igual_do_save) {
     int changed = 0;
     for (const RiverNode& n : progress().river) changed += g_world->get_ground(n.x, n.z) != ground[(size_t)n.z * g_world->w + n.x] || g_world->height_at(n.x, n.z) != heights[(size_t)n.z * g_world->w + n.x];
     CHECK_EQ(changed, 0);
+}
+
+// O tracado sai aos poucos enquanto a sonda fura: o mesmo rio de quem o procura de uma vez, e nenhum quadro trava. O
+// tempo de cada quadro e' o menor de tres rodadas, para a carga da maquina nao entrar na conta.
+TEST(ato3, rio_tracado_aos_poucos_igual_e_sem_travar) {
+    const auto timed = [](const auto& work) {
+        const auto begun = std::chrono::steady_clock::now();
+        work();
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begun).count();
+    };
+    constexpr std::pair<unsigned, int> kLengths[] = {{42u, 221}, {7u, 182}, {1337u, 233}, {100u, 118}, {137u, 177}};      // da busca antiga, de uma vez so'
+    for (const auto& [seed, length] : kLengths) {
+        CASE("semente " << seed);
+        std::vector<double> frames;                         // 40 s de sonda, o gelo cedendo e os primeiros 15 s de rio
+        std::vector<RiverNode> slow;
+        const int runs = seed == 42u ? 3 : 1;               // o tempo so' se mede numa; nas outras, que o rio e' o mesmo
+        for (int run = 0; run < runs; ++run) {
+            begin_act_three(seed, 1, kThawMission, step_of(kThawMission, StepKind::Protect));
+            size_t at = 0;
+            const auto note = [&](const auto& work) {
+                const double ms = timed(work);
+                if (run == 0) frames.push_back(ms);
+                else frames[at] = std::min(frames[at], ms);
+                ++at;
+            };
+            for (int i = 0; i < 60 * 40; ++i) note([] { update_thaw(kDt); });
+            note([] { start_thaw(); });
+            for (int i = 0; i < 60 * 15; ++i) note([] { update_thaw(kDt); });
+            slow = progress().river;
+        }
+        begin_act_three(seed, 1, kThawMission, step_of(kThawMission, StepKind::Protect));
+        std::vector<RiverNode> whole;
+        const double once = timed([&] { whole = trace_river(site(Site::FrozenLake)); });
+        const auto worst = std::max_element(frames.begin(), frames.end());
+        std::printf("      semente %u: de uma vez %.0f ms; aos poucos, pior quadro %.1f ms (o %d de %d); primeiro %.1f ms, gelo cedendo %.1f ms\n", seed, once, *worst,
+                    (int)(worst - frames.begin()), (int)frames.size(), frames[0], frames[60 * 40]);
+        if (runs > 1) CHECK_LE(*worst, 0.06 * once);                     // o pior e' repartir o vale, logo depois que o gelo cede
+        CHECK_EQ((int)whole.size(), length);
+        REQUIRE(slow.size() == whole.size());
+        int different = 0;
+        for (size_t i = 0; i < whole.size(); ++i) different += slow[i].x != whole[i].x || slow[i].z != whole[i].z || slow[i].level != whole[i].level;
+        CHECK_EQ(different, 0);
+    }
+}
+
+// Parado longe dela, o jogador deixa uma marca so' no rastro: ainda assim ela vem.
+TEST(ato3, helena_vem_ate_quem_esta_parado) {
+    begin_act_three(42, 1);
+    g_progress.flags &= ~(uint32_t)kHelenaHome;
+    stand(site(Site::Panel), 0, 6);
+    Robot robot;
+    for (int i = 0; i < 60; ++i) robot.frame();
+    REQUIRE(helena_visible());
+    stand(site(Site::Panel), 0, 34);
+    const auto away = [] { return std::hypot(helena_position().x - g_player.pos.x, helena_position().z - g_player.pos.y); };
+    robot.frame();
+    CHECK_GE(away(), 20.0f);
+    for (int i = 0; i < 60 * 8; ++i) robot.frame();
+    CHECK_LE(away(), 3.5f);
 }
 
 // ============================================================================ sonda, degelo, ninho, calor

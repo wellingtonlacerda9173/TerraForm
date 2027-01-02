@@ -2,7 +2,6 @@
 
 #include "camera.h"
 #include "campaign/campaign_act3.h"
-#include "campaign/colony.h"
 #include "config_types.h"
 #include "creatures.h"
 #include "game_clock.h"
@@ -41,11 +40,7 @@ int step_of(int mission, StepKind kind) {
 void act_three(int mission, int step, float day) {
     start_new_game();
     g_run.saves = false;
-    g_player.hp = 100;
-    for (const Block b : {Block::SolarPanel, Block::WaterExtractor, Block::OxygenGenerator, Block::Habitat, Block::CO2Factory}) colony::note_built(b);
-    apply(Effect::PistolMk2, Site::Supplies);
-    g_progress.flags |= kAntennaAligned | kRegionRevealed | kHelenaMet | kHelenaHome | kChargesBlown | kRuinsFound | kRuinsOpen | kHasSeed;
-    g_progress.burst = kBurstSeconds;
+    acts_done(2);
     g_atmosphere = 47.0f;
     g_co2_level = 16.0f;
     jump_to(mission, step);
@@ -67,12 +62,6 @@ void look(float x, float z, float aim_x, float aim_z, float pitch, float distanc
     g_camera.distance = distance;
 }
 
-// A (right, front) metros do lugar, com a frente dele para a base.
-Vec2 beside(Site where, float right, float front) {
-    const SitePos at = site(where);
-    const float yaw = std::atan2((float)(g_base_x - at.x), (float)(g_base_y - at.z)), s = std::sin(yaw), c = std::cos(yaw);
-    return {at.x + right * c + front * s, at.z - right * s + front * c};
-}
 void view(Site where, float right, float front, float aim_right, float aim_front, float pitch, float distance, float orbit = 0.0f) {
     const Vec2 stand = beside(where, right, front), aim = beside(where, aim_right, aim_front);
     look(stand.x, stand.y, aim.x, aim.y, pitch, distance, orbit);
@@ -171,11 +160,13 @@ void prepare_burnt() {
 
 // ============= 11. Coracao de fogo =============
 
-void prepare_core() { act_three(kFireMission, 1, 0.70f); g_run.heat = 0.35f; view(Site::Volcano, 2.4f, 4.6f, 0.0f, 0.0f, 8.0f, 4.6f, -14.0f); }
-void prepare_pulling() { act_three(kFireMission, 1, 0.70f); g_run.heat = 0.72f; view(Site::Volcano, 1.2f, 2.3f, 0.0f, 0.0f, 6.0f, 4.2f, -34.0f); }
+constexpr float kFireDay = 0.63f;          // a hora mais tarde a que esta missao chega
+
+void prepare_core() { act_three(kFireMission, 1, kFireDay); g_run.heat = 0.35f; view(Site::Volcano, 2.4f, 4.6f, 0.0f, 0.0f, 8.0f, 4.6f, -14.0f); }
+void prepare_pulling() { act_three(kFireMission, 1, kFireDay); g_run.heat = 0.72f; view(Site::Volcano, 1.2f, 2.3f, 0.0f, 0.0f, 6.0f, 4.2f, -34.0f); }
 // `turn` graus para o lado da cratera: na encosta, de frente para ela a camera bateria no morro.
 void eruption_at(float t, float away, float turn, float pitch) {
-    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), 0.72f);
+    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), kFireDay);
     g_progress.flags |= kHasCore;
     g_progress.eruption = t;
     float x = 0.0f, z = 0.0f;
@@ -195,7 +186,7 @@ bool in_front(float x, float z) {
 }
 bool bomb_falling() { return std::any_of(lava_bombs().begin(), lava_bombs().end(), [](const Bomb& b) { return b.time > 0.45f * kBombFlight && b.time < 0.95f * kBombFlight && in_front(b.x, b.z); }); }
 void prepare_column() {
-    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), 0.72f);
+    act_three(kFireMission, step_of(kFireMission, StepKind::Escape), kFireDay);
     g_progress.flags |= kHasCore;
     g_progress.eruption = 45.0f;
     float x = 0.0f, z = 0.0f;
@@ -205,7 +196,7 @@ void prepare_column() {
     const float dx = (float)g_base_x - rim.x, dz = (float)g_base_y - rim.z, d = std::hypot(dx, dz);
     look(rim.x + dx / d * 192.0f, rim.z + dz / d * 192.0f, x, z, 2.0f, 6.0f);
 }
-void prepare_cooked() { act_three(kFireMission, 1, 0.70f); g_run.heat = 1.0f; view(Site::Volcano, 2.4f, 4.6f, 0.0f, 0.0f, 12.0f, 5.0f, 16.0f); }
+void prepare_cooked() { act_three(kFireMission, 1, kFireDay); g_run.heat = 1.0f; view(Site::Volcano, 2.4f, 4.6f, 0.0f, 0.0f, 12.0f, 5.0f, 16.0f); }
 
 }  // namespace
 

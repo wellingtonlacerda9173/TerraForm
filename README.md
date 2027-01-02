@@ -23,6 +23,7 @@ Hoje o jogo tem:
 | Interagir | `E` | X / □ |
 | Entrar e sair, também do rover | `V` | Y / △ |
 | Minerar ou atirar | botão esquerdo | RT / R2 |
+| Carregar o tiro da pistola | segurar o botão esquerdo e soltar | segurar RT / R2 e soltar |
 | Mirar com a pistola | botão direito | LT / L2 |
 | Colocar o elemento em mãos | botão direito | segurar LT / L2, colocar com RT / R2 |
 | Ferramenta ou pistola | `P` | RB / R1 |
@@ -41,8 +42,16 @@ Hoje o jogo tem:
 | Desvirar · reparar o casco | `R` · `F` | segurar LB / L1 |
 
 Nos menus: `W A S D` ou setas, `Enter` e `Esc`; no controle, direcional ou analógico esquerdo, A / ✕ e B / ○.
-Sensibilidade, zona morta, vibração, ajuda de mira e símbolos dos botões ficam em **Configurações > Controle**; a aba
-**Botões** mostra o controle inteiro. Se o controle se desligar no meio da partida, o jogo pausa e avisa.
+Sensibilidade, zona morta, vibração e símbolos dos botões ficam em **Configurações > Controle**; a aba **Botões** mostra
+o controle inteiro. Se o controle se desligar no meio da partida, o jogo pausa e avisa.
+
+**Foco no alvo** (com mouse ou controle): ao mirar, a vista vai até a criatura mais perto da mira e a acompanha.
+Movimentos pequenos ajustam o ponto dentro dela; um movimento forte para um lado passa à próxima criatura daquele lado.
+Em **Configurações > Jogo** dá para escolher Leve (só vira ao mirar) ou Desligado.
+
+**Tiro carregado**: cada aperto do gatilho dispara na hora. Continuar apertando junta carga, e soltar com o anel da mira
+aceso dispara com ela: cheia em cerca de um segundo, rende o mesmo que clicar nesse tempo, mas a carapaça desconta uma
+vez só e as criaturas pequenas são empurradas e perdem o golpe.
 
 ## Como compilar (Windows)
 
@@ -75,7 +84,12 @@ ctest --output-on-failure        # tudo
 build\TerraForma.exe --verify lago,base_dia --out C:\temp\cenas --size 1920x1080 | Out-Host
 ```
 
-`--verify all` faz todas e `--list` mostra quais existem; `--seed N`, `--load ARQUIVO` e `--no-hud` completam.
+`--verify all` faz todas as de foto e `--list` mostra quais existem; `--seed N`, `--load ARQUIVO` e `--no-hud` completam.
+
+Shader novo ou mudado passa também pelas cenas `varre_*`, pedidas pelo nome: centenas de quadros rente a tudo, em que um
+pixel sem valor (NaN, infinito ou negativo) reprova a cena. `barreira` estraga pixels de propósito e confere que a tela
+sai limpa. Um pixel desses, sem a barreira de `bloom_down.fs` e `composite.fs`, vira um quadrado preto de 700 pixels; as
+contas que os evitam estão em `assets/shaders/valid.glsl`.
 
 Para quem mexe no código:
 
@@ -89,7 +103,11 @@ O desenho do jogo está em `docs/design/`: campanha, interface e controle.
 
 ## Créditos
 
-- Jogo, interface, ícones, criaturas, módulos, sons e música: projeto TerraForma.
+- Jogo, interface, ícones, criaturas e módulos: projeto TerraForma.
+- Música: gravações do [Musopen](https://musopen.org/) e de Kimiko Ishizaka (Open Goldberg Variations), em domínio público
+  (CC0).
+- Sons: gravações de 24 autores do [OpenGameArt](https://opengameart.org/), também CC0, misturadas a alguns sons sintetizados
+  pelo projeto.
 - [raylib](https://www.raylib.com/) 5.5, de Ramon Santamaria e colaboradores (licença zlib).
 - [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.7, de Jorrit Rouwe (licença MIT).
 - Texturas de terreno, pedras e objetos de [Poly Haven](https://polyhaven.com/) e [ambientCG](https://ambientcg.com/), em

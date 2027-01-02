@@ -115,6 +115,7 @@ void rebuild_modules_from_world();
 // fallback de criar slot solto perto da base.
 void rebuild_build_slots_from_world();
 void update_modules(World& world, float dt);
+void advance_day(float dt);             // ja' chamada por update_modules(); sozinha, nas cenas, em que a base para
 
 // Centro da cupula da base E' g_base_x/g_base_y (declarados em main.cpp) - nao existe um
 // par de coordenadas separado pra isso. Um par separado (g_shelter_door_x/y) existiu aqui
