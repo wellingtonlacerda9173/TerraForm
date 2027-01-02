@@ -1,0 +1,737 @@
+[
+ {
+  "voz": "lia",
+  "texto": "Reacendi o farol daqui. Uma vez eu consigo. Fique entre ele e elas.",
+  "falado": "Reacendi o farol daqui. Uma vez eu consigo. Fique entre ele e elas.",
+  "arquivo": "lia_1ba52cdf991c9a1d.ogg",
+  "segundos": 4.08
+ },
+ {
+  "voz": "lia",
+  "texto": "Luz nova, visita nova. Contatos vindo na direção do farol.",
+  "falado": "Luz nova, visita nova. Contatos vindo na direção do farol.",
+  "arquivo": "lia_1105de307b9bfba4.ogg",
+  "segundos": 3.79
+ },
+ {
+  "voz": "lia",
+  "texto": "Umidade subindo em volta do farol. Isso aí em cima são nuvens. Conferi duas vezes.",
+  "falado": "Umidade subindo em volta do farol. Isso aí em cima são nuvens. Conferi duas vezes.",
+  "arquivo": "lia_f23c798eb6f23575.ogg",
+  "segundos": 5.04
+ },
+ {
+  "voz": "lia",
+  "texto": "Comando, aqui é LIA, da base. Se está me ouvindo, você sobreviveu à queda.",
+  "falado": "Comando, aqui é Lia, da base. Se está me ouvindo, você sobreviveu à queda.",
+  "arquivo": "lia_0ae7aa8b7110d858.ogg",
+  "segundos": 4.53
+ },
+ {
+  "voz": "lia",
+  "texto": "A Aurora se partiu em órbita. Lá em cima, 312 pessoas ainda dormem.",
+  "falado": "A Aurora se partiu em órbita. Lá em cima, trezentas e doze pessoas ainda dormem.",
+  "arquivo": "lia_caee7d8229d2a710.ogg",
+  "segundos": 5.05
+ },
+ {
+  "voz": "lia",
+  "texto": "Vamos por partes. Primeiro, você. Levante.",
+  "falado": "Vamos por partes. Primeiro, você. Levante.",
+  "arquivo": "lia_7eeacc624b7cceda.ogg",
+  "segundos": 2.62
+ },
+ {
+  "voz": "lia",
+  "texto": "Seu tanque de oxigênio trincou na queda. Sobrou um terço. Eu contaria os passos.",
+  "falado": "Seu tanque de oxigênio trincou na queda. Sobrou um terço. Eu contaria os passos.",
+  "arquivo": "lia_2aaddef6eb53692e.ogg",
+  "segundos": 4.71
+ },
+ {
+  "voz": "lia",
+  "texto": "Melhor assim. O silêncio de Marte volta a ser só silêncio.",
+  "falado": "Melhor assim. O silêncio de Marte volta a ser só silêncio.",
+  "arquivo": "lia_8056995725f59132.ogg",
+  "segundos": 3.38
+ },
+ {
+  "voz": "lia",
+  "texto": "A caixa de emergência caiu por perto. Tem uma pistola dentro. Gostaria que fosse exagero.",
+  "falado": "A caixa de emergência caiu por perto. Tem uma pistola dentro. Gostaria que fosse exagero.",
+  "arquivo": "lia_ca911b74aae6ca99.ogg",
+  "segundos": 5.12
+ },
+ {
+  "voz": "lia",
+  "texto": "{mirar} mira, {usar} atira.",
+  "falado": "Um botão mira, o outro atira.",
+  "arquivo": "lia_b652acf2cd7a6047.ogg",
+  "segundos": 1.98
+ },
+ {
+  "voz": "lia",
+  "texto": "Movimento entre você e a base. Não é equipamento meu.",
+  "falado": "Movimento entre você e a base. Não é equipamento meu.",
+  "arquivo": "lia_2dab67de7787955f.ogg",
+  "segundos": 3.25
+ },
+ {
+  "voz": "lia",
+  "texto": "Registrei como fauna local. O manual garantia que não havia fauna local.",
+  "falado": "Registrei como fauna local. O manual garantia que não havia fauna local.",
+  "arquivo": "lia_bdd1444a81902054.ogg",
+  "segundos": 4.36
+ },
+ {
+  "voz": "lia",
+  "texto": "A base fica em frente. Deveria estar acesa. Não está.",
+  "falado": "A base fica em frente. Deveria estar acesa. Não está.",
+  "arquivo": "lia_66eeb910d574fe4f.ogg",
+  "segundos": 3.28
+ },
+ {
+  "voz": "lia",
+  "texto": "O impacto derrubou minha rede. Tenho processadores, não mãos. Use as suas.",
+  "falado": "O impacto derrubou minha rede. Tenho processadores, não mãos. Use as suas.",
+  "arquivo": "lia_f86604f449b55c48.ogg",
+  "segundos": 4.42
+ },
+ {
+  "voz": "lia",
+  "texto": "Luz. Obrigada. Detesto conversar no escuro.",
+  "falado": "Luz. Obrigada. Detesto conversar no escuro.",
+  "arquivo": "lia_e40b50a6bff7ba64.ogg",
+  "segundos": 2.73
+ },
+ {
+  "voz": "lia",
+  "texto": "A bateria segura algumas horas. Um painel solar segura o resto da vida útil dela.",
+  "falado": "A bateria segura algumas horas. Um painel solar segura o resto da vida útil dela.",
+  "arquivo": "lia_1823a61e160306a6.ogg",
+  "segundos": 4.79
+ },
+ {
+  "voz": "lia",
+  "texto": "Aperte {construir}, escolha o Painel solar e confirme. Os braços da base fazem o resto.",
+  "falado": "Abra a construção, escolha o painel solar e confirme. Os braços da base fazem o resto.",
+  "arquivo": "lia_e9d84f72e8863227.ogg",
+  "segundos": 5.26
+ },
+ {
+  "voz": "lia",
+  "texto": "Energia estável. Uma preocupação a menos. Restam quarenta e uma.",
+  "falado": "Energia estável. Uma preocupação a menos. Restam quarenta e uma.",
+  "arquivo": "lia_33475561dfa75c58.ogg",
+  "segundos": 3.88
+ },
+ {
+  "voz": "lia",
+  "texto": "Minha reserva enche o seu tanque uma vez. Talvez duas. Precisamos de gelo.",
+  "falado": "Minha reserva enche o seu tanque uma vez. Talvez duas. Precisamos de gelo.",
+  "arquivo": "lia_c17976f00dbfb41c.ogg",
+  "segundos": 4.25
+ },
+ {
+  "voz": "lia",
+  "texto": "Seu tanque vaza: são uns quatro minutos por carga. Volte à base para encher.",
+  "falado": "Seu tanque vaza: são uns quatro minutos por carga. Volte à base para encher.",
+  "arquivo": "lia_2c36594f4cd58803.ogg",
+  "segundos": 4.34
+ },
+ {
+  "voz": "lia",
+  "texto": "Doze blocos bastam. Completo o resto com a minha reserva.",
+  "falado": "Doze blocos bastam. Completo o resto com a minha reserva.",
+  "arquivo": "lia_6d712f168fee1e9b.ogg",
+  "segundos": 3.54
+ },
+ {
+  "voz": "lia",
+  "texto": "Uma cápsula de carga da Aurora caiu aí perto. O remetente não vai reclamar.",
+  "falado": "Uma cápsula de carga da Aurora caiu aí perto. O remetente não vai reclamar.",
+  "arquivo": "lia_8922274ef3f7f3c1.ogg",
+  "segundos": 4.67
+ },
+ {
+  "voz": "lia",
+  "texto": "Projeto liberado: Extrator de água. Aperte {construir} em qualquer lugar perto da base.",
+  "falado": "Projeto liberado: extrator de água. Construa em qualquer lugar perto da base.",
+  "arquivo": "lia_c686c36803ff68b0.ogg",
+  "segundos": 4.74
+ },
+ {
+  "voz": "lia",
+  "texto": "Água corrente. Em Marte, isso é notícia de primeira página.",
+  "falado": "Água corrente. Em Marte, isso é notícia de primeira página.",
+  "arquivo": "lia_ad6f51a3e0ccc722.ogg",
+  "segundos": 3.56
+ },
+ {
+  "voz": "lia",
+  "texto": "Agora o Gerador de oxigênio. Depois dele, paro de contar cada respiração sua.",
+  "falado": "Agora o Gerador de oxigênio. Depois dele, paro de contar cada respiração sua.",
+  "arquivo": "lia_2c5f5dd897c467b2.ogg",
+  "segundos": 4.76
+ },
+ {
+  "voz": "lia",
+  "texto": "Pressão subindo. A base voltou a respirar.",
+  "falado": "Pressão subindo. A base voltou a respirar.",
+  "arquivo": "lia_3524bc934b0ac617.ogg",
+  "segundos": 2.62
+ },
+ {
+  "voz": "lia",
+  "texto": "Traga o traje ao painel da eclusa. Enfim tenho pressão para selar essa trinca.",
+  "falado": "Traga o traje ao painel da eclusa. Enfim tenho pressão para selar essa trinca.",
+  "arquivo": "lia_63a55aeb1d3f4b67.ogg",
+  "segundos": 4.62
+ },
+ {
+  "voz": "lia",
+  "texto": "Pronto. Ar fabricado aqui, com gelo daqui. Respire fundo, você mereceu.",
+  "falado": "Pronto. Ar fabricado aqui, com gelo daqui. Respire fundo, você mereceu.",
+  "arquivo": "lia_a93d43e106684640.ogg",
+  "segundos": 4.28
+ },
+ {
+  "voz": "lia",
+  "texto": "Localizei um pedaço da Aurora. Longe, mas dá para ir a pé.",
+  "falado": "Localizei um pedaço da Aurora. Longe, mas dá para ir a pé.",
+  "arquivo": "lia_32c3006539891383.ogg",
+  "segundos": 3.6
+ },
+ {
+  "voz": "lia",
+  "texto": "A caixa-preta deve estar nele. Quero saber por que caímos.",
+  "falado": "A caixa-preta deve estar nele. Quero saber por que caímos.",
+  "arquivo": "lia_8f3947de4dcecfb4.ogg",
+  "segundos": 3.71
+ },
+ {
+  "voz": "lia",
+  "texto": "Corredor da ala C. Vinte e seis cápsulas. Todas saíram antes da queda. Eu conferi.",
+  "falado": "Corredor da ala cê. Vinte e seis cápsulas. Todas saíram antes da queda. Eu conferi.",
+  "arquivo": "lia_4f6a17463bddeb88.ogg",
+  "segundos": 4.87
+ },
+ {
+  "voz": "aurora",
+  "texto": "Aurora, quatro e onze. Órbita estável. O café continua péssimo.",
+  "falado": "Aurora, quatro e onze. Órbita estável. O café continua péssimo.",
+  "arquivo": "aurora_8c90104f6870c0ca.ogg",
+  "segundos": 3.71
+ },
+ {
+  "voz": "aurora",
+  "texto": "Comandante, há um sinal na superfície. Não é da base. Vem de baixo dela.",
+  "falado": "Comandante, há um sinal na superfície. Não é da base. Vem de baixo dela.",
+  "arquivo": "aurora_9d766d4c9ca49f30.ogg",
+  "segundos": 4.05
+ },
+ {
+  "voz": "aurora",
+  "texto": "Pulso! Perdemos a espinha da nave, perdemos a…",
+  "falado": "Pulso! Perdemos a espinha da nave, perdemos a…",
+  "arquivo": "aurora_9ab509087da7fe1c.ogg",
+  "segundos": 2.88
+ },
+ {
+  "voz": "lia",
+  "texto": "Há lâmpadas de perímetro na caixa ao lado. Leve. Vou precisar delas à noite.",
+  "falado": "Há lâmpadas de perímetro na caixa ao lado. Leve. Vou precisar delas à noite.",
+  "arquivo": "lia_030034e0829a2616.ogg",
+  "segundos": 4.66
+ },
+ {
+  "voz": "lia",
+  "texto": "Atrás de você! Vários contatos. Vieram pelo som da gravação.",
+  "falado": "Atrás de você! Vários contatos. Vieram pelo som da gravação.",
+  "arquivo": "lia_0a548fe9dfb2555a.ogg",
+  "segundos": 3.81
+ },
+ {
+  "voz": "lia",
+  "texto": "Limpo. Respire. Elas não caçavam comida: queriam a caixa.",
+  "falado": "Limpo. Respire. Elas não caçavam comida: queriam a caixa.",
+  "arquivo": "lia_a9f38926b97d6a93.ogg",
+  "segundos": 3.71
+ },
+ {
+  "voz": "aurora",
+  "texto": "…repetindo o sinal captado. Três tons, pausa, três tons.",
+  "falado": "…repetindo o sinal captado. Três tons, pausa, três tons.",
+  "arquivo": "aurora_66b7595a791fa0e3.ogg",
+  "segundos": 3.35
+ },
+ {
+  "voz": "lia",
+  "texto": "Conheço esse ritmo. É o das criaturas, batendo na minha cerca desde ontem.",
+  "falado": "Conheço esse ritmo. É o das criaturas, batendo na minha cerca desde ontem.",
+  "arquivo": "lia_3eedebb4bbde1aac.ogg",
+  "segundos": 4.42
+ },
+ {
+  "voz": "lia",
+  "texto": "O pulso saiu do chão, comando. Alguma coisa mirou.",
+  "falado": "O pulso saiu do chão, comando. Alguma coisa mirou.",
+  "arquivo": "lia_c3fee53d061cff87.ogg",
+  "segundos": 3.07
+ },
+ {
+  "voz": "lia",
+  "texto": "O sol se põe em poucos minutos, e é no escuro que elas saem.",
+  "falado": "O sol se põe em poucos minutos, e é no escuro que elas saem.",
+  "arquivo": "lia_0793aa043fdd46a4.ogg",
+  "segundos": 3.36
+ },
+ {
+  "voz": "lia",
+  "texto": "Os postes do perímetro caíram com a rede. Com luz, ninguém chega perto sem ser visto.",
+  "falado": "Os postes do perímetro caíram com a rede. Com luz, ninguém chega perto sem ser visto.",
+  "arquivo": "lia_8335bb1193fca6b4.ogg",
+  "segundos": 5.08
+ },
+ {
+  "voz": "lia",
+  "texto": "Perímetro aceso. Agora parece um lugar onde mora gente.",
+  "falado": "Perímetro aceso. Agora parece um lugar onde mora gente.",
+  "arquivo": "lia_101cfdc7cfbd96eb.ogg",
+  "segundos": 3.46
+ },
+ {
+  "voz": "lia",
+  "texto": "Contatos em volta de toda a base. Fique perto da luz e deixe que venham.",
+  "falado": "Contatos em volta de toda a base. Fique perto da luz e deixe que venham.",
+  "arquivo": "lia_648278879be3d02f.ogg",
+  "segundos": 4.42
+ },
+ {
+  "voz": "lia",
+  "texto": "Acabou. Elas recuaram. Olhe para leste.",
+  "falado": "Acabou. Elas recuaram. Olhe para leste.",
+  "arquivo": "lia_7f56a985b3c823a4.ogg",
+  "segundos": 2.45
+ },
+ {
+  "voz": "lia",
+  "texto": "Noite um, todos vivos. Vou anotar isso em algum lugar importante.",
+  "falado": "Noite um, todos vivos. Vou anotar isso em algum lugar importante.",
+  "arquivo": "lia_e9eaedda124b3ebf.ogg",
+  "segundos": 3.81
+ },
+ {
+  "voz": "lia",
+  "texto": "Passei a noite medindo os seus tiros. Desenhei uma pistola melhor. Venha ao painel da eclusa.",
+  "falado": "Passei a noite medindo os seus tiros. Desenhei uma pistola melhor. Venha ao painel da eclusa.",
+  "arquivo": "lia_1ca3b98e91313717.ogg",
+  "segundos": 5.21
+ },
+ {
+  "voz": "lia",
+  "texto": "Mk II. Mais dano, menos espera. Por favor, não aponte para mim.",
+  "falado": "Mark dois. Mais dano, menos espera. Por favor, não aponte para mim.",
+  "arquivo": "lia_af0bcb787ea771f5.ogg",
+  "segundos": 3.98
+ },
+ {
+  "voz": "lia",
+  "texto": "Os 312 continuam lá em cima. Cada módulo que você erguer compra tempo para eles.",
+  "falado": "Os trezentos e doze continuam lá em cima. Cada módulo que você erguer compra tempo para eles.",
+  "arquivo": "lia_aec5840b9f2e8485.ogg",
+  "segundos": 5.86
+ },
+ {
+  "voz": "lia",
+  "texto": "Há uma voz no meio do ruído. Humana. Preciso de uma antena mais alta que a minha.",
+  "falado": "Há uma voz no meio do ruído. Humana. Preciso de uma antena mais alta que a minha.",
+  "arquivo": "lia_e01d38aba6ad9f90.ogg",
+  "segundos": 4.29
+ },
+ {
+  "voz": "lia",
+  "texto": "Vista bonita. Pode olhar um minuto. Eu cubro o ponto.",
+  "falado": "Vista bonita. Pode olhar um minuto. Eu cubro o ponto.",
+  "arquivo": "lia_3387b25f84ee7b35.ogg",
+  "segundos": 3.12
+ },
+ {
+  "voz": "helena",
+  "texto": "…alguém na escuta? Aqui é Helena Prado, do Posto Vésper. Por favor, não desligue a antena.",
+  "falado": "…alguém na escuta? Aqui é Helena Prado, do Posto Vésper. Por favor, não desligue a antena.",
+  "arquivo": "helena_1ceabc3637c6389d.ogg",
+  "segundos": 5.2
+ },
+ {
+  "voz": "helena",
+  "texto": "Estou sozinha há dezenove dias. Trouxe um baralho. Já perdi duas vezes para mim mesma.",
+  "falado": "Estou sozinha há dezenove dias. Trouxe um baralho. Já perdi duas vezes para mim mesma.",
+  "arquivo": "helena_020e600c4a706978.ogg",
+  "segundos": 5.12
+ },
+ {
+  "voz": "lia",
+  "texto": "A antena está cantando na frequência delas. Companhia chegando.",
+  "falado": "A antena está cantando na frequência delas. Companhia chegando.",
+  "arquivo": "lia_5a985e91091e19b9.ogg",
+  "segundos": 3.67
+ },
+ {
+  "voz": "helena",
+  "texto": "Eu ouvi tiros. Isso foi um sim? Vou considerar que foi um sim.",
+  "falado": "Eu ouvi tiros. Isso foi um sim? Vou considerar que foi um sim.",
+  "arquivo": "helena_180edd1369b9b17b.ogg",
+  "segundos": 3.69
+ },
+ {
+  "voz": "helena",
+  "texto": "Elas aprenderam a abrir a porta de fora. Falta a de dentro. Sem pressa, claro.",
+  "falado": "Elas aprenderam a abrir a porta de fora. Falta a de dentro. Sem pressa, claro.",
+  "arquivo": "helena_b0d69860fea3b99c.ogg",
+  "segundos": 4.45
+ },
+ {
+  "voz": "helena",
+  "texto": "Você é real. Desculpe, precisava conferir.",
+  "falado": "Você é real. Desculpe, precisava conferir.",
+  "arquivo": "helena_65eb4c9841acd721.ogg",
+  "segundos": 2.75
+ },
+ {
+  "voz": "lia",
+  "texto": "Elas também querem os dados. Ou o almoço.",
+  "falado": "Elas também querem os dados. Ou o almoço.",
+  "arquivo": "lia_df2c05da31983be2.ogg",
+  "segundos": 2.64
+ },
+ {
+  "voz": "helena",
+  "texto": "Vá com calma. Estou segurando dezenove dias de amostras.",
+  "falado": "Vá com calma. Estou segurando dezenove dias de amostras.",
+  "arquivo": "helena_4784c6bc9cfc9fb6.ogg",
+  "segundos": 3.63
+ },
+ {
+  "voz": "helena",
+  "texto": "Um quarto com porta que fecha. Vou chorar um pouco, não repare.",
+  "falado": "Um quarto com porta que fecha. Vou chorar um pouco, não repare.",
+  "arquivo": "helena_d75560ac89132037.ogg",
+  "segundos": 3.74
+ },
+ {
+  "voz": "helena",
+  "texto": "Há gás carbônico preso embaixo dessas fendas desde antes de existir gente.",
+  "falado": "Há gás carbônico preso embaixo dessas fendas desde antes de existir gente.",
+  "arquivo": "helena_39cb0b28e78c7a57.ogg",
+  "segundos": 4.46
+ },
+ {
+  "voz": "lia",
+  "texto": "A doutora propõe explodir o chão. Refiz a conta. Infelizmente ela tem razão.",
+  "falado": "A doutora propõe explodir o chão. Refiz a conta. Infelizmente ela tem razão.",
+  "arquivo": "lia_59bdb3c1f5525908.ogg",
+  "segundos": 4.75
+ },
+ {
+  "voz": "lia",
+  "texto": "Linha limpa. Quando acionar, olhe na direção do vulcão.",
+  "falado": "Linha limpa. Quando acionar, olhe na direção do vulcão.",
+  "arquivo": "lia_0248769845f943f5.ogg",
+  "segundos": 3.12
+ },
+ {
+  "voz": "helena",
+  "texto": "Olha o céu. Olha a cor do céu!",
+  "falado": "Olha o céu. Olha a cor do céu!",
+  "arquivo": "helena_cd56ff5b9a772f6d.ogg",
+  "segundos": 1.72
+ },
+ {
+  "voz": "lia",
+  "texto": "Pressão subindo no planeta inteiro. Vem poeira junto. Avisei.",
+  "falado": "Pressão subindo no planeta inteiro. Vem poeira junto. Avisei.",
+  "arquivo": "lia_9f667e0f97dfbf4e.ogg",
+  "segundos": 3.67
+ },
+ {
+  "voz": "helena",
+  "texto": "O sinal de três tons vem de lá. Leve o scanner, porque os olhos não vão servir.",
+  "falado": "O sinal de três tons vem de lá. Leve o scanner, porque os olhos não vão servir.",
+  "arquivo": "helena_6e0b9b14bd7d2cb0.ogg",
+  "segundos": 4.66
+ },
+ {
+  "voz": "helena",
+  "texto": "Uma parede com três sinais. Um ponto, dois pontos, três pontos. Isso é uma ordem.",
+  "falado": "Uma parede com três sinais. Um ponto, dois pontos, três pontos. Isso é uma ordem.",
+  "arquivo": "helena_aa2c310484e4ea98.ogg",
+  "segundos": 4.79
+ },
+ {
+  "voz": "helena",
+  "texto": "Isto não é um templo. É uma usina. Uma usina de fazer planetas.",
+  "falado": "Isto não é um templo. É uma usina. Uma usina de fazer planetas.",
+  "arquivo": "helena_1ad4880f3e25f6c9.ogg",
+  "segundos": 3.81
+ },
+ {
+  "voz": "lia",
+  "texto": "As criaturas são o sistema de segurança. Nós somos os invasores.",
+  "falado": "As criaturas são o sistema de segurança. Nós somos os invasores.",
+  "arquivo": "lia_37305be6d0406899.ogg",
+  "segundos": 4.01
+ },
+ {
+  "voz": "helena",
+  "texto": "A Sementeira. Começaram a dar vida a Marte e pararam no meio. Por quê?",
+  "falado": "A Sementeira. Começaram a dar vida a Marte e pararam no meio. Por quê?",
+  "arquivo": "helena_28e525ad05007369.ogg",
+  "segundos": 3.88
+ },
+ {
+  "voz": "lia",
+  "texto": "Desmontei a broca reserva da base e montei uma sonda térmica. Ela está no seu traje.",
+  "falado": "Desmontei a broca reserva da base e montei uma sonda térmica. Ela está no seu traje.",
+  "arquivo": "lia_396fea62e394bf44.ogg",
+  "segundos": 5.2
+ },
+ {
+  "voz": "helena",
+  "texto": "Trezentos metros de gelo. Embaixo, água que não vê o sol há três bilhões de anos.",
+  "falado": "Trezentos metros de gelo. Embaixo, água que não vê o sol há três bilhões de anos.",
+  "arquivo": "helena_9aff3968ffb3613a.ogg",
+  "segundos": 4.8
+ },
+ {
+  "voz": "lia",
+  "texto": "A broca faz barulho, e barulho atrai visita. Elas vão direto nela, não em você.",
+  "falado": "A broca faz barulho, e barulho atrai visita. Elas vão direto nela, não em você.",
+  "arquivo": "lia_c76a5da059baadd9.ogg",
+  "segundos": 4.91
+ },
+ {
+  "voz": "lia",
+  "texto": "Fratura em toda a superfície. Sugiro margem. Agora.",
+  "falado": "Fratura em toda a superfície. Sugiro margem. Agora.",
+  "arquivo": "lia_91ec78fa68dcb86d.ogg",
+  "segundos": 3.29
+ },
+ {
+  "voz": "helena",
+  "texto": "Está correndo. Está mesmo correndo. Marte tem um rio.",
+  "falado": "Está correndo. Está mesmo correndo. Marte tem um rio.",
+  "arquivo": "helena_8d6ffdbfb3c6e5ef.ogg",
+  "segundos": 3.17
+ },
+ {
+  "voz": "lia",
+  "texto": "Todas as rotas das criaturas passam por esta cratera. Traga munição e bom senso.",
+  "falado": "Todas as rotas das criaturas passam por esta cratera. Traga munição e bom senso.",
+  "arquivo": "lia_52ac1cd5aede4fcc.ogg",
+  "segundos": 5.09
+ },
+ {
+  "voz": "lia",
+  "texto": "Quatro ninhos, uma carga. Doze segundos de contagem. Use todos para correr.",
+  "falado": "Quatro ninhos, uma carga. Doze segundos de contagem. Use todos para correr.",
+  "arquivo": "lia_ec08b8f40fd5a145.ogg",
+  "segundos": 4.49
+ },
+ {
+  "voz": "lia",
+  "texto": "Ninhos destruídos. As donas estavam fora e não gostaram.",
+  "falado": "Ninhos destruídos. As donas estavam fora e não gostaram.",
+  "arquivo": "lia_dfc1188df8660bc7.ogg",
+  "segundos": 3.48
+ },
+ {
+  "voz": "helena",
+  "texto": "Elas estavam protegendo a usina. A gente precisa que ela funcione, não que ela durma.",
+  "falado": "Elas estavam protegendo a usina. A gente precisa que ela funcione, não que ela durma.",
+  "arquivo": "helena_acc985b046ebd26b.ogg",
+  "segundos": 5.18
+ },
+ {
+  "voz": "lia",
+  "texto": "Com o que sobrou do ninho dá para fazer uma Mk III. Use com carinho.",
+  "falado": "Com o que sobrou do ninho dá para fazer uma Mark três. Use com carinho.",
+  "arquivo": "lia_734e3178da04ba91.ogg",
+  "segundos": 3.87
+ },
+ {
+  "voz": "helena",
+  "texto": "O núcleo está na borda. Os antigos deixaram ali para carregar. Por muito tempo.",
+  "falado": "O núcleo está na borda. Os antigos deixaram ali para carregar. Por muito tempo.",
+  "arquivo": "helena_ab0fb97b53ffdd50.ogg",
+  "segundos": 4.73
+ },
+ {
+  "voz": "lia",
+  "texto": "O traje aguenta menos de um minuto na borda. Se esquentar demais, afaste-se e espere.",
+  "falado": "O traje aguenta menos de um minuto na borda. Se esquentar demais, afaste-se e espere.",
+  "arquivo": "lia_43d7e3423ee0ddaa.ogg",
+  "segundos": 5.07
+ },
+ {
+  "voz": "lia",
+  "texto": "Tremor. Isso não é aplauso. Corra.",
+  "falado": "Tremor. Isso não é aplauso. Corra.",
+  "arquivo": "lia_1a85348024e03667.ogg",
+  "segundos": 2.02
+ },
+ {
+  "voz": "lia",
+  "texto": "Você superou uma nuvem de cinza a pé. Vou parar de duvidar em voz alta.",
+  "falado": "Você superou uma nuvem de cinza a pé. Vou parar de duvidar em voz alta.",
+  "arquivo": "lia_109326cfe4c3df91.ogg",
+  "segundos": 4.32
+ },
+ {
+  "voz": "helena",
+  "texto": "O calor do núcleo cabe num forro. Refiz o seu traje com o que aprendi dele.",
+  "falado": "O calor do núcleo cabe num forro. Refiz o seu traje com o que aprendi dele.",
+  "arquivo": "helena_db460c612c5671cb.ogg",
+  "segundos": 4.55
+ },
+ {
+  "voz": "helena",
+  "texto": "Três faróis, um triângulo, e a Sementeira no meio. Eles já tinham o mapa pronto.",
+  "falado": "Três faróis, um triângulo, e a Sementeira no meio. Eles já tinham o mapa pronto.",
+  "arquivo": "helena_1c9d32e07600b10f.ogg",
+  "segundos": 4.6
+ },
+ {
+  "voz": "helena",
+  "texto": "O núcleo aquece os três. Leve-o no traje: ele acende cada farol na hora de montar.",
+  "falado": "O núcleo aquece os três. Leve-o no traje: ele acende cada farol na hora de montar.",
+  "arquivo": "helena_dae9602e99e642f9.ogg",
+  "segundos": 4.86
+ },
+ {
+  "voz": "lia",
+  "texto": "O último farol fecha o triângulo. E acordou a vizinhança inteira. Não deixe encostarem nele.",
+  "falado": "O último farol fecha o triângulo. E acordou a vizinhança inteira. Não deixe encostarem nele.",
+  "arquivo": "lia_1de4b9aba38cafb9.ogg",
+  "segundos": 5.26
+ },
+ {
+  "voz": "helena",
+  "texto": "Verde. Tem verde no chão. Eu trouxe um livro inteiro de botânica por otimismo.",
+  "falado": "Verde. Tem verde no chão. Eu trouxe um livro inteiro de botânica por otimismo.",
+  "arquivo": "helena_935024fc92d51303.ogg",
+  "segundos": 4.72
+ },
+ {
+  "voz": "lia",
+  "texto": "Sinal de três tons, forte. Alguma coisa responde quando você se aproxima.",
+  "falado": "Sinal de três tons, forte. Alguma coisa responde quando você se aproxima.",
+  "arquivo": "lia_cf21430639cd4aa7.ogg",
+  "segundos": 4.46
+ },
+ {
+  "voz": "lia",
+  "texto": "O núcleo abre quando ele carrega. Espere e atire. As pétalas de pedra param o feixe.",
+  "falado": "O núcleo abre quando ele carrega. Espere e atire. As pétalas de pedra param o feixe.",
+  "arquivo": "lia_f1527730faf35a5e.ogg",
+  "segundos": 5.04
+ },
+ {
+  "voz": "helena",
+  "texto": "A porta abriu. Ele não guardava a usina de nós. Guardava para nós.",
+  "falado": "A porta abriu. Ele não guardava a usina de nós. Guardava para nós.",
+  "arquivo": "helena_99fdc8e9c3926936.ogg",
+  "segundos": 4.0
+ },
+ {
+  "voz": "helena",
+  "texto": "Eles não abandonaram Marte. Estavam esperando alguém terminar.",
+  "falado": "Eles não abandonaram Marte. Estavam esperando alguém terminar.",
+  "arquivo": "helena_8db081df21749758.ogg",
+  "segundos": 3.69
+ },
+ {
+  "voz": "lia",
+  "texto": "Pressão subindo. Temperatura subindo. Saia daí e olhe para o céu.",
+  "falado": "Pressão subindo. Temperatura subindo. Saia daí e olhe para o céu.",
+  "arquivo": "lia_784ca9d5dedfe48a.ogg",
+  "segundos": 3.94
+ },
+ {
+  "voz": "lia",
+  "texto": "Volte para a base. Tenho uma ligação para fazer, e quero testemunha.",
+  "falado": "Volte para a base. Tenho uma ligação para fazer, e quero testemunha.",
+  "arquivo": "lia_0e511d32f3952d15.ogg",
+  "segundos": 3.87
+ },
+ {
+  "voz": "lia",
+  "texto": "Ar, água, chão firme. A lista fecha. Falta alguém com mãos apertar o botão.",
+  "falado": "Ar, água, chão firme. A lista fecha. Falta alguém com mãos apertar o botão.",
+  "arquivo": "lia_320a6a5f70100089.ogg",
+  "segundos": 4.44
+ },
+ {
+  "voz": "lia",
+  "texto": "Sinal enviado. Trezentas e doze cápsulas responderam. Nenhuma faltou.",
+  "falado": "Sinal enviado. Trezentas e doze cápsulas responderam. Nenhuma faltou.",
+  "arquivo": "lia_7b09fb0cf71bc8cf.ogg",
+  "segundos": 4.16
+ },
+ {
+  "voz": "lia",
+  "texto": "Comando, há água caindo do meu teto. Do lado de fora. Venha ver.",
+  "falado": "Comando, há água caindo do meu teto. Do lado de fora. Venha ver.",
+  "arquivo": "lia_82e3d55ac79ba5fa.ogg",
+  "segundos": 3.59
+ },
+ {
+  "voz": "helena",
+  "texto": "Trezentas e doze luzes. Conta comigo.",
+  "falado": "Trezentas e doze luzes. Conta comigo.",
+  "arquivo": "helena_5b22dc992b5d0cde.ogg",
+  "segundos": 2.48
+ },
+ {
+  "voz": "lia",
+  "texto": "Trezentas e doze. Conferi. Conferi de novo.",
+  "falado": "Trezentas e doze. Conferi. Conferi de novo.",
+  "arquivo": "lia_0699782b93a1dd17.ogg",
+  "segundos": 2.68
+ },
+ {
+  "voz": "lia",
+  "texto": "Bem-vindos a Marte. Tragam casaco.",
+  "falado": "Bem-vindos a Marte. Tragam casaco.",
+  "arquivo": "lia_1df6a887d8db6bf9.ogg",
+  "segundos": 2.27
+ },
+ {
+  "voz": "lia",
+  "texto": "A parede atrás do altar conta: um ponto, dois pontos, três pontos. Siga os símbolos dela.",
+  "falado": "A parede atrás do altar conta: um ponto, dois pontos, três pontos. Siga os símbolos dela.",
+  "arquivo": "lia_9c4ef8b9b5719819.ogg",
+  "segundos": 5.19
+ },
+ {
+  "voz": "lia",
+  "texto": "Quebraram a sonda. Tenho peças para mais uma. Fique perto e atire em quem encostar nela.",
+  "falado": "Quebraram a sonda. Tenho peças para mais uma. Fique perto e atire em quem encostar nela.",
+  "arquivo": "lia_849f7444f565e7fc.ogg",
+  "segundos": 5.03
+ },
+ {
+  "voz": "lia",
+  "texto": "Escureceu. Seguimos com a luz que temos.",
+  "falado": "Escureceu. Seguimos com a luz que temos.",
+  "arquivo": "lia_72dfd9844df491d9.ogg",
+  "segundos": 2.34
+ },
+ {
+  "voz": "lia",
+  "texto": "Andar às cegas não ajuda. O scanner aponta o sinal: {scanner}.",
+  "falado": "Andar às cegas não ajuda. Use o scanner: ele aponta o sinal.",
+  "arquivo": "lia_6186f83002690da2.ogg",
+  "segundos": 3.65
+ }
+]

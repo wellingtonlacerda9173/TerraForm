@@ -111,3 +111,17 @@ https://github.com/jrouwe/JoltPhysics, licenca MIT. Compilada junto do jogo (src
     The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
     
     THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Vozes
+
+As falas do radio da campanha (`sounds/voz/*.ogg`) sao sinteticas. Ninguem as gravou, e nenhuma imita uma pessoa de
+proposito: o timbre de cada personagem e' uma mistura das vozes que vem com o modelo. Geradas sem rede por
+`tools/audio/voz.py`; o modelo nao faz parte do jogo nem deste repositorio.
+
+| O que | Autor | URL | Licenca |
+|---|---|---|---|
+| Modelo de voz Kokoro-82M v1.0 | hexgrad | https://huggingface.co/hexgrad/Kokoro-82M | Apache 2.0 |
+| O mesmo modelo em ONNX, usado na geracao | onnx-community | https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX | Apache 2.0 |
+
+O treino do Kokoro inclui audio CC BY de Koniwa (https://github.com/koniwa/koniwa, 3.0) e SIWIS
+(https://datashare.ed.ac.uk/handle/10283/2353, 4.0).
