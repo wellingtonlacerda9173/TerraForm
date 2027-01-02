@@ -22,6 +22,9 @@ bool target_focus_leads();                      // e é ela quem leva a vista: c
 // mira até o ponto, e a vista rodaria sem parar atrás dele.
 constexpr float kNearestAim = 1.0f;
 
+// Direção da vista com este giro e esta inclinação, em graus, na convenção da câmera.
+Vec3 view_direction(float yaw, float pitch);
+
 // Giro que o jogador pediu, em graus, na convenção da câmera: com alvo, anda com a mira dentro do corpo dele.
 void target_focus_nudge(float yaw, float pitch);
 // Movimento forte, com x para a direita e y para cima: passa à próxima criatura daquele lado.

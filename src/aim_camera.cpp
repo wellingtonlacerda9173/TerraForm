@@ -45,11 +45,6 @@ struct AimCamera {
 AimCamera s_aim;
 SESSION_STATE(s_aim);
 
-Vec3 forward_of(float yaw, float pitch) {
-    const float y = yaw*DEG2RAD, p = pitch*DEG2RAD;
-    return {-std::sin(y)*std::cos(p), -std::sin(p), -std::cos(y)*std::cos(p)};
-}
-
 Vec3 right_of(const Vec3& forward) { return vec3_normalize(vec3_cross(forward, {0.0f, 1.0f, 0.0f})); }
 
 Vec3 shoulder(const Vec3& pivot, const Vec3& forward) {
@@ -85,7 +80,7 @@ void begin_aim() {
     const Vec3 target = target_focus_begin(g_camera.position, aim_ray()).value_or(aim_point());
     const Vec2 body = get_player_render_pos();
     const Vec3 pivot{body.x, get_player_render_y() + kPivotHeight, body.y};
-    Vec3 forward = forward_of(g_camera.yaw, g_camera.pitch);
+    Vec3 forward = view_direction(g_camera.yaw, g_camera.pitch);
     for (int i = 0; i < 4; ++i) forward = vec3_normalize(vec3_sub(target, shoulder(pivot, forward)));
     const float pitch = std::asin(std::clamp(-forward.y, -1.0f, 1.0f))*RAD2DEG;
     s_aim.pitch_before = g_camera.pitch;
@@ -140,7 +135,7 @@ void step_aside() {
     constexpr float kAside = 0.65f, kAhead = 1.2f, kFromPitch = 35.0f, kToPitch = 75.0f;
     const float t = smoothstep01(0.0f, 1.0f, s_aim.aside);
     const Vec3 shift = vec3_add(vec3_scale(right_of(vec3_sub(g_camera.target, g_camera.position)), kAside*t),
-                                vec3_scale(forward_of(g_camera.yaw, 0.0f), kAhead*t*smoothstep01(kFromPitch, kToPitch, g_camera.pitch)));
+                                vec3_scale(view_direction(g_camera.yaw, 0.0f), kAhead*t*smoothstep01(kFromPitch, kToPitch, g_camera.pitch)));
     const Vec3 target = clear_way(g_camera.target, vec3_add(g_camera.target, shift));
     const Vec3 eye = clear_way(g_camera.position, vec3_add(g_camera.position, vec3_sub(target, g_camera.target)));
     g_camera.target = vec3_add(g_camera.target, vec3_sub(eye, g_camera.position));
@@ -239,7 +234,7 @@ void aim_camera_apply() {
     Vec3 pivot{body.x, camera_feet_y() + kPivotHeight, body.y};
     const float highest = highest_lens_y(pivot);
     pivot.y = std::min(pivot.y, highest);
-    const Vec3 forward = forward_of(g_camera.yaw, g_camera.pitch);
+    const Vec3 forward = view_direction(g_camera.yaw, g_camera.pitch);
     Vec3 beside = shoulder(pivot, forward);
     beside.y = std::min(beside.y, highest);
     const Vec3 side = clear_way(pivot, beside);

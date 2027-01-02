@@ -137,6 +137,11 @@ Vec2 turn_between(const Heading& from, const Heading& to) { return {anim::angle_
 
 }  // namespace
 
+Vec3 view_direction(float yaw, float pitch) {
+    const float y = yaw/kDegrees, p = pitch/kDegrees;
+    return {-std::sin(y)*std::cos(p), -std::sin(p), -std::cos(y)*std::cos(p)};
+}
+
 FocusLevel target_focus_level() { return (FocusLevel)std::clamp(g_settings.target_focus, 0, 2); }
 
 std::optional<Vec3> target_focus_begin(const Vec3& eye, const Vec3& ray) {
@@ -248,9 +253,7 @@ void target_focus_apply() {
     g_camera.yaw = here.yaw + turn.x;
     g_camera.yaw -= 360.0f*std::floor(g_camera.yaw/360.0f);
     g_camera.pitch = here.pitch + turn.y;
-    const float yaw = g_camera.yaw/kDegrees, pitch = g_camera.pitch/kDegrees;
-    const Vec3 forward{-std::sin(yaw)*std::cos(pitch), -std::sin(pitch), -std::cos(yaw)*std::cos(pitch)};
-    g_camera.target = vec3_add(g_camera.position, vec3_scale(forward, vec3_length(view)));
+    g_camera.target = vec3_add(g_camera.position, vec3_scale(view_direction(g_camera.yaw, g_camera.pitch), vec3_length(view)));
 }
 
 float target_focus_friction(const Vec3& eye, const Vec3& view) {

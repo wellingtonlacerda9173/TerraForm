@@ -55,11 +55,6 @@ SESSION_STATE(s_faded);
 
 Vec3 along(const Vec3& from, const Vec3& way, float distance) { return vec3_add(from, vec3_scale(way, distance)); }
 
-Vec3 view_direction(float yaw, float pitch) {
-    const float y = yaw*DEG2RAD, p = pitch*DEG2RAD;
-    return {-std::sin(y)*std::cos(p), -std::sin(p), -std::cos(y)*std::cos(p)};
-}
-
 // ============= Onde a camera cabe =============
 // A tela tem largura: rente a um paredao as bordas da lente furariam o solo, entao o entorno tambem conta.
 constexpr float kLens = 0.20f, kLensMargin = 0.12f, kGroundMargin = 0.35f, kCeilingMargin = 0.25f;
