@@ -22,6 +22,20 @@ float soft(float from, float to, float x) {
     return t*t*(3.0f - 2.0f*t);
 }
 
+// O laco de fora como chega ao ouvido: pela parede da base, pelo ar ralo ou pela cabine do rover.
+Shape from_outside(const Scene& scene, Loop loop, Shape shape) {
+    const auto muffle = [&](float gain, float cutoff) {
+        shape.left *= gain;
+        shape.right *= gain;
+        shape.cutoff = std::min(shape.cutoff, cutoff);
+    };
+    const bool air_borne = loop == Loop::WindLow || loop == Loop::WindHigh || loop == Loop::Storm;
+    if (scene.in_base) muffle(kWallGain, kWallCutoff);
+    else if (air_borne) muffle(1.0f, kThinAirCutoff + 12000.0f*scene.atmosphere);
+    if (scene.driving) muffle(0.7f, 2600.0f);
+    return shape;
+}
+
 }  // namespace
 
 Levels ambience_levels(const Scene& s) {
@@ -63,27 +77,25 @@ void Ambience::update(float dt, const Scene& scene, Voices& voices) {
         return;
     }
     const Levels wanted = ambience_levels(scene);
+    beds(dt, scene, wanted, voices);
+    places(dt, scene, wanted, voices);
+    if (scene.title) return;
+    gusts(dt, scene, voices);
+    thunder(dt, scene, voices);
+}
+
+void Ambience::beds(float dt, const Scene& scene, const Levels& wanted, Voices& voices) {
     for (const Loop loop : kBeds) {
+        const float goal = wanted[(size_t)loop];
         float& now = m_now[(size_t)loop];
-        now += (wanted[(size_t)loop] - now)*std::min(1.0f, dt/(wanted[(size_t)loop] > now ? 1.2f : 1.8f));
-        const bool inside_sound = loop == Loop::BaseHum;
+        now += (goal - now)*std::min(1.0f, dt/(goal > now ? 1.2f : 1.8f));
         Shape shape = hear_self(scene.ear, now, 1.0f);
         shape.room = 0.0f;
-        if (!inside_sound && scene.in_base) {       // la' fora, atraves da parede
-            shape.left *= kWallGain;
-            shape.right *= kWallGain;
-            shape.cutoff = kWallCutoff;
-        } else if (!inside_sound) {
-            const bool air_borne = loop == Loop::WindLow || loop == Loop::WindHigh || loop == Loop::Storm;
-            if (air_borne) shape.cutoff = std::min(shape.cutoff, kThinAirCutoff + 12000.0f*scene.atmosphere);
-        }
-        if (scene.driving && !inside_sound) {       // a cabine do rover segura parte do vento
-            shape.left *= 0.7f;
-            shape.right *= 0.7f;
-            shape.cutoff = std::min(shape.cutoff, 2600.0f);
-        }
-        voices.loop(loop, shape, 0.1f);
+        voices.loop(loop, loop == Loop::BaseHum ? shape : from_outside(scene, loop, shape), 0.1f);
     }
+}
+
+void Ambience::places(float dt, const Scene& scene, const Levels& wanted, Voices& voices) {
     for (const Place& place : kPlaces) {
         const Source& from = scene.*place.source;
         float& now = m_now[(size_t)place.loop];
@@ -91,21 +103,24 @@ void Ambience::update(float dt, const Scene& scene, Voices& voices) {
         const bool outside = place.loop != Loop::Machine || !scene.in_base;
         voices.loop(place.loop, from.on ? hear(scene.ear, from.x, from.y, from.z, place.reach, outside, now, 1.0f) : hear_self(scene.ear, 0.0f, 1.0f), 0.1f);
     }
+}
 
-    if (scene.title) return;
+void Ambience::gusts(float dt, const Scene& scene, Voices& voices) {
     const float blow = std::max(scene.wind, scene.storm);
     m_gust -= dt*(0.4f + blow);
-    if (m_gust <= 0.0f) {
-        m_gust = m_dice.between(5.0f, 14.0f);
-        const float level = (0.25f + 0.75f*blow)*(scene.in_base ? kWallGain : 1.0f);
-        Shape shape = hear_self(scene.ear, level*m_dice.between(0.6f, 1.0f), m_dice.between(0.85f, 1.1f));
-        const float side = m_dice.between(-0.35f, 0.35f);
-        shape.left *= 1.0f - side;
-        shape.right *= 1.0f + side;
-        if (scene.in_base) shape.cutoff = kWallCutoff;
-        voices.play(Sfx::Gust, shape);
-    }
-    // Trovao: chuva forte, ou descarga seca dentro da tempestade de poeira.
+    if (m_gust > 0.0f) return;
+    m_gust = m_dice.between(5.0f, 14.0f);
+    const float level = (0.25f + 0.75f*blow)*(scene.in_base ? kWallGain : 1.0f);
+    Shape shape = hear_self(scene.ear, level*m_dice.between(0.6f, 1.0f), m_dice.between(0.85f, 1.1f));
+    const float side = m_dice.between(-0.35f, 0.35f);
+    shape.left *= 1.0f - side;
+    shape.right *= 1.0f + side;
+    if (scene.in_base) shape.cutoff = kWallCutoff;
+    voices.play(Sfx::Gust, shape);
+}
+
+// Chuva forte, ou descarga seca dentro da tempestade de poeira.
+void Ambience::thunder(float dt, const Scene& scene, Voices& voices) {
     const float electric = std::max(soft(0.5f, 1.0f, scene.rain), 0.6f*soft(0.5f, 1.0f, scene.storm));
     if (electric <= 0.0f) return;
     m_thunder -= dt*electric;
