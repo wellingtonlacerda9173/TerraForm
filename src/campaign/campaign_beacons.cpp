@@ -235,25 +235,32 @@ bool guard_beacon(float dt) {
     return hold_post(site(post), beacon_hit);
 }
 
+// Enquanto faltam farois: cada luz nova chama visita, e a primeira faz as nuvens.
+static void answer_light(int index, float before, float lit) {
+    const auto crossed = [&](float t) { return before < t && lit >= t; };
+    const bool first = beacons_lit() == 1;
+    if (crossed(kVisitorsAt)) {
+        send_visitors(index);
+        if (first) say({{Voice::Lia, "Luz nova, visita nova. Contatos vindo na direção do farol."}});
+    }
+    if (crossed(kCloudsAt) && first) say({{Voice::Lia, "Umidade subindo em volta do farol. Isso aí em cima são nuvens. Conferi duas vezes."}});
+}
+
+static void update_beacon(int index, float dt) {
+    float& lit = g_progress.beacon[(size_t)index];
+    const float before = lit;
+    lit = std::min(1e5f, lit + dt);
+    if (lit < kBeaconAirSeconds) grow_air(dt);
+    if (lit > kBeaconOpenSeconds && player_distance(site(beacon_site(index))) < kBreathReach) fill_suit(dt, "O farol enche o seu traje.");
+    if (before < kBeaconOpenSeconds && lit >= kBeaconOpenSeconds) play_music_cue(MusicCue::Beacon);      // o ultimo abre ja' na defesa
+    if (arming()) answer_light(index, before, lit);
+}
+
 void update_beacons(float dt) {
     for (int i = 0; i < kBeacons; ++i) {
         const SitePos at = site(beacon_site(i));
         vegetation::beacon(i, {(float)at.x, (float)at.z}, beacon_lit(i));
-        if (!beacon_lit(i)) continue;
-        float& lit = g_progress.beacon[(size_t)i];
-        const float before = lit;
-        lit = std::min(1e5f, lit + dt);
-        const auto crossed = [&](float t) { return before < t && lit >= t; };
-        if (lit < kBeaconAirSeconds) grow_air(dt);
-        if (player_distance(at) < kBreathReach && lit > kBeaconOpenSeconds) fill_suit(dt, "O farol enche o seu traje.");
-        if (crossed(kBeaconOpenSeconds)) play_music_cue(MusicCue::Beacon);      // o ultimo abre ja' na defesa
-        if (!arming()) continue;
-        if (crossed(kVisitorsAt)) {
-            send_visitors(i);
-            if (beacons_lit() == 1) say({{Voice::Lia, "Luz nova, visita nova. Contatos vindo na direção do farol."}});
-        }
-        if (crossed(kCloudsAt) && beacons_lit() == 1)
-            say({{Voice::Lia, "Umidade subindo em volta do farol. Isso aí em cima são nuvens. Conferi duas vezes."}});
+        if (beacon_lit(i)) update_beacon(i, dt);
     }
 }
 
