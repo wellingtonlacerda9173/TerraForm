@@ -34,8 +34,9 @@ float camera_feet_y();
 
 // Aplicar matriz de view (gluLookAt manual) / projecao perspectiva manual.
 void apply_look_at();
-// FOV vertical, em graus: o mesmo na projecao, na mira e no que o HUD escreve sobre o mundo.
-constexpr float kCameraFovDegrees = 74.0f;
+// FOV vertical, em graus: o mesmo na projecao, na mira e no que o HUD escreve sobre o mundo. Voando depressa ele abre um
+// pouco, com a opcao "Tremor de camera" ligada.
+float camera_fov();
 void apply_perspective(float fov_degrees, float aspect, float near_plane, float far_plane);
 
 // Projecao MUNDO -> TELA. Inversa de get_mouse_ray_direction, usando o MESMO FOV e a mesma base de

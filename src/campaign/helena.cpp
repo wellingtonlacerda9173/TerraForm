@@ -273,7 +273,7 @@ void helena_draw(gfx::Pass pass) {
     if (pass == gfx::Pass::Transparent) {
         const auto lamp = [](const char* name) { return s_her.body.socket(name); };
         if (s_her.airborne)
-            for (const char* nozzle : {"socket_nozzle_l", "socket_nozzle_r"}) draw_flame(lamp(nozzle), (float)animation_cycle(9.0), false);
+            for (const char* nozzle : {"socket_nozzle_l", "socket_nozzle_r"}) draw_flame(lamp(nozzle), (float)animation_cycle(9.0), 0.0f);
         gfx::begin_glow();
         draw_headlamp_glow(lamp("socket_headlamp_l"), 0.8f);
         draw_headlamp_glow(lamp("socket_headlamp_r"), 0.8f);

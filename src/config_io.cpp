@@ -139,8 +139,6 @@ static void apply_physics_config_overrides(const std::string& text, PhysicsConfi
     setf("fall_damage_min_speed", cfg.fall_damage_min_speed);
     setf("fall_damage_per_unit", cfg.fall_damage_per_unit);
     setf("fall_damage_max", cfg.fall_damage_max);
-    setf("landing_assist_trigger_height", cfg.landing_assist_trigger_height);
-    setf("landing_assist_safe_margin", cfg.landing_assist_safe_margin);
     setf("ground_tolerance", cfg.ground_tolerance);
     setf("step_height", cfg.step_height);
     setf("step_down_snap", cfg.step_down_snap);
@@ -172,13 +170,12 @@ static void apply_physics_config_overrides(const std::string& text, PhysicsConfi
     setf("terrain_water_accel", cfg.terrain_water_accel);
     setf("terrain_water_friction", cfg.terrain_water_friction);
 
-    setf("jetpack_thrust", cfg.jetpack_thrust);
+    // jetpack_thrust, jetpack_gravity_mult, jetpack_max_up_speed, jetpack_air_accel e landing_assist_* eram do voo antigo:
+    // um arquivo que ainda os tenha nao muda o de agora (flight.cpp).
+    setf("swim_acceleration", cfg.swim_acceleration);
     setf("jetpack_fuel_consume", cfg.jetpack_fuel_consume);
     setf("jetpack_fuel_regen", cfg.jetpack_fuel_regen);
-    setf("jetpack_gravity_mult", cfg.jetpack_gravity_mult);
-    setf("jetpack_max_up_speed", cfg.jetpack_max_up_speed);
     setf("jetpack_speed_mult", cfg.jetpack_speed_mult);
-    setf("jetpack_air_accel", cfg.jetpack_air_accel);
 
     float substeps = (float)cfg.max_substeps;
     setf("max_substeps", substeps);

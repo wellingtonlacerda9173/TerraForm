@@ -161,14 +161,15 @@ void Biped::update(float dt, const BipedInput& input) {
         m_turn_rate = m_time = m_dead_time = m_stroke = m_fall_speed = m_air_time = 0.0f;
         m_air = input.grounded || input.swimming ? 0.0f : 1.0f;
         m_fly = input.flying ? 1.0f : 0.0f;
-        m_brake_level = 0.0f;
+        m_flight = input.in_flight ? 1.0f : 0.0f;
+        m_thrust = m_brake_level = 0.0f;
         m_swim = input.swimming ? 1.0f : 0.0f;
         m_slide = 0.0f;
         m_raised = input.raised ? 1.0f : 0.0f;
         m_carrying = input.hands == Hands::OneHanded ? 1.0f : 0.0f;
         m_two_handed = input.hands == Hands::TwoHanded ? 1.0f : 0.0f;
         for (Spring* spring : {&m_crouch, &m_lean, &m_bank, &m_aim_yaw, &m_aim_pitch, &m_kick, &m_hit_pitch,
-                               &m_hit_roll, &m_pack, &m_lag}) spring->reset(0.0f);
+                               &m_hit_roll, &m_pack, &m_lag, &m_tilt, &m_roll, &m_legs_tilt, &m_legs_roll, &m_look}) spring->reset(0.0f);
         m_gait.reset(input.position, m_yaw, input.ground);
     }
     if (dt > 0.0f) {
@@ -178,6 +179,7 @@ void Biped::update(float dt, const BipedInput& input) {
         m_time += dt;
         update_states(dt, input);
         update_yaw(dt, input);
+        update_flight(dt, input);
         if (m_air < 0.5f && !input.swimming) m_gait.update(dt, input.position, m_yaw, input.ground, input.sliding);
     }
     m_pose = m_stand;
@@ -198,11 +200,16 @@ void Biped::update_states(float dt, const BipedInput& input) {
     if (in_air) m_fall_speed = std::max(-input.vertical_speed, 0.0f);
     if (!airborne && m_air > 0.5f) {
         m_gait.reset(input.position, m_yaw, input.ground);
-        if (!input.swimming) m_crouch.velocity += std::min(0.42f*m_fall_speed, 5.5f);
+        // O freio tira a velocidade antes do chão, mas as pernas ainda recebem o peso da queda.
+        if (!input.swimming) m_crouch.velocity += std::min(0.42f*m_fall_speed + 2.4f*m_brake_level, 5.5f);
         m_fall_speed = 0.0f;
     }
     m_air = approach_value(m_air, in_air ? 1.0f : 0.0f, in_air ? 0.045f : 0.025f, dt);
-    m_fly = approach_value(m_fly, input.flying ? 1.0f : 0.0f, 0.08f, dt);
+    // Entre um toque e outro no propulsor o corpo continua voando; só uma queda de verdade desmancha a pose.
+    const float flying = input.flying ? 1.0f : (input.in_flight ? smooth(-13.0f, -6.0f, input.vertical_speed) : 0.0f);
+    m_fly = approach_value(m_fly, flying, 0.08f, dt);
+    m_flight = approach_value(m_flight, input.in_flight ? 1.0f : 0.0f, 0.06f, dt);
+    m_thrust = approach_value(m_thrust, input.flying ? input.thrust : 0.0f, 0.05f, dt);
     m_brake_level = approach_value(m_brake_level, input.braking ? 1.0f : 0.0f, 0.06f, dt);
     m_swim = approach_value(m_swim, input.swimming ? 1.0f : 0.0f, 0.10f, dt);
     m_slide = approach_value(m_slide, input.sliding ? 1.0f : 0.0f, 0.10f, dt);
@@ -253,6 +260,22 @@ void Biped::update_yaw(float dt, const BipedInput& input) {
     m_turn_rate = approach_value(m_turn_rate, turn/dt, 0.03f, dt);
     m_aim_yaw.update(aim_yaw, 5.0f, 1.0f, dt);
     m_aim_pitch.update(aim_pitch, 5.0f, 1.0f, dt);
+}
+
+void Biped::update_flight(float dt, const BipedInput& input) {
+    const Vector3 front = heading(m_yaw);
+    const float speed = std::hypot(m_velocity.x, m_velocity.z), still = 1.0f - smooth(1.0f, 5.0f, speed);
+    // Parado no ar, um balanço de quem se equilibra: pouco mais de um grau.
+    const float sway_x = 1.3f*still*std::sin(1.35f*m_time), sway_z = 1.1f*still*std::sin(0.95f*m_time + 1.0f);
+    const float tilt = m_flight*(input.lean.x*front.x + input.lean.z*front.z + sway_x);
+    const float roll = m_flight*(input.lean.x*front.z - input.lean.z*front.x + sway_z);
+    m_tilt.update(tilt, 2.6f, 0.75f, dt);
+    m_roll.update(roll, 2.6f, 0.75f, dt);
+    m_legs_tilt.update(tilt, 1.2f, 0.55f, dt);
+    m_legs_roll.update(roll, 1.2f, 0.55f, dt);
+    // A cabeça vira antes do corpo, para onde ele vai.
+    const float ahead = speed > 1.5f ? angle_delta(m_yaw, std::atan2(m_velocity.x, m_velocity.z)*RAD2DEG) : 0.0f;
+    m_look.update(m_flight*std::clamp(0.10f*m_turn_rate + (std::fabs(ahead) < 100.0f ? 0.5f*ahead : 0.0f), -38.0f, 38.0f), 2.2f, 0.9f, dt);
 }
 
 // De pé, andando e correndo: tronco, braços e cabeça. As pernas ficam com place_legs().
@@ -313,13 +336,14 @@ void Biped::pose_air(const BipedInput& input) {
     // As pernas arrastam atrás do movimento e balançam, uma fora do compasso da outra.
     const Vector3 front = heading(m_yaw);
     const float forward = m_velocity.x*front.x + m_velocity.z*front.z;
-    const float trail = -2.2f*std::clamp(forward, -4.0f, 8.0f)*m_fly;
+    const float trail = -2.2f*std::clamp(forward, -4.0f, 8.0f)*m_fly*(1.0f - m_flight);
     for (int i = 0; i < 2; ++i) {
         const float drift = std::sin(2.3f*m_time + 1.9f*(float)i);
         rotate(air, m_side[i].leg.upper, {trail + 3.0f*drift, 0.0f, 0.0f});
         rotate(air, m_side[i].leg.lower, {-4.0f + 4.0f*std::sin(2.3f*m_time + 1.9f*(float)i - 0.9f), 0.0f, 0.0f});
         rotate(air, m_side[i].arm.upper, {0.5f*trail + 2.5f*std::sin(1.7f*m_time + 2.4f*(float)i), 0.0f, 0.0f});
     }
+    if (m_flight > 0.001f) pose_flight(air, input);
     if (m_carrying > 0.0f) {
         const Side& right = m_side[1];
         for (int bone : {right.arm.lower, right.fingers, right.thumb})
@@ -327,6 +351,29 @@ void Biped::pose_air(const BipedInput& input) {
     }
     rotate(air, m_spine, {0.6f*m_hit_pitch.value, 0.0f, 0.6f*m_hit_roll.value});
     blend(m_pose, air, m_air);
+}
+
+// Por cima da pose de voo: pernas que sobram para trás e chegam depois, braços que equilibram, cabeça no rumo.
+void Biped::pose_flight(Pose& air, const BipedInput& input) const {
+    const float w = m_flight*m_fly*(1.0f - 0.5f*m_brake_level), loose = 1.0f - m_thrust;
+    const Vector3 front = heading(m_yaw);
+    const float forward = m_velocity.x*front.x + m_velocity.z*front.z;
+    const float swing = m_tilt.value - m_legs_tilt.value, sway = m_roll.value - m_legs_roll.value;     // o que falta para as pernas chegarem
+    const float drag = -1.1f*std::clamp(forward, -6.0f, 13.0f);
+    for (int i = 0; i < 2; ++i) {
+        const Side& side = m_side[i];
+        const float out = i == 0 ? 1.0f : -1.0f;
+        rotate(air, side.leg.upper, {w*(std::clamp(1.1f*swing, -30.0f, 30.0f) + drag + 12.0f*loose), 0.0f, w*std::clamp(0.9f*sway, -14.0f, 14.0f)});
+        rotate(air, side.leg.lower, {w*(-0.7f*std::fabs(drag) - 20.0f*loose - 0.35f*std::fabs(swing)), 0.0f, 0.0f});
+        // O braço do lado que sobe abre mais, de contrapeso.
+        const float open = 12.0f + 8.0f*loose + 0.45f*std::fabs(swing) + 0.6f*std::max(0.0f, -out*m_roll.value);
+        rotate(air, side.arm.upper, {w*(-0.55f*m_tilt.value - 0.5f*swing), 0.0f, w*out*std::min(open, 38.0f)});
+    }
+    rotate(air, m_spine, {w*0.20f*swing, 0.0f, -w*0.20f*sway});
+    // A vista fica no horizonte; subindo olha para cima, descendo procura o chão.
+    const float gaze = std::clamp(-1.6f*input.vertical_speed, -10.0f, 20.0f);
+    rotate(air, m_neck, {-0.30f*w*m_tilt.value, 0.35f*w*m_look.value, 0.0f});
+    rotate(air, m_head, {w*(-0.55f*m_tilt.value + gaze), 0.65f*w*m_look.value, 0.5f*w*m_roll.value});
 }
 
 void Biped::pose_water(const BipedInput& input) {
@@ -401,9 +448,10 @@ void Biped::place_body(const BipedInput& input) {
     // No ar não há apoio: o corpo inteiro se inclina para onde vai.
     const Vector3 front = heading(m_yaw);
     const float forward = m_velocity.x*front.x + m_velocity.z*front.z, side = m_velocity.x*front.z - m_velocity.z*front.x;
-    const float tilt = m_air*m_fly*(1.0f - m_brake_level)*(1.0f - m_raised);
-    const Quaternion whole = QuaternionMultiply(turn_x(tilt*std::clamp(3.6f*forward, -16.0f, 30.0f)),
-                                                turn_z(-tilt*std::clamp(3.0f*side, -16.0f, 16.0f) - 0.8f*m_air*m_bank.value));
+    const float tilt = m_air*m_fly*(1.0f - m_brake_level)*(1.0f - m_raised)*(1.0f - m_flight);
+    const float own = m_air*m_flight*(1.0f - 0.6f*m_raised);
+    const Quaternion whole = QuaternionMultiply(turn_x(tilt*std::clamp(3.6f*forward, -16.0f, 30.0f) + own*m_tilt.value),
+                                                turn_z(-tilt*std::clamp(3.0f*side, -16.0f, 16.0f) - own*m_roll.value - 0.8f*m_air*(1.0f - m_flight)*m_bank.value));
     pelvis.rotation = QuaternionNormalize(QuaternionMultiply(whole, pelvis.rotation));
 
     // Pontaria: tronco e cabeça dividem o giro até o alvo.

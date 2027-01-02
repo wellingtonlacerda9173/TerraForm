@@ -376,7 +376,7 @@ void hold_jetpack() { simulate_key(KEY_SPACE, true); }
 
 void hold_pulse() { simulate_key(KEY_Q, true); }
 
-bool jetpack_burning() { return g_player.jetpack_active; }
+bool jetpack_burning() { return g_physics.flight.power > 0.6f; }
 
 void prepare_pistol() {
     stage(nearest_open_ground(south_of_base(60), 7), 0.0f, 8.0f, 2.6f);

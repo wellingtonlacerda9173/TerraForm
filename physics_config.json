@@ -20,8 +20,6 @@
   "fall_damage_min_speed": 14.0,
   "fall_damage_per_unit": 3.5,
   "fall_damage_max": 70.0,
-  "landing_assist_trigger_height": 4.0,
-  "landing_assist_safe_margin": 1.0,
   "ground_tolerance": 0.06,
   "step_height": 2.0,
   "step_down_snap": 0.55,
@@ -51,11 +49,8 @@
   "terrain_water_speed": 0.42,
   "terrain_water_accel": 0.45,
   "terrain_water_friction": 1.70,
-  "jetpack_thrust": 12.0,
+  "swim_acceleration": 12.0,
   "jetpack_fuel_consume": 15.0,
   "jetpack_fuel_regen": 25.0,
-  "jetpack_gravity_mult": 0.35,
-  "jetpack_max_up_speed": 6.0,
-  "jetpack_speed_mult": 1.8,
-  "jetpack_air_accel": 22.0
+  "jetpack_speed_mult": 1.8
 }
