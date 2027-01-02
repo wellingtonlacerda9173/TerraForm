@@ -233,8 +233,9 @@ void credits_at(float t, float landing) {
 }
 void prepare_final() { credits_at(4.5f, 36.0f); }
 void prepare_credits() { credits_at(19.5f, 50.0f); }
-void prepare_credits_art() { credits_at(29.5f, 62.0f); }
-void prepare_thanks() { credits_at(39.0f, 72.0f); }
+void prepare_credits_art() { credits_at(27.0f, 58.0f); }
+void prepare_credits_sound() { credits_at(38.0f, 69.0f); }
+void prepare_thanks() { credits_at(47.0f, 77.0f); }
 void prepare_free_life() {
     rain_at(0, 0.40f, kLandingSeconds);
     g_progress.mission = (int)missions().size();
@@ -274,7 +275,8 @@ void add_act_four_scenes(std::vector<VerifyScene>& scenes) {
         {"a4_final",         "tela final: a marca sobre as capsulas",                           prepare_final, nullptr, nullptr, 30},
         {"a4_creditos",      "creditos: bibliotecas",                                           prepare_credits, nullptr, nullptr, 30},
         {"a4_creditos_arte", "creditos: texturas e modelos CC0",                                prepare_credits_art, nullptr, nullptr, 30},
-        {"a4_obrigado",      "a ultima pagina, com as capsulas pousadas",                       prepare_thanks, nullptr, nullptr, 30},
+        {"a4_creditos_som",  "creditos: musica e sons CC0",                                     prepare_credits_sound, nullptr, nullptr, 30},
+        {"a4_obrigado",    "a ultima pagina, com as capsulas pousadas",                       prepare_thanks, nullptr, nullptr, 30},
         {"a4_livre",         "jogo livre no planeta verde, na manha seguinte",                  prepare_free_life, nullptr, nullptr, 150},
     };
     scenes.insert(scenes.end(), std::begin(added), std::end(added));

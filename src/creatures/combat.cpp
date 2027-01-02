@@ -590,7 +590,7 @@ void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
         const SoundFrom here(at.x, at.z);
         play_laser_impact_sound();
     }
-    fx_flash(at,0.16f + 0.05f*(float)weapon_level(), w.core, 0.10f);
+    fx_flash(at, 0.16f +0.05f*(float)weapon_level(), w.core, 0.10f);
     if (at_object) {
         fx_sparks(at, back, 8, 3.6f, {1.0f, 0.72f, 0.36f});
         fx_chips(at, back, 3, 0.02f, {0.34f, 0.29f, 0.25f});

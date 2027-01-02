@@ -40,7 +40,7 @@ struct Escolha {
 };
 struct Cinema { std::string fala; float pular = -1.0f; };
 struct TelaFinal { float t = 0.0f, pular = 0.0f; };  // segundos desde que abriu; ui/final_screen.cpp
-constexpr float kSegundosDoFinal = 44.0f;
+constexpr float kSegundosDoFinal = 52.0f;
 struct Ondas { int n = 1, de = 1, restantes = 0; float v = 1.0f; };
 struct Medidor { std::string icone, rotulo, texto; float v = 1.0f; bool alarme = false; };    // vida de um objeto, calor no traje
 struct Chefe { std::string nome; float vida = 1.0f; int fase = 1; };

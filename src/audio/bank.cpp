@@ -113,11 +113,14 @@ std::string file_of(const SfxInfo& about, int variation) {
 
 // Roda na linha de carga, onde uma excecao solta fecha o jogo: o arquivo que falhar fica mudo, e os outros carregam.
 void load_clip(const std::string& file, Clip& out) {
+    const char* why = "ausente ou estragado";
     try {
         if (decode(read_file(sound_path(file)), out)) return;
     } catch (const std::exception&) {
+        why = "nao coube na memoria";
     }
     out = Clip{};
+    log_line("som %s fica mudo: %s", file.c_str(), why);
 }
 
 }  // namespace

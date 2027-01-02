@@ -55,9 +55,10 @@ std::vector<std::string> words_of(const std::string& text) {
     return words;
 }
 
-// A primeira palavra que não devia estar ali; vazio = o texto passa. Marcador entre chaves não é texto.
+// A primeira palavra que não devia estar ali; vazio = o texto passa. Marcador entre chaves não é texto, e nome de autor não
+// se traduz.
 std::string wrong_word(const std::string& text) {
-    static const std::regex marker(R"(\{\w+\})");
+    static const std::regex marker(R"(\{\w+\}|Kresiek The Furry)");
     for (const std::string& word : words_of(std::regex_replace(text, marker, " ")))
         if (kWithoutAccent.count(word) || kEnglish.count(word)) return word;
     return {};
@@ -228,6 +229,25 @@ TEST(textos, todo_marcador_existe) {
             CASE(phrase.where << ": " << it->str());
             CHECK(ui::traduzir(it->str()).find('{') == std::string::npos);
         }
+    }
+}
+
+// Quem fez uma gravação, uma textura ou um modelo está na tela final.
+TEST(textos, creditos_citam_todo_autor) {
+    const std::string screen = read_text(fs::path(TERRAFORMA_SOURCE_DIR) / "src/ui/final_screen.cpp");
+    std::ifstream table(fs::path(TERRAFORMA_SOURCE_DIR) / "assets/CREDITS.md");
+    std::set<std::string> authors;
+    for (std::string line; std::getline(table, line);) {
+        static const std::regex row(R"(\| ([^|]+) \| https?://[^|]+ \| CC0 1\.0 \|\s*$)");
+        std::smatch found;
+        if (!std::regex_search(line, found, row)) continue;
+        std::stringstream names(found[1].str());
+        for (std::string name; std::getline(names, name, ',');) authors.insert(name.substr(name.find_first_not_of(' '), name.find(" (") - name.find_first_not_of(' ')));
+    }
+    CHECK_GE(authors.size(), (size_t)30);
+    for (const std::string& author : authors) {
+        CASE(author);
+        CHECK(screen.find(author) != std::string::npos);
     }
 }
 

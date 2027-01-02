@@ -2,6 +2,8 @@
 
 #include "robo_campanha.h"
 
+#include "audio.h"
+#include "audio/system.h"
 #include "save_data.h"
 #include "vegetation.h"
 
@@ -118,6 +120,28 @@ void play_act_four(Robot& robot, int level, Trial trial = Trial::Plain) {
     CHECK_LE(deaths, level == 2 ? 6 : 3);
     check_green_planet();
 }
+
+// O som do jogo sem placa, um quadro por vez junto com o robo.
+struct Ears {
+    audio::System& system = audio::start_without_card();
+
+    Ears() = default;
+    ~Ears() { shutdown_game_audio(); }
+    Ears(const Ears&) = delete;
+    Ears& operator=(const Ears&) = delete;
+
+    void listen(Robot& robot, float seconds) {
+        for (int i = 0; i < (int)std::lround(seconds / kDt); ++i) {
+            robot.frame();
+            update_game_audio(kDt);
+        }
+    }
+    bool hears(audio::Sfx sound) const { return system.voices().playing(sound) > 0; }
+    MusicCue milestone() const {
+        const int track = system.music().playing();
+        return track < 0 ? MusicCue::None : audio::tracks()[(size_t)track].cue;
+    }
+};
 
 }  // namespace
 
@@ -292,6 +316,44 @@ TEST(ato4, trezentas_e_doze_capsulas_freiam_e_pousam_longe_da_base) {
     }
     CHECK_EQ(landed, 312);
     CHECK_EQ(high, 312);
+}
+
+TEST(ato4, som_da_primeira_chuva_uma_vez_por_mundo) {
+    for (const unsigned seed : {42u, 7u}) {
+        CASE("semente " << seed);
+        begin_act_four(seed, 1, kRainMission, step_of(kRainMission, StepKind::Interact));
+        Robot robot;
+        {
+            Ears ears;
+            ears.listen(robot, 0.5f);
+            CHECK_EQ(ears.milestone(), MusicCue::None);
+            apply(Effect::CallPods, Site::Panel);
+            ears.listen(robot, 0.1f);
+            CHECK_EQ(ears.milestone(), MusicCue::FirstRain);
+            CHECK(ears.hears(audio::Sfx::UiScan));
+        }
+        reopen("chuva");
+        Ears ears;                                            // o jogo aberto de novo, com a chuva ja' chamada no save
+        ears.listen(robot, 1.0f);
+        CHECK_EQ(ears.milestone(), MusicCue::None);
+        apply(Effect::CallPods, Site::Panel);
+        ears.listen(robot, 0.1f);
+        CHECK_EQ(ears.milestone(), MusicCue::None);
+    }
+}
+
+TEST(ato4, som_do_ponto_de_controle_e_dos_creditos) {
+    begin_act_four(42, 1, kRainMission, step_of(kRainMission, StepKind::Interact));
+    Robot robot;
+    Ears ears;
+    for (int i = 0; i < 60 * 10 && g_run.save_pending; ++i) ears.listen(robot, kDt);
+    CHECK(!g_run.save_pending);
+    CHECK(ears.hears(audio::Sfx::UiCheckpoint));
+    ears.listen(robot, 5.0f);
+    CHECK(!ears.hears(audio::Sfx::UiCheckpoint));
+    jump_to(kRainMission, step_of(kRainMission, StepKind::Credits));
+    ears.listen(robot, 0.1f);
+    CHECK_EQ(ears.milestone(), MusicCue::Credits);
 }
 
 // ============================================================================ jogado do comeco ao fim

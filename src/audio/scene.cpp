@@ -12,6 +12,7 @@
 #include "session_state.h"
 #include "sky.h"
 #include "terrain_surface.h"
+#include "ui/hud.h"
 #include "vegetation.h"
 #include "vehicle/rover.h"
 #include "weather.h"
@@ -188,6 +189,7 @@ Scene read_scene() {
     read_ear(s, at);
     s.night = sky_sun_height(g_day_time/kDayLength) < -0.05f;
     s.panel = g_show_build_menu || g_minimap.world_map_open;
+    s.choosing = ui::campanha_escolhendo();
     read_story(s, at);
     read_weather(s);
     read_body(s, *g_world, at);

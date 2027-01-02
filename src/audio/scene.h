@@ -19,8 +19,9 @@ struct Scene {
     float atmosphere = 0.0f;                // 0..1
     float life = 0.0f;                      // 0..1: quanto verde ha' em volta
     bool alive = false;                     // o planeta ja' tem agua ou planta
-    int beacons = 0;                        // postos e farois ja' acesos na historia
+    int posts = 0;                          // postes do perimetro ja' acesos na historia
     bool panel = false;                     // mapa ou menu de construcao aberto
+    bool choosing = false;                  // a campanha espera uma resposta: o radio para, sem som de painel
 
     // Clima, 0..1
     float wind = 0.0f, storm = 0.0f, rain = 0.0f;

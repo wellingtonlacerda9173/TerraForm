@@ -15,12 +15,19 @@ struct Pagina { float de, ate; const char* rotulo; std::vector<Linha> linhas; };
 
 const std::vector<Pagina>& paginas() {
     static const std::vector<Pagina> lista{
-        {9.5f, 16.0f, "Um jogo de", {{"Wellington Lacerda", ""}}},
-        {16.5f, 24.5f, "Feito com", {{"raylib 5.5", "Ramon Santamaria e colaboradores  ·  licença zlib/libpng"},
+        {9.5f, 15.0f, "Um jogo de", {{"Wellington Lacerda", ""}}},
+        {15.5f, 22.5f, "Feito com", {{"raylib 5.5", "Ramon Santamaria e colaboradores  ·  licença zlib/libpng"},
                                      {"Jolt Physics 5.7.0", "Jorrit Rouwe  ·  licença MIT"}}},
-        {25.0f, 35.5f, "Texturas e modelos em domínio público (CC0)",
+        {23.0f, 31.5f, "Texturas e modelos em domínio público (CC0)",
          {{"Poly Haven", "Amal Kumar, Dario Barresi, Dimitrios Savva, Greg Zaal, Jenelle van Heerden, Rico Cilliers, Rob Tuytel"},
           {"ambientCG", "Lennart Demes"}}},
+        {32.0f, 44.0f, "Música e sons em domínio público (CC0)",
+         {{"Musopen", "Borodin, Schubert, Grieg, Beethoven, Mozart, Mendelssohn, Brahms e outros"},
+          {"Kimiko Ishizaka", "Variações Goldberg, de Bach"},
+          {"OpenGameArt",
+           "AntumDeluge, bart, Bashar3A, BMacZero, bonebrah, Cough-E, Darsycho, IgnasD, Joth, jwiese, Kenney, Kresiek The Furry, "
+           "pauliuw, qubodup, RandomMind, rubberduck, StarNinjas, theMinesAreShakin, themightyglider, TinyWorlds, Tsorthan Grove, "
+           "WuxiaScrub, Ylmir, yorgen"}}},
     };
     return lista;
 }
@@ -63,7 +70,7 @@ void desenhar_final() {
     deg_h(-g_q.margem, 0, g_q.margem + kMargemMenu + kColuna + 380, vh(), kTinta, 0.86f * abre, 0.0f);
     pagina_da_marca(f.t, 0.8f, 9.0f, "Marte tem chuva.", "Trezentas e doze pessoas vão acordar com o barulho dela.");
     for (const Pagina& p : paginas()) pagina_de_creditos(p, f.t);
-    pagina_da_marca(f.t, 36.0f, kSegundosDoFinal, "Obrigado por jogar.", "O planeta é seu. Continue de onde parou.");
+    pagina_da_marca(f.t, 44.5f, kSegundosDoFinal, "Obrigado por jogar.", "O planeta é seu. Siga de onde parou.");
     opacidade(0.9f * abre);
     regua(kMargemMenu, vh() - 92, 420, 44, 11, aceso(f.t / kSegundosDoFinal, 44));
     desenhar_pular(vw() - kMargemHud - 24, vh() - 98, f.pular);

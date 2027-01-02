@@ -554,6 +554,26 @@ TEST(som, impacto_do_laser_vem_de_onde_bateu) {
     CHECK(right > 1.1*left);
 }
 
+// Dentro da base, o tiro que bate a dois passos soa como la' fora, e ainda volta das paredes. Sem vento nem zumbido: so' ele.
+TEST(som, impacto_dentro_da_base_nao_atravessa_parede) {
+    const auto impact = [](bool base) {
+        Speaker sound;
+        Scene scene = walking();
+        scene.atmosphere = scene.ear.air = 1.0f;
+        scene.in_base = scene.ear.indoors = base;
+        sound.listen(scene, 6.0f);
+        const Source wall{2.0f, 0.0f, 0.0f, true};
+        const double before = sound.listen(scene, 0.3f);
+        REQUIRE(sound.system.play(Sfx::LaserHit, 1.0f, 1.0f, &wall));
+        const double with = sound.listen(scene, 0.3f);
+        return std::sqrt(std::max(0.0, with*with - before*before));
+    };
+    const double outside = impact(false), inside = impact(true);
+    std::printf("      impacto fora %.4f, dentro %.4f\n", outside, inside);
+    CHECK(outside > 0.002);
+    CHECK_GE(inside, 0.85*outside);
+}
+
 // ============= Musica =============
 TEST(som, titulo_sem_musica) {
     Listener music;
@@ -686,12 +706,12 @@ TEST(som, marcos_da_historia) {
     REQUIRE(music.wait_start({}, 30.0f) >= 0.0f);
     CHECK_EQ(mood_of(music.director.playing()), Mood::Milestone);
 
-    Speaker sound(1.0f, 1.0f);                    // farol aceso na historia vira o tema, sem a campanha pedir
+    Speaker sound(1.0f, 1.0f);                    // poste religado vira o tema, sem a campanha pedir
     Scene scene = walking();
     sound.step(scene);
     sound.step(scene);
     CHECK_EQ(sound.system.music().playing(), -1);
-    scene.beacons = 1;
+    scene.posts = 1;
     sound.step(scene);
     REQUIRE(sound.system.music().playing() >= 0);
     CHECK_EQ((int)tracks()[(size_t)sound.system.music().playing()].cue, (int)MusicCue::Beacon);
@@ -795,9 +815,9 @@ TEST(som, primeira_chuva_e_de_quem_chama) {
     }
 }
 
-TEST(som, fala_espera_a_pausa_e_o_mapa) {
-    for (const bool map : {false, true}) {
-        CASE((map ? "mapa" : "pausa"));
+TEST(som, fala_espera_a_pausa_o_mapa_e_a_escolha) {
+    for (bool Scene::* stop : {&Scene::paused, &Scene::panel, &Scene::choosing}) {
+        CASE((stop == &Scene::paused ? "pausa" : stop == &Scene::panel ? "mapa" : "escolha"));
         Speaker sound(1.0f, 1.0f);
         const Scene scene = walking();
         sound.listen(scene, 1.0f);
@@ -805,7 +825,9 @@ TEST(som, fala_espera_a_pausa_e_o_mapa) {
         sound.system.speech(6.0f, true);
         sound.listen(scene, 2.0f);
         Scene stopped = scene;
-        (map ? stopped.panel : stopped.paused) = true;
+        stopped.*stop = true;
+        sound.step(stopped);
+        CHECK_EQ(sound.system.voices().playing(Sfx::UiConfirm), stop == &Scene::panel ? 1 : 0);     // so' painel tem som de painel
         sound.listen(stopped, 20.0f);           // o radio do HUD fica onde estava
         sound.listen(scene, 2.0f);
         CHECK_LE(sound.system.bus_gain(Bus::Music), 0.5f*full);
@@ -1151,8 +1173,7 @@ TEST(som, custo_por_quadro) {
     scene.driving = true;
     scene.rover_speed = 10.0f;
     scene.threat = 2.0f;
-    // {quadro do jogo, linha do som}, em ms. Vale o decimo mais rapido: a maquina de testes divide a CPU com outros.
-    double late = 1e9;                          // p99 da linha do som, na menos atrapalhada das rodadas
+    // {quadro do jogo, linha do som, p99 dela}, em ms. Vale o decimo mais rapido: a maquina de testes divide a CPU com outros.
     const auto cost = [&](bool crowded) {
         std::array<std::vector<double>, 2> spent;
         for (int i = 0; i < 600; ++i) {
@@ -1167,20 +1188,31 @@ TEST(som, custo_por_quadro) {
         }
         for (auto& list : spent) std::sort(list.begin(), list.end());
         std::printf("      %s: jogo %.3f ms, linha do som %.3f ms (mediana %.3f, p99 %.3f)\n", crowded ? "todas as vozes" : "andando", spent[0][60], spent[1][60], spent[1][300], spent[1][594]);
-        late = std::min(late, spent[1][594]);
-        return std::array<double, 2>{spent[0][60], spent[1][60]};
+        return std::array<double, 3>{spent[0][60], spent[1][60], spent[1][594]};
+    };
+    // A placa pede 10 ms por vez: passou de 5, falha o som. Cada cena tem o seu limite, na menos atrapalhada das rodadas.
+    const auto latest = [&](bool crowded, double late) {
+        for (int i = 0; i < 4 && late > 5.0; ++i) late = std::min(late, cost(crowded)[2]);
+        return late;
     };
     sound.listen(scene, 2.0f);
     const auto worst = cost(true);
+    const double worst_late = latest(true, worst[2]);
     scene = walking();
     sound.listen(scene, 12.0f);
     const auto common = cost(false);
+    const double common_late = latest(false, common[2]);
 #ifdef NDEBUG
     CHECK_LE(common[0] + common[1], 0.3);
     CHECK_LE(worst[0], 0.3);
     CHECK_LE(worst[1], 3.0);                    // tudo ao mesmo tempo nao acontece no jogo: so' pega uma piora grosseira
-    for (int i = 0; i < 4 && late > 5.0; ++i) cost(false);      // a maquina pode estar ocupada com outra coisa
-    CHECK_LE(late, 5.0);                        // a placa pede 10 ms por vez: passou disso, falha o som
+    CHECK_LE(worst_late, 5.0);
+    CHECK_LE(common_late, 5.0);
+#else
+    (void)worst;
+    (void)common;
+    (void)worst_late;
+    (void)common_late;
 #endif
 }
 

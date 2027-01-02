@@ -55,13 +55,13 @@ void System::notice(const Scene& before, const Scene& now) {
     if (!playing) return;                       // entre dois mundos, a diferenca nao e' acontecimento
     if (now.in_base != before.in_base) play(Sfx::Airlock);
     if (now.panel != before.panel) play(now.panel ? Sfx::UiConfirm : Sfx::UiBack, 0.6f);
-    if (now.beacons == before.beacons + 1) cue(MusicCue::Beacon);
+    if (now.posts == before.posts + 1) cue(MusicCue::Beacon);
 }
 
-// O texto da fala para com o jogo parado ou um painel aberto (ui/hud.cpp): a conta daqui para junto, e o resto da fala
-// volta a abaixar a musica quando ele voltar.
+// O texto da fala para com o jogo parado, um painel aberto ou uma escolha na tela (ui/hud.cpp): a conta daqui para junto,
+// e o resto da fala volta a abaixar a musica quando ele voltar.
 bool System::speaking(float dt) {
-    if (m_scene.paused || m_scene.dead || m_scene.panel) return false;
+    if (m_scene.paused || m_scene.dead || m_scene.panel || m_scene.choosing) return false;
     m_speech = std::max(0.0f, m_speech - dt);
     return m_speech > 0.0f;
 }
@@ -117,7 +117,8 @@ bool System::play(Sfx sound, float strength, float pitch, const Source* from) {
     // A interface sai da tela, e nao do mundo: sem lugar, sem sala e sem agua no meio.
     if (about.bus == Bus::Interface) return m_voices.play(sound, hear_self(Ear{}, strength, pitch));
     if (m_silent_world) return false;
-    const Shape shape = from ? hear(m_scene.ear, from->x, from->y, from->z, about.reach, true, strength, pitch)
+    // Os interiores ficam longe do mundo de fora: o que alcanca quem esta' la' dentro tambem e' de dentro, sem parede no meio.
+    const Shape shape = from ? hear(m_scene.ear, from->x, from->y, from->z, about.reach, !m_scene.in_base, strength, pitch)
                              : hear_self(m_scene.ear, strength, pitch);
     return m_voices.play(sound, shape);
 }
