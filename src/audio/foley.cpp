@@ -30,7 +30,7 @@ EngineTone engine_tone(float speed, float push, float battery) {
             (0.72f + 0.75f*turn + 0.10f*push)*weak};
 }
 
-ChargeTone charge_tone(float level) { return {level > 0.0f ? 0.25f + 0.75f*level : 0.0f, 0.70f + 0.80f*level}; }
+ChargeTone charge_tone(float level) { return {level > 0.0f ? 0.35f + 0.65f*level : 0.0f, 0.70f + 0.80f*level}; }
 
 void Foley::update(float dt, const Scene& scene, Voices& voices) {
     const bool quiet = scene.title || scene.paused || scene.dead;

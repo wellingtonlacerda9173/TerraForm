@@ -93,7 +93,7 @@ constexpr std::array<LoopInfo, (size_t)Loop::Count> kLoopTable = {{
     {Loop::Alive, "loop_alive", kAmb, 0.55f},
     {Loop::Jet, "loop_jet", kFx, 0.85f},
     {Loop::Drill, "loop_drill", kFx, 0.70f},
-    {Loop::Charge, "loop_charge", kFx, 0.65f},
+    {Loop::Charge, "loop_charge", kFx, 0.75f},
     {Loop::Suit, "loop_suit", kFx, 0.16f},
     {Loop::RoverIdle, "loop_rover_idle", kFx, 0.75f},
     {Loop::RoverRun, "loop_rover_run", kFx, 1.00f},

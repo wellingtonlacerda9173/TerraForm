@@ -511,16 +511,36 @@ private:
     std::vector<float> m_mono;
 };
 
-// Um segundo e meio do que `start` puser a tocar, com os volumes de fabrica.
+// Dois jogos iguais, um deles sem a pistola: a diferenca e' so' ela, sem o vento por cima. Volumes de fabrica.
+struct Pistol {
+    Speaker with{0.0f, 0.8f}, without{0.0f, 0.8f};
+    std::vector<float> buffer = std::vector<float>((size_t)kFrame*2);
+
+    Pistol() { listen(walking(), 1.0f); }
+    void step(const Scene& scene) {
+        with.step(scene);
+        without.step(scene);
+        for (size_t i = 0; i < buffer.size(); ++i) buffer[i] = with.buffer[i] - without.buffer[i];
+    }
+    double listen(const Scene& scene, float seconds) {
+        Heard heard;
+        for (int i = 0; i < (int)std::lround(seconds/kDt); ++i) {
+            step(scene);
+            heard.add(buffer);
+        }
+        return heard.level();
+    }
+};
+
+// Um segundo e meio do que `start` puser a tocar, depois de o anterior se calar.
 template <class Start>
-Loudness measure(Start start) {
-    Speaker sound(0.0f, 0.8f);
-    sound.listen(walking(), 1.0f);
-    start(sound.system);
+Loudness measure(Pistol& pistol, Start start) {
+    pistol.listen(walking(), 0.5f);
+    start(pistol.with.system);
     Loudness heard;
     for (int i = 0; i < 90; ++i) {
-        sound.step(walking());
-        heard.add(sound.buffer);
+        pistol.step(walking());
+        heard.add(pistol.buffer);
     }
     return heard;
 }
@@ -529,9 +549,10 @@ Loudness measure(Start start) {
 
 // Pesa mais por ser grave e longo, e nao por ser mais alto.
 TEST(som, tiro_carregado_no_nivel_dos_outros) {
+    Pistol pistol;
     double quietest = 0.0, loudest = -99.0, longest = 0.0, lowest = 1e9;
     for (const Sfx shot : {Sfx::Laser1, Sfx::Laser2, Sfx::Laser3}) {
-        const Loudness heard = measure([&](System& system) { system.play(shot); });
+        const Loudness heard = measure(pistol, [&](System& system) { system.play(shot); });
         quietest = std::min(quietest, heard.loudest());
         loudest = std::max(loudest, heard.loudest());
         longest = std::max(longest, heard.seconds());
@@ -543,7 +564,7 @@ TEST(som, tiro_carregado_no_nivel_dos_outros) {
         float volume = 0.0f;
         const Pick pick = charged_laser_of(charge, volume);
         CHECK_EQ(pick.sound, Sfx::LaserCharged);
-        const Loudness heard = measure([&](System& system) { system.play(pick.sound, volume, pick.pitch); });
+        const Loudness heard = measure(pistol, [&](System& system) { system.play(pick.sound, volume, pick.pitch); });
         std::printf("      carregado a %.0f%%: %.1f LUFS, pico %.2f, %.0f ms, %.0f Hz\n", 100.0f*charge, heard.loudest(), heard.peak, 1000.0*heard.seconds(), heard.tone());
         CHECK_GE(heard.loudest(), quietest - 1.0);
         CHECK_LE(heard.loudest(), loudest + 1.0);
@@ -551,49 +572,46 @@ TEST(som, tiro_carregado_no_nivel_dos_outros) {
         CHECK(heard.seconds() > longest);
         CHECK(heard.tone() < lowest);
     }
-    const Loudness hum = measure([](System& system) { system.charge(1.0f); });
+    const Loudness hum = measure(pistol, [](System& system) { system.charge(1.0f); });
     std::printf("      zumbido da carga cheia: %.1f LUFS, pico %.2f\n", hum.loudest(), hum.peak);
     CHECK_LE(hum.loudest(), quietest - 2.0);
 }
 
 TEST(som, carga_sobe_com_o_nivel_e_some_ao_cancelar) {
-    Speaker sound;
+    Pistol pistol;
     const Scene scene = walking();
-    sound.listen(scene, 2.0f);
-    const double silence = sound.listen(scene, 0.5f);
-    double last = silence;
+    CHECK_EQ(pistol.listen(scene, 0.5f), 0.0);
+    double last = 0.005;
     float pitch = 0.0f;
     for (const float level : {0.05f, 0.35f, 1.0f}) {
         CASE("nivel " << level);
-        sound.system.charge(level);
-        sound.listen(scene, 0.3f);
-        const double now = sound.listen(scene, 0.5f);
+        pistol.with.system.charge(level);
+        pistol.listen(scene, 0.3f);
+        const double now = pistol.listen(scene, 0.5f);
         CHECK(now > 1.2*last);
         CHECK(charge_tone(level).pitch > pitch);
         last = now;
         pitch = charge_tone(level).pitch;
     }
-    sound.system.charge(0.0f);
-    sound.listen(scene, 4.0f*kDt);              // 67 ms
-    CHECK_LE(sound.listen(scene, 0.2f), 1.1*silence);
+    pistol.with.system.charge(0.0f);
+    pistol.listen(scene, 4.0f*kDt);             // 67 ms
+    CHECK_LE(pistol.listen(scene, 0.2f), 0.02*last);
 }
 
 TEST(som, carga_para_na_pausa_na_morte_e_no_titulo) {
     const Scene playing = walking();
     for (bool Scene::*stop : {&Scene::paused, &Scene::dead, &Scene::title}) {
         CASE((stop == &Scene::paused ? "pausa" : stop == &Scene::dead ? "morte" : "titulo"));
-        Speaker sound;
-        sound.listen(playing, 2.0f);
-        const double silence = sound.listen(playing, 0.5f);
-        sound.system.charge(1.0f);
-        sound.listen(playing, 0.3f);
-        REQUIRE(sound.listen(playing, 0.3f) > 2.0*silence);
+        Pistol pistol;
+        pistol.with.system.charge(1.0f);
+        REQUIRE(pistol.listen(playing, 0.5f) > 0.01);
         Scene stopped = playing;
         stopped.*stop = true;
-        sound.listen(stopped, 1.2f);
-        CHECK_LE(sound.listen(stopped, 0.5f), 1e-4);
-        sound.listen(playing, 2.0f);            // e nao volta sozinha
-        CHECK_LE(sound.listen(playing, 0.5f), 1.1*silence);
+        pistol.listen(stopped, 0.5f);
+        CHECK_LE(pistol.listen(stopped, 0.5f), 1e-5);
+        pistol.listen(stopped, 2.0f);
+        pistol.listen(playing, 0.5f);           // e nao volta sozinha
+        CHECK(!pistol.with.system.voices().playing(Loop::Charge));
     }
 }
 

@@ -363,10 +363,11 @@ TEST(voz, carrega_fora_do_quadro) {
     CHECK_LE(worst, 4.0);
 }
 
-// Com os volumes de fabrica, no meio da luta: na faixa da fala, a voz fica acima de tudo o que soa junto.
+// Com os volumes de fabrica, no meio da luta: na faixa da fala, a voz fica acima de tudo o que soa junto, com o jogador
+// clicando ou com a pistola sempre de carga cheia.
 TEST(voz, clara_por_cima_da_luta) {
     const Sample line = sample(true);
-    const auto speech_band = [&](float music, float sfx, float narration) {
+    const auto speech_band = [&](float music, float sfx, float narration, bool charging) {
         Speaker sound(music, sfx, narration);
         sound.scene.threat = 1.6f;
         sound.scene.run = 1.0f;
@@ -379,8 +380,9 @@ TEST(voz, clara_por_cima_da_luta) {
             sound.scene.planted = {i/15 % 2 == 0, i/15 % 2 != 0};
             if (i % 100 == 0) sound.system.play(Sfx::CreatureAlert, 1.0f, 0.9f, &beast);
             if (i % 100 == 45) sound.system.play(Sfx::CreatureAttack, 1.0f, 0.9f, &beast);
-            if (i % 50 < 30 && i % 10 == 0) {
-                sound.system.play(Sfx::Laser1);
+            if (charging) sound.system.charge(1.0f);
+            if (charging ? i % 80 == 0 : i % 50 < 30 && i % 10 == 0) {
+                sound.system.play(charging ? Sfx::LaserCharged : Sfx::Laser1);
                 sound.system.play(i % 20 ? Sfx::CreatureHitSoft : Sfx::CreatureHitHard, 1.0f, 0.9f, &beast);
             }
             if (i == from) {
@@ -399,10 +401,13 @@ TEST(voz, clara_por_cima_da_luta) {
         return 10.0*std::log10(sum/((double)(to - from - 15)*kFrame));
     };
     const GameSettings factory{};
-    const double voice = speech_band(0.0f, 0.0f, factory.narration_volume);
-    const double rest = speech_band(factory.music_volume, factory.sfx_volume, 0.001f);      // a voz toca sem se ouvir: o resto abaixa por ela
-    std::printf("      na faixa da fala: voz %.1f dB, musica e luta %.1f dB\n", voice, rest);
-    CHECK_GE(voice, rest + 5.0);
+    const double voice = speech_band(0.0f, 0.0f, factory.narration_volume, false);
+    for (const bool charging : {false, true}) {
+        CASE((charging ? "carregando" : "clicando"));
+        const double rest = speech_band(factory.music_volume, factory.sfx_volume, 0.001f, charging);    // a voz toca sem se ouvir: o resto abaixa por ela
+        std::printf("      na faixa da fala, %s: voz %.1f dB, musica e luta %.1f dB\n", charging ? "carregando" : "clicando", voice, rest);
+        CHECK_GE(voice, rest + 5.0);
+    }
 }
 
 // ============================================================================ a legenda
