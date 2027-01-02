@@ -1174,11 +1174,14 @@ static void update_meteors(float dt) {
 }
 
 // ------------- Telas e atalhos -------------
-// Roda antes das telas: com o mapa ou a pausa abertos, isto continua.
-static void update_world_upkeep(float dt) {
+// Os dois primeiros rodam antes das telas: com o mapa ou a pausa abertos, continuam.
+static void update_player_notices(float dt) {
     update_collect_popups(dt);
     update_onboarding(dt);
     update_map_tick(dt);
+}
+
+static void update_world_upkeep(float dt) {
     update_water_flow(*g_world, dt);
 
     g_stats_timer += dt;
@@ -1501,7 +1504,8 @@ void update_game(float dt) {
     }
     if (!g_world) return;
 
-    update_world_upkeep(dt);
+    update_player_notices(dt);                          // jogador
+    update_world_upkeep(dt);                            // mundo
     ui::roda_atualizar(dt);
     read_presses();
     const FunctionKeys keys = read_function_keys();
