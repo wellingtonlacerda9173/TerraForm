@@ -141,6 +141,9 @@ bool visible(Vector3 center, float radius);
 // Os planos de visible(), virados para dentro: para guardar uma escolha enquanto a câmera quase não muda.
 const std::array<Vector4, 6>& view_planes();
 
+// Para onde está o sol do quadro, ou a lua: unitário, do chão para ela.
+Vector3 light_direction();
+
 // Sombra do que fica parado: refazer os vértices a cada quadro e cascata custava mais que o resto do
 // passe. `emit` desenha no rlgl só quando `key` muda; no mais, a malha gravada volta direto da placa.
 // Uso só no Pass::Shadow. Dentro de emit, visible() responde sempre sim.

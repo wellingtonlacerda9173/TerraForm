@@ -127,6 +127,7 @@ Options s_options;
 Sky s_sky;
 Matrix s_camera_view, s_camera_projection, s_light_view, s_light_projection[kCascades];
 std::array<Vector4, 6> s_planes{};
+Vector3 s_light_direction{0.0f, 1.0f, 0.0f};
 
 // O que passa de um quadro ao seguinte e depende de onde se olha: com a tela dividida, um por vista, cada um com o
 // seu mapa de sombra e os seus alvos.
@@ -316,7 +317,7 @@ void begin_frame(const View& view, const Environment& environment, const Options
     }
     block.camera_pos = view.eye;
     block.time = environment.time;
-    block.sun_dir = sun;
+    block.sun_dir = s_light_direction = sun;
     block.exposure = environment.exposure;
     block.sun_color = light;
     block.shadows = s_shadows ? 1.0f : 0.0f;
@@ -499,6 +500,8 @@ bool visible(Vector3 center, float radius) {
 }
 
 const std::array<Vector4, 6>& view_planes() { return s_planes; }
+
+Vector3 light_direction() { return s_light_direction; }
 
 static void bind_shadow_shader() {
     glUseProgram(s_shadow.id);
