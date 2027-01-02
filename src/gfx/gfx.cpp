@@ -1,9 +1,11 @@
 #include "gfx/gfx.h"
 
+#include "game_clock.h"
 #include "gfx/gl.h"
 #include "gfx/internal.h"
 #include "gfx/scale.h"
 #include "raymath.h"
+#include "terrain/cpu_clock.h"
 #include "user_paths.h"
 
 #include <algorithm>
@@ -133,6 +135,8 @@ Vector3 s_light_direction{0.0f, 1.0f, 0.0f};
 // seu mapa de sombra e os seus alvos.
 struct ViewState {
     DynamicScale dynamic;
+    GpuShare share;
+    double last_cpu_ms = 0.0;               // processador gasto pela thread até o quadro anterior
     int scaled_frames = 0;
     float scale = 1.0f;
     // Como cada cascata foi desenhada da última vez, para o mapa dela valer por mais um quadro.
@@ -207,10 +211,13 @@ bool load() {
 // O pós é o último do quadro: quando a medida dele chega, as outras duas já chegaram.
 float choose_scale(const Options& options) {
     if (options.fixed_scale > 0.0f) return options.fixed_scale;
+    const double cost = (s_shadows ? s_shadow_timer.last() : 0.0) + s_scene_timer.last() + s_post_timer.last();
+    const double cpu = terrain::thread_cpu_ms();
+    s_state.share.add((float)cost, (float)(cpu - s_state.last_cpu_ms), 1000.0f*game_frame_time(), options.gpu_budget_ms);
+    s_state.last_cpu_ms = cpu;
     if (s_post_timer.frames() != s_state.scaled_frames) {
         s_state.scaled_frames = s_post_timer.frames();
-        const double cost = (s_shadows ? s_shadow_timer.last() : 0.0) + s_scene_timer.last() + s_post_timer.last();
-        s_state.dynamic.add((float)cost, options.gpu_budget_ms, options.max_scale);
+        s_state.dynamic.add((float)cost, s_state.share.budget(options.gpu_budget_ms), options.max_scale);
     }
     return s_state.dynamic.scale(options.max_scale);
 }
@@ -453,7 +460,10 @@ void end_frame() {
 
 float scene_scale() { return s_state.scale; }
 
-void restart_scale() { s_state.dynamic = {}; }
+void restart_scale() {
+    s_state.dynamic = {};
+    s_state.share = {};
+}
 
 void limit_queue() {
     constexpr int kAhead = 2;
