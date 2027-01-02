@@ -1,6 +1,7 @@
 // Iluminação única do jogo: todo material monta uma Surface e passa por shade(), que soma sol com
 // sombra, ambiente, luzes pontuais e névoa. Nenhum módulo repete isso na CPU.
 #include "frame.glsl"
+#include "valid.glsl"
 #include "color.glsl"
 #include "sky.glsl"
 
@@ -48,18 +49,15 @@ vec3 direct_light(Surface s, vec3 v, vec3 l, vec3 radiance)
 {
     float nl = dot(s.normal, l);
     if (nl <= 0.0) return vec3(0.0);
-    vec3 h = normalize(v + l);
+    vec3 h = unit(v + l, s.normal);
     float nv = max(dot(s.normal, v), 1e-3), nh = max(dot(s.normal, h), 0.0);
-    // Luz na linha do olho (clarão da pistola): arredondado acima de 1, `pow` daria um valor inválido que o
-    // brilho espalha pela tela como um quadrado preto.
-    float vh = clamp(dot(v, h), 0.0, 1.0);
     float a = max(s.roughness*s.roughness, 0.003), a2 = a*a;
     float t = nh*nh*(a2 - 1.0) + 1.0;
     float d = a2/(PI*t*t);
     float k = a*0.5;
     float g = 0.25/((nv*(1.0 - k) + k)*(nl*(1.0 - k) + k));
     vec3 f0 = mix(vec3(0.04), s.albedo, s.metallic);
-    vec3 f = f0 + (1.0 - f0)*pow(1.0 - vh, 5.0);
+    vec3 f = f0 + (1.0 - f0)*grazing(dot(v, h), 5.0);
     return ((1.0 - f)*(1.0 - s.metallic)*s.albedo/PI + min(d*g, 60.0)*f)*radiance*nl;
 }
 
@@ -125,5 +123,6 @@ vec3 shade(Surface s, vec3 world_pos)
     vec3 c = s.emissive + ambient_light(s, v) + point_lights(s, v, world_pos);
     if (uSunColor.r + uSunColor.g + uSunColor.b > 0.0 && dot(s.normal, uSunDir) > 0.0)
         c += direct_light(s, v, uSunDir, uSunColor*PI)*sun_shadow(world_pos, s.normal)*cloud_shadow(world_pos);
+    c *= kBrightest/max(kBrightest, max(c.r, max(c.g, c.b)));       // acima disso o alvo guardaria infinito
     return through_air(c, world_pos);
 }

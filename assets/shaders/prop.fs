@@ -30,7 +30,7 @@ vec3 mirror_world(vec3 d)
 float room(vec3 p, vec3 n, vec3 ray, float px)
 {
     vec3 d = normalize(ray);
-    vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), n) + vec3(1e-4, 0.0, 0.0)), up = cross(n, side);
+    vec3 side = unit(cross(vec3(0.0, 1.0, 0.0), n), vec3(1.0, 0.0, 0.0)), up = cross(n, side);
     vec3 back = p + d*(1.5/max(-dot(d, n), 0.12));
     vec2 q = vec2(dot(back, side), dot(back, up));
     vec2 cell = floor(q*vec2(1.7, 2.6)), f = fract(q*vec2(1.7, 2.6));
@@ -74,8 +74,8 @@ Surface distant_surface(int mat, vec3 base, float ao, float wear, vec3 n, vec3 b
 
 void main()
 {
-    vec3 n = normalize(gl_FrontFacing ? fragNormal : -fragNormal);
-    vec3 world = uCameraPos + fragOffset, v = -normalize(fragOffset), bindNormal = normalize(fragBindNormal);
+    vec3 world = uCameraPos + fragOffset, v = -normalize(fragOffset);
+    vec3 n = unit(gl_FrontFacing ? fragNormal : -fragNormal, v), bindNormal = unit(fragBindNormal, n);
     bool glass = fragMaterial == MAT_GLASS || fragMaterial == MAT_WINDOW || fragMaterial == MAT_PANE;
 
     float dust = 0.0;
@@ -84,9 +84,10 @@ void main()
     vec3 base = to_linear(fragColor.rgb);
     if (fragMaterial == MAT_WINDOW) base = vec3(0.045, 0.052, 0.060);
     int material = glass ? MAT_GLASS : fragMaterial;
-    float px = max(length(dFdx(fragBind)), length(dFdy(fragBind))), wear = min(fragWear + dust, 1.0);
-    Surface s = px > farPixel ? distant_surface(material, base, fragColor.a, wear, n, fragBind, px)
-                              : character_surface(material, base, fragColor.a, wear, fragOffset, n, fragBind, bindNormal);
+    float wear = min(fragWear + dust, 1.0);
+    PixelStep pixel = pixel_step(fragOffset, fragBind, bindNormal);
+    Surface s = pixel.size > farPixel ? distant_surface(material, base, fragColor.a, wear, n, fragBind, pixel.size)
+                                      : character_surface(material, base, fragColor.a, wear, pixel, n, fragBind, bindNormal);
 
     float rime = 0.0, soot = 0.0;
     if (fragLook.y + fragLook.z > 0.0)
@@ -104,17 +105,17 @@ void main()
     if (glass)
     {
         // O ambiente comum é só um degradê; no vidro o céu tem de se reconhecer.
-        vec3 f = s.albedo + (1.0 - s.albedo)*pow(1.0 - max(dot(s.normal, v), 0.0), 5.0);
+        vec3 f = s.albedo + (1.0 - s.albedo)*grazing(dot(s.normal, v), 5.0);
         s.emissive = mirror_world(reflect(-v, s.normal))*f*(0.35 + 0.65*s.ao);
         if (fragMaterial == MAT_WINDOW)
-            s.emissive += from_display(fragColor.rgb)*room(fragBind, bindNormal, fragBindRay, length(fwidth(fragBind)))
+            s.emissive += from_display(fragColor.rgb)*room(fragBind, bindNormal, fragBindRay, length(abs(pixel.bindX) + abs(pixel.bindY)))
                           *fragLook.w*(1.0 - soot)/uExposure;
         s.ao = 0.0;
     }
     float opacity = 1.0;
     if (fragMaterial == MAT_PANE)
     {
-        opacity = mix(0.16, 0.90, pow(1.0 - max(dot(s.normal, v), 0.0), 3.0)) + 0.5*max(rime, soot);
+        opacity = mix(0.16, 0.90, grazing(dot(s.normal, v), 3.0)) + 0.5*max(rime, soot);
         s.emissive /= max(opacity, 0.3);        // o reflexo não enfraquece com a transparência
     }
     finalColor = vec4(shade(s, world), min(opacity, 1.0));
