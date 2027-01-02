@@ -7,7 +7,7 @@
 #include "audio/bank.h"
 #include "audio/system.h"
 #include "terrain/cpu_clock.h"
-#include "ui/hud_estado.h"
+#include "ui/hud_interno.h"
 
 #include <cstdio>
 #include <fstream>
@@ -494,6 +494,35 @@ TEST(voz, a_cena_espera_a_gravacao_e_pular_corta) {
     simulate_key(KEY_SPACE, false);
     CHECK(!in_scene());
     CHECK(!voice_line_playing());
+}
+
+// Chamar as capsulas e correr para fora deixa o radio falando quando a cena comeca. Sem janela a HUD nao anda: o teste faz a
+// parte dela.
+TEST(voz, o_radio_termina_antes_de_a_cena_falar) {
+    begin(42);
+    REQUIRE(in_scene());
+    Robot robot;
+    ui::FilaRadio& radio = ui::g_hud.radio;
+    radio.espera = {{"LIA", WHITE, "No ar.", "lia"}, {"LIA", WHITE, "Na fila.", "lia"}};
+    CHECK(radio.passo(kDt, false, false));
+    for (int i = 0; i < 10*60; ++i) robot.frame();
+    CHECK_EQ(g_run.line, 0);
+    CHECK_EQ(g_run.line_time, 0.0f);
+    REQUIRE(ui::g_hud.cinema.has_value());
+    CHECK_EQ(ui::g_hud.cinema->fala, "No ar.");
+    while (radio.no_ar) radio.passo(kDt, false, false);
+    robot.frame();
+    CHECK_EQ(ui::g_hud.cinema->fala, std::string(current_step()->lines.front().text));
+    CHECK(g_run.line_time > 0.0f);
+
+    // Pular vale para tudo o que ainda ia ser dito.
+    radio.espera = {{"LIA", WHITE, "Na fila.", "lia"}};
+    simulate_key(KEY_SPACE, true);
+    for (int i = 0; i < 5*60 && in_scene(); ++i) robot.frame();
+    simulate_key(KEY_SPACE, false);
+    CHECK(!in_scene());
+    CHECK(!radio.no_ar);
+    for (const ui::Radio& line : radio.espera) CHECK(line.fala != "Na fila.");
 }
 
 TEST(voz, entrar_noutro_mundo_cala) {
