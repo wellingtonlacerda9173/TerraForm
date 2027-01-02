@@ -79,6 +79,12 @@ def lista_gravada():
     return {f["arquivo"]: f for f in json.loads(LISTA.read_text(encoding="utf8"))} if LISTA.exists() else {}
 
 
+def anotar(falas, gravadas):
+    """Na ordem do codigo. Chamada a cada fala: se a gravacao for interrompida, o que ja' saiu vale."""
+    prontas = [gravadas[f["arquivo"]] for f in falas if f["arquivo"] in gravadas]
+    LISTA.write_text(json.dumps(prontas, ensure_ascii=False, indent=1) + "\n", encoding="utf8", newline="\n")
+
+
 def em_dia(fala, gravadas):
     """A gravacao existe e foi feita com o texto falado de hoje."""
     antes = gravadas.get(fala["arquivo"])
@@ -114,13 +120,13 @@ def gravar(falas, kokoro, escolhidas):
         falhas = voz_estudio.defeitos(m)
         ruins += bool(falhas)
         gravadas[f["arquivo"]] = dict(f, segundos=round(m["segundos"], 2))
+        anotar(falas, gravadas)
         print(f"{f['arquivo']}  {m['segundos']:5.2f}s  {m['lufs']:6.1f} LUFS  pico {m['pico']:5.1f}  {f['falado'][:60]}"
               f"{'  << ' + ', '.join(falhas) if falhas else ''}", flush=True)
     for sobra in PASTA.glob("*.ogg"):
         if sobra.name not in {f["arquivo"] for f in falas}:
             sobra.unlink()
-    prontas = [gravadas[f["arquivo"]] for f in falas if f["arquivo"] in gravadas]
-    LISTA.write_text(json.dumps(prontas, ensure_ascii=False, indent=1) + "\n", encoding="utf8", newline="\n")
+    anotar(falas, gravadas)
     return ruins
 
 
@@ -131,6 +137,7 @@ def ouvir(escolhidas, whisper):
     for f in escolhidas:
         ouvido = ouvinte.ouvir(voz_estudio.ler(PASTA / f["arquivo"]), voz_estudio.TAXA)
         notas.append((voz_escuta.acerto(f["falado"], ouvido), f, ouvido))
+        print(f"{len(notas)}/{len(escolhidas)}  {100 * notas[-1][0]:4.0f}%  {ouvido}", flush=True)
     for nota, f, ouvido in sorted(notas, key=lambda n: n[0]):
         print(f"{100 * nota:4.0f}%  {f['arquivo']}  {f['falado']}" + (f"\n       ouvido: {ouvido}" if nota < 1 else ""))
     print(f"media {100 * sum(n[0] for n in notas) / len(notas):.1f}%, {sum(n[0] < 0.9 for n in notas)} abaixo de 90%")
