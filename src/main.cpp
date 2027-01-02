@@ -1009,8 +1009,7 @@ static int input_screen() {
     if (g_minimap.world_map_open) return kInGame;
     if (g_show_build_menu) return kInGame + 1;
     if (ui::campanha_escolhendo()) return kInGame + 2;
-    const campaign::Step* step = campaign::current_step();
-    if (step && step->kind == campaign::StepKind::Scene) return kInGame + 3;
+    if (campaign::in_scene()) return kInGame + 3;
     return kInGame + (rover::driving() ? 4 : 5);
 }
 
@@ -1277,7 +1276,7 @@ void update_game(float dt) {
 
     // No controle o mesmo botao mergulha.
     const bool diving = uses_pad() && g_physics.in_water && !rover::driving();
-    if (pressed(Act::Build) && !diving) {
+    if (pressed(Act::Build) && !diving && !campaign::in_scene()) {
         g_show_build_menu = !g_show_build_menu;
         if (g_show_build_menu) {
             g_build_menu_selection = 0;

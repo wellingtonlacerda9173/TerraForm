@@ -455,6 +455,24 @@ TEST(ato4, pular_a_cena_final_nao_pula_os_creditos_junto) {
     robot.release();
 }
 
+TEST(ato4, construcao_nao_abre_na_cena_nem_nos_creditos) {
+    for (const StepKind kind : {StepKind::Scene, StepKind::Credits}) {
+        CASE((kind == StepKind::Scene ? "cena" : "creditos"));
+        begin_act_four(42, 1, kRainMission, step_of(kRainMission, kind));
+        Robot robot;
+        robot.frame();
+        for (const int key : {KEY_B, KEY_TAB}) {
+            robot.press(key);
+            CHECK(!g_show_build_menu);
+        }
+    }
+    jump_to(kRainMission, 0);
+    Robot robot;
+    robot.press(KEY_B);
+    CHECK(g_show_build_menu);
+    g_show_build_menu = false;
+}
+
 // O clima nao vai no save: aberto ali, o jogo tem que chover de novo.
 TEST(ato4, abrir_o_jogo_no_meio_da_cena_final_volta_a_chover) {
     const auto rains_again = [](Robot& robot) {
