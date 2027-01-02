@@ -4,6 +4,7 @@
 
 #include "audio.h"
 #include "audio/system.h"
+#include "interiors.h"
 #include "save_data.h"
 #include "vegetation.h"
 
@@ -354,6 +355,19 @@ TEST(ato4, som_do_ponto_de_controle_e_dos_creditos) {
     jump_to(kRainMission, step_of(kRainMission, StepKind::Credits));
     ears.listen(robot, 0.1f);
     CHECK_EQ(ears.milestone(), MusicCue::Credits);
+}
+
+TEST(ato4, entrar_na_base_nao_conta_como_sair_de_perto) {
+    const int outside = step_of(kRainMission, StepKind::Scene) - 1;
+    begin_act_four(42, 1, kRainMission, outside);
+    Robot robot;
+    teleport_player_to(kInteriorDistrictX, kInteriorDistrictZ);
+    REQUIRE(interior_at(g_player.pos.x, g_player.pos.y) >= 0);
+    for (int i = 0; i < 60; ++i) robot.frame();
+    CHECK_EQ(progress().step, outside);
+    teleport_player_to(g_base_x + 2, g_base_y + 62);
+    for (int i = 0; i < 60; ++i) robot.frame();
+    CHECK_EQ(progress().step, outside + 1);
 }
 
 // Do painel aos creditos sem mexer no clima nem na hora: so' o que o jogo faz sozinho.

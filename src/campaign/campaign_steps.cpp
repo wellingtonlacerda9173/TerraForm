@@ -520,7 +520,8 @@ bool update_step(const Step& step, float dt) {
         case StepKind::GoTo:
         case StepKind::Drive:
             if (distance_to(site(step.site)) <= step.radius) return true;
-            return step.leave != Site::None && distance_to(site(step.leave)) >= step.leave_by;
+            // O interior da base fica noutro canto do mapa: entrar nela nao e' sair de perto.
+            return step.leave != Site::None && interior_at(g_player.pos.x, g_player.pos.y) < 0 && distance_to(site(step.leave)) >= step.leave_by;
         case StepKind::Collect:
             g_progress.count = std::max(g_progress.count, std::min(g_inventory[(size_t)step.block], step.count));
             return g_progress.count >= step.count || already_done(step);
