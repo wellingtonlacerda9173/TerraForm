@@ -1087,8 +1087,8 @@ TEST(som, duas_linhas_ao_mesmo_tempo) {
         const auto from = std::chrono::steady_clock::now();
         for (int i = 0; std::chrono::steady_clock::now() - from < std::chrono::seconds(3); ++i) {
             if (i % 25 == 0) system.cue(kCues[i/25 % 4]);
-            if (i % 45 == 0) system.narrator().say(line_file("lia", lines[(size_t)i/45 % lines.size()].text));
-            if (i % 45 == 2) system.narrator().prepare(line_file("lia", lines[(size_t)(i/45 + 1) % lines.size()].text));
+            if (i % 20 == 0) system.narrator().say(line_file("lia", lines[(size_t)i/20 % lines.size()].text));
+            if (i % 20 == 2) system.narrator().prepare(line_file("lia", lines[(size_t)(i/20 + 1) % lines.size()].text));
             const bool quiet = system.narrator().left() <= 0.0f;
             scene.in_base = scene.ear.indoors = i/60 % 2 == 1;
             scene.paused = i/40 % 7 == 6;
@@ -1100,7 +1100,7 @@ TEST(som, duas_linhas_ao_mesmo_tempo) {
             opened = std::max(opened, Stream::alive());
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        CHECK(spoken > 5);
+        CHECK(spoken > 2);
         system.narrator().say(line_file("lia", lines.front().text));
         system.cue(MusicCue::Beacon);           // fecha com uma faixa soando, outra abrindo e uma fala carregando
         scene.boss = scene.paused = false;

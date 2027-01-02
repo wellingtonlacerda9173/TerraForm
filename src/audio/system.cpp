@@ -11,7 +11,7 @@ namespace audio {
 
 namespace {
 constexpr float kMissingTrack = 30.0f;          // faixa que nao abriu conta como silencio, e nao como nova tentativa por quadro
-constexpr float kSpeechAmbience = 0.75f;
+constexpr float kSpeechAmbience = 0.75f, kSpeechEffects = 0.75f;        // os efeitos, so' com voz por cima deles
 constexpr float kNarrationGain = 1.6f;          // as gravacoes estao em -18 LUFS: no volume de fabrica (80%) saem assim
 constexpr float kRoomSeconds = 1.3f, kRoomDamping = 0.45f;
 
@@ -93,7 +93,7 @@ void System::update(float dt, const Scene& scene) {
     // O ouvido nao e' linear: meio controle tem de soar como metade.
     const float music = m_music_volume*m_music_volume, sfx = m_sfx_volume*m_sfx_volume, narration = m_narration_volume*m_narration_volume;
     set_bus(Bus::Music, 1.6f*music*m_music.gain());
-    set_bus(Bus::Effects, 1.3f*sfx);
+    set_bus(Bus::Effects, 1.3f*sfx*(speech && m_narrator.left() > 0.0f ? kSpeechEffects : 1.0f));
     set_bus(Bus::Ambience, 1.3f*sfx*(speech ? kSpeechAmbience : 1.0f));
     set_bus(Bus::Interface, 1.3f*sfx);
     set_bus(Bus::Narration, kNarrationGain*narration);

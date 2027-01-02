@@ -19,6 +19,18 @@ falta e o que sobra.
 
 `falas.json` traz, para cada fala: `voz`, `texto` (o da tela), `falado` (o que se ouve), `arquivo` e `segundos`.
 
+## Como ela toca
+
+Uma fala por vez, num canal só dela (`src/audio/narrator.h`). A nova corta a anterior com uma saída curta, e a música
+abaixa pela duração da gravação.
+
+- **Rádio:** a fala entra logo depois do toque do comunicador, e a legenda fica o maior entre o tempo de ler e a gravação.
+- **Cena:** termina o que o rádio vinha dizendo, e cada fala espera a gravação dela. Pular a cena corta a voz.
+- **Pausa, mapa, construção, morte e escolha:** voz e legenda param no mesmo ponto e continuam dali.
+- **Opções, aba Áudio:** "Narração" e "Volume da narração". Desligada, a legenda segue pelo tempo de ler.
+
+`tests/test_voz.cpp` cobra tudo isso e reprova fala sem gravação, gravação sobrando e duração diferente da lista.
+
 ## Formato
 
 Vorbis mono, 24 kHz, -18 LUFS ± 0,5 com pico até -1,5 dB. O volume é medido como nos outros sons do jogo: mono conta nos

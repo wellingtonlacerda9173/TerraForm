@@ -105,6 +105,8 @@ struct Speaker {
         scene.atmosphere = scene.ear.air = 0.5f;
         system.start(true);
         system.volumes(music, sfx, narration);
+        play(1.0f);                             // os canais descem do volume de fabrica ate' o pedido
+        jump = 0.0f;
     }
     double frame() {
         system.update(kDt, scene);
@@ -210,14 +212,13 @@ TEST(voz, texto_mudado_pede_outra_gravacao) {
 TEST(voz, toca_inteira_no_tom_certo_e_se_cala) {
     const Sample line = sample(true);
     Speaker sound(0.0f, 0.0f, 0.5f);            // baixo: longe do limitador, a energia da saida e' a da gravacao
-    sound.play(0.2f);
     sound.system.narrator().say(line.file);
     CHECK(sound.system.narrator().busy());
     CHECK_LE(sound.play(Narrator::kLead - 2.0f*kDt), 1e-9);                     // o toque do comunicador vem antes
     const double spoken = sound.play(line.seconds + 0.1f);
     CHECK(spoken > 0.1);
     CHECK(sound.system.narrator().busy());                                      // o respiro
-    CHECK_NEAR(sound.finish(), Narrator::kBreath - 0.1f, 0.06f);
+    CHECK_NEAR(sound.finish(), Narrator::kBreath - 0.1f + 2.0f*kDt, 0.05f);
     CHECK_LE(sound.play(0.5f), 1e-9);
 
     // 24 kHz na saida de 44,1: a energia por segundo e' a do arquivo, e a duracao tambem.
@@ -231,9 +232,13 @@ TEST(voz, toca_inteira_no_tom_certo_e_se_cala) {
 
 TEST(voz, a_seguinte_corta_a_anterior_sem_estalo) {
     const Sample first = sample(true), second = sample(false);
-    Speaker whole;
-    whole.system.narrator().say(first.file);
-    whole.play(first.seconds);
+    float steepest = 0.0f;                      // o que ja' ha' nas proprias gravacoes, tocadas inteiras
+    for (const Sample& line : {first, second}) {
+        Speaker whole;
+        whole.system.narrator().say(line.file);
+        whole.finish();
+        steepest = std::max(steepest, whole.jump);
+    }
     Speaker sound;
     sound.system.narrator().say(first.file);
     sound.system.narrator().prepare(second.file);
@@ -243,7 +248,7 @@ TEST(voz, a_seguinte_corta_a_anterior_sem_estalo) {
     CHECK_LE(sound.play(Narrator::kLead - 0.1f - 2.0f*kDt), 1e-9);              // a primeira ja' sumiu, a segunda ainda nao entrou
     CHECK(sound.play(1.0f) > 0.1);
     CHECK_NEAR(1.0f + sound.finish(), second.seconds + Narrator::kBreath, 0.1f);
-    CHECK_LE(sound.jump, 1.2f*std::max(whole.jump, 0.1f));
+    CHECK_LE(sound.jump, 1.05f*steepest);
 }
 
 TEST(voz, pausa_mapa_escolha_e_morte_seguram_a_voz) {
@@ -394,9 +399,10 @@ TEST(voz, clara_por_cima_da_luta) {
         return 10.0*std::log10(sum/((double)(to - from - 15)*kFrame));
     };
     const GameSettings factory{};
-    const double voice = speech_band(0.0f, 0.0f, factory.narration_volume), rest = speech_band(factory.music_volume, factory.sfx_volume, 0.0f);
+    const double voice = speech_band(0.0f, 0.0f, factory.narration_volume);
+    const double rest = speech_band(factory.music_volume, factory.sfx_volume, 0.001f);      // a voz toca sem se ouvir: o resto abaixa por ela
     std::printf("      na faixa da fala: voz %.1f dB, musica e luta %.1f dB\n", voice, rest);
-    CHECK_GE(voice, rest + 3.0);
+    CHECK_GE(voice, rest + 5.0);
 }
 
 // ============================================================================ a legenda

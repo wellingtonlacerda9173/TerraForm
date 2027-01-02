@@ -157,6 +157,8 @@ Sons de meteoro, vapor e criaturas seguem como hoje (`audio.h`).
 | Áudio | Volume da música | 0% a 100%, **passo 2%** (50 marcas) | 60% | `music_volume` |
 | Áudio | Efeitos sonoros | Desligados, Ligados | Ligados | `sfx_enabled` |
 | Áudio | Volume dos efeitos | 0% a 100%, **passo 2%** | 80% | `sfx_volume` |
+| Áudio | Narração | Desligada, Ligada | Ligada | `narration_enabled` |
+| Áudio | Volume da narração | 0% a 100%, **passo 2%** | 80% | `narration_volume` |
 
 Qualidade gráfica muda distância de visão e detalhe; não apaga as escolhas de Iluminação/Sombras. O texto de ajuda embaixo muda conforme o item focado (uma frase). Vinheta e clarão: o número mostrado é o valor real (30% = 0,30).
 Câmera: gira só com o botão do meio pressionado; exceção enquanto se segura a mira. A opção "Girar sempre" é a única outra forma.
