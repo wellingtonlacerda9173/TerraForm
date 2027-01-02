@@ -206,6 +206,7 @@ void hud_desenhar(int largura, int altura) {
     }
 
     desenhar_dano();
+    desenhar_foco();
     desenhar_vida_inimigos();
     desenhar_numeros_de_dano();
     desenhar_marcadores(objetivo);

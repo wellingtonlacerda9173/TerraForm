@@ -25,7 +25,6 @@
 
 extern float g_day_time, g_suit_integrity, g_mine_progress;
 extern int g_base_x, g_base_y;
-extern GameSettings g_settings;
 
 namespace {
 
@@ -70,7 +69,7 @@ void settings(int tab, int focus) {
 }
 void prepare_settings_off() { settings(ui::kAbaControle, 0); }
 void prepare_settings_pad() {
-    settings(ui::kAbaControle, 5);
+    settings(ui::kAbaControle, 4);
     take_pad();
 }
 void try_pad() {
@@ -151,7 +150,6 @@ void next_element() {
 void prepare_aim() {
     as_in("pistola_mira");
     take_pad();
-    g_settings.pad_aim_assist = 2;
 }
 
 // ---- Roda ----
@@ -230,7 +228,7 @@ void add_pad_scenes(std::vector<VerifyScene>& scenes) {
         {"ctl_colocar",         "gatilho segurado: o bloco que vai ser colocado",                   prepare_place, show_block},
         {"ctl_naocabe",         "o mesmo, com o motivo de nao caber",                               prepare_no_room, show_block},
         {"ctl_elementos",       "barra de elementos trocada pelo direcional",                       prepare_place, next_element, nullptr, 50},
-        {"ctl_mira",            "mira da pistola no gatilho, com a ajuda puxando para a criatura",  prepare_aim, show_block},
+        {"ctl_mira",            "mira da pistola no gatilho, com a criatura em foco",  prepare_aim, show_block},
         {"ctl_roda",            "roda de acoes com custo",                                          prepare_wheel_xbox, wheel_repair, wheel_open, 45},
         {"ctl_roda_motivo",     "roda: o motivo de nao dar",                                        prepare_wheel_xbox, wheel_refine, wheel_open, 45},
         {"ctl_roda_play",       "roda com os simbolos da PlayStation",                              prepare_wheel_play, wheel_repair, wheel_open, 45},

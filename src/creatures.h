@@ -213,6 +213,8 @@ float laser_cooldown_fraction();
 float laser_heat();
 // Distancia ate' a primeira criatura (ou ninho) no caminho do raio, ou `reach` se nao houver.
 float creatures_ray_distance(const Vec3& ray_o, const Vec3& ray_d, float reach);
+// Um tiro nesta linha pegaria o ponto fraco desta criatura? O nucleo fechado do Guardiao nao conta.
+bool creature_weak_ahead(const Creature& c, const Vec3& ray_o, const Vec3& ray_d);
 
 // O NIVEL MORA EM g_inventory[LaserPistol] (1..3): persiste sem mudar o formato do save.
 constexpr int kWeaponMaxLevel = 3;

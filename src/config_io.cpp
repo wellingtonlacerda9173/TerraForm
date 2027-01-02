@@ -448,7 +448,9 @@ static void apply_game_settings_overrides(const std::string& text, GameSettings&
     setb("pad_invert_y", cfg.pad_invert_y);
     setf("pad_vibration", cfg.pad_vibration);
     setf("pad_dead_zone", cfg.pad_dead_zone);
-    seti("pad_aim_assist", cfg.pad_aim_assist);
+    // A "Ajuda de mira" do controle virou "Foco no alvo", com os mesmos tres niveis: quem ja' tinha escolhido mantem.
+    seti("pad_aim_assist", cfg.target_focus);
+    seti("target_focus", cfg.target_focus);
     seti("pad_glyphs", cfg.pad_glyphs);
 
     cfg.pad_sensitivity = std::clamp(cfg.pad_sensitivity, 0.5f, 2.0f);
@@ -545,7 +547,7 @@ void save_game_settings() {
 "  \"pad_invert_y\": " << (g_settings.pad_invert_y ? "true" : "false") << ",\n"
 "  \"pad_vibration\": " << g_settings.pad_vibration << ",\n"
 "  \"pad_dead_zone\": " << g_settings.pad_dead_zone << ",\n"
-"  \"pad_aim_assist\": " << g_settings.pad_aim_assist << ",\n"
+"  \"target_focus\": " << g_settings.target_focus << ",\n"
 "  \"pad_glyphs\": " << g_settings.pad_glyphs << "\n"
 "}\n";
 }

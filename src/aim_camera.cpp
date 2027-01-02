@@ -1,7 +1,6 @@
 #include "aim_camera.h"
 
 #include "actions.h"
-#include "aim_assist.h"
 #include "anim/spring.h"
 #include "camera.h"
 #include "config_types.h"
@@ -13,6 +12,7 @@
 #include "player_physics.h"
 #include "raylib_platform.h"
 #include "session_state.h"
+#include "target_focus.h"
 #include "terrain_surface.h"
 #include "ui/action_wheel.h"
 #include "ui_hud.h"                 // g_hud_pointer_over_button
@@ -38,6 +38,8 @@ struct AimCamera {
     float turn_yaw = 0.0f, turn_pitch = 0.0f;   // giro que falta para a transição terminar
     float pitch_before = 0.0f;
     float last_cooldown = 0.0f;
+    Vec2 sweep;                             // giro pedido há pouco pelo mouse, em graus: vai esquecendo
+    bool stick_back = true;                 // o analógico voltou ao meio desde o último movimento forte
 };
 AimCamera s_aim;
 SESSION_STATE(s_aim);
@@ -72,9 +74,8 @@ float heading_to(const Vec3& point) {
 }
 
 void begin_aim() {
-    // A vista gira para o que estava sob o cursor passar para o centro da tela; no controle, para a criatura ali perto.
-    Vec3 target = aim_point();
-    if (uses_pad()) aim_assist_pull(g_camera.position, vec3_sub(g_camera.target, g_camera.position), target);
+    // A vista gira para a criatura ali perto ou, sem nenhuma, para o que estava sob o cursor passar para o centro da tela.
+    const Vec3 target = target_focus_begin(g_camera.position, aim_ray()).value_or(aim_point());
     const Vec2 body = get_player_render_pos();
     const Vec3 pivot{body.x, get_player_render_y() + kPivotHeight, body.y};
     Vec3 forward = forward_of(g_camera.yaw, g_camera.pitch);
@@ -83,6 +84,9 @@ void begin_aim() {
     s_aim.pitch_before = g_camera.pitch;
     s_aim.turn_yaw = anim::angle_delta(g_camera.yaw, std::atan2(-forward.x, -forward.z)*RAD2DEG);
     s_aim.turn_pitch = std::clamp(pitch, g_camera.min_pitch, kAimMaxPitch) - g_camera.pitch;
+    if (target_focus_held()) s_aim.turn_yaw = s_aim.turn_pitch = 0.0f;      // quem leva a vista é o foco
+    s_aim.sweep = {};
+    s_aim.stick_back = false;
     s_aim.active = true;
     if (!uses_pad()) input_capture_mouse(true);
 }
@@ -93,6 +97,31 @@ void end_aim() {
     s_aim.turn_yaw = 0.0f;
     s_aim.turn_pitch = s_aim.pitch_before - g_camera.pitch;
     input_capture_mouse(false);
+    target_focus_end();
+}
+
+// Giro pedido pelo jogador, em graus. Com um alvo em foco, ele ajusta a mira dentro do alvo.
+void turn_view(float yaw, float pitch) {
+    if (target_focus_held()) return target_focus_nudge(yaw, pitch);
+    g_camera.yaw += yaw;
+    g_camera.pitch = std::clamp(g_camera.pitch + pitch, g_camera.min_pitch, s_aim.active ? kAimMaxPitch : g_camera.max_pitch);
+}
+
+// Um safanão do mouse: mais giro em um instante do que qualquer ajuste dentro do alvo pediria.
+void feel_sweep(float yaw, float pitch, float dt) {
+    constexpr float kForget = 0.06f, kStrong = 22.0f;       // segundos; graus
+    const float kept = 1.0f - anim::ease_rate(kForget, dt);
+    s_aim.sweep = {s_aim.sweep.x*kept - yaw, s_aim.sweep.y*kept - pitch};
+    if (vec2_length(s_aim.sweep) < kStrong) return;
+    target_focus_fling(s_aim.sweep);
+    s_aim.sweep = {};
+}
+
+void feel_stick(const Vec2& look) {
+    constexpr float kStrong = 0.90f, kRest = 0.45f;
+    const float push = vec2_length(look);
+    if (push >= kStrong && s_aim.stick_back) target_focus_fling(look);
+    if (push >= kStrong || push <= kRest) s_aim.stick_back = push <= kRest;
 }
 
 // Com controle mira-se pelo centro da tela, bem onde fica o corpo do jogador: a câmera comum chega para a direita e, vista
@@ -112,6 +141,7 @@ void step_aside() {
 }  // namespace
 
 bool aim_camera_active() { return s_aim.active; }
+float aim_camera_closeness() { return s_aim.blend*s_aim.blend*(3.0f - 2.0f*s_aim.blend); }
 
 bool aim_blocked(const Vec3& p, float margin) {
     const int tx = world_to_tile(p.x), tz = world_to_tile(p.z);
@@ -123,7 +153,8 @@ bool aim_blocked(const Vec3& p, float margin) {
 }
 
 Vec3 aim_ray() {
-    if (uses_pad()) return vec3_normalize(vec3_sub(g_camera.target, g_camera.position));
+    // Com o cursor preso pela mira, ou sem janela (testes), aponta-se pelo centro.
+    if (uses_pad() || input_mouse_captured() || GetScreenWidth() <= 0) return vec3_normalize(vec3_sub(g_camera.target, g_camera.position));
     const Vec2 cursor = mouse_position();
     return get_mouse_ray_direction((int)cursor.x, (int)cursor.y, GetScreenWidth(), GetScreenHeight());
 }
@@ -146,15 +177,13 @@ void pad_camera_update(float dt) {
     constexpr float kFull = 0.99f, kHurry = 0.25f;                          // segurar no fim do curso acelera o giro
     const Vec2 look = ui::roda_prende_a_vista() ? Vec2{} : act_look();
     s_aim.full_tilt = vec2_length(look) >= kFull && !s_aim.active ? s_aim.full_tilt + dt : 0.0f;
-    AimAssist help;
-    if (g_selected == Block::LaserPistol && !rover::driving())
-        help = aim_assist(g_camera.position, vec3_sub(g_camera.target, g_camera.position), s_aim.active);
+    const bool armed = g_selected == Block::LaserPistol && !rover::driving();
+    const float friction = armed && !target_focus_held() ? target_focus_friction(g_camera.position, vec3_sub(g_camera.target, g_camera.position)) : 1.0f;
     const float turn = lerp(kTurn, kFastTurn, clamp01(s_aim.full_tilt/kHurry - 1.0f));
-    const float rate = g_settings.pad_sensitivity*help.friction*(s_aim.active ? kAimSensitivity*g_settings.pad_aim_sensitivity : 1.0f)*dt;
+    const float rate = g_settings.pad_sensitivity*friction*(s_aim.active ? kAimSensitivity*g_settings.pad_aim_sensitivity : 1.0f)*dt;
     const float up = g_settings.pad_invert_y ? -look.y : look.y;
-    g_camera.yaw += help.yaw - look.x*turn*rate;
-    g_camera.pitch = std::clamp(g_camera.pitch + help.pitch - up*kTilt*rate, g_camera.min_pitch,
-                                s_aim.active ? kAimMaxPitch : g_camera.max_pitch);
+    feel_stick({look.x, up});
+    turn_view(-look.x*turn*rate, -up*kTilt*rate);
 }
 
 void aim_camera_update(float dt) {
@@ -164,6 +193,7 @@ void aim_camera_update(float dt) {
     if (wanted && !s_aim.active) begin_aim();
     if (!wanted) end_aim();
     s_aim.blend = anim::approach_value(s_aim.blend, s_aim.active ? 1.0f : 0.0f, 0.065f, dt);
+    if (!s_aim.active && s_aim.blend < 0.001f) s_aim.blend = 0.0f;
     constexpr float kAsideSeconds = 0.25f;
     if (!rover::driving()) s_aim.aside = clamp01(s_aim.aside + (uses_pad() ? dt : -dt)/kAsideSeconds);
 
@@ -172,11 +202,12 @@ void aim_camera_update(float dt) {
     g_camera.pitch += s_aim.turn_pitch*turn;
     s_aim.turn_yaw -= s_aim.turn_yaw*turn;
     s_aim.turn_pitch -= s_aim.turn_pitch*turn;
+    if (s_aim.active) target_focus_update(dt);
     if (s_aim.active && !uses_pad()) {
         const Vec2 moved = mouse_delta();
         const float scale = g_camera.sensitivity*kAimSensitivity;
-        g_camera.yaw -= moved.x*scale;
-        g_camera.pitch = std::clamp(g_camera.pitch + moved.y*scale, g_camera.min_pitch, kAimMaxPitch);
+        feel_sweep(-moved.x*scale, moved.y*scale, dt);
+        turn_view(-moved.x*scale, moved.y*scale);
     }
     g_camera.yaw -= 360.0f*std::floor(g_camera.yaw/360.0f);
 
@@ -194,7 +225,7 @@ void aim_camera_apply() {
     if (g_state != GameState::Playing) end_aim();
     step_aside();
     if (s_aim.blend < 0.001f) return;
-    const float t = s_aim.blend*s_aim.blend*(3.0f - 2.0f*s_aim.blend);
+    const float t = aim_camera_closeness();
     const Vec2 body = get_player_render_pos();
     const Vec3 pivot{body.x, camera_feet_y() + kPivotHeight, body.y};
     const Vec3 forward = forward_of(g_camera.yaw, g_camera.pitch);

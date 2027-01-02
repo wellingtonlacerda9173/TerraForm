@@ -521,6 +521,12 @@ float creatures_ray_distance(const Vec3& ray_o, const Vec3& ray_d, float reach) 
     return nest_ray(v3(ray_o), v3(ray_d), reach, distance, nest) ? distance : reach;
 }
 
+bool creature_weak_ahead(const Creature& c, const Vec3& ray_o, const Vec3& ray_d) {
+    RayHit hit;
+    return (c.type != EnemyType::Guardian || boss_state().core_open) &&
+           ray_hits(c, v3(ray_o), v3(ray_d), tier().range, tier().hit_radius, hit) && hit.part == Part::Core;
+}
+
 void try_fire_laser_pistol(const Vec3& ray_o, const Vec3& ray_d, float) {
     if (!using_tool() || s_cooldown > 0.0f) return;
     const WeaponTier& w = tier();

@@ -8,6 +8,7 @@
 #include "creatures.h"
 #include "inventory_crafting.h"
 #include "player_physics.h"
+#include "target_focus.h"
 #include "terrain_surface.h"
 #include "vehicle/rover.h"
 #include "world.h"
@@ -68,6 +69,22 @@ void desenhar_ferramenta(float x, float y) {
 }
 
 }  // namespace
+
+// Quatro arcos em volta de quem esta' em foco. Com a mira no ponto fraco eles fecham e acendem.
+void desenhar_foco() {
+    const std::optional<FocusMark> foco = target_focus_mark();
+    float x = 0, y = 0;
+    if (!foco || !projetar(foco->at, x, y)) return;
+    const float longe = std::max(vec3_length(vec3_sub(foco->at, g_camera.position)), 0.1f);
+    const float metro = vh() / 2 / (longe * std::tan(camera_fov() * kPi / 360.0f));
+    const float r = std::clamp(foco->radius * metro * 1.15f, 42.0f, 0.34f * vh()) * (foco->weak ? 0.86f : 1.0f);
+    const float meio = foco->weak ? 24.0f : 13.0f, grosso = foco->weak ? 3.6f : 2.6f;
+    for (int i = 0; i < 4; ++i) {
+        const float a = 45.0f + 90.0f * i;
+        anel(x, y, r - 2.0f, r + grosso + 2.0f, a - meio - 1.0f, a + meio + 1.0f, kTinta, 0.42f);
+        anel(x, y, r, r + grosso, a - meio, a + meio, foco->weak ? kLume : kOsso, foco->weak ? 1.0f : 0.85f);
+    }
+}
 
 void desenhar_mira() {
     const float x = g_q.mira_x, y = g_q.mira_y;

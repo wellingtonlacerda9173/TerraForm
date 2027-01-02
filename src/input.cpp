@@ -13,6 +13,7 @@ static bool g_simulated = false;
 static std::vector<int> g_sim_keys;      // teclas apertadas agora
 static std::vector<int> g_sim_buttons;   // botoes do mouse apertados agora
 static Vec2 g_sim_mouse = {0.0f, 0.0f};
+static Vec2 g_sim_motion = {0.0f, 0.0f};
 static Vec2 g_seen_mouse = {0.0f, 0.0f}; // onde o mouse simulado estava na ultima desk_used()
 static float g_mouse_travel = 0.0f;      // pixels andados ha' pouco: vai esquecendo com o tempo
 static size_t g_desk_held = 0;           // teclas e botoes do mouse apertados na ultima desk_used()
@@ -68,7 +69,7 @@ void input_show_cursor(bool shown) { request_cursor(g_cursor_shown, shown); }
 bool input_mouse_captured() { return g_captured; }
 
 Vec2 mouse_delta() {
-    if (g_simulated) return {0.0f, 0.0f};
+    if (g_simulated) return g_sim_motion;
     const Vector2 delta = GetMouseDelta();
     return {delta.x, delta.y};
 }
@@ -166,6 +167,7 @@ void input_simulation_start() {
     g_sim_keys.clear();
     g_sim_buttons.clear();
     g_seen_mouse = g_sim_mouse;
+    g_sim_motion = {};
     g_mouse_travel = 0.0f;
     g_desk_held = 0;
     g_pads.fill({});
@@ -176,6 +178,8 @@ bool input_is_simulated() { return g_simulated; }
 void simulate_key(int vk, bool down) { set_held(g_sim_keys, vk, down); }
 
 void simulate_mouse_position(float x, float y) { g_sim_mouse = {x, y}; }
+
+void simulate_mouse_motion(float dx, float dy) { g_sim_motion = {dx, dy}; }
 
 void simulate_mouse_button(int button, bool down) { set_held(g_sim_buttons, button, down); }
 

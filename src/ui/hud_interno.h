@@ -122,6 +122,7 @@ void desenhar_aviso();
 void desenhar_vida_inimigos();
 void desenhar_numeros_de_dano();
 void desenhar_dano();
+void desenhar_foco();
 void desenhar_mira();
 void desenhar_radio();
 void desenhar_anuncio();

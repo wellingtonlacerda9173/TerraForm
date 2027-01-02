@@ -113,16 +113,19 @@ Com o controle em uso, o ponto de mira é o centro da tela.
 7. **Colocar** (`blocoFantasma()`, telas `controle_colocar` e `controle_naocabe`). Segurando LT, o bloco aparece em linhas sobre a coluna, em lume. Se não couber, em âmbar com o motivo: "Não dá para empilhar mais.", "Você está em cima.", "Acabou: Pedra.". RT coloca. A barra de elementos fica aberta enquanto LT estiver segurado.
 8. **Pistola** (`controle_mira`). Mira no centro, sem anel no chão. LT aproxima como hoje. Sem LT, o tiro também sai para o centro.
 
-## 1.5 Ajuda de mira
-Só com controle e só com a pistola na mão. O tiro continua sendo do jogador: a bala nunca curva.
+## 1.5 Foco no alvo
+Com controle ou mouse, só com a pistola na mão. Substitui a "Ajuda de mira". O tiro continua sendo do jogador: a bala nunca curva.
 
-| Opção | Freio sobre o alvo | Ao puxar LT | Enquanto mira |
+| Opção (aba Jogo) | Ao mirar | Enquanto mira | Sem mirar, no controle |
 |---|---|---|---|
-| Desligada | nenhum | nada | nada |
-| **Leve** (padrão) | câmera 40% mais lenta a menos de 3° da criatura | aproxima até 6°, uma vez, em 120 ms | nada |
-| Forte | 60% mais lenta a menos de 5° | aproxima até 12° | acompanha a criatura em 30% do movimento dela |
+| Desligado | só aproxima | nada | nada |
+| Leve | vira para a criatura a até 20° da mira, uma vez, em 0,2 s | nada | câmera 40% mais lenta a menos de 3° da criatura |
+| **Forte** (padrão) | o mesmo | acompanha a criatura | 60% mais lenta a menos de 5° |
 
-Vale para criaturas à vista até 40 m; paredes e morros escondem. Entre duas, a mais perto do centro. No chefe, o ponto é a parte vulnerável da fase.
+- Mirar fecha o campo de visão em 25%. Vale para criaturas à vista até 40 m do jogador; paredes e morros escondem. No chefe, com o núcleo aberto, o ponto é ele.
+- **Movimento pequeno** do mouse ou do analógico anda com a mira dentro do corpo. **Movimento forte** (22° pedidos num instante pelo mouse; 90% do curso do analógico, vindo do meio) passa à criatura mais perto naquela direção.
+- **Solta** ao soltar a mira, com 0,6 s atrás de um obstáculo ou além de 45 m. Morto o alvo, 0,25 s depois passa à criatura a até 12° do centro; sem nenhuma, a vista fica livre até mirar de novo.
+- Na tela, quatro arcos em volta do alvo; no ponto fraco eles fecham e ficam em lume.
 
 ## 1.6 Roda de ações
 `roda()` em `controle.js`; telas `controle_roda*.jpg`.
