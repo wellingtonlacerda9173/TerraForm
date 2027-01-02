@@ -508,6 +508,8 @@ TEST(ato4, na_cena_final_chove_e_o_dia_anda) {
     std::printf("      chuva %.2f ao comecar a cena, nunca menos de %.2f nos creditos; hora %.3f\n", damp, driest, hour);
     CHECK_GE(driest, 0.99f);
     CHECK(hour > 0.780f && hour < 0.880f);
+    CHECK_LE(g_camera.pitch, -7.0f);
+    CHECK_GE(g_camera.effective_distance, 4.5f);              // de mais perto o astronauta cobre o titulo
 }
 
 TEST(ato4, pular_a_cena_final_nao_pula_os_creditos_junto) {

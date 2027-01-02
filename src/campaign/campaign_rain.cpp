@@ -151,7 +151,8 @@ void watch_the_sky(float t, float dt) {
     const float x = std::cos(kFieldAngle), z = std::sin(kFieldAngle), share = std::min(1.0f, 2.5f * dt);
     g_player.rotation = g_player.target_rotation = toward(g_player.rotation, std::atan2(x, z) * (180.0f / kPi), share);
     g_camera.yaw = toward(g_camera.yaw, std::atan2(-x, -z) * (180.0f / kPi), share);
-    g_camera.pitch += (5.0f - 27.0f * smoothstep01(0.0f, 5.0f, t) - g_camera.pitch) * share;
+    // Mais para cima que isto, o chao atras dele encurta a camera, e o astronauta cobre o titulo da tela final.
+    g_camera.pitch += (5.0f - 13.0f * smoothstep01(0.0f, 5.0f, t) - g_camera.pitch) * share;
     g_camera.distance = 4.6f + 1.4f * smoothstep01(0.0f, 20.0f, t);
     update_camera_for_frame();
 }
