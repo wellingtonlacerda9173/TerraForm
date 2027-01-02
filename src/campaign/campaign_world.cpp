@@ -42,7 +42,6 @@ constexpr float kScanSeconds = 25.0f;
 constexpr float kPlumeReach = 1700.0f;
 
 Site fissure(int i) { return (Site)((int)Site::Fissure1 + i); }
-float distance_to(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
 float blast_time(int i) { return kFirstBlast + kBlastGap * (float)i; }
 
 }  // namespace
@@ -91,7 +90,7 @@ void update_burst(float dt) {
         if (crossed(blast_time(i))) blast(i);
         // O tranco chega pelo chao, e o som logo depois.
         const SitePos at = site(fissure(i));
-        const float away = distance_to(at);
+        const float away = player_distance(at);
         if (crossed(blast_time(i) + 0.25f)) camera_shake_add(std::clamp(1.0f - away / 1800.0f, 0.35f, 0.9f));
         if (!crossed(blast_time(i) + std::min(away / 340.0f, 2.2f))) continue;
         const Vec2 from = heard_from((float)at.x, (float)at.z);
@@ -243,7 +242,7 @@ void update_scan(const Step* step, float dt) {
 // Os tanques do posto enchem o traje: a viagem de volta nunca comeca sem ar.
 void breathe_at_post(float dt) {
     if (g_progress.mission < 5 && story()) return;
-    if (distance_to(site(Site::Vesper)) <= 11.0f) fill_suit(dt, "Os tanques do posto enchem o seu traje.");
+    if (player_distance(site(Site::Vesper)) <= 11.0f) fill_suit(dt, "Os tanques do posto enchem o seu traje.");
 }
 
 constexpr int kOrders[6][3] = {{0, 1, 2}, {1, 2, 0}, {2, 0, 1}, {0, 2, 1}, {2, 1, 0}, {1, 0, 2}};
@@ -333,11 +332,7 @@ void world_event_lights(std::vector<Light2D>& out) {
     if (!g_world || !site(Site::Panel).valid()) return;
     // `right` e `front` como em campaign_props.cpp; a frente do lugar da' para a base.
     const auto lamp = [&](Site s, float right, float up, float front, float radius, float level, float r, float g, float b) {
-        const SitePos at = site(s);
-        if (!at.valid() || distance_to(at) > 140.0f) return;
-        const float yaw = std::atan2((float)(g_base_x - at.x), (float)(g_base_y - at.z)), sn = std::sin(yaw), cs = std::cos(yaw);
-        const float x = (float)at.x + right * cs + front * sn, z = (float)at.z - right * sn + front * cs;
-        out.push_back({x, z, terrain_surface_y(*g_world, x, z) + up, radius, level, r, g, b, false, 0.0f});
+        if (site(s).valid()) add_lamp(out, beside(s, right, front), up, radius, level, r, g, b);
     };
     lamp(Site::Peak, 0.0f, 1.5f, 1.2f, 5.0f, 0.35f, 1.0f, 0.62f, 0.25f);
     const bool lived_in = !has(kHelenaHome);

@@ -68,6 +68,11 @@ bool crate_needed();
 bool hold_post(SitePos post, void (*hit)(int damage));
 void lose_post();                      // quebrou: refaz-se, quem veio vai embora e a onda recomeca
 
+float player_distance(float x, float z);
+float player_distance(SitePos at);
+// Lampada de um objeto da campanha, `up` metros acima do chao dele.
+void add_lamp(std::vector<Light2D>& out, Vec2 at, float up, float radius, float level, float r, float g, float b);
+
 // ---- Fluxo (campaign.cpp) ----
 void enter_step(bool speak);
 void finish_step();

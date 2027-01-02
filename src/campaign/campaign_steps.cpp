@@ -36,7 +36,6 @@ constexpr float kGuardReach = 70.0f;        // longe disto quem protege abandono
 constexpr float kProtectPause = 6.0f;
 constexpr float kChoiceSeconds = 0.8f, kSkipSeconds = 1.2f;
 
-float distance_to(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
 Site offset(Site first, int i) { return (Site)((int)first + i); }
 
 // Obelisco errado: a sequencia recomeca, e so' ela.
@@ -338,7 +337,7 @@ bool update_credits(float dt) {
 // ============================================================================ sonda e farol
 
 bool hold_post(SitePos post, void (*hit)(int damage)) {
-    const bool there = distance_to(post) <= kGuardReach;
+    const bool there = player_distance(post) <= kGuardReach;
     if (there) creatures_set_target({(float)post.x, (float)post.z, 1.3f, hit});
     else creatures_clear_target();
     return there;
@@ -475,8 +474,8 @@ bool update_interactions(float dt) {
     float best = kReach;
     auto consider = [&](int index, Site where) {
         const SitePos at = site(where);
-        if (!at.valid() || distance_to(at) >= best) return;
-        best = distance_to(at);
+        if (!at.valid() || player_distance(at) >= best) return;
+        best = player_distance(at);
         best_step = index;
         best_site = where;
     };
@@ -488,7 +487,7 @@ bool update_interactions(float dt) {
                 if (!site_used(offset(step.site, k))) consider(i, offset(step.site, k));
         }
     }
-    const bool refill = crate_needed() && distance_to(site(Site::Supplies)) < best;
+    const bool refill = crate_needed() && player_distance(site(Site::Supplies)) < best;
     if (refill) best_site = Site::Supplies;
 
     if (best_site == Site::None) {
@@ -524,13 +523,14 @@ bool update_interactions(float dt) {
     return touched(best_step, best_site);
 }
 
+
 bool update_step(const Step& step, float dt) {
     switch (step.kind) {
         case StepKind::GoTo:
         case StepKind::Drive:
-            if (distance_to(site(step.site)) <= step.radius) return true;
+            if (player_distance(site(step.site)) <= step.radius) return true;
             // O interior da base fica noutro canto do mapa: entrar nela nao e' sair de perto.
-            return step.leave != Site::None && interior_at(g_player.pos.x, g_player.pos.y) < 0 && distance_to(site(step.leave)) >= step.leave_by;
+            return step.leave != Site::None && interior_at(g_player.pos.x, g_player.pos.y) < 0 && player_distance(site(step.leave)) >= step.leave_by;
         case StepKind::Collect:
             g_progress.count = std::max(g_progress.count, std::min(g_inventory[(size_t)step.block], step.count));
             return g_progress.count >= step.count || already_done(step);

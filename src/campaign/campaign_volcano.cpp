@@ -38,8 +38,6 @@ SESSION_STATE(s_crater);
 std::vector<Bomb> s_bombs;
 SESSION_STATE(s_bombs);
 
-float away(float x, float z) { return std::hypot(x - g_player.pos.x, z - g_player.pos.y); }
-
 // O ponto com mais lava em volta: a caldeira, nao um dos rios que descem dela.
 void find_crater() {
     s_crater = {true, false, 0.0f, 0.0f};
@@ -111,7 +109,7 @@ void raise_lava() {
 
 void throw_bomb() {
     float cx = 0.0f, cz = 0.0f;
-    if (!crater_center(cx, cz) || away(cx, cz) > kBombReach) return;
+    if (!crater_center(cx, cz) || player_distance(cx, cz) > kBombReach) return;
     // Cai em volta de onde ele vai estar; a marca no chao da' dois segundos e meio para desviar.
     const float a = rng_next_f01() * 2.0f * kPi, r = 2.0f + 12.0f * rng_next_f01();
     const float x = g_player.pos.x + g_player.vel.x * 0.8f * kBombFlight + r * std::cos(a), z = g_player.pos.y + g_player.vel.y * 0.8f * kBombFlight + r * std::sin(a);
@@ -120,7 +118,7 @@ void throw_bomb() {
 }
 
 void land(const Bomb& bomb) {
-    const float d = away(bomb.x, bomb.z), near_by = std::clamp(1.0f - d / 40.0f, 0.0f, 1.0f);
+    const float d = player_distance(bomb.x, bomb.z), near_by = std::clamp(1.0f - d / 40.0f, 0.0f, 1.0f);
     {
         const SoundFrom here(bomb.x, bomb.z);
         play_creature_stomp_sound(0.8f, near_by);
@@ -150,7 +148,7 @@ void update_eruption(float dt) {
     g_progress.eruption = now;
     const auto every = [&](float period) { return std::floor(before / period) != std::floor(now / period); };
     const SitePos rim = site(Site::Volcano);
-    const float close = std::clamp(1.0f - away((float)rim.x, (float)rim.z) / 700.0f, 0.0f, 1.0f);
+    const float close = std::clamp(1.0f - player_distance(rim) / 700.0f, 0.0f, 1.0f);
     // Antes do tremor, que tambem ronca: vale o primeiro, e o da cratera tem lado.
     const auto roar = [&] {
         sound_from(Site::Volcano, WorldSound::Rumble);
@@ -217,12 +215,12 @@ SitePos place_on_rim(SitePos old) {
 float crater_heat() {
     const SitePos rim = site(Site::Volcano);
     if (!rim.valid() || !has(kAct3Ready) || g_progress.mission < kFireMission) return 0.0f;
-    if (away((float)rim.x, (float)rim.z) > 250.0f) return 0.0f;      // longe: nem procura a cratera
+    if (player_distance(rim) > 250.0f) return 0.0f;      // longe: nem procura a cratera
     float x = (float)rim.x, z = (float)rim.z;
     crater_center(x, z);
     if (!s_crater.found) { x = (float)rim.x; z = (float)rim.z; }
     const float edge = std::hypot(rim.x - x, rim.z - z) + 4.0f;
-    return 1.0f - smoothstep01(edge, edge + kHeatFade, away(x, z));
+    return 1.0f - smoothstep01(edge, edge + kHeatFade, player_distance(x, z));
 }
 
 void take_core() {

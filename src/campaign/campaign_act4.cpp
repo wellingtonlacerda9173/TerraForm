@@ -82,10 +82,7 @@ void act_four_obstacles(std::vector<Obstacle>& out) {
 
 void act_four_lights(std::vector<Light2D>& out) {
     if (!g_world || !site(Site::CoreStand).valid()) return;
-    const auto lamp = [&](Vec2 at, float up, float radius, float level, float r, float g, float b) {
-        if (level <= 0.0f || std::hypot(at.x - g_player.pos.x, at.y - g_player.pos.y) > 150.0f) return;
-        out.push_back({at.x, at.y, terrain_surface_y(*g_world, at.x, at.y) + up, radius, level, r, g, b, false, 0.0f});
-    };
+    const auto lamp = [&](Vec2 at, float up, float radius, float level, float r, float g, float b) { add_lamp(out, at, up, radius, level, r, g, b); };
     if (has(kThermalSuit) && !has(kBeaconsTaken)) lamp(beside(Site::CoreStand, 0.7f, 0.0f), 1.6f, 9.0f, 0.80f, 1.0f, 0.60f, 0.24f);
     if (!has(kAct4Ready)) return;
     for (int i = 0; i < kBeacons; ++i) {

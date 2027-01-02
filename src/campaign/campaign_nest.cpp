@@ -26,7 +26,6 @@ constexpr float kNestRing = 6.4f, kNestAwake = 130.0f;
 constexpr float kBlastReach = 19.0f;
 constexpr uint32_t kAllNests = (1u << kNests) - 1u;
 
-float away(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
 // Os ninhos aparecem e barram o jogador desde que o chao deles fica pronto: valem como alvo desde ai'.
 bool in_act() { return has(kAct3Ready) && site(Site::Nest).valid(); }
 
@@ -52,7 +51,7 @@ void keep_nests() {
 }
 
 void hurt_by_blast(SitePos at) {
-    const float d = away(at);
+    const float d = player_distance(at);
     if (d >= kBlastReach || g_player.hp <= 0) return;
     const int damage = scaled_damage((int)(135.0f * (1.0f - d / kBlastReach) + 6.0f));
     if (rover::driving()) {
@@ -92,7 +91,7 @@ void plant_charge() { g_progress.fuse = 0.01f; }
 
 void update_nests(float dt) {
     if (!in_act()) return;
-    if (away(site(Site::Nest)) < kNestAwake) keep_nests();
+    if (player_distance(site(Site::Nest)) < kNestAwake) keep_nests();
     if (g_progress.fuse > 0.0f && g_progress.fuse < kFuseSeconds + kSmokeSeconds) {
         const float before = g_progress.fuse;
         g_progress.fuse += dt;
@@ -102,7 +101,7 @@ void update_nests(float dt) {
         if (!has(kNestsBlown) && g_progress.fuse >= kFuseSeconds) blow();
     }
     // Quem mora ali: dormindo na cratera ate' o jogador chegar.
-    if (story() && g_progress.mission == kNestMission && !has(kNestsBlown) && !g_run.nest_guard && away(site(Site::Nest)) < 70.0f) {
+    if (story() && g_progress.mission == kNestMission && !has(kNestsBlown) && !g_run.nest_guard && player_distance(site(Site::Nest)) < 70.0f) {
         g_run.nest_guard = true;
         creatures_spawn_group(EnemyType::Crawler, 3, (float)site(Site::Nest).x, (float)site(Site::Nest).z, 16.0f, false);
     }

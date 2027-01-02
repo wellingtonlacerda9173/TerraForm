@@ -277,6 +277,15 @@ void say(const std::vector<Line>& lines) {
 
 void ask_checkpoint() { g_run.save_pending = true; }
 
+float player_distance(float x, float z) { return std::hypot(x - g_player.pos.x, z - g_player.pos.y); }
+float player_distance(SitePos at) { return player_distance((float)at.x, (float)at.z); }
+
+void add_lamp(std::vector<Light2D>& out, Vec2 at, float up, float radius, float level, float r, float g, float b) {
+    constexpr float kReach = 150.0f;
+    if (level > 0.0f && player_distance(at.x, at.y) <= kReach)
+        out.push_back({at.x, at.y, terrain_surface_y(*g_world, at.x, at.y) + up, radius, level, r, g, b, false, 0.0f});
+}
+
 void sound_from(float x, float z, WorldSound sound, float strength) {
     const SoundFrom here(x, z);
     play_world_sound(sound, strength);

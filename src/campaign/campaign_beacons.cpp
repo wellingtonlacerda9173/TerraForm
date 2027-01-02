@@ -25,8 +25,6 @@ constexpr float kVisitorsAt = 6.0f, kCloudsAt = 20.0f;
 constexpr float kBreathReach = 14.0f;
 constexpr float kBeaconLife = 420.0f, kBeaconMend = 1.0f / 20.0f, kMendAfter = 5.0f;
 
-float away_from_player(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
-
 // ============================================================================ o triangulo
 
 struct Spot { int x = 0, z = 0; float cost = kNever; };
@@ -247,7 +245,7 @@ void update_beacons(float dt) {
         lit = std::min(1e5f, lit + dt);
         const auto crossed = [&](float t) { return before < t && lit >= t; };
         if (lit < kBeaconAirSeconds) grow_air(dt);
-        if (away_from_player(at) < kBreathReach && lit > kBeaconOpenSeconds) fill_suit(dt, "O farol enche o seu traje.");
+        if (player_distance(at) < kBreathReach && lit > kBeaconOpenSeconds) fill_suit(dt, "O farol enche o seu traje.");
         if (crossed(kBeaconOpenSeconds)) play_music_cue(MusicCue::Beacon);      // o ultimo abre ja' na defesa
         if (!arming()) continue;
         if (crossed(kVisitorsAt)) {

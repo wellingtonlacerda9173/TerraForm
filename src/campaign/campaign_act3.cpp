@@ -17,8 +17,6 @@
 namespace campaign {
 namespace {
 
-float away(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
-
 // O lugar gravado e' a margem; a sonda vai para o gelo mais perto que a sustente por todos os lados.
 SitePos place_on_ice(SitePos shore) {
     const World& world = *g_world;
@@ -96,21 +94,21 @@ bool escaped(const Step& step) {
     switch (g_progress.mission) {
         case kThawMission: return g_progress.thaw >= 24.0f && !on_lake(g_player.pos.x, g_player.pos.y);
         case kNestMission: return has(kNestsBlown);
-        default:           return step.leave == Site::None || away(site(step.leave)) >= step.leave_by;
+        default:           return step.leave == Site::None || player_distance(site(step.leave)) >= step.leave_by;
     }
 }
 
 std::string escape_counter(const Step& step) {
     if (g_progress.mission == kThawMission) return on_lake(g_player.pos.x, g_player.pos.y) ? "corra para a margem" : "olhe para o lago";
     if (g_progress.mission == kNestMission) return "explode em " + std::to_string((int)std::ceil(std::max(0.0f, kFuseSeconds - g_progress.fuse))) + " s";
-    return step.leave == Site::None ? std::string() : "faltam " + meters(std::max(0.0f, step.leave_by - away(site(step.leave))));
+    return step.leave == Site::None ? std::string() : "faltam " + meters(std::max(0.0f, step.leave_by - player_distance(site(step.leave))));
 }
 
 bool act_three_calm() {
     if (g_progress.fuse > 0.0f && !has(kNestsBlown)) return false;
     if (has(kLakeThawed) && g_progress.thaw < kThawSeconds && on_lake(g_player.pos.x, g_player.pos.y)) return false;
     if (g_run.heat > 0.5f) return false;
-    return g_progress.eruption <= 0.0f || g_progress.eruption >= kEruptionSeconds || away(site(Site::Volcano)) > 150.0f;
+    return g_progress.eruption <= 0.0f || g_progress.eruption >= kEruptionSeconds || player_distance(site(Site::Volcano)) > 150.0f;
 }
 
 void act_three_obstacles(std::vector<Obstacle>& out) {
@@ -128,10 +126,7 @@ void act_three_obstacles(std::vector<Obstacle>& out) {
 
 void act_three_lights(std::vector<Light2D>& out) {
     if (!has(kAct3Ready)) return;
-    const auto lamp = [&](float x, float z, float up, float radius, float level, float r, float g, float b) {
-        if (std::hypot(x - g_player.pos.x, z - g_player.pos.y) > 150.0f) return;
-        out.push_back({x, z, terrain_surface_y(*g_world, x, z) + up, radius, level, r, g, b, false, 0.0f});
-    };
+    const auto lamp = [&](float x, float z, float up, float radius, float level, float r, float g, float b) { add_lamp(out, {x, z}, up, radius, level, r, g, b); };
     const SitePos lake = site(Site::FrozenLake), rim = site(Site::Volcano), nest = site(Site::Nest);
     if (story() && g_progress.mission == kThawMission && g_progress.step > 0 && g_progress.thaw < kMeltGrace) lamp((float)lake.x, (float)lake.z, 0.9f, 9.0f, 0.75f, 1.0f, 0.55f, 0.22f);
     if (!has(kHasCore)) lamp((float)rim.x, (float)rim.z, 1.6f, 9.0f, 0.85f, 1.0f, 0.52f, 0.18f);
