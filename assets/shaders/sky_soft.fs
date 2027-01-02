@@ -60,7 +60,8 @@ vec3 galaxy(vec3 s)
         vec2 at = vec2(dot(s, normalize(cross(GALAXY, POLE))), dot(s, normalize(cross(GALAXY, cross(GALAXY, POLE)))));
         float cloud = textureLod(skyMap, at*0.55 + lat*0.9, 1.0).b, dust = textureLod(skyMap, at*1.1 + vec2(0.3, lat*1.7), 1.5).b;
         float core = 0.45 + 0.55*smoothstep(-0.6, 1.0, at.x);
-        float band = exp(-lat*lat*26.0)*(0.25 + 1.1*cloud) - 0.9*exp(-pow(lat*9.0 + 0.9*(dust - 0.5), 2.0))*smoothstep(0.35, 0.75, dust);
+        float rift = lat*9.0 + 0.9*(dust - 0.5);
+        float band = exp(-lat*lat*26.0)*(0.25 + 1.1*cloud) - 0.9*exp(-rift*rift)*smoothstep(0.35, 0.75, dust);
         c = mix(vec3(0.056, 0.066, 0.104), vec3(0.118, 0.100, 0.086), core*cloud)*(max(band, 0.0)*core);
     }
     return c;

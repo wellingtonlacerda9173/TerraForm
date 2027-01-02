@@ -181,6 +181,9 @@ float light_reach(const Light2D& light, Vec2 pos, float pos_y) {
 // As que cabem no shader. A que esta' para sair do grupo ja' chegou apagada na troca: sem isso as
 // pocas de luz piscariam enquanto o jogador anda.
 std::vector<gfx::PointLight> pick_lights(Vec2 pos, float pos_y, float strength) {
+    // Uma luz sem lugar, sem alcance ou de forca invalida apagaria a tela inteira, e a ordenacao nem termina certo com ela.
+    auto broken = [](const Light2D& l) { return !std::isfinite(l.x + l.y + l.height + l.radius + l.intensity + l.r + l.g + l.b) || l.radius <= 0.0f; };
+    g_lights.erase(std::remove_if(g_lights.begin(), g_lights.end(), broken), g_lights.end());
     std::sort(g_lights.begin(), g_lights.end(), [&](const Light2D& a, const Light2D& b) {
         return light_reach(a, pos, pos_y) < light_reach(b, pos, pos_y);
     });
