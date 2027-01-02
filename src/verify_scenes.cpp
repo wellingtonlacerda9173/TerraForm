@@ -714,13 +714,13 @@ void prepare_hud_rover() {
 }
 
 // Objetivo parado ha' mais de 9 s: a forma compacta.
-void objective_at(float day) {
+void prepare_hud_objetivo() {
     campaign::start_new_game();
-    campaign_at(2, 1, day);
+    campaign_at(2, 1, 0.5f);
     stage(south_of_base(50), kNorth, 14.0f, 7.0f);
 }
-void prepare_hud_objetivo() { objective_at(0.5f); }
-void prepare_hud_objetivo_noite() { objective_at(1.0f); }
+// A campanha adianta o relogio ate' o ceu da etapa: a noite precisa ser segurada a cada passo.
+void hold_midnight() { set_time_of_day(1.0f); }
 
 }  // namespace
 
@@ -806,8 +806,8 @@ const std::vector<VerifyScene>& verify_scenes() {
         {"hud_ondas",                  "HUD: ondas em combate",                                 prepare_hud_ondas, shoot_first_creature, just_fired},
         {"hud_pulso",                  "HUD: pulso aberto (tecla Q)",                           prepare_base_day, hold_pulse, nullptr, 60},
         {"hud_rover",                  "HUD: painel do rover",                                  prepare_hud_rover},
-        {"hud_objetivo",               "HUD: objetivo ja' compacto, de dia",                    prepare_hud_objetivo, nullptr, nullptr, 660},
-        {"hud_objetivo_noite",         "HUD: objetivo ja' compacto, a' noite",                  prepare_hud_objetivo_noite, nullptr, nullptr, 660},
+        {"hud_objetivo",               "HUD: objetivo ja' compacto, de dia",                    prepare_hud_objetivo, nullptr, nullptr, 580},
+        {"hud_objetivo_noite",         "HUD: objetivo ja' compacto, a' noite",                  prepare_hud_objetivo, hold_midnight, nullptr, 580},
         };
         add_creature_scenes(all);
         add_rover_scenes(all);

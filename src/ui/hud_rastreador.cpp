@@ -77,7 +77,7 @@ void desenhar_rastreador(const Objetivo& o) {
     } else if (o.passos > 8) {
         i.nivel = (float)o.feitos / o.passos;
     }
-    instrumento(x0 + r, y0 + r, r, o.secundario ? "missao_secundaria" : "missao_principal", i);
+    instrumento(x0 + r, y0 + entre(alto_curto / 2, r), r,o.secundario ? "missao_secundaria" : "missao_principal", i);
 
     // Os dois textos nao se sobrepoem: um some antes de o outro aparecer.
     const float a_inteiro = std::clamp(2 * u - 1, 0.0f, 1.0f), a_curto = std::clamp(1 - 2 * u, 0.0f, 1.0f);
