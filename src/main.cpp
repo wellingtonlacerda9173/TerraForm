@@ -281,13 +281,7 @@ static constexpr float kMaxZoom = 4.0f;
 // elsewhere in this file).
 Vec2 g_cam_pos = {0.0f, 0.0f};  // Mantido para compatibilidade temporaria
 
-// Camera3D/CameraMode/CameraDebugRay and the camera update/collision/visibility functions
-// (reset_camera_near_player, update_camera_position, apply_look_at, apply_perspective,
-// get_mouse_ray_direction, check_camera_collision, update_camera_for_frame, etc.) moved to
-// camera.h/camera.cpp. g_camera and its adaptive-mode state (g_camera_mode, ...) moved with
-// them; camera.h supplies the "extern Camera3D g_camera;" (and friends) this file relies on.
-bool g_debug = false;  // General debug toggle (not camera-specific); lost "static" here
-                       // because camera.cpp's update_camera_for_frame() also reads it.
+bool g_debug = false;  // painel de depuracao (F3)
 
 // struct Player + g_player, TerrainPhysicsType/PhysicsRayDebug/PhysicsRuntime/
 // PlayerPhysicsInput + g_physics, and get_player_render_pos()/get_player_render_y()
@@ -300,8 +294,6 @@ bool g_debug = false;  // General debug toggle (not camera-specific); lost "stat
 // g_terrain_cfg above / g_oxygen etc. in textures.cpp).
 PhysicsConfig g_physics_cfg = {};
 std::string g_physics_config_path = "physics_config.json";
-
-// update_camera_for_frame() moved to camera.cpp (camera.h supplies its declaration).
 
 // g_inventory/g_selected moved to inventory_crafting.h/.cpp (this stage) - their natural
 // owner among the modules extracted so far. inventory_crafting.h (included at the top of
@@ -605,11 +597,6 @@ static void build_physics_test_map(World& world) {
 bool reload_camera_config(bool) {
     bool loaded = reload_config<CameraConfig>("camera_config.json", g_camera_cfg, apply_camera_config_overrides,
                                                &g_camera_config_path);
-    // A faixa de pitch mora no config e e' copiada pra o objeto vivo da camera aqui - g_camera
-    // guarda min_pitch/max_pitch porque o input de mouse (win32_platform.cpp) e a projecao os leem
-    // toda hora, mas quem MANDA e' o camera_config.json.
-    g_camera.min_pitch = g_camera_cfg.min_pitch;
-    g_camera.max_pitch = g_camera_cfg.max_pitch;
     g_camera.distance = std::clamp(g_camera.distance, g_camera.min_distance, g_camera.max_distance);
     g_camera.pitch = std::clamp(g_camera.pitch, g_camera.min_pitch, g_camera.max_pitch);
     return loaded;
@@ -763,17 +750,6 @@ static void render_physics_debug_3d() {
         rlBegin(RL_LINES);
         if (ray.hit) rlColor4f(0.20f, 1.0f, 0.30f, 0.90f);
         else rlColor4f(1.0f, 0.20f, 0.20f, 0.90f);
-        rlVertex3f(ray.from.x, ray.from.y, ray.from.z);
-        rlVertex3f(ray.to.x, ray.to.y, ray.to.z);
-        rlEnd();
-    }
-
-    // Camera rays (obstruction checks).
-    for (int i = 0; i < g_camera_debug_ray_count; ++i) {
-        const CameraDebugRay& ray = g_camera_debug_rays[(size_t)i];
-        rlBegin(RL_LINES);
-        if (ray.blocked) rlColor4f(1.0f, 0.35f, 0.20f, 0.92f);
-        else rlColor4f(0.35f, 0.78f, 1.0f, 0.85f);
         rlVertex3f(ray.from.x, ray.from.y, ray.from.z);
         rlVertex3f(ray.to.x, ray.to.y, ray.to.z);
         rlEnd();
