@@ -796,7 +796,10 @@ static void render_physics_debug_3d() {
 // O mundo inteiro, menos o ceu. Serve para os tres passes: cada parte desenha so' o
 // que pertence ao passe pedido.
 static void draw_world(gfx::Pass pass) {
-    terrain::draw(pass);
+    // O solo e' o material mais caro da tela: entre os solidos ele vem por ultimo, e o chao que a base, o rover e o
+    // jogador tapam nem chega a ser calculado.
+    const bool ground_last = pass == gfx::Pass::Opaque;
+    if (!ground_last) terrain::draw(pass);
     objects_draw(pass);
     base_exterior_draw(pass);
     modules_draw(pass);
@@ -814,6 +817,7 @@ static void draw_world(gfx::Pass pass) {
     base_beacon_draw(pass);
     waypoint_beam_draw(pass);
     weather_draw(pass);
+    if (ground_last) terrain::draw(pass);
     if (pass == gfx::Pass::Transparent && g_debug && DEBUG_DRAW_COLLISIONS) render_physics_debug_3d();
 }
 
