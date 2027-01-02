@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <random>
 
@@ -41,6 +42,7 @@ struct Controls {
     Vec2 move = {0.0f, 0.0f};
     bool run = false;
     bool jump = false;
+    bool down = false;
 };
 
 // Mesma montagem de update_game(): apertar e soltar o pulo sao bordas entre dois quadros.
@@ -52,6 +54,7 @@ void step(const Controls& controls, float frame = kFrame) {
     input.jump_held = controls.jump;
     input.jump_pressed = controls.jump && !g_physics.jump_was_held;
     input.jump_released = !controls.jump && g_physics.jump_was_held;
+    input.descend_held = controls.down;
     g_physics.jump_was_held = controls.jump;
     step_player_physics(input, frame);
 }
@@ -511,30 +514,65 @@ TEST(fisica, descer_controlado_gasta_menos_e_pousa_manso) {
     CHECK_EQ(g_player.hp, 100);
 }
 
-// O que um tanque rende nao mudou: a campanha conta com a subida ao pico e ao vulcao.
+// O que um tanque rende nao mudou: a campanha conta com a subida ao pico e ao vulcao. E tocar Espaco depressa nao rende
+// mais do que segurar: o empuxo que sobrava depois de soltar era de graca, e um tanque subia 59 m em vez de 38.
 TEST(fisica, um_tanque_rende_a_mesma_altura_e_distancia) {
     constexpr float kOldTankHeight = 37.9f, kOldTankRange = 75.0f;      // medidos no voo antigo, andando
-    const auto flight = [](const Controls& controls, float& top, float& away) {
+    struct Flown { float top, away; };
+    // Um voo so', ate' tocar o chao (nele o tanque recarrega). `on` e `off` em quadros, depois de `held` segurando.
+    const auto fly = [](const Controls& controls, int on = 1, int off = 0, int held = 0) {
         make_plain();
         const Vec2 from = g_player.pos = {6.0f, (float)kMid};     // de ponta a ponta do mapa de teste
         reset_player_physics_runtime(true);
-        top = 0.0f;
-        for (int i = 0; i < 30*60; ++i) {
+        Flown flown{};
+        for (int i = 0; i < 60*60; ++i) {
             Controls now = controls;
-            now.jump = g_player.jetpack_fuel > 0.0f;
+            now.jump = g_player.jetpack_fuel > 0.0f && (i < held || i % (on + off) < on);
+            now.down = controls.down && g_player.jetpack_fuel > 0.0f && !now.jump;
             step(now);
-            top = std::max(top, g_player.pos_y - kFloor);
-            away = pace_of(vec2_sub(g_player.pos, from));
-            if (!now.jump && standing()) break;
+            flown.top = std::max(flown.top, g_player.pos_y - kFloor);
+            flown.away = pace_of(vec2_sub(g_player.pos, from));
+            if (i > 10 && g_player.pos_y - kFloor < 0.2f) break;       // quicar no chao e' pulo, e nao sai do tanque
         }
+        return flown;
     };
-    float top = 0.0f, away = 0.0f;
-    flight({}, top, away);
-    CHECK_GE(top, kOldTankHeight);
-    CHECK_LE(top, 1.06f*kOldTankHeight);
-    flight({{1.0f, 0.0f}, false}, top, away);
-    CHECK_GE(away, 0.85f*kOldTankRange);
-    CHECK_LE(away, 1.10f*kOldTankRange);
+    const Flown up = fly({}), walking = fly({{1.0f, 0.0f}, false}), running = fly({{1.0f, 0.0f}, true});
+    CHECK_GE(up.top, kOldTankHeight);
+    CHECK_LE(up.top, 1.06f*kOldTankHeight);
+    CHECK_GE(walking.away, 0.85f*kOldTankRange);
+    CHECK_LE(walking.away, 1.10f*kOldTankRange);
+    CHECK_NEAR(up.top, 38.3f, 0.5f);
+    CHECK_NEAR(walking.away, 68.0f, 1.5f);
+    CHECK_NEAR(running.away, 94.0f, 2.0f);
+
+    const bool telling = std::getenv("VOO_DIARIO") != nullptr;
+    if (telling) std::printf("      segurando: %.1f m de altura, %.1f m andando, %.1f m correndo\n", up.top, walking.away, running.away);
+    struct Rhythm { const char* name; int on, off; };
+    for (const Rhythm& r : {Rhythm{"2 toques/s", 15, 15}, {"5 toques/s", 6, 6}, {"7,5 toques/s", 4, 4}, {"15 toques/s", 2, 2},
+                            {"2 toques/s curtos", 8, 22}, {"5 toques/s curtos", 4, 8}, {"5 toques/s longos", 8, 4}, {"30 toques/s", 1, 1},
+                            {"meio segundo sim, um quarto nao", 30, 15}})
+        for (const int held : {0, 30, 60}) {
+            CASE(r.name << ", depois de " << held << " quadros segurando");
+            const Flown tapped = fly({}, r.on, r.off, held), walked = fly({{1.0f, 0.0f}, false}, r.on, r.off, held),
+                        ran = fly({{1.0f, 0.0f}, true}, r.on, r.off, held),
+                        swapped = fly({{1.0f, 0.0f}, false, false, true}, r.on, r.off, held);     // Ctrl entre os toques
+            if (telling) std::printf("      %s (+%d): %.1f m de altura, %.1f m andando, %.1f m correndo, %.1f m com Ctrl\n", r.name, held, tapped.top, walked.away, ran.away, swapped.away);
+            CHECK_LE(tapped.top, 1.05f*up.top);
+            CHECK_LE(walked.away, 1.05f*walking.away);
+            CHECK_LE(ran.away, 1.05f*running.away);
+        }
+}
+
+// Os dois juntos seguram a altura, e o empuxo inteiro continua aceso: gastando menos, pairar levaria mais longe que voar.
+TEST(fisica, subir_e_descer_ao_mesmo_tempo_gasta_como_subir) {
+    const auto spent = [](bool down) {
+        lift_off(10.0f);
+        const float before = g_player.jetpack_fuel;
+        play(3.0f, {{1.0f, 0.0f}, true, true, down});
+        return before - g_player.jetpack_fuel;
+    };
+    CHECK_NEAR(spent(true), spent(false), 0.1f);
+    CHECK_NEAR(spent(false), 3.0f*g_physics_cfg.jetpack_fuel_consume, 0.5f);
 }
 
 TEST(fisica, voo_igual_a_30_60_e_144_quadros) {
