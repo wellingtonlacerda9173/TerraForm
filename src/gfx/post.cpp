@@ -1,7 +1,10 @@
 #include "gfx/gl.h"
 #include "gfx/gfx.h"
 #include "gfx/internal.h"
+#include "gfx/invalid_pixels.h"
 #include "user_paths.h"
+
+#include <cmath>
 
 namespace gfx::post {
 namespace {
@@ -20,6 +23,9 @@ int s_threshold_loc = -1, s_amount_loc = -1;
 int s_brightness_loc = -1, s_enlarge_loc = -1;
 unsigned s_empty_vao = 0, s_depth = 0;
 Target s_scene, s_image, s_ao, s_ao_blurred, s_bloom[kBloomLevels];
+
+struct Finish { int width = 0, height = 0; float bloom = 0.0f, vignette = 0.0f, brightness = 1.0f; };
+Finish s_last;              // como o último quadro foi terminado
 
 Target make_target(int width, int height, GLint format, GLenum layout, GLenum type) {
     Target target{0, 0, std::max(1, width), std::max(1, height)};
@@ -147,6 +153,7 @@ bool resize(int width, int height) {
 unsigned scene_target() { return s_scene.fbo; }
 
 void run(int window_width, int window_height, float bloom, float vignette, float brightness) {
+    s_last = {window_width, window_height, bloom, vignette, brightness};
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glBindVertexArray(s_empty_vao);
@@ -180,3 +187,55 @@ void run(int window_width, int window_height, float bloom, float vignette, float
 }
 
 }  // namespace gfx::post
+
+namespace gfx {
+
+InvalidPixels invalid_pixels() {
+    using post::s_scene;
+    InvalidPixels found;
+    if (!s_scene.fbo) return found;
+    // Lido como está guardado, em meia precisão: convertido para float, o driver poderia trocar o que se procura.
+    std::vector<uint16_t> halves((size_t)s_scene.width*(size_t)s_scene.height*4);
+    glBindTexture(GL_TEXTURE_2D, s_scene.texture);
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_HALF_FLOAT, halves.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    constexpr uint16_t kSign = 0x8000, kExponent = 0x7C00, kFraction = 0x03FF;
+    uint16_t brightest = 0;
+    for (int y = s_scene.height - 1; y >= 0; --y) {         // a primeira linha da textura é a de baixo
+        const uint16_t* row = &halves[(size_t)y*(size_t)s_scene.width*4];
+        for (int x = 0; x < s_scene.width; ++x) {
+            bool nan = false, infinite = false, negative = false;
+            for (int channel = 0; channel < 3; ++channel) {
+                const uint16_t half = row[4*x + channel];
+                if ((half & kExponent) == kExponent) ((half & kFraction) ? nan : infinite) = true;
+                else if ((half & kSign) && half != kSign) negative = true;
+                else if (half != kSign) brightest = std::max(brightest, half);
+            }
+            if (!nan && !infinite && !negative) continue;
+            ++(nan ? found.nan : infinite ? found.infinite : found.negative);
+            if (found.x < 0) {
+                found.x = x;
+                found.y = s_scene.height - 1 - y;
+            }
+        }
+    }
+    const int exponent = brightest >> 10;
+    found.brightest = std::ldexp((float)(brightest & kFraction) + (exponent ? 1024.0f : 0.0f), std::max(exponent, 1) - 25);
+    return found;
+}
+
+void redraw_with(const std::vector<BadPixel>& bad) {
+    using post::s_scene, post::s_last;
+    if (!s_scene.fbo) return;
+    rlDrawRenderBatchActive();
+    glBindTexture(GL_TEXTURE_2D, s_scene.texture);
+    for (const BadPixel& pixel : bad) {
+        const uint16_t halves[4] = {pixel.half, pixel.half, pixel.half, pixel.half};
+        glTexSubImage2D(GL_TEXTURE_2D, 0, pixel.x, s_scene.height - 1 - pixel.y, 1, 1, GL_RGBA, GL_HALF_FLOAT, halves);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    post::run(s_last.width, s_last.height, s_last.bloom, s_last.vignette, s_last.brightness);
+}
+
+}  // namespace gfx
