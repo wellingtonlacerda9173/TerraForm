@@ -7,6 +7,7 @@
 #include "creatures.h"
 #include "game_state.h"
 #include "input.h"
+#include "interiors.h"              // interior_ceiling_at
 #include "inventory_crafting.h"     // g_selected
 #include "noise.h"                  // lerp
 #include "player_physics.h"
@@ -44,25 +45,26 @@ struct AimCamera {
 AimCamera s_aim;
 SESSION_STATE(s_aim);
 
-Vec3 forward_of(float yaw, float pitch) {
-    const float y = yaw*DEG2RAD, p = pitch*DEG2RAD;
-    return {-std::sin(y)*std::cos(p), -std::sin(p), -std::cos(y)*std::cos(p)};
-}
-
 Vec3 right_of(const Vec3& forward) { return vec3_normalize(vec3_cross(forward, {0.0f, 1.0f, 0.0f})); }
 
 Vec3 shoulder(const Vec3& pivot, const Vec3& forward) {
     return vec3_add(vec3_add(pivot, vec3_scale(right_of(forward), kSide)), {0.0f, kLift, 0.0f});
 }
 
-// O mais longe que dá para ir de `from` em direção a `to` sem entrar no chão nem em construção.
+float highest_lens_y(const Vec3& p) {
+    constexpr float kCeilingGap = 0.26f;        // a folga da lente em camera.cpp, e um dedo
+    return interior_ceiling_at(p.x, p.z) - kCeilingGap;
+}
+
+// O mais longe que dá para ir de `from` em direção a `to` sem entrar no chão, em construção nem no teto de uma sala. Quem
+// já parte acima do teto só não sobe mais.
 Vec3 clear_way(const Vec3& from, const Vec3& to) {
     if (!g_world) return to;
     constexpr int kSamples = 12;
     constexpr float kMargin = 0.18f;
     for (int i = 1; i <= kSamples; ++i) {
         const Vec3 p = vec3_add(from, vec3_scale(vec3_sub(to, from), (float)i/(float)kSamples));
-        if (aim_blocked(p, kMargin))
+        if (aim_blocked(p, kMargin) || p.y > std::max(from.y, highest_lens_y(p)))
             return vec3_add(from, vec3_scale(vec3_sub(to, from), (float)(i - 1)/(float)kSamples));
     }
     return to;
@@ -78,13 +80,15 @@ void begin_aim() {
     const Vec3 target = target_focus_begin(g_camera.position, aim_ray()).value_or(aim_point());
     const Vec2 body = get_player_render_pos();
     const Vec3 pivot{body.x, get_player_render_y() + kPivotHeight, body.y};
-    Vec3 forward = forward_of(g_camera.yaw, g_camera.pitch);
+    Vec3 forward = view_direction(g_camera.yaw, g_camera.pitch);
     for (int i = 0; i < 4; ++i) forward = vec3_normalize(vec3_sub(target, shoulder(pivot, forward)));
     const float pitch = std::asin(std::clamp(-forward.y, -1.0f, 1.0f))*RAD2DEG;
     s_aim.pitch_before = g_camera.pitch;
     s_aim.turn_yaw = anim::angle_delta(g_camera.yaw, std::atan2(-forward.x, -forward.z)*RAD2DEG);
     s_aim.turn_pitch = std::clamp(pitch, g_camera.min_pitch, kAimMaxPitch) - g_camera.pitch;
-    if (target_focus_held()) s_aim.turn_yaw = s_aim.turn_pitch = 0.0f;      // quem leva a vista é o foco
+    // Quem leva a vista é o foco; e a um ponto colado no jogador ela não tem como chegar.
+    const bool too_near = std::hypot(target.x - body.x, target.z - body.y) < kNearestAim;
+    if (target_focus_held() || too_near) s_aim.turn_yaw = s_aim.turn_pitch = 0.0f;
     s_aim.sweep = {};
     s_aim.stick_back = false;
     s_aim.active = true;
@@ -102,7 +106,7 @@ void end_aim() {
 
 // Giro pedido pelo jogador, em graus. Com um alvo em foco, ele ajusta a mira dentro do alvo.
 void turn_view(float yaw, float pitch) {
-    if (target_focus_held()) return target_focus_nudge(yaw, pitch);
+    if (target_focus_leads()) return target_focus_nudge(yaw, pitch);
     g_camera.yaw += yaw;
     g_camera.pitch = std::clamp(g_camera.pitch + pitch, g_camera.min_pitch, s_aim.active ? kAimMaxPitch : g_camera.max_pitch);
 }
@@ -131,7 +135,7 @@ void step_aside() {
     constexpr float kAside = 0.65f, kAhead = 1.2f, kFromPitch = 35.0f, kToPitch = 75.0f;
     const float t = smoothstep01(0.0f, 1.0f, s_aim.aside);
     const Vec3 shift = vec3_add(vec3_scale(right_of(vec3_sub(g_camera.target, g_camera.position)), kAside*t),
-                                vec3_scale(forward_of(g_camera.yaw, 0.0f), kAhead*t*smoothstep01(kFromPitch, kToPitch, g_camera.pitch)));
+                                vec3_scale(view_direction(g_camera.yaw, 0.0f), kAhead*t*smoothstep01(kFromPitch, kToPitch, g_camera.pitch)));
     const Vec3 target = clear_way(g_camera.target, vec3_add(g_camera.target, shift));
     const Vec3 eye = clear_way(g_camera.position, vec3_add(g_camera.position, vec3_sub(target, g_camera.target)));
     g_camera.target = vec3_add(g_camera.target, vec3_sub(eye, g_camera.position));
@@ -227,9 +231,13 @@ void aim_camera_apply() {
     if (s_aim.blend < 0.001f) return;
     const float t = aim_camera_closeness();
     const Vec2 body = get_player_render_pos();
-    const Vec3 pivot{body.x, camera_feet_y() + kPivotHeight, body.y};
-    const Vec3 forward = forward_of(g_camera.yaw, g_camera.pitch);
-    const Vec3 side = clear_way(pivot, shoulder(pivot, forward));
+    Vec3 pivot{body.x, camera_feet_y() + kPivotHeight, body.y};
+    const float highest = highest_lens_y(pivot);
+    pivot.y = std::min(pivot.y, highest);
+    const Vec3 forward = view_direction(g_camera.yaw, g_camera.pitch);
+    Vec3 beside = shoulder(pivot, forward);
+    beside.y = std::min(beside.y, highest);
+    const Vec3 side = clear_way(pivot, beside);
     const Vec3 eye = clear_way(side, vec3_sub(side, vec3_scale(forward, kBack)));
 
     const Vec3 before = vec3_normalize(vec3_sub(g_camera.target, g_camera.position));

@@ -19,6 +19,7 @@ constexpr float kClimbSpeed = 5.6f;         // m/s: um tanque leva a uns 38 m
 constexpr float kPush = 9.0f;               // aceleracao liquida na arrancada, em m/s2
 constexpr float kSettle = 0.45f;            // s: perto da velocidade de subida o empuxo so' sustenta o peso
 constexpr float kSinkSpeed = 7.0f;          // descida controlada
+constexpr float kDyingCost = 1.5f;          // apagando, o jato gasta mais do que empurra: toque nenhum rende mais que segurar
 
 // Peso: aliviado com o jato aceso; volta inteiro aos poucos, e a subida termina em arco
 constexpr float kLightWeight = 0.5f, kReliefHalfLife = 0.35f, kFullWeightFall = 8.0f;
@@ -83,10 +84,11 @@ void flight_climb(Flight& f, Player& p, const PhysicsConfig& cfg, const PlayerPh
     const float wanted = std::min(kPush, (f.climb - p.vel_y)/kSettle);
     const float push = f.throttle*std::max(0.0f, wanted + weight);
     f.power = clamp01(push/(kPush + weight));
-    if (f.burning) {
-        const float share = up && !down ? 1.0f : f.power;
-        p.jetpack_fuel = std::max(0.0f, p.jetpack_fuel - share*cfg.jetpack_fuel_consume*dt);
-    }
+    // Solto, o jato ainda empurra enquanto apaga, e isso tambem sai do tanque: de graca, tocar Espaco depressa renderia o
+    // dobro de segurar. Descendo ele gasta so' a parte que segura o peso, mesmo que na hora nem precise empurrar.
+    const float sinking = f.throttle*(weight + std::max(0.0f, wanted))/(kPush + weight);
+    const float share = f.climb < 0.0f ? sinking : (f.burning ? 1.0f : std::min(1.0f, kDyingCost*f.throttle));
+    p.jetpack_fuel = std::max(0.0f, p.jetpack_fuel - share*cfg.jetpack_fuel_consume*dt);
 
     float accel = push - weight;
     brake_for_landing(f, p, cfg, height, weight, dt, accel);

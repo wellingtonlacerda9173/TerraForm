@@ -55,11 +55,6 @@ SESSION_STATE(s_faded);
 
 Vec3 along(const Vec3& from, const Vec3& way, float distance) { return vec3_add(from, vec3_scale(way, distance)); }
 
-Vec3 view_direction(float yaw, float pitch) {
-    const float y = yaw*DEG2RAD, p = pitch*DEG2RAD;
-    return {-std::sin(y)*std::cos(p), -std::sin(p), -std::cos(y)*std::cos(p)};
-}
-
 // ============= Onde a camera cabe =============
 // A tela tem largura: rente a um paredao as bordas da lente furariam o solo, entao o entorno tambem conta.
 constexpr float kLens = 0.20f, kLensMargin = 0.12f, kGroundMargin = 0.35f, kCeilingMargin = 0.25f;
@@ -82,8 +77,11 @@ float lowest_camera_y(float x, float z) {
     return y + 0.01f;
 }
 
-Vec3 above_ground(Vec3 p) {
-    p.y = std::max(p.y, lowest_camera_y(p.x, p.z));
+float highest_camera_y(float x, float z) { return interior_ceiling_at(x, z) - kCeilingMargin - 0.01f; }
+
+// Os pontos de onde a camera parte sobem com o jogador: voando no teto de uma sala, passariam dele.
+Vec3 inside_room(Vec3 p) {
+    p.y = std::min(std::max(p.y, lowest_camera_y(p.x, p.z)), highest_camera_y(p.x, p.z));
     return p;
 }
 
@@ -161,6 +159,8 @@ float foreseen_reach(const Vec3& chest, float want, float reach) {
 // Quanto ha' de lugar 'a direita do pescoco para a camera inteira, e nao so' para o ombro: com o ombro rente a uma
 // parede, um grau de giro a jogaria de longe para dentro do capacete.
 float room_beside(const Vec3& neck, const Vec3& right, float wanted, const Vec3& back, float reach) {
+    // O teto encurta a vista por igual de qualquer lado. Contado como falta de lugar, ele a poria dentro do capacete.
+    if (back.y > 0.0f) reach = std::min(reach, std::max(0.0f, highest_camera_y(neck.x, neck.z) - neck.y)/back.y);
     const auto clears = [&](float side) { return clear_reach(along(neck, right, side), back, reach, lens_fits) >= reach; };
     float blocked = clear_reach(neck, right, wanted, lens_fits), room = 0.0f;
     if (blocked <= 0.0f || clears(blocked)) return blocked;
@@ -268,7 +268,7 @@ void update_camera_for_frame() {
 
     const Vec3 view = view_direction(g_camera.yaw, g_camera.pitch), back = vec3_scale(view, -1.0f);
     const Vec3 right = vec3_normalize(vec3_cross(view, g_camera.up));
-    const Vec3 chest = above_ground({body.x, s_rig.feet + kChestHeight, body.y});
+    const Vec3 chest = inside_room({body.x, s_rig.feet + kChestHeight, body.y});
 
     // Aproxima depressa, volta devagar.
     constexpr float kIn = 0.03f, kOut = 0.22f;
@@ -280,7 +280,7 @@ void update_camera_for_frame() {
 
     constexpr float kSlide = 0.08f, kTargetAhead = 0.3f;
     const float beside = 1.0f - smoothstep01(kNear, kFar, reach);
-    const Vec3 neck = above_ground({body.x, s_rig.feet + lerp(kChestHeight, kShoulderHeight, beside), body.y});
+    const Vec3 neck = inside_room({body.x, s_rig.feet + lerp(kChestHeight, kShoulderHeight, beside), body.y});
     const float room = room_beside(neck, right, kShoulderSide*beside, back, reach);
     const float side = uses_pad() ? 0.0f : room;    // com controle quem chega para o lado e' a mira (step_aside)
     const float lift = kOverHelmet*std::max(0.0f, beside - room/kShoulderSide);
@@ -288,7 +288,7 @@ void update_camera_for_frame() {
     s_rig.lift = first ? lift : anim::approach_value(s_rig.lift, lift, kSlide, dt);
     Vec3 pivot = along(neck, right, s_rig.side);
     pivot.y += s_rig.lift;
-    pivot = above_ground(pivot);
+    pivot = inside_room(pivot);
 
     const float free = clear_reach(pivot, back, reach, lens_fits);
     s_rig.reach = first ? free : std::min(free, anim::approach_value(s_rig.reach, free, kSlide, dt));
@@ -300,7 +300,7 @@ void update_camera_for_frame() {
     const Vec3 unaimed = g_camera.position;
     aim_camera_apply();
     if (vec3_length(vec3_sub(g_camera.position, unaimed)) > 1e-4f)
-        fit_aiming_lens(above_ground({body.x, s_rig.feet + kShoulderHeight + kOverHelmet, body.y}));
+        fit_aiming_lens(inside_room({body.x, s_rig.feet + kShoulderHeight + kOverHelmet, body.y}));
     target_focus_apply();
 }
 

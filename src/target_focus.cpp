@@ -24,8 +24,13 @@ struct Focus {
     uint32_t id = 0;                    // 0 = vista livre
     Vec3 mark;                          // do pé da criatura ao ponto que a vista segue, sem o balanço da passada
     Vec2 aside;                         // ajuste do jogador dentro do corpo: metros para a direita e para cima
-    float behind_yaw = 0.0f, behind_pitch = 0.0f;   // graus que faltam para a vista chegar
+    Vec2 behind;                        // graus que faltam para a vista chegar: giro e inclinação
     bool fresh = false;                 // trocou agora: o que falta ainda não foi medido
+    bool arriving = true;               // ainda indo até ela: gira mais depressa do que acompanhando
+    bool close = false;                 // perto demais para a vista acompanhar
+    float grip = 1.0f;                  // 0..1: volta aos poucos a acompanhar quem estava perto demais
+    float spare = 0.0f;                 // graus que a vista ainda pode girar neste quadro do jogo
+    float asked = 0.0f;                 // graus que o jogador pediu: passam por cima do limite
     float hidden = 0.0f;                // há quanto tempo está atrás de um obstáculo
     float next = 0.0f;                  // o alvo caiu: falta isto para procurar outro
     float settle = 0.0f;                // o resto do gesto que trocou de alvo não mexe na mira
@@ -98,25 +103,44 @@ const Creature* focused() {
     return nullptr;
 }
 
+Vec3 view_line() { return vec3_sub(g_camera.target, g_camera.position); }
+
+Vec3 focus_point(const Creature& c) { return vec3_add(foot_of(c), s_focus.mark); }
+
+// Do jogador à criatura, na horizontal.
+float apart(const Creature& c) {
+    const Vec3 at = focus_point(c);
+    const Vec2 body = get_player_render_pos();
+    return std::hypot(at.x - body.x, at.z - body.y);
+}
+
 void hold(const Creature& c) {
     s_focus = {};
     s_focus.id = c.id;
     s_focus.mark = vec3_sub(mark_of(c).at, foot_of(c));
     s_focus.fresh = true;
+    s_focus.close = apart(c) < kNearestAim;
 }
 
-Vec3 view_line() { return vec3_sub(g_camera.target, g_camera.position); }
-
-Vec3 focus_point(const Creature& c) { return vec3_add(foot_of(c), s_focus.mark); }
-
-// Onde o centro da tela deve cair.
-Vec3 aimed_point(const Creature& c) {
+// Para onde a vista aponta quando o centro da tela cai no ponto focado.
+Heading heading_to_aim(const Creature& c) {
+    constexpr float kBeside = 0.7f;     // de perto, um ajuste para o lado levaria o ponto para onde nenhum giro alcança
     const Vec3 at = focus_point(c), to = vec3_sub(at, g_camera.position);
-    const float away = std::max(std::hypot(to.x, to.z), 0.01f);
-    return {at.x - to.z/away*s_focus.aside.x, at.y + s_focus.aside.y, at.z + to.x/away*s_focus.aside.x};
+    const float away = std::max(std::hypot(to.x, to.z), 0.01f), room = std::max(0.0f, apart(c) - kBeside);
+    const float aside = std::clamp(s_focus.aside.x, -room, room);
+    const Heading there = heading_of({to.x - to.z/away*aside, to.y + s_focus.aside.y, to.z + to.x/away*aside});
+    return {there.yaw, std::clamp(there.pitch, GameCamera::min_pitch, GameCamera::max_pitch)};
 }
+
+// Giro e inclinação de uma direção à outra, pelo caminho mais curto.
+Vec2 turn_between(const Heading& from, const Heading& to) { return {anim::angle_delta(from.yaw, to.yaw), to.pitch - from.pitch}; }
 
 }  // namespace
+
+Vec3 view_direction(float yaw, float pitch) {
+    const float y = yaw/kDegrees, p = pitch/kDegrees;
+    return {-std::sin(y)*std::cos(p), -std::sin(p), -std::cos(y)*std::cos(p)};
+}
 
 FocusLevel target_focus_level() { return (FocusLevel)std::clamp(g_settings.target_focus, 0, 2); }
 
@@ -131,10 +155,12 @@ std::optional<Vec3> target_focus_begin(const Vec3& eye, const Vec3& ray) {
 
 void target_focus_end() { s_focus = {}; }
 bool target_focus_held() { return focused() != nullptr; }
+bool target_focus_leads() { return target_focus_held() && !s_focus.close; }
 
 void target_focus_nudge(float yaw, float pitch) {
     const Creature* c = focused();
     if (!c || s_focus.settle > 0.0f) return;
+    const Heading before = heading_to_aim(*c);
     const float away = vec3_length(vec3_sub(focus_point(*c), g_camera.position));
     s_focus.aside.x -= yaw/kDegrees*away;
     s_focus.aside.y -= pitch/kDegrees*away;
@@ -144,6 +170,7 @@ void target_focus_nudge(float yaw, float pitch) {
     const float height = body ? c->body.rig()->height : scale, wide = body ? 0.5f*std::min(height, c->body.rig()->length) : 0.5f*scale;
     s_focus.aside.x = std::clamp(s_focus.aside.x, -wide, wide);
     s_focus.aside.y = std::clamp(s_focus.aside.y, 0.1f*height - s_focus.mark.y, std::max(0.0f, height - s_focus.mark.y));
+    s_focus.asked += vec2_length(turn_between(before, heading_to_aim(*c)));
 }
 
 void target_focus_fling(const Vec2& way) {
@@ -151,7 +178,7 @@ void target_focus_fling(const Vec2& way) {
     if (!now || s_focus.settle > 0.0f || vec2_length(way) < 1e-4f) return;
     constexpr float kHalfFan = 0.5f, kWidest = 75.0f, kSettle = 0.25f;      // cosseno de 60 graus; graus
     const Vec3 eye = g_camera.position, from = player_eye();
-    const Heading here = heading_of(vec3_sub(focus_point(*now), eye));
+    const Heading here = heading_of(s_focus.close ? view_line() : vec3_sub(focus_point(*now), eye));
     const Creature* found = nullptr;
     float least = 0.0f;
     for (const Creature& c : g_creatures) {
@@ -172,6 +199,7 @@ void target_focus_fling(const Vec2& way) {
 
 void target_focus_update(float dt) {
     constexpr float kArrive = 0.045f, kSteady = 0.08f;      // meias-vidas: chegar ao alvo; balanço do corpo dele
+    constexpr float kArriving = 360.0f, kFollowing = 220.0f, kGripSeconds = 0.25f;      // graus por segundo
     const Creature* c = focused();
     if (!c) {
         if (s_focus.id != 0) {
@@ -189,29 +217,43 @@ void target_focus_update(float dt) {
     if (s_focus.hidden >= kHiddenSeconds || vec3_length(vec3_sub(mark, from)) > kLetGo) return target_focus_end();
     const Vec3 wanted = vec3_sub(mark, foot_of(*c));
     s_focus.mark = vec3_add(s_focus.mark, vec3_scale(vec3_sub(wanted, s_focus.mark), anim::ease_rate(kSteady, dt)));
-    s_focus.behind_yaw -= s_focus.behind_yaw*anim::ease_rate(kArrive, dt);
-    s_focus.behind_pitch -= s_focus.behind_pitch*anim::ease_rate(kArrive, dt);
+    s_focus.behind = vec2_scale(s_focus.behind, 1.0f - anim::ease_rate(kArrive, dt));
+    s_focus.arriving = s_focus.arriving && (s_focus.fresh || vec2_length(s_focus.behind) > 1.0f);
+    s_focus.grip = std::min(1.0f, s_focus.grip + dt/kGripSeconds);
+    s_focus.spare = (s_focus.arriving ? kArriving : kFollowing)*s_focus.grip*dt;
     s_focus.settle = std::max(0.0f, s_focus.settle - dt);
 }
 
-// A conta sai da posição final da lente: onde quer que a câmera tenha cabido, o centro da tela cai no ponto focado.
+// A conta sai da posição final da lente: onde quer que a câmera tenha cabido, o centro da tela cai no ponto focado. Roda
+// mais de uma vez por quadro, e por isso o quanto a vista pode girar vem de target_focus_update().
 void target_focus_apply() {
+    constexpr float kFollowAgain = 1.3f;
     const Creature* c = focused();
     if (!c) return;
-    const Vec3 view = view_line();
-    const Heading there = heading_of(vec3_sub(aimed_point(*c), g_camera.position));
-    if (s_focus.fresh) {
-        const Heading here = heading_of(view);
-        s_focus.behind_yaw = anim::angle_delta(there.yaw, here.yaw);
-        s_focus.behind_pitch = here.pitch - there.pitch;
-        s_focus.fresh = false;
+    s_focus.close = apart(*c) < (s_focus.close ? kFollowAgain : kNearestAim);
+    if (s_focus.close) {
+        s_focus.fresh = true;
+        s_focus.arriving = false;
+        s_focus.grip = s_focus.asked = 0.0f;
+        return;
     }
-    g_camera.yaw = there.yaw + s_focus.behind_yaw;
+    const Vec3 view = view_line();
+    const Heading here = heading_of(view), there = heading_to_aim(*c);
+    if (s_focus.fresh) s_focus.behind = turn_between(there, here);
+    s_focus.fresh = false;
+    s_focus.spare += s_focus.asked;
+    s_focus.asked = 0.0f;
+    const Heading wanted{there.yaw + s_focus.behind.x, std::clamp(there.pitch + s_focus.behind.y, GameCamera::min_pitch, GameCamera::max_pitch)};
+    Vec2 turn = turn_between(here, wanted);
+    if (const float degrees = vec2_length(turn); degrees > s_focus.spare) {
+        turn = vec2_scale(turn, s_focus.spare/degrees);
+        s_focus.behind = turn_between(there, {here.yaw + turn.x, here.pitch + turn.y});
+    }
+    s_focus.spare -= vec2_length(turn);
+    g_camera.yaw = here.yaw + turn.x;
     g_camera.yaw -= 360.0f*std::floor(g_camera.yaw/360.0f);
-    g_camera.pitch = std::clamp(there.pitch + s_focus.behind_pitch, GameCamera::min_pitch, GameCamera::max_pitch);
-    const float yaw = g_camera.yaw/kDegrees, pitch = g_camera.pitch/kDegrees;
-    const Vec3 forward{-std::sin(yaw)*std::cos(pitch), -std::sin(pitch), -std::cos(yaw)*std::cos(pitch)};
-    g_camera.target = vec3_add(g_camera.position, vec3_scale(forward, vec3_length(view)));
+    g_camera.pitch = here.pitch + turn.y;
+    g_camera.target = vec3_add(g_camera.position, vec3_scale(view_direction(g_camera.yaw, g_camera.pitch), vec3_length(view)));
 }
 
 float target_focus_friction(const Vec3& eye, const Vec3& view) {

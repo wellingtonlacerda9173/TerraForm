@@ -15,7 +15,15 @@ FocusLevel target_focus_level();
 // No instante de mirar. Devolve onde está a criatura escolhida; nada = nenhuma por perto.
 std::optional<Vec3> target_focus_begin(const Vec3& eye, const Vec3& ray);
 void target_focus_end();
-bool target_focus_held();                       // a vista está presa a uma criatura
+bool target_focus_held();                       // há uma criatura em foco
+bool target_focus_leads();                      // e é ela quem leva a vista: colada no jogador, a vista é dele
+
+// Metros do jogador, na horizontal. A linha da vista passa ao lado do ombro: mais perto que isso não há giro que leve a
+// mira até o ponto, e a vista rodaria sem parar atrás dele.
+constexpr float kNearestAim = 1.0f;
+
+// Direção da vista com este giro e esta inclinação, em graus, na convenção da câmera.
+Vec3 view_direction(float yaw, float pitch);
 
 // Giro que o jogador pediu, em graus, na convenção da câmera: com alvo, anda com a mira dentro do corpo dele.
 void target_focus_nudge(float yaw, float pitch);
