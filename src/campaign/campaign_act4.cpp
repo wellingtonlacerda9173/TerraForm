@@ -51,6 +51,7 @@ void petal_obstacles(std::vector<Obstacle>& out) {
 
 // Uma vez por mundo, novo ou salvo antes do Ato IV: ninguem viu ainda a Sementeira nem os farois.
 void prepare_act_four() {
+    forget_landings();
     if (!g_world || has(kAct4Ready) || !has(kGroundReady) || !site(Site::Seeder).valid()) return;
     place_triangle();
     g_progress.flags |= kAct4Ready;
@@ -74,6 +75,9 @@ void act_four_obstacles(std::vector<Obstacle>& out) {
         if (beacon_lit(i)) out.push_back({(float)site(beacon_site(i)).x, (float)site(beacon_site(i)).z, 0.95f, 8.0f});
     gate_obstacles(out);
     petal_obstacles(out);
+    constexpr float kPodsNear = 120.0f;        // as 312 virariam colunas na fisica do rover; bastam as que o jogador alcanca
+    for (int i = 0; i < kPodGroups * kPodsPerGroup && g_progress.landing > 0.0f; ++i)
+        if (Pod pod{}; pod_at(i, pod) && pod.burn <= 0.0f && player_distance(pod.at.x, pod.at.z) < kPodsNear) out.push_back({pod.at.x, pod.at.z, 1.95f});
 }
 
 void act_four_lights(std::vector<Light2D>& out) {

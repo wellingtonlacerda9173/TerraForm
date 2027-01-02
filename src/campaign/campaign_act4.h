@@ -48,11 +48,13 @@ void update_plant(float dt);
 // ---- Chuva e capsulas ----
 constexpr int kPodGroups = 26, kPodsPerGroup = 12;       // 312
 constexpr float kLandingSeconds = 80.0f;
+constexpr float kPodRest = 0.6f;                         // do chao ao ponto que pod_at() da' para uma pousada
 // `from`: por onde vinha ha' pouco; `burn`: forca do freio, 0 = pousada; `above`: metros ate' o chao.
 struct Pod { Vec3 at, from; float burn, above; };
 void call_pods();
 void update_rain(float dt);
 bool pod_at(int index, Pod& out);          // falso = ainda nao apontou no ceu
+void forget_landings();                    // mundo novo: os lugares de pouso saem de novo
 void watch_the_sky(float t, float dt);     // a camera das cenas finais
 
 }  // namespace campaign

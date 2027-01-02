@@ -229,12 +229,29 @@ Vector3 through_the_rain(const Vec3& at, float above) {
     return Vector3Lerp(from, real, Lerp(1.0f, closer, smoothstep01(15.0f, 90.0f, above)));
 }
 
+// De perto, a pousada e' o mesmo modulo em que o jogador caiu; de longe bastam as luzes de draw_pods().
+void draw_landed(gfx::Pass pass) {
+    constexpr float kReach = 220.0f;
+    for (int i = 0; i < kPodGroups * kPodsPerGroup && g_progress.landing > 0.0f; ++i) {
+        Pod pod{};
+        if (!pod_at(i, pod) || pod.burn > 0.0f || from_eye(pod.at.x, pod.at.z) > kReach) continue;
+        PropPlace place = prop_place({pod.at.x, pod.at.y - kPodRest, pod.at.z}, 2.0f * kPi * place_hash(i, 241));
+        place.look.dust = 0.2f;
+        place.look.glow = 1.3f;
+        prop_draw(pass, "camp_lander", place, {{"light_red", {}, kPropHidden}});
+    }
+}
+
 void draw_pods() {
     if (g_progress.landing <= 0.0f) return;
     std::vector<Pod> pods;
     pods.reserve(kPodGroups * kPodsPerGroup);
-    for (int i = 0; i < kPodGroups * kPodsPerGroup; ++i)
-        if (Pod pod{}; pod_at(i, pod)) pods.push_back(pod);
+    for (int i = 0; i < kPodGroups * kPodsPerGroup; ++i) {
+        Pod pod{};
+        if (!pod_at(i, pod)) continue;
+        const Vector3 at = through_the_rain(pod.at, 1000.0f), tail = through_the_rain(pod.from, 1000.0f);      // o corte distante nao vale para elas
+        if (gfx::visible(at, 5.5f + Vector3Distance(at, tail))) pods.push_back(pod);
+    }
     gfx::begin_glow();
     rlSetTexture(rlGetTextureIdDefault());
     rlBegin(RL_QUADS);
@@ -269,6 +286,7 @@ void draw_act_four(gfx::Pass pass) {
     draw_beacons(pass);
     draw_gate(pass);
     draw_petals(pass);
+    draw_landed(pass);
     if (pass != gfx::Pass::Transparent) return;
     draw_awakening();
     draw_pods();

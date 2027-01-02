@@ -384,6 +384,44 @@ TEST(ato4, trezentas_e_doze_capsulas_freiam_e_pousam_longe_da_base) {
     CHECK_EQ(high, 312);
 }
 
+TEST(ato4, capsula_pousa_em_chao_firme_dentro_do_mapa) {
+    for (const unsigned seed : {42u, 7u, 1337u}) {
+        CASE("semente " << seed);
+        begin_act_four(seed, 1, kRainMission, 0);
+        call_pods();
+        g_progress.landing = kLandingSeconds;
+        std::vector<Pod> landed;
+        for (int i = 0; i < kPodGroups * kPodsPerGroup; ++i)
+            if (Pod pod{}; pod_at(i, pod)) landed.push_back(pod);
+        REQUIRE(landed.size() == 312);
+        int outside = 0, sunk = 0, crowded = 0;
+        for (size_t i = 0; i < landed.size(); ++i) {
+            const Vec3 at = landed[i].at;
+            const int x = world_to_tile(at.x), z = world_to_tile(at.z);
+            if (!g_world->in_bounds(x, z)) { ++outside; continue; }
+            const Block ground = g_world->get_ground(x, z);
+            sunk += ground == Block::Water || ground == Block::Lava || ground == Block::Ice;
+            CHECK(std::hypot(at.x - (float)g_base_x, at.z - (float)g_base_y) > 200.0f);
+            for (size_t k = i + 1; k < landed.size() && k / kPodsPerGroup == i / kPodsPerGroup; ++k)
+                crowded += std::hypot(landed[k].at.x - at.x, landed[k].at.z - at.z) < 4.6f;
+        }
+        CHECK_EQ(outside, 0);
+        CHECK_EQ(sunk, 0);
+        CHECK_EQ(crowded, 0);
+        // So' as que o jogador alcanca barram o corpo: as outras nao pesam na fisica do rover.
+        const auto in_the_way = [&] {
+            const std::vector<Obstacle> solids = obstacles();
+            return std::count_if(solids.begin(), solids.end(), [&](const Obstacle& o) {
+                return std::any_of(landed.begin(), landed.end(), [&](const Pod& pod) { return o.x == pod.at.x && o.z == pod.at.z; });
+            });
+        };
+        CHECK_EQ((int)in_the_way(), 0);
+        teleport_player_to(world_to_tile(landed[0].at.x) + 6, world_to_tile(landed[0].at.z));
+        const int near_by = (int)in_the_way();
+        CHECK(near_by >= kPodsPerGroup && near_by < 120);
+    }
+}
+
 TEST(ato4, som_da_primeira_chuva_uma_vez_por_mundo) {
     for (const unsigned seed : {42u, 7u}) {
         CASE("semente " << seed);

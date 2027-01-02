@@ -245,7 +245,7 @@ void prepare_credits() { finale_at(StepKind::Credits, 19.5f); }
 void prepare_credits_art() { finale_at(StepKind::Credits, 27.0f); }
 void prepare_credits_sound() { finale_at(StepKind::Credits, 38.0f); }
 void prepare_thanks() { finale_at(StepKind::Credits, 47.0f); }
-void prepare_free_life() {
+void morning_after() {
     pods_called(0, 0.40f);
     g_progress.landing = kLandingSeconds;
     g_progress.mission = (int)missions().size();
@@ -253,6 +253,16 @@ void prepare_free_life() {
     colony::planet_saved();
     weather_reset();
     ui::hud_reiniciar();
+}
+void prepare_landed() {
+    morning_after();
+    Pod pod{};
+    if (!pod_at(0, pod)) throw SceneError("as capsulas nao pousaram");
+    const Spot stand = nearest_open_ground({(int)std::lround(pod.at.x) + 9, (int)std::lround(pod.at.z) + 9}, 2);
+    look({(float)stand.x, (float)stand.z}, {pod.at.x, pod.at.z}, 8.0f, 6.0f, 12.0f);
+}
+void prepare_free_life() {
+    morning_after();
     look({(float)g_base_x + 3.0f, (float)g_base_y + 46.0f}, {(float)g_base_x + 60.0f, (float)g_base_y + 130.0f}, 6.0f, 6.0f);
 }
 
@@ -287,7 +297,8 @@ void add_act_four_scenes(std::vector<VerifyScene>& scenes) {
         {"a4_creditos_arte", "creditos: texturas e modelos CC0",                                prepare_credits_art, nullptr, nullptr, 30},
         {"a4_creditos_som",  "creditos: musica e sons CC0",                                     prepare_credits_sound, nullptr, nullptr, 30},
         {"a4_obrigado",    "a ultima pagina, com as capsulas pousadas",                       prepare_thanks, nullptr, nullptr, 30},
-        {"a4_livre",         "jogo livre no planeta verde, na manha seguinte",                  prepare_free_life, nullptr, nullptr, 150},
+        {"a4_pousadas",      "um grupo de capsulas pousadas, visto de perto",                   prepare_landed, nullptr, nullptr, 60},
+        {"a4_livre",        "jogo livre no planeta verde, na manha seguinte",                  prepare_free_life, nullptr, nullptr, 150},
     };
     scenes.insert(scenes.end(), std::begin(added), std::end(added));
 }
