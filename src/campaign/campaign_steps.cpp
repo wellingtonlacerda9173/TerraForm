@@ -259,32 +259,19 @@ bool update_guardian(float dt) {
     return false;
 }
 
-// So' a etapa recomeca: a sonda se refaz, as criaturas vao embora e a contagem volta ao inicio.
-void restart_protect() {
-    g_run.object_life = 1.0f;
-    g_run.spawned = false;
-    g_run.pause = kProtectPause;
-    g_progress.timer = 0.0f;
-    g_progress.wave = 0;
-    g_progress.killed = {};
-    creatures_dismiss_mission();
-    ui::avisar("Sonda quebrada. A contagem recomeça.", ui::TipoAviso::Critico);
-    say({{Voice::Lia, "Quebraram a sonda. Tenho peças para mais uma. Fique perto e atire em quem encostar nela."}});
-}
-
 bool update_protect(const Step& step, float dt) {
-    const SitePos object = site(step.site);
     if (g_run.object_life <= 0.0f) {
-        restart_protect();
+        lose_post();
+        g_progress.timer = 0.0f;
+        g_progress.wave = 0;
+        ui::avisar("Sonda quebrada. A contagem recomeça.", ui::TipoAviso::Critico);
+        say({{Voice::Lia, "Quebraram a sonda. Tenho peças para mais uma. Fique perto e atire em quem encostar nela."}});
         return false;
     }
-    // Posto abandonado: o tempo para, ninguem nasce e a sonda nao apanha.
-    if (distance_to(object) > kGuardReach) {
-        creatures_clear_target();
+    if (!hold_post(site(step.site), probe_hit)) {
         g_progress.timer = std::max(0.0f, g_progress.timer - dt);
         return false;
     }
-    creatures_set_target({(float)object.x, (float)object.z, 1.3f, probe_hit});
     update_waves(step, dt);
     g_progress.wave = std::min(g_progress.wave, (int)step.waves.size() - 1);      // enquanto durar, elas nao param de vir
     return g_progress.timer >= step.seconds;
@@ -344,6 +331,23 @@ bool update_credits(float dt) {
 }
 
 }  // namespace
+
+// ============================================================================ sonda e farol
+
+bool hold_post(SitePos post, void (*hit)(int damage)) {
+    const bool there = distance_to(post) <= kGuardReach;
+    if (there) creatures_set_target({(float)post.x, (float)post.z, 1.3f, hit});
+    else creatures_clear_target();
+    return there;
+}
+
+void lose_post() {
+    g_run.object_life = 1.0f;
+    g_run.spawned = false;
+    g_run.pause = kProtectPause;
+    g_progress.killed = {};
+    creatures_dismiss_mission();
+}
 
 // ============================================================================ consultas da luta
 
@@ -530,8 +534,8 @@ bool update_step(const Step& step, float dt) {
         case StepKind::Defend:
         case StepKind::Boss: {
             if (is_guardian(step)) return update_guardian(dt);           // ele mesmo cuida da barra
-            if (defending_beacon()) guard_beacon(dt);
-            const bool won = update_waves(step, dt);
+            const bool at_post = !defending_beacon() || guard_beacon(dt);
+            const bool won = at_post && update_waves(step, dt);
             show_fight(step);
             return won;
         }

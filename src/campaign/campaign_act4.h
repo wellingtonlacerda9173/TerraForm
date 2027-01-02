@@ -28,7 +28,7 @@ Site last_beacon();                        // o ultimo que acendeu: e' o que se 
 bool defending_beacon();
 void place_triangle();                     // campaign_beacons.cpp: move Site::Seeder e os farois
 void light_beacon(Site where);
-void guard_beacon(float dt);               // na defesa: a onda vai no farol, e farol apagado recomeca a onda
+bool guard_beacon(float dt);               // na defesa; falso = o jogador esta' longe demais (hold_post)
 void update_beacons(float dt);
 
 // ---- Sementeira ----

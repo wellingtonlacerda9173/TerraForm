@@ -23,7 +23,7 @@ constexpr float kNever = 1e9f;
 constexpr float kAirMost = 81.0f, kCo2Most = 60.0f;      // dai' para cima, so' a usina
 constexpr float kVisitorsAt = 6.0f, kCloudsAt = 20.0f;
 constexpr float kBreathReach = 14.0f;
-constexpr float kBeaconLife = 420.0f, kBeaconMend = 1.0f / 20.0f, kMendAfter = 5.0f,kGuardReach = 70.0f, kRetryPause = 6.0f;
+constexpr float kBeaconLife = 420.0f, kBeaconMend = 1.0f / 20.0f, kMendAfter = 5.0f;
 
 float away_from_player(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y); }
 
@@ -222,24 +222,19 @@ void light_beacon(Site where) {
     sound_from(where, WorldSound::Build);
 }
 
-// A onda vai no farol, como foi na sonda; so' que aqui ele se refaz sozinho e, se apagar, volta so' a onda.
-void guard_beacon(float dt) {
-    const SitePos at = site(last_beacon());
-    if (away_from_player(at) > kGuardReach) creatures_clear_target();
-    else creatures_set_target({(float)at.x, (float)at.z, 1.3f, beacon_hit});
-    if (g_run.object_life > 0.0f) {
-        g_run.object_rest += dt;
-        if (g_run.object_rest > kMendAfter) g_run.object_life = std::min(1.0f, g_run.object_life + kBeaconMend * dt);
-        return;
+// Diferente da sonda, ele se refaz sozinho e, se apagar, volta so' a onda.
+bool guard_beacon(float dt) {
+    const Site post = last_beacon();
+    g_run.object_rest += dt;
+    if (g_run.object_life <= 0.0f) {
+        lose_post();
+        sound_from(post, WorldSound::MetalBreak);
+        ui::avisar("O farol quase apagou. A onda recomeça.", ui::TipoAviso::Critico);
+        say({{Voice::Lia, "Reacendi o farol daqui. Uma vez eu consigo. Fique entre ele e elas."}});
+    } else if (g_run.object_rest > kMendAfter) {
+        g_run.object_life = std::min(1.0f, g_run.object_life + kBeaconMend * dt);
     }
-    g_run.object_life = 1.0f;
-    g_run.spawned = false;
-    g_run.pause = kRetryPause;
-    g_progress.killed = {};
-    creatures_dismiss_mission();
-    sound_from((float)at.x, (float)at.z, WorldSound::MetalBreak);
-    ui::avisar("O farol quase apagou. A onda recomeça.", ui::TipoAviso::Critico);
-    say({{Voice::Lia, "Reacendi o farol daqui. Uma vez eu consigo. Fique entre ele e elas."}});
+    return hold_post(site(post), beacon_hit);
 }
 
 void update_beacons(float dt) {

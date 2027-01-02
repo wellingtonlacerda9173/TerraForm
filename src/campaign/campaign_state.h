@@ -62,6 +62,10 @@ int wave_size(const Step& step, int wave);
 int kills_in_wave();
 const Creature* nearest_target();
 bool crate_needed();
+// Sonda e farol, a mesma regra: quem vem ataca o posto enquanto o jogador esta' por perto. Falso = posto abandonado: ele
+// nao apanha e nenhuma onda anda.
+bool hold_post(SitePos post, void (*hit)(int damage));
+void lose_post();                      // quebrou: refaz-se, quem veio vai embora e a onda recomeca
 
 // ---- Fluxo (campaign.cpp) ----
 void enter_step(bool speak);

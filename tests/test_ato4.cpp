@@ -223,6 +223,24 @@ TEST(ato4, farol_que_quase_apaga_recomeca_so_a_onda) {
     robot.play_until(kPlantMission, 0, 900.0f);               // e ainda da' para vencer
 }
 
+TEST(ato4, farol_abandonado_nao_chama_onda) {
+    begin_act_four(42, 1, kBeaconMission, step_of(kBeaconMission, StepKind::Defend));
+    for (int i = 0; i < kBeacons; ++i) g_progress.beacon[(size_t)i] = 60.0f - 10.0f * (float)i;
+    Robot robot;
+    const auto stay = [&](int away, float seconds) {
+        for (int i = 0; i < (int)(60.0f * seconds); ++i) {
+            if (i % 60 == 0) stand(site(last_beacon()), away, 0);
+            g_player.hp = 100;
+            g_player_oxygen = 100.0f;
+            robot.frame();
+        }
+        return (int)std::count_if(g_creatures.begin(), g_creatures.end(), [](const Creature& c) { return c.mission; });
+    };
+    CHECK_EQ(stay(110, 40.0f), 0);
+    CHECK_EQ(progress().wave, 0);
+    CHECK(stay(8, 12.0f) > 0);                                // de volta ao posto, a onda vem
+}
+
 // ============================================================================ 13. O Guardiao
 
 TEST(ato4, petala_para_o_feixe_e_cai_quando_ele_encosta) {
