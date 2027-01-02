@@ -158,7 +158,7 @@ void Mixer::stop_music(int deck, float fade_out) {
     d.fade_out = fade_out;
 }
 
-void Mixer::bus(Bus bus, float gain, float cutoff) { m_pending.bus[(size_t)bus] = {true, gain, cutoff}; }
+void Mixer::bus(Bus bus, float gain) { m_pending.bus[(size_t)bus] = {true, gain}; }
 
 void Mixer::room(float seconds, float damping) { m_pending.room = {true, seconds, damping}; }
 
@@ -247,11 +247,8 @@ void Mixer::obey(const Mail& mail) {
         else m_voice[(size_t)i].fade_step = -fade_step(0.05f);
     }
     for (size_t i = 0; i < m_deck.size(); ++i) obey(m_deck[i], mail.deck[i]);
-    for (size_t i = 0; i < m_channel.size(); ++i) {
-        if (!mail.bus[i].set) continue;
-        m_channel[i].wanted = mail.bus[i].gain;
-        m_channel[i].wanted_cutoff = mail.bus[i].cutoff;
-    }
+    for (size_t i = 0; i < m_channel.size(); ++i)
+        if (mail.bus[i].set) m_channel[i].wanted = mail.bus[i].gain;
     obey(mail.room);
 }
 
@@ -396,25 +393,12 @@ void Mixer::mix_deck(Deck& d, float* out) {
 void Mixer::mix_channel(Channel& c, const float* in, float* out) {
     const float before = c.gain;
     c.gain += (c.wanted - c.gain)*0.03f;
-    c.cutoff *= std::pow(c.wanted_cutoff/c.cutoff, 0.03f);
-    const float a = pole(c.cutoff), slope = (c.gain - before)/(float)kBlock;
+    const float slope = (c.gain - before)/(float)kBlock;
     float gain = before;
-    if (a >= 1.0f) {                            // sem filtro, que e' quase sempre
-        for (int i = 0; i < kBlock; ++i) {
-            gain += slope;
-            out[2*i] += in[2*i]*gain;
-            out[2*i + 1] += in[2*i + 1]*gain;
-        }
-        for (int s = 0; s < 2; ++s) c.low[s] = c.low[2 + s] = in[2*kBlock - 2 + s];
-        return;
-    }
     for (int i = 0; i < kBlock; ++i) {
         gain += slope;
-        for (int s = 0; s < 2; ++s) {
-            c.low[s] += (in[2*i + s] - c.low[s])*a;
-            c.low[2 + s] += (c.low[s] - c.low[2 + s])*a;
-            out[2*i + s] += c.low[2 + s]*gain;
-        }
+        out[2*i] += in[2*i]*gain;
+        out[2*i + 1] += in[2*i + 1]*gain;
     }
 }
 

@@ -39,7 +39,7 @@ public:
     void stop(int voice, float fade_out);
     void music(int deck, std::unique_ptr<Stream> stream, float fade_in);
     void stop_music(int deck, float fade_out);
-    void bus(Bus bus, float gain, float cutoff = 20000.0f);
+    void bus(Bus bus, float gain);
     void room(float seconds, float damping);    // tempo da reverberacao e quanto do agudo ela come, 0..1; zero a deixa morrer
 
     // Uma vez por quadro do jogo, mesmo sem ordem nenhuma: e' por aqui que o som sabe que o jogo anda.
@@ -66,7 +66,7 @@ private:
         Stream* stream = nullptr;
         float fade_in = 0.0f, fade_out = 0.0f;
     };
-    struct BusMail { bool set = false; float gain = 1.0f, cutoff = 20000.0f; };
+    struct BusMail { bool set = false; float gain = 1.0f; };
     struct RoomMail { bool set = false; float seconds = 0.0f, damping = 0.0f; };
 
     // O que o jogo quer e o som ainda nao viu: so' a ultima vontade de cada voz, faixa e grupo. O tamanho e' fixo: com a
@@ -97,7 +97,7 @@ private:
         float fade = 0.0f, fade_step = 0.0f;
         float last[2] = {}, tail[2] = {};
     };
-    struct Channel { float gain = 1.0f, wanted = 1.0f, cutoff = 20000.0f, wanted_cutoff = 20000.0f, low[4] = {}; };
+    struct Channel { float gain = 1.0f, wanted = 1.0f; };
 
     bool held(const Stream* stream) const;
     void collect();
