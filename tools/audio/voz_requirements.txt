@@ -1,0 +1,8 @@
+numpy>=2.0
+scipy>=1.14
+soundfile>=0.13
+onnxruntime>=1.20
+misaki>=0.9.4
+phonemizer-fork>=3.3
+espeakng-loader>=0.2.4
+faster-whisper>=1.2
