@@ -563,10 +563,17 @@ TEST(som, impacto_dentro_da_base_nao_atravessa_parede) {
         scene.in_base = scene.ear.indoors = base;
         sound.listen(scene, 6.0f);
         const Source wall{2.0f, 0.0f, 0.0f, true};
-        const double before = sound.listen(scene, 0.3f);
-        REQUIRE(sound.system.play(Sfx::LaserHit, 1.0f, 1.0f, &wall));
-        const double with = sound.listen(scene, 0.3f);
-        return std::sqrt(std::max(0.0, with*with - before*before));
+        // Cada tiro sorteia uma das gravacoes, umas mais fortes que outras: a media de muitos compara o lugar, e nao o sorteio.
+        constexpr int kShots = 24;
+        double power = 0.0;
+        for (int i = 0; i < kShots; ++i) {
+            const double before = sound.listen(scene, 0.3f);
+            REQUIRE(sound.system.play(Sfx::LaserHit, 1.0f, 1.0f, &wall));
+            const double with = sound.listen(scene, 0.3f);
+            power += (with*with - before*before)/kShots;
+            sound.listen(scene, 0.6f);
+        }
+        return std::sqrt(std::max(0.0, power));
     };
     const double outside = impact(false), inside = impact(true);
     std::printf("      impacto fora %.4f, dentro %.4f\n", outside, inside);
