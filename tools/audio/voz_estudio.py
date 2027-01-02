@@ -10,7 +10,7 @@ from scipy.ndimage import minimum_filter1d, uniform_filter1d
 
 TAXA = 24000                    # a do Kokoro
 ALVO = -18.0                    # LUFS, mono contado nos dois lados como em sinal.py: e' assim que o jogo toca
-TETO = 10 ** (-1.9 / 20)        # o Vorbis devolve picos um pouco maiores; o limite do arquivo e' -1,5 dB
+PICO = -1.5                     # dB, no arquivo pronto
 QUALIDADE = 0.3
 
 
@@ -151,12 +151,12 @@ def lufs(x):
     return float(media(vivos[vivos > media(vivos) - 10])) if len(vivos) else -99.0
 
 
-def no_volume(x):
+def no_volume(x, teto):
     """Sobe ao alvo e segura os picos com um limitador que olha 3 ms 'a frente; repete porque um muda o outro."""
     n = int(0.003 * TAXA) | 1
     for _ in range(6):
         x = x * 10 ** ((ALVO - lufs(x)) / 20)
-        ganho = np.minimum(1.0, TETO / np.maximum(np.abs(x), 1e-9))
+        ganho = np.minimum(1.0, 10 ** (teto / 20) / np.maximum(np.abs(x), 1e-9))
         x = x * uniform_filter1d(minimum_filter1d(ganho, 2 * n + 1), n)
     return x
 
@@ -181,7 +181,7 @@ def medidas(x):
 
 
 def defeitos(m):
-    return [nome for nome, ruim in ((f"{m['lufs']:.1f} LUFS", abs(m["lufs"] - ALVO) > 0.5), (f"pico {m['pico']:.1f} dB", m["pico"] > -1.5),
+    return [nome for nome, ruim in ((f"{m['lufs']:.1f} LUFS", abs(m["lufs"] - ALVO) > 0.5), (f"pico {m['pico']:.1f} dB", m["pico"] > PICO),
                                     (f"{m['antes']:.0f} ms mudos no comeco", m["antes"] > 60),
                                     (f"{m['depois']:.0f} ms mudos no fim", m["depois"] > 120)) if ruim]
 
@@ -191,5 +191,11 @@ def gravar(locutor, caminho, dito, voz, ritmo, semente, cortada):
     x = aparar(locutor.dizer(dito, voz, ritmo))
     extra = {"cortada": cortada} if voz["radio"] == "antiga" else {}
     x = RADIOS[voz["radio"]](x, np.random.default_rng(semente), **extra)
-    gravar_ogg(caminho, no_volume(rampas(x, 0.004, 0.02)))
-    return medidas(ler(caminho))
+    x, teto = rampas(x, 0.004, 0.02), PICO - 0.4
+    for _ in range(4):                          # o Vorbis devolve picos maiores que os que recebeu, e o quanto so' se sabe lendo de volta
+        gravar_ogg(caminho, no_volume(x, teto))
+        m = medidas(ler(caminho))
+        if m["pico"] <= PICO:
+            break
+        teto -= m["pico"] - PICO + 0.1
+    return m
