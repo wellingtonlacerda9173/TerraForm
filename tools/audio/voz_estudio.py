@@ -20,6 +20,7 @@ class Locutor:
     def __init__(self, pasta, linhas=3):
         opcoes = onnxruntime.SessionOptions()
         opcoes.intra_op_num_threads, opcoes.inter_op_num_threads = linhas, 1
+        opcoes.add_session_config_entry("session.intra_op.allow_spinning", "0")     # com a maquina ocupada, girar em falso e' perder a vez
         self.pasta = pasta
         self.rede = onnxruntime.InferenceSession(str(pasta / "model.onnx"), opcoes, providers=["CPUExecutionProvider"])
         self.simbolos = json.loads((pasta / "tokenizer.json").read_text(encoding="utf8"))["model"]["vocab"]

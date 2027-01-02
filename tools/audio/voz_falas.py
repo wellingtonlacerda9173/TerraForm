@@ -26,11 +26,12 @@ SIGLAS = (("LIA", "Lia"), ("Mk III", "Mark três"), ("Mk II", "Mark dois"))
 PRONUNCIA = {"scanner": "escâner"}
 
 # `timbre` diz de quem e' a voz e `prosodia`, como ela entoa: misturas de vozes do Kokoro. `tom` em semitons.
+# pf_dora e' a unica mulher brasileira do modelo: as outras pegam dela a entoacao, que e' onde mora o sotaque, e trazem outro timbre.
 VOZES = {
     "lia": dict(timbre={"pf_dora": 1}, prosodia={"pf_dora": 1}, ritmo=0.95, radio="sistema"),
-    "helena": dict(timbre={"pf_dora": 1}, prosodia={"pf_dora": 1}, ritmo=1.0, radio="capacete"),
+    "helena": dict(timbre={"af_bella": 1}, prosodia={"pf_dora": 0.7, "af_bella": 0.3}, ritmo=1.0, radio="capacete"),
     "piloto": dict(timbre={"pm_alex": 1}, prosodia={"pm_alex": 1}, ritmo=1.0, radio="antiga"),
-    "oficial": dict(timbre={"pf_dora": 1}, prosodia={"pf_dora": 1}, ritmo=1.0, radio="antiga"),
+    "oficial": dict(timbre={"bf_emma": 1}, prosodia={"pf_dora": 1}, ritmo=1.0, radio="antiga"),
     "comandante": dict(timbre={"pm_santa": 1}, prosodia={"pm_santa": 1}, ritmo=1.0, radio="antiga"),
 }
 
