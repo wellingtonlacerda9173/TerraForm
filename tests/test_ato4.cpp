@@ -224,6 +224,16 @@ TEST(ato4, farol_que_quase_apaga_recomeca_so_a_onda) {
     robot.play_until(kPlantMission, 0, 900.0f);               // e ainda da' para vencer
 }
 
+TEST(ato4, visita_do_farol_nao_conta_na_primeira_onda) {
+    begin_act_four(42, 1, kBeaconMission, step_of(kBeaconMission, StepKind::Interact));
+    spawn_mission_creature(EnemyType::Crawler);
+    jump_to(kBeaconMission, step_of(kBeaconMission, StepKind::Defend));
+    REQUIRE(!g_creatures.empty());
+    CHECK(!g_creatures.front().mission);
+    on_creature_killed(g_creatures.front());
+    CHECK_EQ(kills_in_wave(), 0);
+}
+
 TEST(ato4, farol_abandonado_nao_chama_onda) {
     begin_act_four(42, 1, kBeaconMission, step_of(kBeaconMission, StepKind::Defend));
     for (int i = 0; i < kBeacons; ++i) g_progress.beacon[(size_t)i] = 60.0f - 10.0f * (float)i;

@@ -433,6 +433,7 @@ void step_entered(const Step& step) {
         raise_petals();
     }
     if (is_fight(step.kind)) g_selected = Block::LaserPistol;
+    if (step.kind == StepKind::Defend) creatures_dismiss_mission();      // a visita que sobrou dos farois contaria na primeira onda
     if (step.kind == StepKind::Credits) play_music_cue(MusicCue::Credits);
     if (step.kind == StepKind::Build) {
         bool shown = false;
