@@ -40,9 +40,10 @@ float distance_to(SitePos at) { return std::hypot(at.x - g_player.pos.x, at.z - 
 Site offset(Site first, int i) { return (Site)((int)first + i); }
 
 // Obelisco errado: a sequencia recomeca, e so' ela.
-void lose_sequence(const Step& step) {
+void lose_sequence(const Step& step, Site where) {
     for (int i = 0; i < step.count; ++i) g_progress.used &= ~(1u << (int)offset(step.site, i));
     g_progress.count = 0;
+    const SoundFrom here((float)site(where).x, (float)site(where).z);
     play_creature_stomp_sound(0.7f);
     ui::avisar("Símbolo fora de ordem. Os obeliscos se apagaram.", ui::TipoAviso::Aviso);
     if (++g_run.wrong_order % 2 == 0)
@@ -75,13 +76,13 @@ bool all_used(const Step& step) {
 bool touched(int index, Site where) {
     const Step& step = mission_at(g_progress.mission).steps[(size_t)index];
     if (step.ordered && where != next_obelisk()) {
-        lose_sequence(step);
+        lose_sequence(step, where);
         refresh_map();
         return false;
     }
     g_progress.used |= 1u << (int)where;
     if (step.ordered) {
-        play_steam_hiss_sound();
+        sound_from(where, WorldSound::Steam);
         if (all_used(step)) start_boss_calm();
     }
     apply(step.effect, where);
@@ -428,6 +429,7 @@ void step_entered(const Step& step) {
         raise_petals();
     }
     if (is_fight(step.kind)) g_selected = Block::LaserPistol;
+    if (step.kind == StepKind::Credits) play_music_cue(MusicCue::Credits);
     if (step.kind == StepKind::Build) {
         bool shown = false;
         show_tip("{construir}", "Abrir construção", shown);

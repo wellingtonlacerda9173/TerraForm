@@ -68,7 +68,7 @@ void blow() {
     const float x = (float)at.x, z = (float)at.z;
     creatures_explosion(x, terrain_surface_y(*g_world, x, z) + 0.6f, z, 13.0f, 5000);
     creatures_scatter(x, z, 70.0f);        // as que guardavam o ninho; a revoada vem em seguida
-    play_meteor_impact_sound();
+    sound_from(x, z, WorldSound::Explosion);
     camera_shake_add(0.8f);
     g_progress.flags |= kNestsBlown;
     g_progress.nests = kAllNests;
@@ -98,7 +98,7 @@ void update_nests(float dt) {
         g_progress.fuse += dt;
         // O bipe aperta no fim da contagem.
         const float beep = before > kFuseSeconds - 4.0f ? 0.5f : 1.0f;
-        if (g_progress.fuse < kFuseSeconds && std::floor(before / beep) != std::floor(g_progress.fuse / beep)) play_creature_windup_sound(2.2f, 0.5f);
+        if (g_progress.fuse < kFuseSeconds && std::floor(before / beep) != std::floor(g_progress.fuse / beep)) sound_from(Site::Nest, WorldSound::FuseBeep);
         if (!has(kNestsBlown) && g_progress.fuse >= kFuseSeconds) blow();
     }
     // Quem mora ali: dormindo na cratera ate' o jogador chegar.

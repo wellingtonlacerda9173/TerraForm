@@ -90,9 +90,12 @@ void update_burst(float dt) {
     for (int i = 0; i < 3; ++i) {
         if (crossed(blast_time(i))) blast(i);
         // O tranco chega pelo chao, e o som logo depois.
-        const float away = distance_to(site(fissure(i)));
+        const SitePos at = site(fissure(i));
+        const float away = distance_to(at);
         if (crossed(blast_time(i) + 0.25f)) camera_shake_add(std::clamp(1.0f - away / 1800.0f, 0.35f, 0.9f));
-        if (crossed(blast_time(i) + std::min(away / 340.0f, 2.2f))) play_meteor_impact_sound();
+        if (!crossed(blast_time(i) + std::min(away / 340.0f, 2.2f))) continue;
+        const Vec2 from = heard_from((float)at.x, (float)at.z);
+        sound_from(from.x, from.y, WorldSound::Explosion);
     }
     if (now > kSkyFrom && before < kSkyFrom + kSkySeconds) {
         if (g_atmosphere < kAirGoal) g_atmosphere = std::min(kAirGoal, g_atmosphere + kAirGain * dt / kSkySeconds);

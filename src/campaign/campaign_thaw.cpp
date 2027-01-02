@@ -515,11 +515,11 @@ void thaw_sounds(float before, float now) {
     if (close <= 0.0f) return;
     constexpr float kEvery = 3.7f;
     if (now < kMeltGrace + kMeltSpread && std::floor(before / kEvery) != std::floor(now / kEvery)) {
-        play_creature_hit_weak_sound(0.45f + 0.2f * place_hash((int)now, 5), 0.8f * close);
+        sound_from(Site::FrozenLake, WorldSound::IceCrack, 0.8f * close);
         camera_shake_add(0.22f * close);
     }
     if (before <= 0.0f || (before < kRiverFrom && now >= kRiverFrom)) {
-        play_meteor_impact_sound();
+        sound_from(Site::FrozenLake, WorldSound::Explosion);
         camera_shake_add(0.7f * close);
     }
 }

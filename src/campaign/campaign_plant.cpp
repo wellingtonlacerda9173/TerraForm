@@ -47,9 +47,10 @@ void move_door(float dt) {
     if (g_run.door == target) return;
     const SitePos at = site(Site::Seeder);
     const bool near = std::hypot(at.x - g_player.pos.x, at.z - g_player.pos.y) < 120.0f;
-    if (near && target > 0.0f && g_run.door == 0.0f) play_creature_stomp_sound(0.5f);
+    if (near && target > 0.0f && g_run.door == 0.0f) sound_from(Site::Seeder, WorldSound::Rumble);
     if (near) camera_shake_add(0.12f);
     g_run.door = std::clamp(g_run.door + (target > 0.0f ? dt : -dt) / kDoorSeconds, 0.0f, 1.0f);
+    if (near && g_run.door == 1.0f) sound_from(Site::Seeder, WorldSound::RockFall);
 }
 
 }  // namespace
@@ -111,11 +112,16 @@ bool gate_open() {
 void start_plant() {
     g_progress.flags |= kPlantOn;
     g_progress.plant = std::max(g_progress.plant, 0.01f);
+    sound_from(Site::Seeder, WorldSound::Steam);
 }
 
 void update_plant(float dt) {
     move_door(dt);
-    for (float& down : g_run.petal_down) down += dt;
+    for (int i = 0; i < kPetals; ++i) {
+        float& down = g_run.petal_down[(size_t)i];
+        if (down < kPetalFallSeconds && down + dt >= kPetalFallSeconds) sound_from(arena_petal(i).x, arena_petal(i).z, WorldSound::RockFall);
+        down += dt;
+    }
     if (!has(kPlantOn)) return;
     const SitePos at = site(Site::Seeder);
     vegetation::spread_from(kGreenPatch, {(float)at.x, (float)at.z}, kGreenReach, kPlantSeconds, g_progress.plant);
@@ -124,9 +130,10 @@ void update_plant(float dt) {
     g_progress.plant = std::min(kPlantSeconds, before + dt);
     change_planet(dt, kPlantSeconds - before);
     if (before < kWakeAt && g_progress.plant >= kWakeAt) {
+        sound_from(Site::Seeder, WorldSound::Explosion);
+        sound_from(Site::Seeder, WorldSound::Rumble);           // antes do tremor, que tambem ronca: vale o primeiro
         camera_shake_add(0.9f);
-        play_meteor_impact_sound();
-        play_steam_hiss_sound();
+        play_music_cue(MusicCue::Beacon);
     }
 }
 

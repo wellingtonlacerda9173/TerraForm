@@ -89,7 +89,11 @@ O desenho do jogo está em `docs/design/`: campanha, interface e controle.
 
 ## Créditos
 
-- Jogo, interface, ícones, criaturas, módulos, sons e música: projeto TerraForma.
+- Jogo, interface, ícones, criaturas e módulos: projeto TerraForma.
+- Música: gravações do [Musopen](https://musopen.org/) e de Kimiko Ishizaka (Open Goldberg Variations), em domínio público
+  (CC0).
+- Sons: gravações de 24 autores do [OpenGameArt](https://opengameart.org/), também CC0, misturadas a alguns sons sintetizados
+  pelo projeto.
 - [raylib](https://www.raylib.com/) 5.5, de Ramon Santamaria e colaboradores (licença zlib).
 - [Jolt Physics](https://github.com/jrouwe/JoltPhysics) 5.7, de Jorrit Rouwe (licença MIT).
 - Texturas de terreno, pedras e objetos de [Poly Haven](https://polyhaven.com/) e [ambientCG](https://ambientcg.com/), em

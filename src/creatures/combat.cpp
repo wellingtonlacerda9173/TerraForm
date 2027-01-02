@@ -92,7 +92,10 @@ void strike(Creature& c, bool entered) {
         c.attack.landed = true;
         const Vector3 at{c.x + 0.7f*(c.attack.aim_x - c.x), c.y + 0.5f*a.scale, c.z + 0.7f*(c.attack.aim_z - c.z)};
         fx_sparks(at, {-c.attack.dir_x, 0.5f, -c.attack.dir_z}, 7, 3.0f, {1.0f, 0.78f, 0.45f});
-        sound_at(play_creature_hit_armored_sound, 1.2f*a.sound_pitch, c.x, c.z);
+        {
+            const SoundFrom here(at.x, at.z);           // sonda ou farol: os dois sao de metal
+            play_world_sound(WorldSound::MetalHit);
+        }
         mission_target().hit(a.contact_damage);
         return;
     }

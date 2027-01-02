@@ -15,6 +15,11 @@ project(TerraForma VERSION 0.9.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Biblioteca do Visual C++ dentro do executavel: quem joga pode nao ter MSVCP140.dll e VCRUNTIME140.dll. Vem antes da raylib
+# e do Jolt porque os tres tem de usar a mesma; a politica e' para a raylib, que pede um CMake antigo e ignoraria a escolha.
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 # Recursos do Windows (icone + metadados). Precisa da linguagem RC habilitada; fora do Windows o
 # arquivo .rc simplesmente nao entra na build.
 if(WIN32)
@@ -49,7 +54,7 @@ target_compile_definitions(raylib PRIVATE SUPPORT_FILEFORMAT_JPG=1)
 # Sem AVX: as opcoes dele sao PUBLIC e mudariam o codigo do jogo inteiro, que tem de abrir em maquina antiga.
 foreach(jolt_off IN ITEMS
     TARGET_UNIT_TESTS TARGET_HELLO_WORLD TARGET_PERFORMANCE_TEST TARGET_SAMPLES TARGET_VIEWER
-    USE_STATIC_MSVC_RUNTIME_LIBRARY ENABLE_ALL_WARNINGS OVERRIDE_CXX_FLAGS INTERPROCEDURAL_OPTIMIZATION
+    ENABLE_ALL_WARNINGS OVERRIDE_CXX_FLAGS INTERPROCEDURAL_OPTIMIZATION
     GENERATE_DEBUG_SYMBOLS DEBUG_RENDERER_IN_DEBUG_AND_RELEASE PROFILER_IN_DEBUG_AND_RELEASE
     FLOATING_POINT_EXCEPTIONS_ENABLED ENABLE_OBJECT_STREAM ENABLE_INSTALL JPH_USE_DX12 JPH_USE_VK JPH_USE_CPU_COMPUTE
     USE_AVX512 USE_AVX2 USE_AVX USE_LZCNT USE_TZCNT USE_F16C USE_FMADD)
@@ -57,6 +62,7 @@ foreach(jolt_off IN ITEMS
 endforeach()
 set(CPP_EXCEPTIONS_ENABLED ON CACHE BOOL "" FORCE)
 set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
+set(USE_STATIC_MSVC_RUNTIME_LIBRARY ON CACHE BOOL "" FORCE)
 FetchContent_Declare(
   JoltPhysics
   # O arquivo da etiqueta, e nao o repositorio: o clone traz todos os ramos e passa de tres minutos.

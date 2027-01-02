@@ -1,5 +1,6 @@
 #include "campaign/campaign_state.h"
 
+#include "audio.h"
 #include "campaign/campaign_act3.h"
 #include "campaign/campaign_act4.h"
 #include "campaign/colony.h"
@@ -62,7 +63,9 @@ void update_checkpoint(float dt) {
     const bool announced = g_run.save_pending;
     g_run.save_pending = false;
     g_run.since_save = 0.0f;
-    if (save_checkpoint() && announced) ui::avisar("Ponto de controle.");
+    if (!save_checkpoint() || !announced) return;
+    ui::avisar("Ponto de controle.");
+    play_ui_sound(UiSound::Checkpoint);
 }
 
 // Em que ritmo o ceu anda para ficar na faixa da etapa. Dentro dela, devagar; antes, corre ate' ela;
@@ -268,6 +271,19 @@ void say(const std::vector<Line>& lines) {
 
 void ask_checkpoint() { g_run.save_pending = true; }
 
+void sound_from(float x, float z, WorldSound sound, float strength) {
+    const SoundFrom here(x, z);
+    play_world_sound(sound, strength);
+}
+
+void sound_from(Site where, WorldSound sound, float strength) { sound_from((float)site(where).x, (float)site(where).z, sound, strength); }
+
+Vec2 heard_from(float x, float z) {
+    constexpr float kNearby = 60.0f;
+    const float dx = x - g_player.pos.x, dz = z - g_player.pos.y, share = std::min(1.0f, kNearby / std::max(1.0f, std::hypot(dx, dz)));
+    return {g_player.pos.x + share * dx, g_player.pos.y + share * dz};
+}
+
 void enter_step(bool speak) {
     const Mission& mission = mission_at(g_progress.mission);
     // Feito antes da hora conta: passa direto, sem fala de quem manda fazer.
@@ -358,7 +374,10 @@ void apply(Effect effect, Site where) {
             break;
         case Effect::TakeCore: take_core(); break;
         case Effect::ThermalSuit: g_progress.flags |= kThermalSuit; break;
-        case Effect::TakeBeacons: g_progress.flags |= kBeaconsTaken; break;
+        case Effect::TakeBeacons:
+            g_progress.flags |= kBeaconsTaken;
+            sound_from(where, WorldSound::Build);
+            break;
         case Effect::LightBeacon: light_beacon(where); break;
         case Effect::StartPlant: start_plant(); break;
         case Effect::CallPods: call_pods(); break;

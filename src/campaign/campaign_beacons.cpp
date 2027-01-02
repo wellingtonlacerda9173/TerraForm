@@ -167,6 +167,8 @@ void send_visitors(int index) {
     creatures_add_to_group(group, EnemyType::Crawler, (first ? 3 : 2) + more, x, z, 10.0f, true);
     if (!first) creatures_add_to_group(group, EnemyType::Stalker, 2, x, z, 10.0f, true);
     for (Creature& c : g_creatures) c.mission = c.mission || c.group == group;
+    const SoundFrom here(x, z);
+    play_creature_howl_sound(1.0f);
 }
 
 bool arming() {
@@ -216,7 +218,8 @@ void place_triangle() {
 void light_beacon(Site where) {
     float& lit = g_progress.beacon[(size_t)((int)where - (int)Site::Lighthouse1)];
     lit = std::max(lit, 0.01f);
-    play_steam_hiss_sound();
+    sound_from(where, WorldSound::Steam);
+    sound_from(where, WorldSound::Build);
 }
 
 // A onda vai no farol, como foi na sonda; so' que aqui ele se refaz sozinho e, se apagar, volta so' a onda.
@@ -234,6 +237,7 @@ void guard_beacon(float dt) {
     g_run.pause = kRetryPause;
     g_progress.killed = {};
     creatures_dismiss_mission();
+    sound_from((float)at.x, (float)at.z, WorldSound::MetalBreak);
     ui::avisar("O farol quase apagou. A onda recomeça.", ui::TipoAviso::Critico);
     say({{Voice::Lia, "Reacendi o farol daqui. Uma vez eu consigo. Fique entre ele e elas."}});
 }
@@ -249,6 +253,7 @@ void update_beacons(float dt) {
         const auto crossed = [&](float t) { return before < t && lit >= t; };
         if (lit < kBeaconAirSeconds) grow_air(dt);
         if (away_from_player(at) < kBreathReach && lit > kBeaconOpenSeconds) fill_suit(dt, "O farol enche o seu traje.");
+        if (crossed(kBeaconOpenSeconds)) play_music_cue(MusicCue::Beacon);      // o ultimo abre ja' na defesa
         if (!arming()) continue;
         if (crossed(kVisitorsAt)) {
             send_visitors(i);

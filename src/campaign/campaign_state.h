@@ -5,6 +5,8 @@
 #include "campaign/campaign.h"
 #include "gfx/gfx.h"
 
+enum class WorldSound : uint8_t;       // audio.h
+
 namespace campaign {
 
 extern Progress g_progress;
@@ -41,6 +43,7 @@ struct Run {
     float altar = 0.0f;           // garras do altar: 0 fechadas, 1 abertas
     float door = -1.0f;           // folhas da Sementeira: 0 fechadas, 1 abertas; negativo = ainda nao se sabe
     std::array<float, 4> petal_down{9.0f, 9.0f, 9.0f, 9.0f};    // segundos desde que cada petala da arena tombou
+    float pod_quiet = 0.0f;       // segundos ate' outro baque de capsula poder soar
     float air_cap = 0.0f, co2_cap = 0.0f;   // ver campaign_world.cpp
     std::optional<Prompt> prompt;
 };
@@ -69,6 +72,11 @@ float facing_base(Site s);             // giro de um objeto que olha para a base
 Vec2 beside(Site s, float right, float front);      // ponto a partir do pe' do lugar, com a frente para a base
 void say(const std::vector<Line>& lines);
 void ask_checkpoint();
+// So' este som sai do lugar: o tremor e a morte que vierem no mesmo quadro continuam no jogador.
+void sound_from(float x, float z, WorldSound sound, float strength = 1.0f);
+void sound_from(Site where, WorldSound sound, float strength = 1.0f);
+// As gravacoes somem a poucas centenas de metros; o que se ouve de mais longe vem do lado certo, de um ponto perto.
+Vec2 heard_from(float x, float z);
 
 // ---- O que as missoes mudam no mundo (campaign_world.cpp) ----
 constexpr float kBurstSeconds = 75.0f;

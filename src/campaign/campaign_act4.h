@@ -36,7 +36,7 @@ void update_beacons(float dt);
 constexpr float kGateFront = 4.5f, kArenaFront = 38.0f, kArenaFlat = 31.0f;
 constexpr float kPlantSeconds = 60.0f;          // regra do projeto: o planeta muda em ~60 s, 'a vista
 constexpr int kPetals = 4;
-constexpr float kPetalHeight = 4.4f;
+constexpr float kPetalHeight = 4.4f, kPetalFallSeconds = 0.9f;
 struct Petal { float x, z, yaw; };         // `yaw`: para onde olha a face concava, a de quem se esconde
 Petal arena_petal(int index);
 Vec2 arena_center();

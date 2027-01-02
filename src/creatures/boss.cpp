@@ -191,7 +191,8 @@ void knock_petals(const Creature& c) {
     if (!campaign::petal_falls(c.x, c.z, 3.4f, at)) return;
     fx_dust({at.x, at.y + 0.5f, at.z}, 1.8f, 26, 5.5f);
     fx_shake(0.8f, v3(at));
-    sound_at(play_creature_stomp_sound, 0.6f, at.x, at.z);
+    const SoundFrom here(at.x, at.z);
+    play_world_sound(WorldSound::RockBreak);
 }
 
 void run_beam(Creature& c, float dt) {
@@ -236,7 +237,12 @@ void run_beam(Creature& c, float dt) {
     fx_smoke(at, {0.0f, 1.0f, 0.0f}, 0.4f, 1.4f, 0.28f);
     if (!covered) fx_scorch(at, 0.8f);
     fx_shake(0.15f, at);
-    if (!covered && d < 1.3f && g_player.pos_y - at.y < 2.0f) hurt_player(kBeam.damage, at.x, at.z, enemy_archetype(c.type).name, 2.0f);
+    if (covered) {
+        const SoundFrom here(at.x, at.z);
+        play_world_sound(WorldSound::Spark);
+    } else if (d < 1.3f && g_player.pos_y - at.y < 2.0f) {
+        hurt_player(kBeam.damage, at.x, at.z, enemy_archetype(c.type).name, 2.0f);
+    }
 }
 
 void run_lunge(Creature& c, float dt) {

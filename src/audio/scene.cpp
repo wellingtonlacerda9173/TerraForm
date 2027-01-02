@@ -87,13 +87,20 @@ Ground ground_under(const World& world, float x, float z, bool in_base) {
 Source nearest_machine(const Ear& ear) {
     Source best;
     float closest = 20.0f;
-    for (const Module& m : g_modules) {
-        if (m.status != ModuleStatus::Active || m.type == Block::SolarPanel) continue;
-        const float x = (float)m.x, z = (float)m.y, d = std::hypot(x - ear.x, z - ear.z);
-        if (d >= closest) continue;
+    const auto consider = [&](float x, float z) {
+        const float d = std::hypot(x - ear.x, z - ear.z);
+        if (d >= closest) return;
         closest = d;
         best = {x, ear.y, z, true};
-    }
+    };
+    for (const Module& m : g_modules)
+        if (m.status == ModuleStatus::Active && m.type != Block::SolarPanel) consider((float)m.x, (float)m.y);
+    // Farol aceso e usina ligada zumbem como qualquer maquina.
+    const auto humming = [&](campaign::Site s, bool on) {
+        if (const campaign::SitePos at = campaign::site(s); on && at.valid()) consider((float)at.x, (float)at.z);
+    };
+    for (int i = 0; i < 3; ++i) humming((campaign::Site)((int)campaign::Site::Lighthouse1 + i), campaign::progress().beacon[(size_t)i] > 0.0f);
+    humming(campaign::Site::Seeder, campaign::has(campaign::kPlantOn));
     return best;
 }
 
@@ -110,10 +117,7 @@ void read_story(Scene& s, Vec2 at) {
     const vegetation::Growth& growth = vegetation::growth();
     s.life = growth.any() ? std::clamp(vegetation::growth_at(growth, at.x, at.y), 0.0f, 1.0f) : 0.0f;
     s.alive = growth.any() || campaign::has(campaign::kLakeThawed);
-    for (int i = 0; i < 3; ++i) {
-        s.beacons += campaign::post_lit(i);
-        s.beacons += campaign::site_used((campaign::Site)((int)campaign::Site::Lighthouse1 + i));
-    }
+    for (int i = 0; i < 3; ++i) s.posts += campaign::post_lit(i);
 }
 
 void read_weather(Scene& s) {

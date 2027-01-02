@@ -181,7 +181,7 @@ void draw_petals(gfx::Pass pass) {
         place.look.dust = 0.45f;
         place.look.glow = beacons_lit() == kBeacons ? 1.2f : 0.3f;
         if (g_progress.petals >> i & 1u) {
-            const float fall = std::min(1.0f, g_run.petal_down[(size_t)i] / 0.9f), angle = 82.0f * DEG2RAD * fall * fall;
+            const float fall = std::min(1.0f, g_run.petal_down[(size_t)i] / kPetalFallSeconds), angle = 82.0f * DEG2RAD * fall * fall;
             place.at.rotation = QuaternionMultiply(QuaternionFromAxisAngle({std::cos(petal.yaw), 0.0f, -std::sin(petal.yaw)}, angle), place.at.rotation);
             place.look.glow = 0.0f;
         }

@@ -121,7 +121,10 @@ void throw_bomb() {
 
 void land(const Bomb& bomb) {
     const float d = away(bomb.x, bomb.z), near_by = std::clamp(1.0f - d / 40.0f, 0.0f, 1.0f);
-    play_creature_stomp_sound(0.8f, near_by);
+    {
+        const SoundFrom here(bomb.x, bomb.z);
+        play_creature_stomp_sound(0.8f, near_by);
+    }
     camera_shake_add(0.25f * near_by);
     if (d > kBombRadius || g_player.hp <= 0 || g_player.pos_y > terrain_surface_y(*g_world, bomb.x, bomb.z) + 2.5f) return;
     if (rover::driving()) {
@@ -148,14 +151,19 @@ void update_eruption(float dt) {
     const auto every = [&](float period) { return std::floor(before / period) != std::floor(now / period); };
     const SitePos rim = site(Site::Volcano);
     const float close = std::clamp(1.0f - away((float)rim.x, (float)rim.z) / 700.0f, 0.0f, 1.0f);
+    // Antes do tremor, que tambem ronca: vale o primeiro, e o da cratera tem lado.
+    const auto roar = [&] {
+        sound_from(Site::Volcano, WorldSound::Rumble);
+        sound_from(Site::Volcano, WorldSound::Explosion);
+    };
     if (before <= 0.02f) {
         weather_request(Weather::Wind, 60.0f);
-        play_meteor_impact_sound();
+        roar();
         camera_shake_add(0.9f * close);
     }
     if (every(6.5f) && now < kBombsTo) {
+        if (close > 0.3f) roar();
         camera_shake_add(0.45f * close);
-        if (close > 0.3f) play_meteor_impact_sound();
     }
     if (every(kLavaStep) && now < kLavaStep * (float)(kLavaSteps + 1)) raise_lava();
     if (every(kBombEvery) && now > kBombsFrom && now < kBombsTo) throw_bomb();
